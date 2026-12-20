@@ -1,16 +1,3 @@
-"""Uploading documents through the UI.
-
-Acceptance:
-
-1. An upload becomes a **real source** — the same connector → chunk → graph
-   pipeline as everything else, searchable afterwards. There is no second
-   ingestion path to keep in step.
-2. Untrusted filenames cannot escape the upload directory, collide, or produce
-   a path that is unusable on another platform.
-3. A second upload into the same source adds to it rather than replacing it.
-4. One bad file does not lose the good ones it was dropped with.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -29,22 +16,15 @@ def _file(name: str, body: bytes = b"# Title\n\nSome indexable prose.\n"):
     return ("files", (name, io.BytesIO(body), "text/markdown"))
 
 
-# ------------------------------------------------------------ filename safety
-
-
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
         ("notes.md", "notes.md"),
-        # Only the basename survives — a traversal cannot escape the directory.
         ("../../etc/passwd", "passwd"),
         ("..\\..\\windows\\system32\\evil.dll", "evil.dll"),
         ("/absolute/path/report.pdf", "report.pdf"),
-        # A leading dot would create .env / .git, which the exclude list would
-        # then silently skip anyway.
         (".env", "env"),
         ("  spaced  .md", "spaced  .md"),
-        # Windows-illegal characters are replaced, not the whole name.
         ("re<port>:v2?.md", "re_port_v2_.md"),
         ("tab\tseparated.md", "tab_separated.md"),
         ("", "upload"),
@@ -65,18 +45,12 @@ def test_filenames_are_reduced_to_one_safe_component(raw: str, expected: str) ->
     ],
 )
 def test_non_ascii_filenames_are_kept(name: str) -> None:
-    """An allowlist of [A-Za-z0-9._-] would mangle every non-English name.
-
-    It turned "\u00dcbersicht.pdf" into "_bersicht.pdf" and "\u4f1a\u8b70\u30e1\u30e2.md" into
-    "___.md", while defending against nothing the denylist does not.
-    """
     import unicodedata
 
     assert safe_filename(name) == unicodedata.normalize("NFC", name)
 
 
 def test_visually_identical_names_normalise_to_one_file() -> None:
-    """NFD (e + combining acute) must not become a different file from NFC \u00e9."""
     nfd = "cafe\u0301.md"
     nfc = "caf\u00e9.md"
     assert nfd != nfc
@@ -84,14 +58,12 @@ def test_visually_identical_names_normalise_to_one_file() -> None:
 
 
 def test_the_length_cap_counts_bytes_not_characters() -> None:
-    """Filesystem limits are in bytes, and one emoji is four of them."""
     name = safe_filename("\U0001f986" * 200 + ".md")
     assert len(name.encode("utf-8")) <= 180
     assert name.endswith(".md")
 
 
 def test_windows_reserved_device_names_are_renamed() -> None:
-    """`con.txt` is not creatable on Windows; a state dir must stay portable."""
     assert safe_filename("con.txt") == "con_file.txt"
     assert safe_filename("LPT1") == "LPT1_file"
 
@@ -125,9 +97,6 @@ def test_upload_root_is_created_under_state(tmp_path: Path) -> None:
     assert root.parent.parent == tmp_path
 
 
-# ------------------------------------------------------------------ the route
-
-
 def test_uploaded_documents_become_a_searchable_source(loaded_config, config_path: Path) -> None:
     client = TestClient(create_app(config=loaded_config, config_path=config_path))
 
@@ -142,11 +111,9 @@ def test_uploaded_documents_become_a_searchable_source(loaded_config, config_pat
     assert body["stored"][0]["filename"] == "quarterly.md"
     assert body["source_name"] == "uploads"
 
-    # It is a real source, listed like any other.
     names = {source["name"] for source in client.get("/sources").json()}
     assert "uploads" in names
 
-    # And it went through the ordinary pipeline, so it is searchable.
     hits = client.post("/search", json={"query": "kestrel migration", "mode": "text"}).json()
     assert "kestrel" in str(hits).lower()
 
@@ -187,12 +154,10 @@ def test_a_second_upload_adds_to_the_same_source(loaded_config, config_path: Pat
 
     directory = Path(second.json()["path"])
     assert {p.name for p in directory.iterdir()} == {"one.md", "two.md"}
-    # Still one source, not two.
     assert sum(1 for s in client.get("/sources").json() if s["name"] == "uploads") == 1
 
 
 def test_twenty_pdfs_in_one_request_can_exceed_four_mib(loaded_config, config_path: Path) -> None:
-    """The file limit is per item; there is no Pheasant 4 MiB batch limit."""
     client = TestClient(create_app(config=loaded_config, config_path=config_path))
     pdf = b"%PDF-1.7\n" + b"x" * (256 * 1024)
     files = [
@@ -214,7 +179,6 @@ def test_twenty_pdfs_in_one_request_can_exceed_four_mib(loaded_config, config_pa
 
 
 def test_receipted_pdf_batch_can_exceed_four_mib(loaded_config, config_path: Path) -> None:
-    """The shared submission path accepts a JSON batch beyond 4 MiB too."""
     client = TestClient(create_app(config=loaded_config, config_path=config_path))
     encoded = base64.b64encode(b"%PDF-1.7\n" + b"x" * (256 * 1024)).decode("ascii")
     documents = [{"relative_path": f"part-{index:02d}.pdf", "text": encoded} for index in range(20)]
@@ -266,18 +230,6 @@ def test_an_upload_with_no_usable_files_is_a_400(loaded_config, config_path: Pat
 def test_a_read_only_landing_zone_refuses_legibly_rather_than_crashing(
     loaded_config, config_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A read-only `/state` is a deployment fact, not a caller's mistake.
-
-    Every non-``all`` role in the fleet mounts `/state` read-only, so the drop
-    zone's first ``mkdir`` raises ``OSError`` there. Left bare that surfaces as
-    a 500 with an errno in it, which reads as a crash and tells an operator
-    nothing about the mount that caused it — the reported symptom this guard
-    exists for. The refusal has to name the fix.
-    """
-
-    # Built first: `create_app` legitimately creates its state directories, and
-    # patching before that simulates a region that never started rather than a
-    # running replica whose landing zone is read-only.
     client = TestClient(create_app(config=loaded_config, config_path=config_path))
 
     def _read_only(*_args, **_kwargs):
@@ -291,8 +243,6 @@ def test_a_read_only_landing_zone_refuses_legibly_rather_than_crashing(
         data={"source_name": "uploads", "sync_now": "false", "wait": "true"},
     )
 
-    # 503, not 500: the region is telling an operator its deployment is wrong,
-    # and not 4xx, because resubmitting a different file changes nothing.
     assert response.status_code == 503
     detail = response.json()["detail"]
     assert "Read-only file system" in detail
@@ -300,18 +250,11 @@ def test_a_read_only_landing_zone_refuses_legibly_rather_than_crashing(
 
 
 def test_the_unwritable_landing_zone_refusal_is_in_the_public_code_table() -> None:
-    """A refusal an agent cannot branch on is a refusal it retries forever.
-
-    `ContaminationRefused` was once absent from the derived code table for
-    exactly this reason, so a new code owes the same check.
-    """
-
     from pheasant.services.errors import LandingZoneUnwritable
 
     refusal = LandingZoneUnwritable("/state/uploads/x", OSError(30, "Read-only file system"))
     assert refusal.code == "LANDING_ZONE_UNWRITABLE"
     assert refusal.status == 503
-    # Not retryable: an operator has to change a mount first.
     assert refusal.retryable is False
 
 
@@ -332,26 +275,6 @@ def test_upload_with_wait_false_returns_a_job_to_follow(loaded_config, config_pa
 async def test_a_wait_true_upload_offloads_its_blocking_work(
     loaded_config, config_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Regression: ``engine.sync_source`` — and the disk write, source
-    registry and audit log before it — used to run directly on the event
-    loop for a ``wait=true`` upload, because the route was ``async def``
-    with nothing offloading the blocking work inside it. Measured before
-    the fix: one in-flight upload delayed a *concurrently issued* GET
-    /ready to the same ~5s latency the upload itself took — a single
-    upload stalled every other request in the process, not just uploads.
-
-    Checked directly by *which thread* the blocking call actually runs on,
-    rather than by racing two concurrent requests against one event loop
-    and timing the result. That race is exactly the kind of interleaving a
-    test cannot reliably control: a coroutine blocked on a genuinely
-    synchronous call yields the loop to nothing at all, including this
-    test's own polling or a competing request's dispatch, so an attempt to
-    *observe* the block while it is happening is a race the test can lose
-    even when the bug is real. Which thread ``engine.sync_source`` runs on
-    has no such timing window — it is decided once, at the call, and stays
-    true for the call's whole duration.
-    """
-
     import threading
     import types
 
@@ -365,10 +288,6 @@ async def test_a_wait_true_upload_offloads_its_blocking_work(
         calling_thread.append(threading.get_ident())
         return types.SimpleNamespace(status="succeeded", indexed_artifacts=0, skipped_artifacts=0)
 
-    # The scaled architecture deliberately executes wait=true syncs through
-    # WorkerBackedEngine so CPU-bound indexing happens in a child process.
-    # Replace that boundary here to observe the thread used by the upload
-    # route without starting a real child process.
     monkeypatch.setattr(WorkerBackedEngine, "sync_source", _recording_sync_source)
 
     from httpx import ASGITransport, AsyncClient

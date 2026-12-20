@@ -1,5 +1,3 @@
-"""Where the vector table lives: a folder by default, an object store by URI."""
-
 from __future__ import annotations
 
 from pathlib import Path

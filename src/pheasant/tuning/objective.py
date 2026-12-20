@@ -1,77 +1,22 @@
-"""What "better" means, stated once and carried everywhere.
-
-A tuning batch ranks trials, picks a winner and gates it. Every one of those
-steps needs an answer to "better by what?", and until this module existed the
-answer was a constant: reciprocal rank, chosen because it is the metric that
-distinguishes the two outcomes a fusion parameter actually trades between.
-
-That is a good default and a bad *only* option, because it encodes a product
-decision that is not ours to make. A region whose agents read one result cares
-about rank one and should optimize reciprocal rank. A region whose agents read
-the whole top-10 and synthesize cares about recall@10 and is *harmed* by a
-parameter set that sharpens rank one while dropping a document out of the list
-entirely. Both are legitimate; they are different objectives; and a plane that
-silently assumed the first would quietly make the second region worse while
-reporting an improvement.
-
-So the objective is named, configured, explained, and threaded through:
-
-* the strategy ranks trials by it,
-* the decision compares against the baseline on it,
-* the gates read it,
-* the report and every surface publish which one ran,
-* and MLflow logs it as the primary metric.
-
-**Every objective states what it trades away.** That is the field that matters
-most here. An objective is a choice to care about one thing more than another,
-and a UI that showed "objective: recall_at_10" without "this will accept a
-worse rank-1 in exchange for a document appearing at all" has told the reader
-the name of a decision without its content.
-
-**A weighted objective is normalized, never summed raw.** Reciprocal rank and
-recall are both 0-1 here, so a naive sum happens to work — and would silently
-stop working the moment somebody adds a metric on another scale. Weights are
-normalized to sum to one, and the substitution is published, so a composite
-score can be argued with rather than merely read.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
-#: The metric a trial is ranked by when nothing says otherwise. Named here
-#: rather than in the store so there is one home for "what better means".
 DEFAULT_OBJECTIVE = "reciprocal_rank"
 
 
 @dataclass(frozen=True)
 class Objective:
-    """One definition of "better", with its trade stated.
-
-    ``weights`` maps metric id to weight. A single-metric objective is just a
-    weight of 1.0 on one metric, which keeps the scoring path identical for
-    both and means the composite case is not a second, less-tested branch.
-    """
-
     objective_id: str
     label: str
     weights: dict[str, float]
     summary: str
-    #: What optimizing this will accept getting worse. Required, not optional:
-    #: an objective without a stated trade is a preference presented as an
-    #: optimum.
     trades_away: str
     higher_is_better: bool = True
 
     @property
     def primary_metric(self) -> str:
-        """The single metric this reduces to, or "" for a composite.
-
-        Reported so a reader can tell at a glance whether they are looking at
-        a measurement or an aggregate of several.
-        """
-
         return next(iter(self.weights)) if len(self.weights) == 1 else ""
 
     def normalized(self) -> dict[str, float]:
@@ -79,14 +24,6 @@ class Objective:
         return {metric: weight / total for metric, weight in self.weights.items()}
 
     def score(self, metrics: dict[str, float]) -> float | None:
-        """This objective's value over one trial's metrics, or ``None``.
-
-        ``None`` when a component is missing, rather than treating it as zero.
-        A composite that silently scored a missing metric as 0.0 would rank a
-        point that *could not be measured* below one that measured badly, and
-        those are different things.
-        """
-
         weights = self.normalized()
         total = 0.0
         for metric, weight in weights.items():
@@ -97,8 +34,6 @@ class Objective:
         return total
 
     def substituted(self, metrics: dict[str, float]) -> str:
-        """The arithmetic, written out. What makes a composite arguable."""
-
         weights = self.normalized()
         if len(weights) == 1:
             metric = next(iter(weights))
@@ -123,11 +58,6 @@ class Objective:
         }
 
 
-#: The objectives a region can pick by name.
-#:
-#: Deliberately few. A menu of twenty invites picking one by its name rather
-#: than by what it does, and every entry here is a genuinely different product
-#: decision rather than a variation on one.
 BUILTIN: dict[str, Objective] = {
     "reciprocal_rank": Objective(
         objective_id="reciprocal_rank",
@@ -217,17 +147,6 @@ BUILTIN: dict[str, Objective] = {
 
 
 def resolve(settings: Any) -> Objective:
-    """The objective this region tunes for.
-
-    Falls back to the default rather than raising on an unknown name: a typo
-    in a config file should cost an operator the objective they meant, not
-    every tuning batch until somebody notices. The resolved objective is
-    published on every report, so the fallback is visible rather than silent.
-
-    A custom weight map wins over a name, because a caller who wrote weights
-    has been more specific than one who picked a label.
-    """
-
     if settings is None:
         return BUILTIN[DEFAULT_OBJECTIVE]
     weights = dict(getattr(settings, "weights", None) or {})
@@ -254,6 +173,4 @@ def resolve(settings: Any) -> Objective:
 
 
 def catalog() -> list[dict[str, Any]]:
-    """Every built-in objective, for a surface that offers a choice."""
-
     return [objective.as_dict() for objective in BUILTIN.values()]

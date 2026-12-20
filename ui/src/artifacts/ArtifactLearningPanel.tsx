@@ -13,14 +13,6 @@ type ArtifactLearningSettings = {
   max_records?: number | null;
 };
 
-/**
- * The `artifacts.learning` config block, edited in place.
- *
- * `LIVE_APPLICABLE_SECTIONS["artifacts"]` is true, so every knob here takes effect
- * without a restart — and the panel reports what the server said rather than
- * assuming, because a UI that says "saved" for a value the process is still
- * ignoring has lied.
- */
 export function ArtifactLearningPanel() {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<ArtifactLearningSettings>({});

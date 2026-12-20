@@ -1,25 +1,3 @@
-"""What ingestion is doing, source by source: Activity's ingest monitor.
-
-One read for the UI's monitor and MCP ``get_ingest_monitor`` (HTTP ``GET
-/ingest/monitor``). Per source it says which lane carries its writes (its
-index partition and the indexer that owns it, `sync/partitions.py`), how
-fresh what a search reads is (the source's watermark,
-`persistence/commit_fence.py`), whether its links to other sources are still
-being drawn (`persistence/reconcile_outbox.py`), and what could not be read,
-each with the fixes that apply to it. Running work and its progress are
-Activity's own items (`services/activity.py`), which the UI already holds;
-this does not repeat them.
-
-A fix is named only where it can work: *Use rendered fetch* only for a web
-page whose server sent a script shell (or nothing readable) and only when a
-page renderer is installed (`Extension.page_renderer`); *Retry tonight* only
-for a web page, because only a web page has a schedule of its own. The fixes
-are existing operations: ``recheck_documents`` (now or tonight),
-``configure_sync_pipeline`` with ``fetch: rendered``, and an upload.
-
-Read-only, several indexed reads per source; no model, no queue call.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -33,7 +11,6 @@ from pheasant.sync import partitions
 
 logger = logging.getLogger(__name__)
 
-#: Unreadable items listed per source; the total is always said.
 MAX_ITEMS = 25
 
 FIX_LABELS = {
@@ -43,13 +20,10 @@ FIX_LABELS = {
     "upload_as_files": "Upload as files",
 }
 
-#: Report the update mechanism separately from measured sync time.
 CONNECTOR_TYPES = frozenset({"sharepoint", "gdrive", "google_drive", "onedrive"})
 SCHEDULED_TYPES = frozenset({"repository", "gtm_research", *WEB_TYPES})
 
-#: Words in a read failure that say the server sent no readable page.
 _SHELL_WORDS = ("script shell", "javascript", "no text", "no_text", "little text")
-#: Words that say the server refused or was busy: worth asking again later.
 _BUSY_WORDS = ("403", "429", "503", "502", "504", "timed out", "timeout", "too many", "refused")
 
 
@@ -57,8 +31,6 @@ _BLOCKED_WORDS = ("401", "403", "forbidden", "unauthorized")
 
 
 def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
-    """Lanes, freshness, link lag and unreadable items for every source of a knowledge base."""
-
     kb_id = context.knowledge_base(knowledge_base)
     configured = context.config.knowledge_base_id
     owners = {row["partition"]: row["owner"] for row in _owners(context)}
@@ -99,8 +71,6 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
         "knowledge_base": kb_id,
         "indexers": {
             "members": members,
-            # A member past its lease is gone, not standing by: on prod the
-            # revision a rollout replaced was counted "standby" for good.
             "active": sum(1 for member in members if member["live"] and member["partitions"]),
             "standby": sum(1 for member in members if member["live"] and not member["partitions"]),
             "partitions": {"total": commit_fence.PARTITIONS, "owned": len(owners)},
@@ -112,7 +82,6 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
 
 
 def detection_for(context: ServiceContext, source: dict[str, Any]) -> dict[str, Any]:
-    """Describe configured detection and only provider checks actually recorded."""
     from pheasant.services.sync_pipelines import (
         WATCHED_TYPES,
         _schedule,
@@ -182,8 +151,6 @@ def detection_for(context: ServiceContext, source: dict[str, Any]) -> dict[str, 
 
 
 def target_for(source: dict[str, Any], context: ServiceContext | None = None) -> dict[str, Any]:
-    """Describe the update mechanism without promising a latency."""
-
     kind = str(source.get("type") or "")
     if kind in CONNECTOR_TYPES:
         label = "Scheduled checks"
@@ -202,13 +169,10 @@ def target_for(source: dict[str, Any], context: ServiceContext | None = None) ->
         return {"kind": "scheduled", "seconds": None, "label": label}
     if kind in SCHEDULED_TYPES:
         return {"kind": "scheduled", "seconds": None, "label": "Scheduled sync"}
-    # Cold starts and publication time vary. The actual sample is separate.
     return {"kind": "pushed", "seconds": None, "label": "Indexed after submission"}
 
 
 def _measured(context: ServiceContext, kb_id: str) -> dict[str, dict[str, Any]]:
-    """Time to sync end over the last day, per source: p50, p95, documents."""
-
     from pheasant.persistence import document_timings
 
     try:
@@ -236,8 +200,6 @@ def _seconds(ms: Any) -> float | None:
 
 
 def fixes_for(source_type: str | None, error: str | None, *, renderer: bool) -> list[dict]:
-    """The fixes that can work for one item that did not read."""
-
     web = str(source_type or "") in WEB_TYPES
     text = (error or "").lower()
     actions = ["retry_now"]
@@ -303,7 +265,6 @@ def _watermarks(context: ServiceContext, kb_id: str) -> dict[str, dict[str, Any]
     try:
         return commit_fence.watermarks(context.state, kb_id)
     except Exception:  # noqa: BLE001 - a region before the fence has none
-        # Said, never silent: on prod an empty answer here read as "no indexer".
         logger.warning("ingest monitor could not read watermarks", exc_info=True)
         return {}
 
@@ -312,7 +273,6 @@ def _owners(context: ServiceContext) -> list[dict[str, Any]]:
     try:
         return [row for row in commit_fence.owners(context.state) if row["owner"]]
     except Exception:  # noqa: BLE001 - no partitions: one indexer, unfenced
-        # Said, never silent: on prod an empty answer here read as "no indexer".
         logger.warning("ingest monitor could not read partition owners", exc_info=True)
         return []
 
@@ -321,7 +281,6 @@ def _members(context: ServiceContext, owners: dict[int, str]) -> list[dict[str, 
     try:
         rows = context.state.rows("SELECT owner, heartbeat_at FROM indexer_members ORDER BY owner")
     except Exception:  # noqa: BLE001 - no members table before the fence
-        # Said, never silent: on prod an empty answer here read as "no indexer".
         logger.warning("ingest monitor could not read indexer members", exc_info=True)
         rows = []
     now = datetime.now(UTC)
@@ -338,7 +297,6 @@ def _members(context: ServiceContext, owners: dict[int, str]) -> list[dict[str, 
         }
         for row in rows
     ]
-    # A partition held by an owner whose membership row is gone is still held.
     members.extend(
         {"owner": owner, "heartbeat_at": None, "partitions": count, "live": False}
         for owner, count in sorted(counts.items())

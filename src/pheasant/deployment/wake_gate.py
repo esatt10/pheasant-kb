@@ -1,26 +1,3 @@
-"""Answer for the api while its database wakes, then get out of the way.
-
-A region that scales to zero wakes on its first request, and the api cannot
-start until the database accepts a login: the deployment waits for that
-before it serves (`deploy/...: wait_for_database`). For that minute or so
-nothing listened on the api's port, so a browser spun on a blank page and an
-agent's call hung until its own timeout -- indistinguishable from an outage.
-
-This holds the port instead. It answers ``/health`` (so the platform routes
-traffic here at once), ``/region/status`` in the shape the api's own status
-uses (`services/region_status.py`), and everything else with a 503 that says
-the region is waking, for how long so far and how long a wake usually takes,
-with ``Retry-After``; a browser gets a small page that switches to the app
-once the app answers. When the database accepts a connection it stops and
-exits 0, and the deployment starts the api in its place.
-
-    python -m pheasant.deployment.wake_gate && exec pheasant serve ...
-
-Standard library only (and pg8000, which the image has), so it starts in a
-fraction of a second. It reveals nothing about the region but that it is
-waking, which is why it asks for no credential.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -35,7 +12,6 @@ from typing import Any
 
 logger = logging.getLogger("pheasant.wake_gate")
 
-#: How long a wake usually takes, end to end (`services.region_status`).
 TYPICAL_WAKE_SECONDS = 90
 POLL_SECONDS = 2.0
 RETRY_AFTER_SECONDS = 5
@@ -77,8 +53,6 @@ setTimeout(check, 3000);
 
 
 class WakeGate:
-    """The port's stand-in until ``ready()`` says the database answers."""
-
     def __init__(
         self,
         ready: Callable[[], bool],
@@ -152,8 +126,6 @@ class WakeGate:
             page = _PAGE.format(typical=TYPICAL_WAKE_SECONDS, elapsed=elapsed)
             self._send(request, 503, page, content_type="text/html; charset=utf-8")
         else:
-            # The API's and MCP's callers: the refusal both surfaces would
-            # give, with the code an agent can act on and when to come back.
             self._send(
                 request,
                 503,
@@ -185,8 +157,6 @@ class WakeGate:
             request.wfile.write(payload)
 
     def run(self) -> float:
-        """Serve until the database answers; return how long that took."""
-
         serving = threading.Thread(target=self.server.serve_forever, daemon=True)
         serving.start()
         try:
@@ -203,8 +173,6 @@ class WakeGate:
 
 
 def database_answers(dsn: str) -> Callable[[], bool]:
-    """A login attempt, the same test the deployment's wait loop makes."""
-
     def ready() -> bool:
         try:
             from pheasant.persistence.pg_driver import connect

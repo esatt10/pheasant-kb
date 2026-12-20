@@ -1,29 +1,3 @@
-"""Deep research: a ``long`` answer someone chose researches before it writes.
-
-Acceptance:
-
-1. **Only a choice starts it.** ``@detailed`` / ``@deep``, ``depth: "long"``
-   or ``"deep"`` are deep research; a ``long`` read off the question's words
-   ("a comprehensive report on ...") is today's long answer, with today's
-   options, and its planner is never told to research.
-2. **Its breadth is its own block.** ``DEEP_DEFAULTS`` lands over a config
-   that pins ``max_context_passages``, ``deep_options`` overrides it, and
-   compose is never deep.
-3. **It stops when more would not help**: no passages, a follow-up with
-   nothing new, or the cost -- spend plus the projected write at 95% of the
-   per-answer limit -- each said in the steps. A section not yet written when
-   the limit is reached is written from its passages.
-4. **The limit is the operator's**, beside the monthly one: an operator admin
-   sets, resets and is refused bad values on HTTP and MCP alike; a granted
-   Admin sees no amounts.
-5. **A few at a time.** A process runs ``max_concurrent_deep_answers`` (2)
-   deep answers at once; past it a deep question is refused
-   ``DEEP_RESEARCH_BUSY`` while an ordinary one is still admitted, and the
-   operator's figure takes over within the controls' TTL.
-6. **The meter feeds it**: a priced call made while a deep answer is open is
-   added to that answer, an unpriced one named.
-"""
-
 # ruff: noqa: F811 - the region/operator/served fixtures are imported, then requested
 
 from __future__ import annotations
@@ -53,8 +27,6 @@ from tests.test_region_controls import (  # noqa: F401 - fixtures
     served,
 )
 
-# ---------------------------------------------------------------- 1. a choice
-
 
 @pytest.mark.parametrize(
     ("question", "requested", "deep_research"),
@@ -64,7 +36,6 @@ from tests.test_region_controls import (  # noqa: F401 - fixtures
         ("how does the sync engine commit?", "long", True),
         ("how does the sync engine commit?", "deep", True),
         ("how does the sync engine commit?", "DEEP", True),
-        # Words are not a choice: today's long answer, without research.
         ("explain the sync engine in detail", None, False),
         ("write a comprehensive report on the sync engine", None, False),
         ("a deep dive into the sync engine", None, False),
@@ -89,9 +60,6 @@ def test_deep_is_a_spelling_of_long_and_the_words_are_a_rule():
     assert routing.deep_research(depth, by) is False
     assert routing.deep_research("long", "pinned") is True
     assert routing.deep_research("long", "planner") is False
-
-
-# ------------------------------------------------------- 2. its own block
 
 
 def _state(depth_by: str, **options: Any) -> dict:
@@ -129,9 +97,6 @@ def test_compose_is_never_deep_research():
     assert deep.active({"intent": "knowledge", "depth": "long", "depth_by": "pinned"}) is True
     request = assistant_service.AnswerRequest(question="build it", depth="long", intent="compose")
     assert answer_admission.is_deep(request) is False
-
-
-# ------------------------------------------------- 3. stopping, end to end
 
 
 def _reply(*, sufficient: bool):
@@ -198,9 +163,6 @@ def test_deep_research_does_not_repeat_an_already_planned_query():
 
 
 def test_research_stops_when_a_follow_up_finds_nothing_new():
-    """The fake search returns the same passages for every query, so the
-    follow-up adds nothing: research stops there rather than at six rounds."""
-
     result = _run("how does the pipeline work?", _Recorder(_reply(sufficient=False)), depth="long")
 
     stops = [s.detail for s in result.steps if s.name == "research" and "stopped" in s.detail]
@@ -233,7 +195,7 @@ def _spend(spent: float, limit: float = 5.0) -> answer_spend.AnswerSpend:
 
 def test_research_wraps_up_within_five_percent_of_the_limit(monkeypatch):
     monkeypatch.setattr(deep, "projected_write_cost", lambda *a: 0.30)
-    with answer_spend.scope(_spend(4.50)):  # $4.50 + $0.30 projected = 96% of $5
+    with answer_spend.scope(_spend(4.50)):
         result = _run(
             "how does the pipeline work?", _Recorder(_reply(sufficient=False)), depth="long"
         )
@@ -247,7 +209,7 @@ def test_research_wraps_up_within_five_percent_of_the_limit(monkeypatch):
 
 def test_research_goes_on_below_the_wrap_up_line(monkeypatch):
     monkeypatch.setattr(deep, "projected_write_cost", lambda *a: 0.20)
-    with answer_spend.scope(_spend(4.50)):  # 94%
+    with answer_spend.scope(_spend(4.50)):
         result = _run(
             "how does the pipeline work?", _Recorder(_reply(sufficient=False)), depth="long"
         )
@@ -277,7 +239,7 @@ def test_the_projection_counts_the_window_and_every_section(monkeypatch):
 
     def priced(model, fresh, written, cached):
         seen.append((fresh, written))
-        return fresh * 1 + written * 4  # 1.0 in / 4.0 out per million, in micros
+        return fresh * 1 + written * 4
 
     monkeypatch.setattr(spend.GUARD, "call_micros", priced)
 
@@ -288,9 +250,6 @@ def test_the_projection_counts_the_window_and_every_section(monkeypatch):
     many = deep.projected_write_cost("gpt-6-luna", [P()] * 40, dict(deep.DEEP_DEFAULTS))
     assert many > few > 0
     assert seen[0][1] == 8 * 2000 + 1200, "every section at its cap, plus the outline"
-
-
-# --------------------------------------------------- 4. the operator's limit
 
 
 def test_an_operator_sets_and_resets_the_deep_limits(region, operator):
@@ -367,9 +326,6 @@ def test_both_surfaces_set_the_deep_limits(served):
     assert refused.status_code == 403
 
 
-# ------------------------------------------------------- 5. a few at a time
-
-
 def _deep_request() -> assistant_service.AnswerRequest:
     return assistant_service.AnswerRequest(question="@deep how does it work?")
 
@@ -384,7 +340,7 @@ def test_a_process_runs_two_deep_answers_at_once(region, operator):
         ordinary = assistant_service.acquire(
             region, assistant_service.AnswerRequest(question="what is it?")
         )
-        ordinary.release()  # an ordinary answer is still admitted
+        ordinary.release()
         held.pop().release()
         held.append(assistant_service.acquire(region, _deep_request()))
     finally:
@@ -398,7 +354,7 @@ def test_the_operators_figure_takes_over(region, operator):
     try:
         with pytest.raises(DeepResearchBusy):
             assistant_service.acquire(region, _deep_request())
-        region_controls.update(region, {"max_concurrent_deep_answers": 0})  # no separate cap
+        region_controls.update(region, {"max_concurrent_deep_answers": 0})
         assistant_service.acquire(region, _deep_request()).release()
     finally:
         first.release()
@@ -450,17 +406,14 @@ def test_the_research_tool_is_listed_for_everyone_who_can_ask(served):
     assert {"research_knowledge_base", "ask_knowledge_base", "wait_for_job"} <= names
 
 
-# ------------------------------------------------------------ 6. the meter
-
-
 def test_the_meter_adds_each_priced_call_to_the_open_answer(region, monkeypatch):
     METER.bind(region.state, "kb")
     monkeypatch.setattr(METER, "_maybe_flush", lambda: None)
     try:
         with answer_spend.scope(answer_spend.AnswerSpend(5.0, enforced=True)) as open_:
-            METER.model_call("chat", "gpt-6-luna", 1_000_000, 250_000)  # $1 in + $1 out
-            METER.model_call("chat", "gpt-6-sol", 1_000_000)  # no stated price
-        METER.model_call("chat", "gpt-6-luna", 1_000_000)  # after it closed: not this answer's
+            METER.model_call("chat", "gpt-6-luna", 1_000_000, 250_000)
+            METER.model_call("chat", "gpt-6-sol", 1_000_000)
+        METER.model_call("chat", "gpt-6-luna", 1_000_000)
         assert open_.spent == pytest.approx(2.0)
         assert open_.unpriced == {"gpt-6-sol"} and open_.calls == 2
     finally:

@@ -3,34 +3,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { EmbeddingsStatus } from "../api/types";
 
-/**
- * Semantic search, configured without touching YAML.
- *
- * Two things make this more than a form over `search.embeddings`:
- *
- * - **Coverage.** Turning embeddings on only affects *future* syncs; content
- *   already indexed has no vector until something embeds it. The bar makes
- *   that visible, and "Build vectors" fixes it without re-reading a single
- *   source file.
- * - **Invalidation.** Changing the model or dimension puts old vectors in a
- *   different space, where similarity is meaningless. The server flags it and
- *   the rebuild can drop them rather than quietly mixing two spaces.
- */
 export function EmbeddingsPanel() {
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: ["embeddings"], queryFn: api.embeddings });
   const [draft, setDraft] = useState<Partial<EmbeddingsStatus>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Re-seed the form whenever the server's view changes.
   useEffect(() => {
     if (status.data) setDraft({});
   }, [status.dataUpdatedAt, status.data]);
 
-  // Keyed on presence in `draft`, not `??` — a field the user explicitly
-  // cleared back to "unset" (e.g. dimensions, to fall back to the model's
-  // own default) has a real `null` in draft, which `??` would otherwise
-  // skip past to the server's last value.
   const value = <K extends keyof EmbeddingsStatus>(key: K): EmbeddingsStatus[K] | undefined =>
     (key in draft ? draft[key] : status.data?.[key]) as EmbeddingsStatus[K] | undefined;
 
@@ -82,13 +64,9 @@ export function EmbeddingsPanel() {
   const coverage = Math.round((data.coverage ?? 0) * 100);
   const dirty = Object.keys(draft).length > 0;
 
-  // Backends whose optional dependency is missing cannot be chosen — offering
-  // them would only produce a store that builds and then fails on first use.
   const usableStores = data.store_providers.filter((entry) => entry.available);
   const unavailableStores = data.store_providers.filter((entry) => !entry.available);
   const currentStore = String(value("store_provider") ?? "");
-  // Switching on has to land on a backend that works, whatever the config's
-  // default happens to be in this deployment.
   const storeForEnable = usableStores.some((entry) => entry.id === currentStore)
     ? currentStore
     : (usableStores[0]?.id ?? currentStore);
@@ -198,9 +176,6 @@ export function EmbeddingsPanel() {
             onChange={(event) =>
               setDraft((prev) => ({
                 ...prev,
-                // Blank = unset = let the model use its own native size;
-                // do not fall back to a fixed number here, it would defeat
-                // the point of leaving this blank.
                 dimensions: event.target.value === "" ? null : Number(event.target.value),
               }))
             }
@@ -238,9 +213,6 @@ export function EmbeddingsPanel() {
                 {entry.label}
               </option>
             ))}
-            {/* Keep the configured backend selectable even when its extra is
-                missing, so the form shows the truth rather than silently
-                reassigning it. */}
             {usableStores.some((entry) => entry.id === currentStore) ? null : (
               <option value={currentStore}>{currentStore} (not installed)</option>
             )}

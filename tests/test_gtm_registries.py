@@ -1,5 +1,3 @@
-"""Registry crosswalk and field resolution through the GTM workflow."""
-
 from __future__ import annotations
 
 import json
@@ -76,7 +74,6 @@ def run_registry(monkeypatch):
         state["as_of"] = "2026-12-06"
         clock = time.time()
         for _ in range(20):
-            # The connector sleeps until next_step_at; the test moves its clock.
             clock = max(clock, state.get("next_step_at") or clock)
             workflow.advance(state, reader=read, renderer=None, env={}, now=clock)
             state = json.loads(json.dumps(state))
@@ -388,8 +385,6 @@ def test_naics_uses_the_selected_decider_for_a_proposal_and_can_abstain():
     workflow._review_naics(run, ordered_fields(request), Model(0.96))
     assert run["naics_review"]["status"] == "proposed"
     assert run["naics_review"]["code"] == "2211"
-    # A confident proposal is the company's classification, marked as inferred
-    # by a decision and carrying the probability it was proposed with.
     proposed = workflow.profile(run)["classification"]
     assert proposed["code"] == "2211" and proposed["source"] == "proposed"
     assert proposed["method"] == "decision"

@@ -1,5 +1,3 @@
-"""Typed artifact record operations shared by HTTP and MCP."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,13 +15,7 @@ from pheasant.security.identity import effective_principal
 from pheasant.services import ServiceContext
 from pheasant.services.errors import ArtifactNotFound, InvalidRequest
 
-#: The record source ``record_artifact`` creates on its first write when the
-#: region has none, under ``/state``. It replaces the ``agent-memory`` source
-#: (``/memory``) that regions were configured with before; a region that
-#: still has one keeps writing there (``artifact_source`` finds it first).
 RECORDS_SOURCE = "artifact-records"
-#: Outbox operations for a record the indexer writes on a serving replica's
-#: behalf (``sync.artifact_projection``).
 RECORD_WRITE = "record"
 RECORD_ARCHIVE = "record_archive"
 
@@ -57,15 +49,6 @@ def source(context: ServiceContext, *, create: bool = False) -> Any:
 
 
 def indexer_writes(context: ServiceContext, found: Any) -> bool:
-    """True when this process must hand ``found``'s files to the indexer.
-
-    A process that does not index (an api replica) mounts ``/state``
-    read-only, because the indexer is its only writer. Records kept there are
-    therefore written by the indexer, from the artifact outbox, exactly as
-    saved artifacts are; a record directory outside ``/state`` (a region's
-    existing ``agent-memory`` at ``/memory``) is written in place as before.
-    """
-
     from pheasant.services.artifact_dispatch import _deferred
 
     if not _deferred(context):
@@ -87,7 +70,6 @@ def _hand_to_indexer(
         artifact_outbox.enqueue(
             context.state,
             context.config.knowledge_base_id,
-            # One intent per record file; a repeat coalesces into it.
             f"{operation}:{found.name}:{relative}",
             operation,
             {"source": found.name, "path": relative, "content": content},
@@ -193,8 +175,6 @@ def write(context: ServiceContext, request: WriteRequest) -> dict[str, Any]:
     if not created and request.text.strip() != record.text:
         payload["submitted_text"] = request.text.strip()
     if deferred and created:
-        # The indexer writes the file and syncs its source; a request never
-        # waits for it (the record is returned above, its index_status pending).
         from pheasant.services.artifact_dispatch import _wake_projection
 
         payload["sync"] = {"status": "queued", "via": "artifact_outbox"}
@@ -301,8 +281,6 @@ def retire(context: ServiceContext, artifact_id: str, principal: str | None = No
     store = ArtifactRecordStore(found.path)
     record = store.load(Path(held["payload"]["record"]["path"]))
     if indexer_writes(context, found):
-        # The archived_documents row below keeps it out of every sync at
-        # once; the indexer renames the file out of the include glob.
         _hand_to_indexer(context, found, RECORD_ARCHIVE, record.path)
     else:
         store.archive(record)
@@ -361,8 +339,6 @@ def _queue_retirement(context: ServiceContext, source_name: str) -> None:
         remove(source_name)
         return
     try:
-        # Each newly retired path is work even within the broker's duplicate
-        # window for an earlier sync of this same source configuration.
         queue.publish(
             IndexTask(
                 id=f"artifact-retirement-{uuid4().hex}",

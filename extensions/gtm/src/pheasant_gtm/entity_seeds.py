@@ -1,11 +1,3 @@
-"""Catalog companies as entity seeds (`pheasant.graph.entity_registry`).
-
-A catalog knows each company by identity: its catalog id, the name it was
-registered under and its website. Handed to the core's entity registry, a
-mention spelled like the name, or naming the domain, joins the company's one
-entry instead of becoming another name-only entity per source.
-"""
-
 from __future__ import annotations
 
 import json

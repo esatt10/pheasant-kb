@@ -1,5 +1,3 @@
-"""Resolve named passages under their owning artifact permissions."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
@@ -11,16 +9,6 @@ if TYPE_CHECKING:
 
 
 def _owning_artifact(context: ServiceContext, node_id: str) -> tuple[str, str | None]:
-    """The artifact a named node belongs to, and its heading path if it is a heading.
-
-    A visual's own evidence -- what its "Redraw as" sends back -- includes the
-    graph arm's hits, so a heading or a symbol is named as often as a chunk.
-    Refusing them refused every redraw of an answer that had one. They are
-    read under the file that owns them, the rule ``acl_subject`` already
-    applies to search results; a node that resolves to no file is returned as
-    itself, which the caller then refuses as before.
-    """
-
     from pheasant.security.acl import acl_subject
 
     try:
@@ -36,8 +24,6 @@ def _owning_artifact(context: ServiceContext, node_id: str) -> tuple[str, str | 
 
 
 def _named_citations(context: ServiceContext, request: VisualRequest) -> list[dict[str, Any]]:
-    """Citation records for the passages a caller named, in the order named."""
-
     from pheasant.services.errors import NodeNotFound
     from pheasant.services.graph import require_readable
 

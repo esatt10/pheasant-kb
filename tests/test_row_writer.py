@@ -1,5 +1,3 @@
-"""The cold writer produces the resident writer's graph without reading it all."""
-
 from __future__ import annotations
 
 import json
@@ -17,7 +15,7 @@ from pheasant.sync.engine import SyncEngine
 def _config(root: Path, workspace: Path, dsn_env: str | None = None) -> PheasantConfig:
     storage: dict = {"graph_snapshots": False}
     if dsn_env:
-        storage["dsn_env"] = dsn_env  # a region of its own beside another
+        storage["dsn_env"] = dsn_env
     return PheasantConfig.model_validate(
         {
             "pheasant": {
@@ -130,8 +128,6 @@ def test_cold_changed_files_match_resident_graph_without_whole_graph_reads(
         for engine in (resident, row):
             engine.sync_source("docs", "incremental")
         assert _content(row) == _content(resident)
-        # The first sync reads the catalogue, and links every mention once
-        # (`entity_registry.owes_whole`); the edits below read neither again.
         first = len(catalog_reads)
         for name in ("iter_nodes", "iter_edges"):
             monkeypatch.setattr(RowWorkingSet, name, lambda *_: pytest.fail("whole graph walked"))
@@ -150,7 +146,7 @@ def test_cold_changed_files_match_resident_graph_without_whole_graph_reads(
             engine.sync_source("docs", "incremental")
         assert _content(row) == _content(resident)
         generation = row.graph_store.published_generation("parity")["generation_id"]
-        row.reload_graph()  # another producer's generation invalidates only the cache
+        row.reload_graph()
         row.sync_source("docs", "incremental")
         assert row.graph_store.published_generation("parity")["generation_id"] == generation
         assert first <= 3 and len(catalog_reads) == first, "a warm file edit reread the catalogue"
@@ -265,13 +261,6 @@ def test_returned_failed_result_discards_the_writer(monkeypatch, capsys):
 
 @pytest.mark.parametrize("backend", ["postgres"])
 def test_a_full_resync_on_the_fleet_writer_keeps_every_edge(tmp_path, backend):
-    """A full sync removes a source's nodes and re-adds them in one delta. The
-    rows still held the removed nodes' edges until the commit's cascade, and
-    the working set hydrated them back: `upsert_edge` found the edge, wrote
-    nothing, and the cascade deleted it. Found on the hosted region, where one
-    full sync dropped every `indexes`, `contains` and `has_chunk` edge and most
-    `mentions` and `references`; it must equal what the resident writer keeps."""
-
     dsn = os.environ.get("PHEASANT_TEST_POSTGRES_DSN", "").strip()
     if backend == "postgres":
         if not dsn:
@@ -315,12 +304,6 @@ def test_a_full_resync_on_the_fleet_writer_keeps_every_edge(tmp_path, backend):
 def test_a_source_without_okf_output_is_not_walked_document_by_document(
     tmp_path, monkeypatch, database_variable
 ):
-    """Prod pre.10: the OKF pass read every artifact's out-edges from Postgres
-    to find its own earlier output -- two round trips per document, ~2 minutes
-    of each 3,162-document GTM catalog sync. A source that owns no OKF output
-    is planned from one batched read; one that gains or loses a bundle still
-    matches the resident writer."""
-
     from pheasant.graph import okf
     from tests.test_okf_bundles import write_bundle
 
@@ -344,7 +327,7 @@ def test_a_source_without_okf_output_is_not_walked_document_by_document(
         for engine in (resident, row):
             engine.sync_source("docs", "incremental")
         assert row.state.get_fingerprint(scope) == okf.OWNS_NOTHING
-        assert resident.state.get_fingerprint(scope) is None  # the resident walk is free
+        assert resident.state.get_fingerprint(scope) is None
 
         monkeypatch.setattr(RowWorkingSet, "out_edges", tracked)
         (workspace / "note-1.md").write_text("# Note 1\n\nChanged.\n")
@@ -354,15 +337,11 @@ def test_a_source_without_okf_output_is_not_walked_document_by_document(
         def unread(*_args):
             raise AssertionError("read the source's documents to plan nothing")
 
-        # Prod pre.12: planning from one batched read of 3,162 documents was
-        # still ~10 s a catalog sync; with no document carrying OKF
-        # frontmatter there is nothing to plan, and one scan says so.
         monkeypatch.setattr(okf, "_source_artifacts", unread)
         assert okf.apply_source(row.graph_builder, "docs")["edges"] == 0
         assert walked == [], "walked the source for OKF output"
         monkeypatch.setattr(okf, "_source_artifacts", read)
 
-        # A bundle arrives: drawn as the resident writer draws it.
         write_bundle(workspace / "bundle")
         for engine in (resident, row):
             engine.sync_source("docs", "incremental")
@@ -372,7 +351,6 @@ def test_a_source_without_okf_output_is_not_walked_document_by_document(
             node.startswith("okf_bundle:") for node, _ in row.graph_store.rows.iter_nodes("parity")
         )
 
-        # And leaves: everything it drew is retracted, and the walk stops again.
         import shutil
 
         shutil.rmtree(workspace / "bundle")
@@ -391,12 +369,6 @@ def test_a_source_without_okf_output_is_not_walked_document_by_document(
 
 
 def test_a_full_sync_writes_its_graph_in_short_holds(tmp_path, monkeypatch):
-    """A full sync's clear and rebuild held the commit mutex, and the graph's
-    write lock, for minutes on the hosted region: a one-file edit to another
-    source waited 124 s. Its delta is written a batch at a time now, each
-    under one hold of the mutex released between batches, and the graph it
-    leaves is the resident writer's."""
-
     from pheasant.sync import graph_flush
 
     workspace = tmp_path / "ws"
@@ -430,8 +402,6 @@ def test_a_full_sync_writes_its_graph_in_short_holds(tmp_path, monkeypatch):
             return _save(kb, graph, source, limit=limit)
 
         writer.graph_store.save = bounded
-        # Nor may the node search index be rebuilt whole: past the threshold
-        # pending, a flush re-read every node of the knowledge base (137 s).
         writer._INDEX_REBUILD_THRESHOLD = 20
         writer.rebuild_node_index = lambda: pytest.fail("the whole node index was rebuilt")
         try:
@@ -443,17 +413,11 @@ def test_a_full_sync_writes_its_graph_in_short_holds(tmp_path, monkeypatch):
         assert _content(reader) == expected
     finally:
         reader.close()
-    assert len(holds) >= 4  # the clear and the rebuild each took several
+    assert len(holds) >= 4
     assert all(depth == 1 and keys <= 5 for depth, keys in holds), holds
 
 
 def test_a_commit_waiting_on_a_long_flush_gets_in_between_batches(tmp_path, monkeypatch):
-    """A lock is not fair: the flushing thread took it back at once after each
-    batch, and an edit beside a full sync waited 48 s to commit on the hosted
-    region. Each batch now hands the lock to whoever is waiting. Linux is where
-    it starves (a waiter there sat out all 100 batches of a bare loop, 2.99 s,
-    and got in within one with the pause); Windows hands over either way."""
-
     import threading
     import time
 
@@ -466,12 +430,12 @@ def test_a_commit_waiting_on_a_long_flush_gets_in_between_batches(tmp_path, monk
     writer = SyncEngine(_config(tmp_path / "rows", workspace), defer_persisted_graph_load=True)
     try:
         writer.sync_source("docs", "full")
-        writer.graph_builder.remove_source_content("docs")  # a large delta owed
+        writer.graph_builder.remove_source_content("docs")
         monkeypatch.setattr(graph_flush, "BATCH", 1)
         save = writer.graph_store.save
 
         def slow(*args, **kwargs):
-            time.sleep(0.03)  # a batch's round trips
+            time.sleep(0.03)
             return save(*args, **kwargs)
 
         writer.graph_store.save = slow
@@ -488,18 +452,10 @@ def test_a_commit_waiting_on_a_long_flush_gets_in_between_batches(tmp_path, monk
     finally:
         writer.close()
     assert len(waits) >= 3, waits
-    assert max(waits) < 0.5, waits  # one batch, not the flush
+    assert max(waits) < 0.5, waits
 
 
 def test_another_lanes_cross_source_pass_mid_full_sync_keeps_every_import(tmp_path):
-    """Another source's commit can run between a full sync's items now, and
-    its cross-source pass refreshed the reference catalog from the committed
-    rows: a re-added file and its import stubs, still pending, read as
-    absent, and the pass cleared their dirty marks. The full sync's own pass
-    then saw nothing to redraw, and the clear's cascade had taken every
-    resolved import: one full sync on the hosted region lost 2,316 of 7,602
-    `imports` edges. The catalog reads through the working set now."""
-
     workspace = tmp_path / "ws"
     workspace.mkdir()
     for index in range(6):
@@ -523,7 +479,7 @@ def test_another_lanes_cross_source_pass_mid_full_sync_keeps_every_import(tmp_pa
         def interleaved(*args, _add=add_artifact, _builder=builder, _added=added, **kwargs):
             result = _add(*args, **kwargs)
             _added.append(1)
-            if len(_added) in (2, 4):  # another lane's enrichment, mid-sync
+            if len(_added) in (2, 4):
                 _builder.add_cross_source_edges()
             return result
 

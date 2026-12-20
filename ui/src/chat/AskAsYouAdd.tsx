@@ -4,19 +4,9 @@ import { api, getActiveKnowledgeBase } from "../api/client";
 import { submitAttachments } from "./attachmentSubmission";
 import type { ChatAnswer, SuggestedQuestion } from "../api/types";
 
-/**
- * Ask as you add: files added from the composer are read for the next
- * question at once, before they are indexed (`services/attachments.py`), and
- * the answer is checked against the index once they are. Each source's guide
- * supplies questions to start with and to ask next (`services/source_guides.py`).
- */
-
-/** The largest file read now; anything bigger is added and answered once indexed. */
 export const READ_NOW_MAX_BYTES = 10 * 1024 * 1024;
 
-/** How often a pending answer asks whether its attachments are indexed yet. */
 const CONFIRM_POLL_MS = 5000;
-/** How long to keep asking: a sync that takes longer leaves the answer as read. */
 const CONFIRM_GIVE_UP_MS = 15 * 60 * 1000;
 
 export interface PendingAttachment {
@@ -36,11 +26,6 @@ function toBase64(file: File): Promise<string> {
   });
 }
 
-/**
- * Send the files small enough to read now to `POST /assistant/attachments`.
- * Returns what was added and the files left for the caller's background
- * upload (too large to read now).
- */
 export async function attachFiles(
   files: File[],
   knowledgeBase = getActiveKnowledgeBase(),
@@ -56,7 +41,6 @@ export async function attachFiles(
   };
 }
 
-/** The files waiting to go with the next question, each removable. */
 export function AttachmentChips({
   attachments,
   onRemove,
@@ -89,7 +73,6 @@ export function AttachmentChips({
   );
 }
 
-/** Starter questions from the sources' guides, or `fallback` while none are known. */
 export function useStarterQuestions(enabled: boolean, fallback: string[]): string[] {
   const starters = useQuery({
     queryKey: ["assistant-suggestions"],
@@ -102,7 +85,6 @@ export function useStarterQuestions(enabled: boolean, fallback: string[]): strin
   return found.length > 0 ? found : fallback;
 }
 
-/** Questions to ask next, from the guides of the sources this answer cited. */
 export function NextQuestions({
   suggestions,
   onAsk,
@@ -128,11 +110,6 @@ export function NextQuestions({
   );
 }
 
-/**
- * The attachments' line under an answer that read them before indexing. While
- * pending it asks every few seconds whether they are indexed; then the answer
- * is confirmed by the index or replaced with the one the index gives.
- */
 export function AttachmentStatus({
   answer,
   sessionId,
@@ -188,7 +165,6 @@ export function AttachmentStatus({
       stopped = true;
       if (timer) window.clearTimeout(timer);
     };
-    // Once per answer: the question and its receipts do not change.
   }, [answer.question, initial]);
 
   if (attachments.length === 0) return null;

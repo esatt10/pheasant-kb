@@ -1,23 +1,3 @@
-"""The sensitive content guard: detectors, policy, the sync, and both surfaces.
-
-``security/content_guard.py`` decides what a text holds; the sync
-(``sync/content_guard_pass.py``) acts on it before anything is committed, and
-``services/content_guard.py`` is the one implementation HTTP and MCP call.
-These tests hold:
-
-* the detectors find real values and leave placeholders and prose alone;
-* a masked value never reaches a chunk the index holds, and a held document
-  never reaches the index at all until someone releases it;
-* GTM company research keeps business contact details (the exception) while
-  secrets, identifiers and free-mail addresses stay under the policy;
-* off (the standalone table) is byte-identical: no findings, no details;
-* every policy change is audited, and switching something off is its own event;
-* HTTP and MCP answer the same, and refuse the same.
-
-Sample secrets are assembled at run time, so no literal credential is ever
-committed to the repository.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -37,12 +17,11 @@ from pheasant.services.errors import InvalidRequest
 from pheasant.services.ingestion import SubmissionItem, SubmissionRequest, submit
 from pheasant.sync.engine import SyncEngine
 
-# Assembled so the file holds no credential-shaped literal.
 GITHUB_TOKEN = "gh" + "p_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
 AWS_KEY = "AK" + "IA" + "Q3EGRZ7NXH5W2MPL"
 DB_URL = "postgresql://app:" + "Tr0ub4dor-9x" + "@db.internal:5432/app"
 SSN = "123-45-" + "6789"
-CARD = "4111 1111 " + "1111 1111"  # the test Visa number; Luhn-valid
+CARD = "4111 1111 " + "1111 1111"
 
 
 def _policy(**overrides: Any) -> content_guard.Policy:
@@ -56,9 +35,6 @@ def _scanner(policy: content_guard.Policy | None = None, exception: str | None =
 def _detected(text: str, **kwargs: Any) -> set[str]:
     _outcome, findings = _scanner(**kwargs).check_text(text)
     return {f.detector for f in findings}
-
-
-# ----------------------------------------------------------------- detectors
 
 
 @pytest.mark.parametrize(
@@ -115,8 +91,6 @@ def test_placeholders_and_prose_are_not_findings(text: str) -> None:
         'password: ""',
         "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
         "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-        # The local stack's own findings: code naming where a secret lives,
-        # and a volume mounted for one, are not the secret.
         '            "api_key": credential.api_key,',
         '        _, secret = connections.named(name, providers_allowed=("google_drive",))',
         "      - pheasant-worker-secret:/run/pheasant/secrets:ro",
@@ -140,7 +114,6 @@ def test_secrets_and_identifiers_can_never_be_allowed() -> None:
         content_guard.validate_actions({"secrets": "allow"})
     with pytest.raises(ValueError, match="never allowed"):
         content_guard.validate_actions({"identifiers": "allow"})
-    # A stored overlay that says so anyway (an old row, a hand edit) still masks.
     forced = content_guard.Policy(actions={"secrets": "allow", "identifiers": "allow"})
     assert forced.action("secrets") == "mask" and forced.action("identifiers") == "mask"
 
@@ -166,9 +139,6 @@ def test_a_finding_carries_a_salted_hash_and_never_the_value() -> None:
     assert AWS_KEY not in repr(finding)
     other_salt = content_guard.Scanner(_policy(), salt="another").check_text(f"key {AWS_KEY}")
     assert finding.value_hash != other_salt[1][0].value_hash
-
-
-# ------------------------------------------------------------ GTM exception
 
 
 def test_gtm_research_keeps_business_contacts_and_nothing_else() -> None:
@@ -212,9 +182,6 @@ def test_the_gtm_connector_declares_the_exception() -> None:
     assert classes and all(
         c.content_guard_exception == content_guard.BUSINESS_CONTACT for c in classes
     )
-
-
-# -------------------------------------------------------------- the sync
 
 
 def _region(tmp_path: Path, files: dict[str, str], guard: dict[str, Any] | None = None):
@@ -289,7 +256,6 @@ def test_a_masked_value_never_reaches_the_index(tmp_path: Path) -> None:
         assert "[masked:connection_string_password]" in indexed
         assert "ops@acme-industrial.com" in indexed, "contact is recorded, not masked"
         assert result.details["guard_masked"] == {"documents": 1, "values": 2}
-        # Nor in the graph: no node carries it either.
         nodes = engine.state.rows(
             "SELECT 1 FROM graph_nodes WHERE attrs LIKE ? OR label LIKE ?",
             (f"%{GITHUB_TOKEN}%", f"%{GITHUB_TOKEN}%"),
@@ -307,7 +273,6 @@ def test_a_masked_value_never_reaches_the_index(tmp_path: Path) -> None:
         assert listed["values_stored"] is False
         assert GITHUB_TOKEN not in repr(listed)
 
-        # An unchanged re-sync reads nothing and keeps the findings.
         again = engine.sync_source("docs", "incremental")
         assert again.indexed_artifacts == 0
         assert guard_service.list_findings(_context(config, engine))["total"] == 1
@@ -362,8 +327,6 @@ def test_fixing_a_document_clears_its_findings(tmp_path: Path) -> None:
 def test_a_connector_that_declares_the_exception_keeps_business_contacts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The engine reads the exception off the connector, as GTM's declares it."""
-
     from pheasant.sync.connectors import FilesystemConnector
 
     page = (
@@ -488,9 +451,6 @@ def test_scanning_records_what_was_indexed_before_the_guard(tmp_path: Path) -> N
         engine.close()
 
 
-# ---------------------------------------------------- policy and the audit
-
-
 def test_weakening_the_policy_is_its_own_audit_event(tmp_path: Path) -> None:
     config, engine, _docs = _region(tmp_path, {}, {"enabled": True})
     context = _context(config, engine)
@@ -510,7 +470,7 @@ def test_weakening_the_policy_is_its_own_audit_event(tmp_path: Path) -> None:
         assert actions.count("content_guard.policy_changed") == 3
         assert "content_guard.exception_changed" in actions
         weakened = [r for r in rows if r["action"] == "content_guard.weakened"]
-        assert len(weakened) == 2  # the detector switched off, then the guard
+        assert len(weakened) == 2
         assert '"guard": "off"' in weakened[-1]["details_json"]
         with pytest.raises(InvalidRequest, match="never allowed"):
             guard_service.update_policy(context, {"actions": {"secrets": "allow"}}, "admin")
@@ -518,9 +478,6 @@ def test_weakening_the_policy_is_its_own_audit_event(tmp_path: Path) -> None:
             guard_service.update_policy(context, {"mode": "on"}, "admin")
     finally:
         engine.close()
-
-
-# ------------------------------------------------------------ both surfaces
 
 
 def test_http_and_mcp_read_and_refuse_alike(tmp_path: Path) -> None:
@@ -558,9 +515,6 @@ def test_http_and_mcp_read_and_refuse_alike(tmp_path: Path) -> None:
 
 
 def test_a_document_whose_findings_were_all_kept_is_not_called_masked() -> None:
-    """Found on prod: GTM pages whose phone numbers were kept under the
-    exception were listed as "indexed with sensitive values masked"."""
-
     from pheasant.services.content_guard import _meaning
 
     kept = [{"detector": "phone", "action": "mask", "exception": "gtm_business_contact"}]
@@ -596,7 +550,6 @@ def test_held_and_blocked_findings_still_make_the_file_an_error() -> None:
         held=True, chunks=3, tokens=400, sensitive={"count": 1, "outcome": "indexed_unmasked"}
     )
     assert unmasked["status"] == "warning"
-    # A real problem beside a mark still sets the status, and the mark stays.
     mixed = file_quality(held=True, chunks=0, sensitive={"count": 1, "outcome": "masked"})
     assert mixed["status"] == "warning"
     assert {f["code"] for f in mixed["flags"]} == {"no_text", "masked"}

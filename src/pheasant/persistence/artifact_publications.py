@@ -1,5 +1,3 @@
-"""Immutable output versions and publication pointers, independent of jobs."""
-
 from __future__ import annotations
 
 import hashlib

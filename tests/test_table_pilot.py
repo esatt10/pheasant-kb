@@ -1,5 +1,3 @@
-"""One synthetic table exercises exact worker totals and current-cut safety."""
-
 import hashlib
 import io
 import json

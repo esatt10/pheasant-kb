@@ -1,23 +1,3 @@
-"""Columnar (Parquet) exports of indexed state, and the SQL surface over them.
-
-The export is a *derived* payload, so what these tests guard is not that it
-exists but that it tells the truth: the same row counts as the state store,
-every column the shared schema declares, and a manifest that describes the
-directory rather than the last invocation.
-
-Two of them are structural gates rather than behaviour tests, and they are the
-ones most likely to earn their keep:
-
-* ``test_exported_columns_match_the_live_table`` — the column list comes from
-  parsing ``CORE_SCHEMA``, so a column added to a table but not to the parser's
-  view of it would silently vanish from every export. Comparing against the
-  live database is what makes that impossible.
-* ``test_pagination_is_correct_at_every_batch_size`` — the export streams by
-  keyset pagination, and an off-by-one there drops or duplicates rows only
-  once the corpus is bigger than one page. Forcing tiny pages surfaces it at
-  three rows instead of at a million.
-"""
-
 from __future__ import annotations
 
 import json
@@ -84,8 +64,6 @@ def _config(tmp_path: Path, *, memory: bool = False) -> PheasantConfig:
 
 @pytest.fixture()
 def indexed(tmp_path: Path) -> Any:
-    """A synced engine, its state store and its graph."""
-
     config = _config(tmp_path)
     engine = SyncEngine(config)
     engine.sync_all("full")
@@ -107,9 +85,6 @@ def _rows(out: Path, sql: str) -> list[tuple]:
     return analytics.query(out, sql)[1]
 
 
-# --- what lands on disk ---------------------------------------------------
-
-
 def test_export_writes_one_parquet_per_table_plus_a_manifest(indexed: Any, tmp_path: Path) -> None:
     out = tmp_path / "out"
     report = _export(indexed, out)
@@ -118,7 +93,6 @@ def test_export_writes_one_parquet_per_table_plus_a_manifest(indexed: Any, tmp_p
     for table in analytics.DEFAULT_TABLES:
         assert f"{table}.parquet" in files
     assert analytics.MANIFEST_NAME in files
-    # The scratch database is working state, not an export artifact.
     assert not list(out.glob("*.duckdb"))
     assert not list(out.glob("*.tmp"))
 
@@ -130,8 +104,6 @@ def test_export_writes_one_parquet_per_table_plus_a_manifest(indexed: Any, tmp_p
 
 
 def test_row_counts_match_the_state_store(indexed: Any, tmp_path: Path) -> None:
-    """The export is only worth having if it agrees with what it was made from."""
-
     out = tmp_path / "out"
     _export(indexed, out)
 
@@ -146,9 +118,6 @@ def test_row_counts_match_the_state_store(indexed: Any, tmp_path: Path) -> None:
 
 
 def test_exported_columns_match_the_live_table(indexed: Any, tmp_path: Path) -> None:
-    """A column the DDL parser cannot see is a column that silently stops
-    being exported. Compare against the database rather than against a list."""
-
     out = tmp_path / "out"
     _export(indexed, out, tables=["artifacts", "chunks", "symbols", "memory_records"])
 
@@ -156,7 +125,6 @@ def test_exported_columns_match_the_live_table(indexed: Any, tmp_path: Path) -> 
         live = indexed.state.backend.table_columns(table)
         exported = {row[0] for row in _rows(out, f"DESCRIBE {table}")}
         assert exported == live, table
-        # And the parser's order is the declaration order, not set order.
         assert [name for name, _ in columns_of(table)][0] == (primary_key_of(table) or "")
 
 
@@ -171,8 +139,6 @@ def test_values_survive_the_round_trip(indexed: Any, tmp_path: Path) -> None:
     for row in indexed.state.rows("SELECT relative_path, sha256, size_bytes FROM artifacts"):
         assert exported[row["relative_path"]] == (row["sha256"], row["size_bytes"])
 
-    # Typed, not stringly typed: an analytics export whose numbers are text
-    # makes `sum(size_bytes)` a cast at every call site.
     types = {row[0]: row[1] for row in _rows(out, "DESCRIBE artifacts")}
     assert types["size_bytes"] == "BIGINT"
     assert types["relative_path"] == "VARCHAR"
@@ -186,8 +152,6 @@ def test_graph_edges_carry_relation_types_and_attributes(indexed: Any, tmp_path:
     assert "has_chunk" in types
     assert "contains" in types
 
-    # The attribute bag is JSON text, so a symbol's language is reachable
-    # without a second export format.
     languages = _rows(
         out,
         "SELECT DISTINCT json_extract_string(attributes, '$.language') AS language "
@@ -196,15 +160,10 @@ def test_graph_edges_carry_relation_types_and_attributes(indexed: Any, tmp_path:
     assert "python" in {row[0] for row in languages}
 
 
-# --- streaming correctness -------------------------------------------------
-
-
 @pytest.mark.parametrize("batch", [1, 2, 3, 1000])
 def test_pagination_is_correct_at_every_batch_size(
     indexed: Any, tmp_path: Path, batch: int
 ) -> None:
-    """Keyset pagination must neither drop nor duplicate a row at a boundary."""
-
     out = tmp_path / f"out-{batch}"
     _export(indexed, out, tables=["artifacts", "chunks"], batch=batch)
 
@@ -225,9 +184,6 @@ def test_re_exporting_unchanged_state_is_stable(indexed: Any, tmp_path: Path) ->
 
 
 def test_a_partial_export_still_describes_the_whole_directory(indexed: Any, tmp_path: Path) -> None:
-    """`--table chunks` into a populated directory must not leave a manifest
-    claiming the directory holds one table."""
-
     out = tmp_path / "out"
     _export(indexed, out)
     _export(indexed, out, tables=["chunks"])
@@ -238,32 +194,22 @@ def test_a_partial_export_still_describes_the_whole_directory(indexed: Any, tmp_
     assert sorted(listed) == sorted(analytics.DEFAULT_TABLES)
     assert listed["chunks"]["refreshed"] is True
     assert listed["artifacts"]["refreshed"] is False
-    # Row counts for the files this run did not write come from the Parquet
-    # footer, so they are real numbers rather than nulls.
     assert listed["artifacts"]["rows"] > 0
 
 
 def test_staging_files_never_survive_the_export(indexed: Any, tmp_path: Path) -> None:
-    """Rows reach DuckDB through a per-table NDJSON staging file. One left
-    behind is a second, uncompressed copy of the corpus sitting in `/exports`
-    under a name nothing ever cleans up."""
-
     out = tmp_path / "out"
     _export(indexed, out)
 
     assert not list(out.glob("*.jsonl*")), "staging file survived a successful export"
     assert not list(out.glob(".*")), "hidden working file survived a successful export"
     assert not list(out.glob("*.tmp"))
-    # And nothing that is not an export artifact at all.
     assert {path.name for path in out.iterdir()} == {
         f"{table}.parquet" for table in analytics.DEFAULT_TABLES
     } | {analytics.MANIFEST_NAME}
 
 
 def test_a_failed_export_leaves_no_debris(indexed: Any, tmp_path: Path) -> None:
-    """A crash mid-COPY must not leave a partial `.parquet` that reads as real,
-    nor the staging file that fed it."""
-
     out = tmp_path / "out"
 
     class Boom(Exception):
@@ -287,10 +233,6 @@ def test_a_failed_export_leaves_no_debris(indexed: Any, tmp_path: Path) -> None:
 
 
 def test_an_empty_table_still_gets_a_typed_file(indexed: Any, tmp_path: Path) -> None:
-    """A reader joining against a file that does not exist gets an error; one
-    with zero rows gets the right answer. So an empty table owes a file, and
-    that file owes the right schema."""
-
     out = tmp_path / "out"
     _export(indexed, out, tables=["memory_records"])
 
@@ -304,10 +246,6 @@ def test_an_empty_table_still_gets_a_typed_file(indexed: Any, tmp_path: Path) ->
 
 
 def test_text_with_quotes_newlines_and_unicode_survives(indexed: Any, tmp_path: Path) -> None:
-    """The staging format has to carry chunk text intact. A CSV staging file
-    would need a quoting scheme, and getting that subtly wrong corrupts the
-    export silently — which is why the staging format is JSON."""
-
     hostile = "He said \"hi\" 'twice'\nthen \\ left — ünïcode, \ttabbed\r\n"
     artifact = indexed.state.rows("SELECT id, source_id FROM artifacts LIMIT 1")[0]
     indexed.state.rows(
@@ -320,9 +258,6 @@ def test_text_with_quotes_newlines_and_unicode_survives(indexed: Any, tmp_path: 
 
     texts = {row[0] for row in _rows(out, "SELECT text FROM chunks")}
     assert hostile in texts
-
-
-# --- the query surface -----------------------------------------------------
 
 
 def test_query_registers_one_view_per_file_and_joins_across_them(
@@ -347,7 +282,6 @@ def test_query_limit_wraps_the_caller_statement(indexed: Any, tmp_path: Path) ->
 
     _, rows = analytics.query(out, "SELECT * FROM chunks", limit=2)
     assert len(rows) == 2
-    # A trailing semicolon is what everyone pastes; it must not break the wrap.
     _, rows = analytics.query(out, "SELECT * FROM chunks;", limit=1)
     assert len(rows) == 1
 
@@ -358,9 +292,6 @@ def test_query_without_an_export_says_what_to_run(indexed: Any, tmp_path: Path) 
 
 
 def test_a_bad_query_is_reported_as_a_query_error(indexed: Any, tmp_path: Path) -> None:
-    """Typed, so the CLI does not have to catch everything to catch a typo —
-    which would report a bug in this module as though the user mistyped."""
-
     out = tmp_path / "out"
     _export(indexed, out, tables=["artifacts"])
 
@@ -371,13 +302,9 @@ def test_a_bad_query_is_reported_as_a_query_error(indexed: Any, tmp_path: Path) 
 
 
 def test_unknown_table_names_are_rejected_rather_than_dropped() -> None:
-    """Silently exporting six of seven requested tables is a report with an
-    invisible hole in it."""
-
     with pytest.raises(ValueError, match="chunkz"):
         analytics.resolve_tables(["chunks", "chunkz"])
     assert analytics.resolve_tables(None) == list(analytics.DEFAULT_TABLES)
-    # Deduplicated and ordered, so two spellings of one selection agree.
     assert analytics.resolve_tables(["chunks", "artifacts", "chunks"]) == ["artifacts", "chunks"]
 
 
@@ -393,9 +320,6 @@ def test_graph_tables_need_a_graph(indexed: Any, tmp_path: Path) -> None:
 
 
 def test_identity_and_operational_tables_are_not_exportable() -> None:
-    """An export is a file people pass around. Group membership, audit trails
-    and queue state are not that, and the omission is deliberate."""
-
     for table in (
         "idp_groups",
         "idp_sync_meta",
@@ -409,8 +333,6 @@ def test_identity_and_operational_tables_are_not_exportable() -> None:
 
 
 def test_missing_duckdb_explains_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The failure a user without the extra actually sees."""
-
     import builtins
 
     real_import = builtins.__import__
@@ -425,12 +347,7 @@ def test_missing_duckdb_explains_the_extra(monkeypatch: pytest.MonkeyPatch) -> N
         analytics.duckdb_module()
 
 
-# --- the CLI seam ----------------------------------------------------------
-
-
 def _write_config(tmp_path: Path) -> Path:
-    """The same corpus, as a YAML file the CLI can be pointed at."""
-
     import yaml
 
     config = _config(tmp_path)
@@ -472,9 +389,6 @@ def test_cli_exports_and_queries_end_to_end(tmp_path: Path, capsys: pytest.Captu
     assert "artifacts.parquet" in written
     assert "graph_edges.parquet" in written
 
-    # The default output location is the one the docs name, and `query`
-    # defaults to the same place — so the two commands compose without the
-    # user having to carry a path between them.
     default_dir = analytics.export_dir_for(tmp_path / "exports", "export-kb")
     assert (default_dir / "artifacts.parquet").exists()
 
@@ -508,13 +422,8 @@ def test_cli_lists_exportable_tables(capsys: pytest.CaptureFixture) -> None:
         assert table in listing
 
 
-# --- opening state, on whichever backend ------------------------------------
-
-
 @pytest.fixture()
 def empty_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """A database with no pheasant tables: up, and never synced."""
-
     import uuid
 
     from tests.conftest import _admin_execute, _drop_database, database_dsn
@@ -529,9 +438,6 @@ def empty_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 def test_cli_export_without_indexed_state_is_actionable(
     tmp_path: Path, capsys: pytest.CaptureFixture, empty_database: str
 ) -> None:
-    """The honest answer to exporting an unindexed region is "run sync", not a
-    missing-table error from inside DuckDB."""
-
     from pheasant.cli import main
 
     config = _write_config(tmp_path)
@@ -540,9 +446,6 @@ def test_cli_export_without_indexed_state_is_actionable(
 
 
 def test_open_state_rejects_an_empty_database(tmp_path: Path, empty_database: str) -> None:
-    """A database that is up but holds no pheasant tables is "not synced yet",
-    not "relation chunks does not exist" from inside the Parquet writer."""
-
     with pytest.raises(analytics.StateUnavailable, match="no pheasant tables yet"):
         analytics.open_state(_config(tmp_path))
 
@@ -550,13 +453,6 @@ def test_open_state_rejects_an_empty_database(tmp_path: Path, empty_database: st
 def test_open_state_distinguishes_unreadable_from_unsynced(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ "Cannot open this at all" must not be reported as "nothing indexed yet".
-
-    `table_columns` swallows a driver error and answers with an empty set, so a
-    probe built on it would turn an unreachable database into a confident,
-    wrong diagnosis.
-    """
-
     from tests.conftest import database_dsn
 
     monkeypatch.setenv("PHEASANT_DATABASE_URL", database_dsn("pheasant_does_not_exist"))
@@ -568,10 +464,6 @@ def test_open_state_distinguishes_unreadable_from_unsynced(
 
 
 def test_open_state_explains_a_missing_postgres_dsn(tmp_path: Path) -> None:
-    """The most common Postgres misconfiguration, and it must not arrive as a
-    traceback four frames inside `resolve_dsn`. Runs without Postgres: no DSN
-    is exactly the condition under test."""
-
     config = _config(tmp_path)
     config.storage.backend = "postgres"
     config.storage.dsn_env = "PHEASANT_TEST_DSN_THAT_IS_NOT_SET"
@@ -587,22 +479,10 @@ def test_open_state_returns_a_usable_store(indexed: Any, tmp_path: Path) -> None
         state.close()
 
 
-# --- the schema is a published contract ------------------------------------
-
-
 SCHEMA_DOC = Path(__file__).resolve().parents[1] / "docs" / "reference" / "export-schema.md"
 
 
 def test_every_exported_table_and_column_is_documented(indexed: Any) -> None:
-    """PR gate, in the shape `test_config_surface_freshness.py` uses.
-
-    An export is consumed by systems that are not pheasant and cannot read the
-    source. A column added to a state table therefore appears in exports —
-    `export_columns` unions the live table — and is invisible to every reader
-    until someone writes it down. This makes that a CI failure rather than a
-    support question.
-    """
-
     doc = SCHEMA_DOC.read_text(encoding="utf-8")
     missing: list[str] = []
     for table in analytics.EXPORTABLE:
@@ -617,14 +497,6 @@ def test_every_exported_table_and_column_is_documented(indexed: Any) -> None:
 
 
 def test_documented_joins_hold_in_a_real_export(indexed: Any, tmp_path: Path) -> None:
-    """Every foreign key the schema advertises must actually join.
-
-    The export is a set of files, so nothing enforces referential integrity —
-    a join documented wrongly fails silently, as an outside reader quietly
-    losing rows. So assert it on real data instead of asserting the map
-    against itself.
-    """
-
     out = tmp_path / "out"
     _export(indexed, out)
     exported = set(analytics.parquet_files(out))
@@ -646,9 +518,6 @@ def test_documented_joins_hold_in_a_real_export(indexed: Any, tmp_path: Path) ->
 
 
 def test_the_manifest_declares_a_format_version(indexed: Any, tmp_path: Path) -> None:
-    """An outside reader needs to know when the shape changed without diffing
-    schemas, so the version is part of the payload, not of the release notes."""
-
     out = tmp_path / "out"
     report = _export(indexed, out, tables=["artifacts"])
     assert report["format_version"] == analytics.EXPORT_FORMAT_VERSION
@@ -657,17 +526,12 @@ def test_the_manifest_declares_a_format_version(indexed: Any, tmp_path: Path) ->
 
 
 def test_schema_report_reflects_the_live_tables(indexed: Any) -> None:
-    """`pheasant export tables --schema -c …` must describe what will actually
-    be written, migration-added columns included."""
-
     live = analytics.export_schema(indexed.state)
     declared = analytics.export_schema()
 
     assert set(live) == set(analytics.EXPORTABLE)
     live_artifacts = {column["name"] for column in live["artifacts"]["columns"]}
     declared_artifacts = {column["name"] for column in declared["artifacts"]["columns"]}
-    # `acl` arrives through a one-shot migration, so it is in the database and
-    # not in CORE_SCHEMA. Exactly the drift the schema report has to survive.
     assert "acl" in live_artifacts
     assert "acl" not in declared_artifacts
     assert live["artifacts"]["primary_key"] == "id"
@@ -680,10 +544,6 @@ def test_schema_report_reflects_the_live_tables(indexed: Any) -> None:
 
 
 def test_memory_text_is_recoverable_by_joining_chunks(tmp_path: Path) -> None:
-    """The claim the schema doc makes about agent memory: the projection is in
-    `memory_records`, the record's words are in `chunks`, and a correction
-    leaves both versions in the export with the old one dated."""
-
     from datetime import UTC, datetime
 
     from pheasant.artifacts.store import MemoryStore
@@ -725,5 +585,4 @@ def test_memory_text_is_recoverable_by_joining_chunks(tmp_path: Path) -> None:
     assert len(rows) == 2
     assert [row[1] for row in rows] == [False, True], "the corrected record must be dated, not gone"
     assert "BANANAS" in rows[0][2] and "CHERRIES" in rows[1][2]
-    # And the correction is in the graph as an edge, not only as a column.
     assert _rows(out, "SELECT count(*) FROM graph_edges WHERE type = 'supersedes'")[0][0] == 1

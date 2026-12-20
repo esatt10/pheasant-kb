@@ -1,5 +1,3 @@
-"""Small attachments and uploads retain the KB selected at submission."""
-
 import base64
 import time
 

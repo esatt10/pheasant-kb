@@ -1,35 +1,3 @@
-"""The metric registry: numbers that carry their own denominator and evidence.
-
-Every function here returns a :class:`~pheasant.evaluation.contracts.MetricResult`,
-and a result that cannot state its formula, its substituted calculation, its
-denominator and its one limitation does not get published -- ``validate()``
-rejects it before it is persisted. That is deliberate friction. A bare score
-called "knowledge-base accuracy" is the artifact this whole plane exists to
-avoid producing, and the cheapest way not to produce one is to make it
-structurally awkward to express.
-
-Four rules the implementations follow without exception.
-
-**A metric names what it measured, in its own name.** ``known_positive_recall``
-is recall over artifacts with positive *proof*, not over the corpus. There is
-no way to measure exhaustive corpus recall without exhaustive judgments, and a
-metric named ``recall`` that quietly means "of the five things we happen to
-know about" will be read as the former by everybody.
-
-**Unjudged is never negative.** Precision-shaped metrics count only judged
-items, and ``result_evidence_coverage`` is published beside them so a reader
-can see how much of the result list the judgment covered. A 0.9 over 10% of
-the list and a 0.9 over 90% of it are different findings.
-
-**A missing input yields ``insufficient_evidence``, never 0.0.** A cohort with
-no positive proof has an undefined recall; reporting zero would put a red bar on
-a dashboard describing an instrumentation gap.
-
-**Deltas are paired by query id.** Every attribution metric subtracts a
-treatment from its own baseline over the queries *both* completed, and carries
-the excluded count and reasons with it.
-"""
-
 from __future__ import annotations
 
 import math
@@ -46,23 +14,15 @@ from pheasant.evaluation.contracts import (
 from pheasant.evaluation.proof import ProofPolicy, QueryEvidence, conflict_rate
 from pheasant.evaluation.replay import VariantReplay, paired_ids
 
-#: Rank assigned to an item a run never returned, used by pairwise comparisons.
-#: Applied consistently to both sides of a pair, so it can shift an absolute
-#: value but never the sign of a difference.
 TERMINAL_RANK = 10_000
 
 
 @dataclass
 class MetricContext:
-    """Everything a metric needs that is not the run it is measuring."""
-
     snapshot_id: str
     cohort: Cohort
     policy: ProofPolicy
     evidence: dict[str, QueryEvidence]
-    #: Per-query results are the audit trail an aggregate resolves to. Bounded
-    #: so a 5,000-query rolling cohort cannot turn one run's report into a
-    #: document nothing can open.
     max_per_query_results: int = 200
 
     @property
@@ -92,8 +52,6 @@ class MetricContext:
 
 @dataclass
 class MetricSet:
-    """Aggregates and the per-query rows behind them."""
-
     aggregates: list[MetricResult] = field(default_factory=list)
     per_query: list[MetricResult] = field(default_factory=list)
 
@@ -136,14 +94,6 @@ def _insufficient(
     classification: str = Classification.DEMONSTRATED.value,
     denominator: float | None = 0,
 ) -> MetricResult:
-    """The honest answer when the inputs are not there.
-
-    Note the ``value=None``. A caller charting this gets a gap rather than a
-    zero, which is the difference between "we could not measure" and "we
-    measured badly" -- and dashboards that cannot show the first one train
-    people to ignore the second.
-    """
-
     return MetricResult(
         metric_id=metric_id,
         classification=classification,
@@ -159,19 +109,7 @@ def _insufficient(
     )
 
 
-# --------------------------------------------------------------------------
-# 12. evidence coverage
-
-
 def query_evidence_coverage(ctx: MetricContext) -> MetricResult:
-    """|Q_E| / |Q| -- the share of the cohort that could support a judgment.
-
-    Published beside every demonstrated metric, and it is the number that keeps
-    the rest honest: a recall of 0.89 over 44% coverage is a claim about 44% of
-    the cohort, and reporting it without this makes it look like a claim about
-    all of it.
-    """
-
     eligible = list(ctx.cohort.query_ids)
     evidenced = [qid for qid in eligible if ctx.evidence.get(qid, None) and ctx.judged(qid)]
     value = round(len(evidenced) / len(eligible), 6) if eligible else None
@@ -204,13 +142,6 @@ def query_evidence_coverage(ctx: MetricContext) -> MetricResult:
 
 
 def result_evidence_coverage(ctx: MetricContext, replay: VariantReplay, k: int) -> MetricResult:
-    """Judged share of what was actually returned, at k.
-
-    Stops a high partial-judgment score from looking comprehensive. If 2 of 10
-    returned items are judged, ``known_positive_recall`` is a statement about
-    those 2 -- and this is the metric that says so out loud.
-    """
-
     judged_total = 0
     returned_total = 0
     for query_id, result in replay.results.items():
@@ -247,15 +178,6 @@ def result_evidence_coverage(ctx: MetricContext, replay: VariantReplay, k: int) 
 
 
 def proof_conflict_rate(ctx: MetricContext) -> MetricResult:
-    """Targets carrying both positive and negative proof above the floor.
-
-    Surfaced separately rather than averaged in. A target somebody accepted and
-    somebody else rejected has a net near zero and is indistinguishable from an
-    unknown one in any representation that stores only the net -- and it is
-    usually the most informative row in the report, because it normally means
-    the document is right for one reader and wrong for another.
-    """
-
     conflicted, total = conflict_rate(ctx.evidence, ctx.policy)
     value = round(conflicted / total, 6) if total else None
     return MetricResult(
@@ -276,19 +198,7 @@ def proof_conflict_rate(ctx: MetricContext) -> MetricResult:
     )
 
 
-# --------------------------------------------------------------------------
-# 13. deterministic system fidelity
-
-
 def index_completeness(ctx: MetricContext, state: Any) -> list[MetricResult]:
-    """Eligible artifacts represented per retrieval arm.
-
-    Calculated per arm on purpose. "The index is complete" is four different
-    claims -- lexical, vector, graph and memory -- and a corpus fully present
-    in FTS and absent from the vector store is a specific, findable bug that
-    one aggregate number hides.
-    """
-
     def count(sql: str) -> int:
         try:
             rows = state.rows(sql)
@@ -347,13 +257,6 @@ def rank_churn(
     previous: dict[str, list[str]],
     k: int,
 ) -> MetricResult:
-    """How much the top-k moved since the previous snapshot.
-
-    A change measure, not a quality one, and it is classified ``structural`` so
-    nobody reads a rise as a regression. High churn after a re-index is
-    expected; high churn after a config change nobody made is a finding.
-    """
-
     overlaps: list[float] = []
     for query_id, result in replay.results.items():
         if result.failed or query_id not in previous:
@@ -391,15 +294,6 @@ def rank_churn(
 
 
 def arm_contribution(ctx: MetricContext, replay: VariantReplay, k: int) -> MetricResult:
-    """Which arms put each result where it is.
-
-    Reported as *presence*, not as an additive score share. Reciprocal rank
-    fusion does not expose comparable per-arm components -- the arms score on
-    incomparable scales, which is why RRF was chosen in the first place -- so a
-    "contribution percentage" derived from them would be a number with no
-    referent. Presence and agreement are what the fusion actually consumes.
-    """
-
     counts: dict[str, int] = {}
     total = 0
     agreed = 0
@@ -438,10 +332,6 @@ def arm_contribution(ctx: MetricContext, replay: VariantReplay, k: int) -> Metri
     )
 
 
-# --------------------------------------------------------------------------
-# 14. partial-proof retrieval effectiveness
-
-
 def _per_query_result(
     ctx: MetricContext,
     metric_id: str,
@@ -476,14 +366,6 @@ def _per_query_result(
 
 
 def known_positive_recall(ctx: MetricContext, replay: VariantReplay, k: int) -> MetricSet:
-    """|R_k ∩ P_q| / |P_q|, macro-averaged over queries with positive proof.
-
-    Recall over *known* positives. Naming it anything shorter would invite the
-    reading it cannot support: there is no way to know what fraction of all
-    relevant corpus content was retrieved without judging all of it, and this
-    metric does not pretend to.
-    """
-
     metric_id = f"known_positive_recall_at_{k}"
     values: list[float] = []
     per_query: list[MetricResult] = []
@@ -560,8 +442,6 @@ def known_positive_recall(ctx: MetricContext, replay: VariantReplay, k: int) -> 
 
 
 def known_positive_hit(ctx: MetricContext, replay: VariantReplay, k: int) -> MetricResult:
-    """The share of evidenced queries with at least one known positive in the top k."""
-
     hits = 0
     eligible = 0
     for query_id, result in replay.results.items():
@@ -599,13 +479,6 @@ def known_positive_hit(ctx: MetricContext, replay: VariantReplay, k: int) -> Met
 
 
 def known_positive_reciprocal_rank(ctx: MetricContext, replay: VariantReplay) -> MetricSet:
-    """Mean 1/rank of the first known-positive artifact.
-
-    The most sensitive of the ranking metrics to the thing memory is supposed
-    to change: moving a known-good answer from rank three to rank one is a
-    0.667 swing here and invisible to recall at five.
-    """
-
     values: list[float] = []
     per_query: list[MetricResult] = []
     for query_id, result in replay.results.items():
@@ -679,13 +552,6 @@ def known_positive_reciprocal_rank(ctx: MetricContext, replay: VariantReplay) ->
 
 
 def negative_exposure(ctx: MetricContext, replay: VariantReplay, k: int) -> MetricResult:
-    """Known-negative results per served slot. Lower is better.
-
-    Counted over slots rather than over queries because that is the reader's
-    experience: two bad results in ten is the cost, whether they were for one
-    query or two.
-    """
-
     negatives_shown = 0
     slots = 0
     for query_id, result in replay.results.items():
@@ -725,14 +591,6 @@ def negative_exposure(ctx: MetricContext, replay: VariantReplay, k: int) -> Metr
 
 
 def pairwise_proof_accuracy(ctx: MetricContext, replay: VariantReplay) -> MetricResult:
-    """Share of positive/negative pairs the ranking orders correctly.
-
-    Unreturned items take :data:`TERMINAL_RANK`, applied identically on both
-    sides of every pair. That is what keeps the metric defined when a run
-    returns neither member of a pair, without letting the convention decide the
-    answer.
-    """
-
     correct = 0
     total = 0
     for query_id, result in replay.results.items():
@@ -776,15 +634,6 @@ def pairwise_proof_accuracy(ctx: MetricContext, replay: VariantReplay) -> Metric
 
 
 def evidence_discounted_gain(ctx: MetricContext, replay: VariantReplay, k: int) -> MetricResult:
-    """Rank-discounted sum of net proof utility, normalized against the judged pool.
-
-    Deliberately **not** called nDCG. The ideal ordering is constructed only
-    from items this query has judgments for, so the denominator is "the best
-    arrangement of what we know about", not "the best possible result list".
-    Calling it nDCG would import a promise about exhaustive relevance labels
-    that no partial-judgment set can keep.
-    """
-
     gains: list[float] = []
     for query_id, result in replay.results.items():
         if result.failed:
@@ -838,14 +687,6 @@ def evidence_discounted_gain(ctx: MetricContext, replay: VariantReplay, k: int) 
 
 
 def binary_preference(ctx: MetricContext, replay: VariantReplay) -> MetricResult:
-    """bpref: how many known negatives outrank each known positive.
-
-    The one retrieval metric here that ignores unjudged results entirely rather
-    than ranking around them, which makes it the right cross-check on a sparse
-    cohort -- if it and the recall metrics disagree, the disagreement is about
-    the unjudged mass.
-    """
-
     scores: list[float] = []
     for query_id, result in replay.results.items():
         if result.failed:
@@ -888,10 +729,6 @@ def binary_preference(ctx: MetricContext, replay: VariantReplay) -> MetricResult
     )
 
 
-# --------------------------------------------------------------------------
-# 18. memory attribution and generalization
-
-
 def paired_delta(
     ctx: MetricContext,
     metric_id: str,
@@ -902,19 +739,6 @@ def paired_delta(
     label: str,
     limitation: str,
 ) -> MetricResult:
-    """A treatment-minus-baseline difference over the queries both completed.
-
-    The one shape every attribution metric in the report takes.
-    ``scorer(query_id, replay)`` returns that query's score under one run or
-    ``None`` when the query is not scorable, and a query is only counted when
-    both sides score it -- otherwise the difference is between two different
-    populations.
-
-    Worst regressions travel with the mean, because an intervention that lifts
-    twenty queries by 0.05 and destroys one is reported by its mean as a clear
-    win, and by its worst case as the thing somebody has to look at.
-    """
-
     both, reasons = paired_ids(baseline, treatment)
     deltas: list[tuple[str, float]] = []
     for query_id in both:
@@ -974,8 +798,6 @@ def paired_delta(
 
 
 def kprr_scorer(ctx: MetricContext) -> Any:
-    """Per-query reciprocal rank of the first known positive, or ``None``."""
-
     def score(query_id: str, replay: VariantReplay) -> float | None:
         result = replay.results.get(query_id)
         if result is None or result.failed:
@@ -1008,15 +830,6 @@ def recall_scorer(ctx: MetricContext, k: int) -> Any:
 def displacement(
     ctx: MetricContext, baseline: VariantReplay, treatment: VariantReplay, k: int
 ) -> list[MetricResult]:
-    """What the treatment pushed out of the top k, and whether it mattered.
-
-    Memory records compete for the same slots as corpus content, so a memory
-    system that helps on average can still be evicting known-good documents.
-    Total displacement is a cost measure; *positive* displacement is the one
-    that is straightforwardly bad, and it is reported separately because the
-    two are routinely confused.
-    """
-
     both, reasons = paired_ids(baseline, treatment)
     displaced_total = 0
     slots = 0
@@ -1089,24 +902,6 @@ def control_regression(
     *,
     tolerance: float = 0.0,
 ) -> MetricResult:
-    """Share of *evidenced* control queries the treatment made worse.
-
-    A gate input, not a score. Control queries are the ones the intervention
-    should not touch, so a decline past tolerance is unintended by construction
-    -- which is why this is a rate of *queries harmed* rather than a mean effect
-    that a few large wins could mask.
-
-    **A changed control result is not a regressed one.** An earlier version of
-    this counted any movement in an unjudged control query's top-k as a
-    regression, and it fired immediately on a region whose memory records
-    legitimately matched a control query: the ranking changed, nothing said it
-    changed for the worse, and the gate failed anyway. Counting "different" as
-    "worse" is precisely the over-claim the rest of this module refuses, so
-    unjudged control queries are now excluded from the rate and reported
-    separately as ``unjudged_changed`` -- a real observation about blast radius,
-    published as the unmeasured thing it is.
-    """
-
     scorer = kprr_scorer(ctx)
     both, reasons = paired_ids(baseline, treatment)
     regressed = 0
@@ -1160,11 +955,6 @@ def control_regression(
         status=MetricStatus.PASS.value if regressed == 0 else MetricStatus.FAIL.value,
         threshold=tolerance,
         operands={
-            # A paired metric names its pair. Without this the report shows a
-            # regression rate with no way to tell *what* it was measured
-            # against -- and for this metric that is the whole question, since
-            # the cohort controls for steering and only a steering-only pairing
-            # measures it.
             "baseline_variant": baseline.variant.variant_id,
             "treatment_variant": treatment.variant.variant_id,
             "tolerance": tolerance,
@@ -1190,13 +980,6 @@ def control_regression(
 
 
 def generalization_gap(learned: MetricResult, holdout: MetricResult) -> MetricResult:
-    """Learned-query gain minus forward-generalization gain.
-
-    A large positive gap is the finding this cohort split exists to surface:
-    the intervention helps the queries that created it and does not transfer.
-    That is memorization, and it is not a reason to promote anything.
-    """
-
     scope = holdout.scope
     if learned.value is None or holdout.value is None:
         return MetricResult(
@@ -1241,17 +1024,7 @@ def generalization_gap(learned: MetricResult, holdout: MetricResult) -> MetricRe
     )
 
 
-# --------------------------------------------------------------------------
-# 19. operational
-
-
 def latency(ctx: MetricContext, replay: VariantReplay) -> MetricResult:
-    """Replay latency distribution: median, p95, max.
-
-    Nearest-rank percentiles, stated so the convention is versioned rather than
-    inferred from whichever implementation happened to run.
-    """
-
     samples = replay.latencies()
     if not samples:
         return _insufficient(
@@ -1295,13 +1068,6 @@ def latency(ctx: MetricContext, replay: VariantReplay) -> MetricResult:
 
 
 def growth(ctx: MetricContext, state: Any) -> MetricResult:
-    """Counts an operator watches between runs.
-
-    Informational by design. There is no threshold at which "the memory store
-    grew" is wrong, and attaching one would turn a capacity signal into a false
-    alarm.
-    """
-
     def count(sql: str) -> int:
         try:
             rows = state.rows(sql)

@@ -1,17 +1,3 @@
-"""GTM narrative fields answered by the region's own workflow over indexed pages.
-
-* The crawl registers pages; the description is **asked of the knowledge base**,
-  scoped to that company's pages, with ms-decision-1 judging and the catalog's
-  writer writing. A page is indexed only by the pass that admits it, so the
-  first pass asks the engine for **one** follow-up pass, which collects
-  nothing and answers from the index.
-* The search wording names no company, so **one embedding per field serves
-  every company** and is kept across processes (``gtm_query_vectors``).
-* A rejected answer is asked once of **gpt-6.1-terra**, within a per-pass cap.
-* A region with no writer model, or with native answers off, behaves exactly
-  as before: no follow-up pass and the packet writer's description.
-"""
-
 from __future__ import annotations
 
 import json
@@ -73,7 +59,6 @@ def _catalog(config) -> Any:
                     {"id": "ms-decision-1", "api": "systemone", "model": "ms-decision-1"},
                 ],
                 "default_decision": "luna-decisions",
-                # People may not pick per question here; GTM still picks its own.
                 "selectable": False,
             }
         }
@@ -81,16 +66,11 @@ def _catalog(config) -> Any:
 
 
 class Region:
-    """The answer service as GTM sees it, recording every question."""
-
     def __init__(self) -> None:
         self.asked: list[Any] = []
         self.reject: set[str | None] = set()
-        #: Models whose answer is accepted from evidence judged insufficient.
         self.thin: set[str | None] = set()
-        #: Fields (by their search) answered from evidence judged insufficient.
         self.thin_searches: set[str] = set()
-        #: Whether a field asked with the research planner finds what it lacked.
         self.researched_ok = False
         self.listed = LISTED
 
@@ -137,9 +117,7 @@ def region(monkeypatch, loaded_config):
         lambda operation, payload: worker._dispatch({"operation": operation, **payload}),
     )
     monkeypatch.setattr(collection_service, "refresh", lambda *_args: {})
-    # The packet writer has no model here: what a description says is the answer's.
     monkeypatch.setattr(enrichment, "resolve_llm", lambda *_args, **_kw: None)
-    # The fixture site is a few short pages; the evidence floor has its own test.
     monkeypatch.setattr(enrichment, "MIN_PAGES", 1)
     monkeypatch.setattr(native_description, "writer_available", lambda *_args: True)
     answers = Region()
@@ -179,7 +157,6 @@ def test_descriptions_are_answered_from_the_index_after_one_follow_up_pass(regio
 
     result = tools.engine.sync_source("native-test", "incremental")
 
-    # The first pass admitted the pages; the follow-up described from them.
     first = result.details["follow_up"]["first_pass"]
     assert first["indexed_artifacts"] >= 2
     crawled = len(fetched)
@@ -187,7 +164,6 @@ def test_descriptions_are_answered_from_the_index_after_one_follow_up_pass(regio
     profile = client.get(BASE).json()
     description = profile["fields"]["description"]
     assert description["detail"]["method"] == "answer"
-    # The answer whole, as prose: no keyword-list lead, no markers, no Markdown.
     assert description["value"] == (
         "Acme is a warehouse software company whose platform handles barcode scanning "
         "and stock tracking for distributors. It sells that platform to regional "
@@ -197,11 +173,9 @@ def test_descriptions_are_answered_from_the_index_after_one_follow_up_pass(regio
     describer = profile["enrichment"]["describer"]
     assert describer["method"] == "answer" and "description" in describer["fields"]
     assert describer["models"] == ["luna", "ms-decision-1"]
-    # Enough was read (the fixture's floor is one page): no low-confidence label.
     assert "confidence" not in profile["enrichment"]
 
     for request in answers.asked:
-        # Judged by ms-decision-1 even though the region's default is another.
         assert request.decision_model == "ms-decision-1"
         assert request.model == "luna"
         assert request.options["decisions"] == "beta"
@@ -211,10 +185,8 @@ def test_descriptions_are_answered_from_the_index_after_one_follow_up_pass(regio
         assert "Acme" not in request.options["search_question"]
     searched = [request.options["search_question"] for request in answers.asked]
     assert native_description.TEMPLATES["description"].search in searched
-    assert len(searched) == len(set(searched))  # one question per field
+    assert len(searched) == len(set(searched))
 
-    # Unchanged pages, unchanged models: nothing is asked or collected again
-    # and no second pass runs.
     asked = len(answers.asked)
     again = tools.engine.sync_source("native-test", "incremental")
     assert "follow_up" not in again.details
@@ -228,9 +200,6 @@ def test_a_new_describer_reaches_published_companies_without_collecting(region, 
     asked, crawled = len(answers.asked), len(fetched)
     assert asked
 
-    # A release that changes only how fields are asked: the next incremental
-    # sync republishes the company and asks every field again, from the pages
-    # it already holds, without waiting for the company's scheduled refresh.
     def fields():
         return [
             request
@@ -243,10 +212,8 @@ def test_a_new_describer_reaches_published_companies_without_collecting(region, 
     again = tools.engine.sync_source("native-test", "incremental")
     assert again.details["gtm_catalog"]["republished_company_ids"] == ["acme"]
     assert len(fields()) == 2 * described and len(fetched) == crawled
-    # The industry is not a description: a new describer does not ask it again.
     assert len(answers.asked) - asked == described
 
-    # Stamped with the describer that wrote it: the pass after asks nothing.
     total = len(answers.asked)
     tools.engine.sync_source("native-test", "incremental")
     assert len(answers.asked) == total
@@ -258,7 +225,6 @@ def test_a_republish_reuses_the_answers_it_already_holds(region, monkeypatch):
     asked = len(answers.asked)
     description = client.get(BASE).json()["fields"]["description"]["value"]
 
-    # The report changes shape, the describer does not: republished, not asked.
     monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 1)
     again = tools.engine.sync_source("native-test", "incremental")
     assert again.details["gtm_catalog"]["republished_company_ids"] == ["acme"]
@@ -272,8 +238,6 @@ def test_a_rejected_answer_keeps_the_one_accepted_before(region, monkeypatch):
     accepted = client.get(BASE).json()["fields"]["description"]
     assert accepted["detail"]["method"] == "answer"
 
-    # Asked again and rejected by every model: the accepted answer stands,
-    # because the page it cites is still the company's.
     answers.reject = {"luna", "terra"}
     monkeypatch.setattr(native_description, "VERSION", native_description.VERSION + 1)
     asked = len(answers.asked)
@@ -285,9 +249,6 @@ def test_a_rejected_answer_keeps_the_one_accepted_before(region, monkeypatch):
 
 
 def test_an_accepted_answer_from_thin_evidence_is_published_with_low_confidence(region):
-    # Prod pre.12: Chevron's description was right and accepted, but its
-    # sources did not say who it sells to, so sufficiency judged the evidence
-    # thin and the company was published with no description at all.
     tools, client, answers, _fetched = region
     answers.thin = {"luna", "terra"}
 
@@ -298,8 +259,6 @@ def test_an_accepted_answer_from_thin_evidence_is_published_with_low_confidence(
     assert profile["enrichment"]["confidence"] == "low"
     reason = profile["enrichment"]["confidence_reason"]
     assert reason.startswith("the sources did not cover everything") and "description" in reason
-    # The company is named only for what says what it is; each thin field
-    # carries its own label.
     assert "products_services" not in reason
     for key in ("description", "products_services"):
         assert profile["fields"][key]["confidence_label"] == "low"
@@ -307,8 +266,6 @@ def test_an_accepted_answer_from_thin_evidence_is_published_with_low_confidence(
 
 
 def test_a_thin_field_beside_a_full_description_is_labelled_on_its_own(region):
-    # Prod pre.13: twelve of seventeen companies were labelled low because a
-    # technology stack or a list of needs was thin beside a full description.
     tools, client, answers, _fetched = region
     answers.thin_searches = {native_description.TEMPLATES["products_services"].search}
 
@@ -322,10 +279,6 @@ def test_a_thin_field_beside_a_full_description_is_labelled_on_its_own(region):
 
 
 def test_an_item_noting_what_its_sources_lack_still_names_the_item(region):
-    # Prod pre.13: every product line of an accepted answer ended "...; the
-    # sources do not specify their uses", and the rule that drops a line
-    # naming nothing ("Other segments: the sources do not identify any")
-    # dropped them all, so the company was published with no products.
     tools, client, answers, _fetched = region
     answers.listed = (
         "- Barcode scanning: the platform reads barcodes; the sources do not say where [1].\n"
@@ -347,11 +300,7 @@ def test_an_item_noting_what_its_sources_lack_still_names_the_item(region):
 def test_a_publishable_answer_read_as_nothing_is_asked_once_more_under_a_new_reading(
     region, monkeypatch
 ):
-    # The answers cached under the reading that dropped every gap-noting item
-    # were accepted, so nothing else would ever ask them again.
     tools, client, answers, _fetched = region
-    # Thin, as on prod: an answer accepted from evidence the judge called short
-    # is stored as degraded, so "accepted" alone never named it.
     answers.thin_searches = {native_description.TEMPLATES["products_services"].search}
     said = native_description._said
     monkeypatch.setattr(native_description, "PARSED", 1)
@@ -364,12 +313,10 @@ def test_a_publishable_answer_read_as_nothing_is_asked_once_more_under_a_new_rea
     monkeypatch.setattr(native_description, "_said", said)
     monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 1)
     tools.engine.sync_source("native-test", "incremental")
-    # Every list field was read as nothing; each, and nothing else, is asked again.
     again = len(answers.asked)
     assert asked < again < 2 * asked
     assert client.get(BASE).json()["fields"]["products_services"]["value"]
 
-    # Read under the current rule: reused from here on, whatever it held.
     monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 1)
     tools.engine.sync_source("native-test", "incremental")
     assert len(answers.asked) == again
@@ -394,12 +341,10 @@ def test_an_answer_rejected_under_an_earlier_rule_is_asked_once_more(region, mon
     tools.engine.sync_source("native-test", "incremental")
     asked = len(answers.asked)
 
-    # Unchanged pages, same rule: a rejected answer is not asked again.
     monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 1)
     tools.engine.sync_source("native-test", "incremental")
     assert len(answers.asked) == asked
 
-    # A new rule for what is publishable: each rejected answer is asked once more.
     monkeypatch.setattr(native_description, "JUDGED", native_description.JUDGED + 1)
     monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 2)
     answers.reject = set()
@@ -431,7 +376,6 @@ def test_a_rejected_description_is_asked_of_the_stronger_model_within_its_cap(re
         if request.options["search_question"] == native_description.TEMPLATES["description"].search
     ]
     assert [request.model for request in description_asks] == ["luna", "terra"]
-    # Only description escalates by default; the other rejected fields do not.
     escalated = [request for request in answers.asked if request.model == "terra"]
     assert len(escalated) == 1
     profile = client.get(BASE).json()
@@ -460,10 +404,6 @@ def test_without_a_writer_model_nothing_waits_and_no_follow_up_runs(region, monk
 
 
 def test_a_company_with_little_to_read_is_described_with_low_confidence(region, monkeypatch):
-    # A bot wall or a maintenance page left a few short pages (prod,
-    # 2026-12-08). They used to go undescribed; a description of what little
-    # was read is still worth having, so it is written and published with low
-    # confidence saying how little that was (2026-12-09).
     tools, client, answers, _fetched = region
     monkeypatch.setattr(enrichment, "MIN_PAGES", 6)
 
@@ -481,7 +421,6 @@ def test_a_company_with_little_to_read_is_described_with_low_confidence(region, 
 
 
 def test_a_company_with_nothing_to_read_is_not_described(region, monkeypatch):
-    # No page with any text: neither writer has anything to cite.
     tools, client, answers, _fetched = region
     monkeypatch.setattr(enrichment, "_read_volume", lambda _pages: (0, 0))
 
@@ -493,7 +432,6 @@ def test_a_company_with_nothing_to_read_is_not_described(region, monkeypatch):
     assert profile["enrichment"]["status"] == "too_little_evidence"
     assert profile["fields"]["description"].get("detail", {}).get("method") != "answer"
 
-    # The collection says so beside each company, failed ones with their reason.
     standing = client.get("/gtm/collections/native-test").json()
     (acme,) = standing["companies"]
     assert acme["status"] == "published" and acme["description"]["status"] == "too_little_evidence"
@@ -525,9 +463,6 @@ def test_a_company_with_nothing_to_read_is_not_described(region, monkeypatch):
 
 
 def test_a_catalog_sync_asks_its_judge_the_industry_question_alone(region, monkeypatch):
-    # Catalog collection asks no review questions, so the NAICS question used
-    # to go unasked and a rule guess was published. The describer's judge
-    # (ms-decision-1) is handed to that one question.
     tools, _client, _answers, _fetched = region
     judge, judged = object(), []
     monkeypatch.setattr(native_description, "classifier", lambda *_args: judge)
@@ -604,15 +539,13 @@ def test_template_vectors_are_embedded_once_and_outlive_the_process(loaded_confi
 
     first = _Vectors()
     assert native_description.seed_vectors(tools.state, _Searcher(first), searches) == len(searches)
-    assert first.embedded == [searches]  # one provider request for every template
+    assert first.embedded == [searches]
     assert native_description.seed_vectors(tools.state, _Searcher(first), searches) == 0
 
-    # A new process (a sync child) reads them back and embeds nothing.
     later = _Vectors()
     assert native_description.seed_vectors(tools.state, _Searcher(later), searches) == 0
     assert later.embedded == [] and later.cache == first.cache
 
-    # Another embedding space is another set of vectors.
     other = _Vectors(space=("openai", "", "text-embedding-3-large", 3))
     native_description.seed_vectors(tools.state, _Searcher(other), searches[:1])
     assert other.embedded == [searches[:1]]
@@ -657,7 +590,7 @@ def test_model_selection_prefers_the_named_models_and_honours_explicit_choices(l
         None,
     )
     missing = native_description.models(view, Enrichment(decision_model="nope"))
-    assert missing.decision is None  # the region's default judge, never a guess
+    assert missing.decision is None
 
 
 def test_a_field_of_several_values_is_asked_as_items_and_filled_by_them(region):
@@ -682,7 +615,6 @@ def test_a_field_of_several_values_is_asked_as_items_and_filled_by_them(region):
         if profile["fields"][key].get("detail", {}).get("method") == "answer"
         and profile["fields"][key]["value"] == ["Barcode scanning", "Stock tracking"]
     ]
-    # The fixture's one page names no products by heading: the items fill it.
     assert "products_services" in filled
     row = profile["fields"]["products_services"]
     assert row["status"] == "observed" and "reason" not in row
@@ -717,9 +649,6 @@ def _research_asks(answers, search):
 
 
 def test_a_weak_field_is_researched_with_the_planner_and_the_better_answer_kept(region):
-    # Prod pre.15: Fifth Third's products search ran one query, found its
-    # naming rights, and settled for that. A field one search answers thinly is
-    # asked once more with the answer service's research planner.
     tools, client, answers, _fetched = region
     products = native_description.TEMPLATES["products_services"].search
     answers.thin_searches = {products}
@@ -728,14 +657,12 @@ def test_a_weak_field_is_researched_with_the_planner_and_the_better_answer_kept(
     tools.engine.sync_source("native-test", "incremental")
 
     assert len(_research_asks(answers, products)) == 1
-    # A field one search answered fully is not researched.
     description = native_description.TEMPLATES["description"].search
     assert not _research_asks(answers, description)
     row = client.get(BASE).json()["fields"]["products_services"]
     assert row["value"] and "confidence_label" not in row
     asked = len(answers.asked)
 
-    # Unchanged pages: the researched answer is kept, nothing is asked again.
     tools.engine.sync_source("native-test", "incremental")
     assert len(answers.asked) == asked
 
@@ -753,9 +680,6 @@ def test_research_that_finds_no_more_keeps_the_first_answer(region):
 
 
 class _Judge:
-    """Walks toward ``target``; at a level offering every code in ``split``,
-    divides its belief among them instead."""
-
     mode = "on"
 
     def __init__(self, target, split=None):
@@ -786,9 +710,6 @@ class _Judge:
 
 
 def test_the_industry_is_answered_from_the_index_and_judged(region, monkeypatch):
-    # Wikidata is one source among the folder's documents, not an override:
-    # the industry is asked of the index like any field, and the judge walks
-    # the NAICS tree to the code that answer describes.
     tools, client, answers, _fetched = region
     judge = _Judge("513210")
     monkeypatch.setattr(native_description, "classifier", lambda *_args: judge)
@@ -806,7 +727,6 @@ def test_the_industry_is_answered_from_the_index_and_judged(region, monkeypatch)
         classify[0].options["planned_queries"]
         == native_description.RESEARCH_OPTIONS["planned_queries"]
     )
-    # Sectors, then 51's subsectors, then 513's groups; 5132 has one industry.
     assert len(judge.asked) == 3 and "51" in judge.asked[0] and "513" in judge.asked[1]
     profile = client.get(BASE).json()
     assert profile["fields"]["naics_code"]["value"] == "513210"
@@ -814,17 +734,12 @@ def test_the_industry_is_answered_from_the_index_and_judged(region, monkeypatch)
     assert profile["classification"]["basis"][0]["evidence_urls"]
     assert "indexed pages and reference works" in profile["markdown"]
 
-    # Unchanged pages: neither asked nor judged again.
     asked, judged = len(answers.asked), len(judge.asked)
     tools.engine.sync_source("native-test", "incremental")
     assert (len(answers.asked), len(judge.asked)) == (asked, judged)
 
 
 def test_a_reply_the_workflow_wrote_after_failing_is_not_an_answer(monkeypatch):
-    # The agentic workflow that fails (a recursion limit, a model error)
-    # falls back to one search and says so in `error`. Read as a rejected
-    # answer it was cached as "not settled" under the pages' key and never
-    # asked again; it is not an answer, so the field is asked on a later pass.
     import pheasant.services.assistant as assistant
 
     replies = iter(
@@ -845,8 +760,6 @@ def test_an_answered_industry_stands_through_a_refresh_whose_question_fails(regi
     tools.engine.sync_source("native-test", "incremental")
     assert client.get(BASE).json()["classification"]["method"] == "answer"
 
-    # A new rule asks again, the region fails to answer, and the company is
-    # researched afresh: the industry answered before is still the one published.
     monkeypatch.setattr(native_description, "CLASSIFIED", native_description.CLASSIFIED + 1)
     original = answers.__class__.__call__
 
@@ -908,20 +821,15 @@ def test_an_industry_the_judge_cannot_settle_leaves_the_research_workflows(regio
 
 
 def test_the_walk_goes_as_deep_as_the_judge_is_sure_and_names_what_split_it():
-    # Tyson: beef, pork and chicken are two industries of one group.
     judge = _Judge("311615", split={"311611": 0.5, "311615": 0.45, "insufficient": 0.05})
     review = workflow.descend_naics(judge, ["Tyson produces beef, pork and chicken."])
     assert review["status"] == "proposed" and review["code"] == "3116"
     assert [level["code"] for level in review["levels"]] == ["31-33", "311", "3116"]
     assert [row["code"] for row in review["split"]] == ["311611", "311615"]
-    # MISO: one judgement a level, down to the six-digit industry.
     grid = workflow.descend_naics(_Judge("221121"), ["MISO operates the grid."])
     assert grid["code"] == "221121" and grid["probability"] == 0.96
-    # Unsure from the first level: nothing proposed.
     unsure = _Judge("221121", split={"22": 0.6, "48-49": 0.35, "insufficient": 0.05})
     assert workflow.descend_naics(unsure, ["?"])["status"] == "abstained"
-    # The sector needs 0.9; below it a settled parent's child needs 0.7 and
-    # 0.3 clear (prod pre.17: CBRE's 531 at 0.85 was dropped for 53).
     shy = _Judge("531", split={"53": 0.85, "insufficient": 0.15})
     assert workflow.descend_naics(shy, ["?"])["status"] == "abstained"
     below = _Judge("531", split={"531": 0.85, "532": 0.05, "insufficient": 0.1})
@@ -931,24 +839,15 @@ def test_the_walk_goes_as_deep_as_the_judge_is_sure_and_names_what_split_it():
 
 
 def test_the_judge_reads_each_codes_definition_not_only_its_title():
-    # Prod pre.17: Basecamp's "web-based software" read as 518210 by title;
-    # the definitions draw the line between it and software publishing.
     judge = _Judge("513210")
     workflow.descend_naics(judge, ["Basecamp sells web-based project software."])
-    # 5132's one industry is taken without asking; the group carries its
-    # definition, and 5182 (Computing Infrastructure) carries its exclusion.
     assert "subscriptions" in judge.described["5132"]
     assert "except software publishing" in naics.described("5182")
-    # A group the Census leaves undefined is described by its industries.
     assert "Poultry Processing" in naics.described("3116")
     assert naics.described("51").startswith("Information. ")
 
 
 def test_an_answer_that_stops_above_researchs_code_confirms_it(region, monkeypatch):
-    # Caterpillar: research held 333120; the judge, split between
-    # construction and mining machinery, stopped at 3331 above it. A walk
-    # that stops above research's code confirms it rather than replacing it
-    # with less.
     tools, _client, _answers, _fetched = region
     judge = _Judge("513210", split={"513": 0.48, "518": 0.47, "insufficient": 0.05})
     monkeypatch.setattr(native_description, "classifier", lambda *_args: judge)

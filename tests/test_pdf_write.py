@@ -1,11 +1,3 @@
-"""The test PDF writer gives the same bytes on every run.
-
-``pdf_write`` builds the PDFs the suite and the benchmark corpus read. PDFium
-stamps each with the current second (``/CreationDate``) and a random file
-``/ID``, so two fixtures built a second apart differed, and a harness test
-that attached the same files twice saw two batches about once a run in three.
-"""
-
 from __future__ import annotations
 
 import re
@@ -28,8 +20,6 @@ def test_a_pdf_built_in_another_second_is_the_same_bytes():
 def test_the_creation_date_is_fixed_without_moving_an_offset():
     stamped = text_pdf(LINES)
     assert b"/CreationDate(D:20000101000000" in stamped
-    # Whatever second and zone PDFium wrote, the result is one set of bytes of
-    # the same length, so the cross-reference table still points at objects.
     for written in (b"D:20261201092522+00'00'", b"D:19991231235959-05'00'"):
         raw = re.sub(rb"D:20000101000000\+00'00'", written, stamped)
         assert len(raw) == len(stamped)

@@ -1,12 +1,3 @@
-"""What a GTM catalog's research is doing, and stopping it (`pheasant_gtm.catalog_activity`).
-
-On prod a person could not tell whether GTM was running or how far along it
-was (2026-12-13): the only sign was a sync's one progress line, gone when the
-sync ended and absent while the research service worked. Every running company
-now records its stage, step, pages and searches; one reading answers "how far
-along" on HTTP and MCP alike; and a stop skips what waits and ends what runs at
-its next step with its checkpoint kept.
-"""
 # ruff: noqa: E402
 
 from __future__ import annotations
@@ -132,7 +123,6 @@ def test_a_running_pass_says_which_company_is_at_which_stage(monkeypatch, loaded
 
     tools.engine.sync_source(SOURCE, "incremental")
 
-    # While a company read its pages, the reading said so.
     during = seen[0]
     assert during["running"] and during["state"] == "running"
     assert during["counts"]["total"] == 2 and during["counts"]["running"] == 1
@@ -140,7 +130,6 @@ def test_a_running_pass_says_which_company_is_at_which_stage(monkeypatch, loaded
     assert running["company_id"] == "acme"
     assert running["stage_label"] and running["runner"] == "sync"
     assert during["waiting_companies"] == ["acme-two"]
-    # The second company's reading counts the first as done.
     later = next(reading for reading in seen if reading["companies"][0]["company_id"] != "acme")
     assert later["counts"]["done"] == 1 and later["counts"]["total"] == 2
 
@@ -168,24 +157,21 @@ def test_a_stop_ends_the_running_company_and_skips_the_waiting_one(monkeypatch, 
 
     assert holder["stopped"]["stopping"] == ["acme"]
     assert holder["stopped"]["skipped"] == ["acme-two"]
-    # The waiting company was never read, and the running one ended at its next step.
     assert all("acme" in url for url in fetches) and len(fetches) == 1
     after = client.get(PREFIX + "/activity").json()
     assert after["state"] == "idle" and after["pass"]["stopped"]
     assert after["counts"]["stopped"] == 1 and after["counts"]["waiting"] == 0
     assert _standing(client, "acme") == "stopped"
-    # It kept its checkpoint, so asking for it again resumes it.
     row = tools.state.rows(
         "SELECT state_json FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
         (SOURCE, "acme"),
     )[0]
     assert "pending" in json.loads(row["state_json"])
 
-    # A later refresh starts a new pass, unstopped, and finishes both.
     for company in COMPANIES:
         reply = client.post(f"{PREFIX}/companies/{company}/sync")
         assert reply.status_code == 200, reply.text
-    holder["stopped"] = True  # no second stop
+    holder["stopped"] = True
     tools.engine.sync_source(SOURCE, "incremental")
     again = client.get(PREFIX + "/activity").json()
     assert not again["pass"]["stopped"]
@@ -207,7 +193,6 @@ def test_http_and_mcp_read_and_stop_the_same_way(monkeypatch, loaded_config):
     )
     assert stopped["skipped"] == sorted(COMPANIES) and stopped["stopping"] == []
     assert stopped["activity"]["state"] == "idle"
-    # Nothing waits, so a sync researches nobody.
     assert client.post(PREFIX + "/stop").json()["skipped"] == []
 
     missing = client.get("/gtm/catalogs/not-a-catalog/activity")
@@ -227,7 +212,6 @@ def test_a_company_whose_process_died_is_not_shown_as_running(loaded_config):
     assert fresh["running"] and fresh["companies"][0]["stage"] == "collect"
     gone = catalog_activity.activity(state, SOURCE, now=now + catalog_activity.STALE_SECONDS + 61)
     assert not gone["running"] and gone["state"] == "idle"
-    # An announced publisher wait keeps it running past the usual window.
     waiting = {"stage": "collect", "next_step_at": now + 3600}
     state.execute(
         "UPDATE gtm_catalog_activity SET activity_json=? WHERE company_id='ghost'",

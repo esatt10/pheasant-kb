@@ -10,15 +10,6 @@ import { NewKnowledgeBaseDialog } from "../components/KnowledgeBaseSwitcher";
 import { usePermissions } from "../state/permissions";
 import { bytes, compact } from "./UsagePanel";
 
-/**
- * Every knowledge base sharing this region, in one table: size, freshness,
- * the last week's requests and when each one ends. The same service answers
- * `GET /knowledge-bases/overview` and MCP `list_knowledge_bases(overview)`.
- * Archiving, restoring, removing and pinning are each one button; removal
- * waits out the grace period and can be cancelled until then. An Admin
- * (`security.manage`) can also remove one now, skipping that wait, after
- * typing its id (`POST /knowledge-bases/{kb}/remove-now`).
- */
 export function PooledKnowledgeBasesPanel() {
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
@@ -133,11 +124,6 @@ export function PooledKnowledgeBasesPanel() {
   );
 }
 
-/**
- * Remove a knowledge base now, without the grace period. The region asks for
- * the id typed back (`REMOVAL_CONFIRMATION_REQUIRED` otherwise), so a slip of
- * the mouse cannot do it, and records it in the audit trail.
- */
 function RemovalDialog({
   kb,
   immediate = false,
@@ -363,13 +349,6 @@ function Row({
   );
 }
 
-/**
- * A team space: who is in a pooled knowledge base (`GET
- * /knowledge-bases/{kb}/members`). With visibility "members" only they, its
- * owner and the region's Admins can open it; sharing in Drive or SharePoint
- * still decides which documents each of them sees. A `group:<name>` member
- * admits everyone the identity provider lists in that group.
- */
 function Members({ kb }: { kb: KnowledgeBaseEntry }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
@@ -451,6 +430,5 @@ function lifetime(kb: KnowledgeBaseEntry): string {
 
 function open(id: string) {
   setActiveKnowledgeBase(id);
-  // Back to the notebook, now reading the knowledge base just opened.
   window.location.assign("/");
 }

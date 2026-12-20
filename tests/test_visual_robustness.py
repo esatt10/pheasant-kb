@@ -1,33 +1,3 @@
-"""A diagram does not depend on which model is drawing it.
-
-Switching ``assistant.model`` from one vendor's model to another turned
-"draw a diagram of X" into "No visual" for most requests, with nothing in the
-payload saying why. The causes were several and all looked alike from outside.
-Each has a test here, and most drive the real provider wire through the one
-``_http_json`` seam, because the first cause lives there:
-
-* **a reasoning model spent the output cap on thinking.** The drawing call
-  asked for 1,600 tokens; GPT-6 (and Gemini 2.5, and any model that thinks
-  first) spends hidden tokens out of that same cap, returned an empty 200 with
-  ``finish_reason: length``, and the visual reported "the model did not
-  return a diagram". The budget now fits a thinking model, and a reply cut
-  off before any text is asked again with room to think;
-* **the JSON was wrapped, fenced, preceded by reasoning, or spelled in
-  another dialect** (``source``/``target``, ``citations``, nested
-  ``children``, ids with spaces, a table of rows holding their cells). Every
-  one of those states the same diagram, and every one now draws it;
-* **what could not be read got no second chance** — one repair turn now says
-  what was wrong. A diagram declined as *ungrounded* gets no repair: asking a
-  model for citations until the check passes is asking it to pass the check;
-* **and when the model cannot draw at all, the reader got nothing.** The
-  index's own edges between the cited sources — the model-free path — are
-  drawn instead, and the payload says so.
-
-The strictness is asserted alongside: normalization never invents a citation,
-``"n1"`` is not passage 1, and a mostly-inferred diagram in any dialect is
-still declined.
-"""
-
 from __future__ import annotations
 
 import json
@@ -73,16 +43,12 @@ CANONICAL = {
 
 @pytest.fixture(autouse=True)
 def _fresh_models() -> Any:
-    """What one test teaches the process about a model must not leak into the next."""
-
     forget_thinking_models()
     yield
     forget_thinking_models()
 
 
 class _Scripted(LLM):
-    """Replies with each of ``replies`` in turn; an exception is raised instead."""
-
     def __init__(self, *replies: Any, provider: str = "openai") -> None:
         super().__init__(provider=provider, api_key="k")
         self.replies = list(replies)
@@ -97,8 +63,6 @@ class _Scripted(LLM):
 
 
 def _shape(result: dict) -> tuple[list[tuple[str, tuple[int, ...]]], list[tuple[str, str]]]:
-    """A drawn diagram reduced to what it claims: labels with citations, and links."""
-
     diagram = result["diagram"]
     labels = {node["id"]: node["label"] for node in diagram["nodes"]}
     return (
@@ -115,14 +79,7 @@ def _outcome(outcome: str, provider: str = "openai") -> float:
     return value or 0.0
 
 
-# ---------------------------------------------------------------------------
-# the budget: a reasoning model thinks out of the same cap it answers from
-# ---------------------------------------------------------------------------
-
-
 def _reasoning_openai(thinking: int, seen: list[dict]) -> Any:
-    """An OpenAI endpoint whose model spends ``thinking`` tokens before writing."""
-
     def fake_http(url, payload, headers, timeout):
         seen.append(payload)
         cap = payload.get("max_completion_tokens") or payload.get("max_tokens")
@@ -155,8 +112,6 @@ def test_a_reasoning_model_gets_room_to_think_and_still_write(
 
 
 def test_the_old_cap_is_the_failure_this_fixes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """At 1,600 tokens the same model returned nothing at all — the reported bug."""
-
     seen: list[dict] = []
     monkeypatch.setattr(providers, "_http_json", _reasoning_openai(3000, seen))
     with pytest.raises(OutputBudgetExhausted, match="before writing any text"):
@@ -281,10 +236,6 @@ def test_every_provider_says_when_the_budget_ran_out(
         providers.complete(provider, api_key="k", system="s", prompt="p")
 
 
-# ---------------------------------------------------------------------------
-# dialects: the same diagram, spelled the ways models spell it
-# ---------------------------------------------------------------------------
-
 _SAME = json.dumps(CANONICAL)
 
 DIALECTS: dict[str, str] = {
@@ -346,8 +297,6 @@ def test_every_dialect_draws_the_same_diagram(dialect: str) -> None:
     assert result["status"] == "ok", result
     nodes, edges = _shape(result)
     assert nodes == [("Build", (1,)), ("Test", (2,)), ("Ship", (3,))]
-    # "Test -> Ship" and the canonical edges carry citations; the arrow-string
-    # edge has none, so it is drawn as inferred rather than dropped.
     assert edges == [("Build", "Test"), ("Test", "Ship")]
     assert len(llm.calls) == 1, "a readable dialect needs no repair turn"
 
@@ -443,11 +392,6 @@ def test_a_timeline_of_dated_events_under_its_own_names() -> None:
     assert [n["when"] for n in result["diagram"]["nodes"]] == ["2024", "2025"]
 
 
-# ---------------------------------------------------------------------------
-# what normalization must never do
-# ---------------------------------------------------------------------------
-
-
 def test_normalizing_never_invents_a_citation() -> None:
     reply = {
         "nodes": [
@@ -509,11 +453,6 @@ def test_an_ungrounded_diagram_in_any_dialect_is_declined_without_a_repair() -> 
     assert len(llm.calls) == 1, "a model is never asked to add citations until the check passes"
 
 
-# ---------------------------------------------------------------------------
-# the prompt: any model is told the same, exactly
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("kind", KINDS)
 def test_every_kind_has_a_worked_example_the_check_accepts(kind: str) -> None:
     result = visuals.validate_spec(visual_prompt.example(kind), CITATIONS)
@@ -533,11 +472,6 @@ def test_the_call_names_the_citable_passages_and_ends_on_the_contract() -> None:
     assert "Use kind: state." in system
     assert json.dumps(visual_prompt.example("state"), separators=(",", ":")) in system
     assert llm.calls[0]["json_mode"] is True
-
-
-# ---------------------------------------------------------------------------
-# repair, and what a reader sees when the model cannot draw at all
-# ---------------------------------------------------------------------------
 
 
 def test_an_unreadable_reply_gets_one_repair_that_says_what_was_wrong() -> None:

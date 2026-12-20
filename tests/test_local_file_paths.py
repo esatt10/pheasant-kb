@@ -1,17 +1,3 @@
-"""Regression tests: connecting to local files (path handling + diagnostics).
-
-These cover the fixes for "problems connecting to local files if they are not
-directly in the subdirectory of the container":
-
-- a relative filesystem source path anchors to ``workspace_root`` (not the
-  process CWD, which is ``/app`` in the container);
-- a filesystem source whose root is absent (typically: not mounted) is reported
-  as a first-class ``path_missing`` sync status instead of a silent 0-file sync;
-- the allowlist rejection message is actionable (mount / allowlist hint);
-- ``/fs/list`` keeps a configured-but-unmounted browse root (flagged
-  ``mounted: false``) instead of silently hiding it.
-"""
-
 from __future__ import annotations
 
 import os
@@ -57,7 +43,6 @@ def test_absolute_filesystem_source_path_is_unchanged(tmp_path: Path) -> None:
 
 
 def test_relative_web_source_path_is_not_anchored(tmp_path: Path) -> None:
-    # URL/connector-backed types don't read a local path; leave it verbatim.
     config = PheasantConfig.model_validate(
         _base_config(tmp_path, [{"name": "web", "type": "web_collection", "path": "placeholder"}])
     )
@@ -65,7 +50,7 @@ def test_relative_web_source_path_is_not_anchored(tmp_path: Path) -> None:
 
 
 def test_missing_filesystem_root_reports_path_missing(tmp_path: Path) -> None:
-    missing = tmp_path / "not-mounted"  # never created
+    missing = tmp_path / "not-mounted"
     config = PheasantConfig.model_validate(
         _base_config(tmp_path, [{"name": "ghost", "type": "document_folder", "path": str(missing)}])
     )
@@ -88,9 +73,6 @@ def test_resolve_under_rejection_is_actionable() -> None:
         raise AssertionError("resolve_under accepted a path outside the allowlist")
 
 
-# `allow_workspace_roots` holds *container* paths, which are POSIX by
-# definition (pheasant runs in Docker). On Windows Path("/data") correctly
-# resolves to C:/data, so it is the assertion that is POSIX-only, not the code.
 @pytest.mark.skipif(os.name == "nt", reason="POSIX-only; see comment above.")
 def test_configured_roots_keeps_unmounted_allowlisted_root(tmp_path: Path) -> None:
     config = PheasantConfig.model_validate(
@@ -107,8 +89,6 @@ def test_configured_roots_keeps_unmounted_allowlisted_root(tmp_path: Path) -> No
     assert not Path("/data-not-mounted").exists()
 
 
-# Same as above: the allowlist is in-container POSIX roots, which a native
-# Windows run resolves against the current drive.
 @pytest.mark.skipif(os.name == "nt", reason="POSIX-only; see comment above.")
 def test_fs_list_flags_unmounted_root(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient

@@ -11,7 +11,6 @@ type Output = { answer?: string; results?: Evidence[]; citations?: Evidence[]; d
 type Receipt = { run_id: string; kind: string; composition_id: string; revision: number; occurrences: { origin: string; document_id: string; source: string; path: string; stages: string[]; permitted_paths: { source: string; path: string }[] }[] };
 const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
 
-/** Private, explicitly selected compositions; native graph and Ask keep their scope. */
 export function PrivateCompositions() {
   const [scopes, setScopes] = useState<Scope[] | null>(null);
   const bases = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, retry: false });
@@ -33,7 +32,6 @@ export function PrivateCompositions() {
 
   const refresh = async () => setScopes((await request<{ scopes: Scope[] }>("/scopes", unbound)).scopes);
   useEffect(() => {
-    // A 404, or a refusal to bind a verified person, leaves the pilot hidden.
     void refresh().catch(() => {});
     const changed = () => { setScopes(null); setResult(null); setReceipts([]); setPreview(null); setName(""); setFirst(""); setSecond(""); setSelected(""); setTarget(""); setSource(""); setFolder(""); setMove(false); setQuery(""); setOperation(""); setError(""); void refresh().catch(() => {}); };
     window.addEventListener("pheasant:local-auth-changed", changed);

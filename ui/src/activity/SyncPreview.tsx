@@ -4,7 +4,6 @@ import { api } from "../api/client";
 
 type Mode = "incremental" | "full";
 
-/** A local draft; only Run starts a sync. Activity remains its status view. */
 export function SyncPreview({ onStarted }: { onStarted: () => void }) {
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState("");

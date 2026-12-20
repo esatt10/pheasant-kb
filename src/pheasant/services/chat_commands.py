@@ -1,10 +1,3 @@
-"""Chat keywords that act (``@remove``), as the asker.
-
-The answer service hands the answering pipeline one callable per keyword, so
-the pipeline knows no extension and no archive. Kept apart from
-``services.assistant`` because resolving them is not part of answering.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -14,14 +7,6 @@ from pheasant.services import ServiceContext
 
 
 def commander(context: ServiceContext, request: Any) -> Callable[[str, str], dict]:
-    """An extension's chat keyword (an extension command): its operation, as the asker.
-
-    Resolved here, in the service layer, so the answering pipeline knows no
-    extension: it is handed one callable, the way ``@remove`` is handed
-    ``services.archive``. The extension runs under the identity the transport
-    bound, so its own authorization applies exactly as on its HTTP routes.
-    """
-
     from pheasant.extensions import ChatCommandRequest, extension_chat_commands
 
     def run(keyword: str, text: str) -> dict[str, Any]:
@@ -54,8 +39,6 @@ def commander(context: ServiceContext, request: Any) -> Callable[[str, str], dic
 
 
 def remover(context: ServiceContext, request: Any) -> Callable[[list[str]], dict]:
-    """``@remove``'s operation for an answer: ``archive.archive_documents``, as the asker."""
-
     from pheasant.services.archive import ArchiveRequest, archive_documents
 
     def remove(names: list[str]) -> dict[str, Any]:

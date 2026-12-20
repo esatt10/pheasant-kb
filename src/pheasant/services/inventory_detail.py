@@ -1,39 +1,3 @@
-"""One source, one document, and the links between documents.
-
-``services.inventory`` answers "what is there": the sources, the documents, how
-many of each. This module answers the three questions a reader asks next, and
-like that one it answers them from the index rather than from a search:
-
-* :func:`source` — one source in detail: where it reads from, its status, its
-  documents by type and by top-level directory, the newest of them, and which
-  other sources its documents link to and are linked from;
-* :func:`document` — one document in detail: its row, its outline, the symbols
-  it defines, the documents it links to and the documents that link to it, and
-  the references it makes that resolve to nothing this region holds;
-* :func:`links` — document-to-document links, summarised per source pair and
-  edge type and listed one pair per row, filtered and paged.
-
-A *link* is a graph edge whose two ends are both indexed documents, minus the
-structural edges (``contains``, ``indexes``, ``has_chunk``, ``has_heading`` and
-git lineage): resolved ``imports``, ``references``, ``embeds``, ``links_to``,
-OKF ``derived_from`` and the rest. The edges are drawn at sync time by the
-deterministic resolvers (``docs/graph_model.md``), so the answer is the graph's
-own, and no part of this calls a model.
-
-The graph may be resident, row-backed or remote. :func:`_outgoing` and
-:func:`_incoming` take whatever the serving graph offers (the batch methods
-both local backends implement, or the graph service's ``neighbors_many``)
-and fall back to a scan when nothing better exists. Incoming edges are a seek
-on the row backend's target index, one in-process pass over the edge keys on
-the resident graph, and a scan of every document's out-edges through the graph
-service. The last is slow and correct, which is the right way round.
-
-What the listings leave out is what ``services.inventory`` leaves out: memory
-records, internal and removed sources, and, under ``security.acl_enforced``,
-every document the caller may not read. A link is shown only when the caller
-may read *both* ends, because naming the far end of a link names the document.
-"""
-
 from __future__ import annotations
 
 import json
@@ -59,49 +23,30 @@ from pheasant.services.sync_wait import last_sync
 from pheasant.services.visibility import catching_up
 from pheasant.sync.health import scored_status
 
-#: Edges that describe where a document sits rather than what it points at.
 STRUCTURAL_EDGES = frozenset(
     {"contains", "indexes", "has_chunk", "has_heading", "belongs_to_branch", "at_commit"}
     | PROVENANCE_EDGE_TYPES
 )
-#: Link rows one call may return. Page with ``offset`` past it.
 MAX_LINKS = 500
-#: Top-level directories a source description names before folding the rest.
 MAX_DIRECTORIES = 12
-#: Headings, symbols, links and references a document description lists of each.
 MAX_DETAIL_ITEMS = 100
-#: Graph nodes asked about per batch call.
 _BLOCK = 500
 _COLUMNS = "a.id, a.source_id, a.relative_path, a.type, a.size_bytes, a.last_indexed_at"
 
 
 @dataclass(frozen=True)
 class LinksRequest:
-    """Which document-to-document links to list."""
-
     knowledge_base: str | None = None
-    #: Links with at least one end in this source.
     source_name: str | None = None
-    #: With ``source_name``: links between the two sources, either direction.
     other_source: str | None = None
-    #: Keep only these edge types (``imports``, ``references``, ...).
     edge_types: list[str] = field(default_factory=list)
-    #: Keep only links whose two ends are in different sources.
     cross_source_only: bool = False
-    #: Links touching one document (any path :func:`document` accepts, which
-    #: must name exactly one), and which way: ``in`` (links *to* it), ``out``
-    #: (links *from* it) or ``None`` (both). Pages a document's backlinks.
     document: str | None = None
     direction: str | None = None
     limit: int = 50
     offset: int = 0
     principal: str | None = None
     principal_groups: list[str] | None = None
-
-
-# ---------------------------------------------------------------------------
-# One source
-# ---------------------------------------------------------------------------
 
 
 def source(
@@ -111,8 +56,6 @@ def source(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """One source in detail: what it reads, what it holds, what it links to."""
-
     kb_id = context.knowledge_base(knowledge_base)
     row = _registered(context, name)
     kb_scope.require_source(context, kb_id, str(row["name"]))
@@ -154,8 +97,6 @@ def source(
             "enabled": bool(row.get("enabled")),
             "status": scored_status(row.get("last_status"), health),
             "health": health,
-            # Files by state (ok / warning / error) and by flag; the files
-            # themselves are list_quality_issues.
             "quality": source_quality(context, row, principal, principal_groups),
             "location": _location(row, settings),
             "description": settings.get("description"),
@@ -166,19 +107,15 @@ def source(
             "documents": len(own),
             "size_bytes": sum(int(r["size_bytes"] or 0) for r in own),
         },
-        # What the last sync did, unreadable items included: "healthy" alone
-        # was all a reader got of a sync that kept 1 of 80 pages.
         "last_sync": synced,
         "by_extension": by_extension,
         "by_directory": by_directory,
         "recent": [document_row(r) for r in recent],
         "links": links,
-        # Headings, entities and questions this source can answer, rebuilt
-        # when it changes (`services/source_guides.py`); never indexed.
         "guide": source_guides.guide(context, source_name, kb_id, principal, principal_groups),
     }
     answer["source"].update(team.source_block(context, source_name, str(row.get("type") or "")))
-    if row.get("type") == "live":  # its @key, mode, kept items and calls
+    if row.get("type") == "live":
         from pheasant.services import live_sources
 
         answer["live"] = live_sources.describe_block(context, kb_id, source_name)
@@ -188,8 +125,6 @@ def source(
 def _source_links(
     context: ServiceContext, name: str, own: list[Any], everything: list[Any]
 ) -> dict[str, Any] | None:
-    """Link counts out of and into one source, per other source and edge type."""
-
     if context.graph is None:
         return None
     by_id = {str(r["id"]): r for r in everything}
@@ -222,11 +157,6 @@ def _source_links(
     return {"outgoing": rows(outgoing), "incoming": rows(incoming)}
 
 
-# ---------------------------------------------------------------------------
-# One document
-# ---------------------------------------------------------------------------
-
-
 def document(
     context: ServiceContext,
     path: str,
@@ -235,16 +165,6 @@ def document(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """One document in detail, found by path.
-
-    ``path`` is a relative path, ``<source>/<relative path>``, a tail of one
-    (``deploy.md``, ``runbooks/rotation.md``) or, last, any part of one
-    (``rotation``), matched without regard to case; the first reading that
-    finds anything wins. When it names several documents the answer is the
-    candidates, ``document: null``, rather than a guess. When it names none
-    that the caller may read, the refusal is ``UNKNOWN_DOCUMENT``.
-    """
-
     kb_id = context.knowledge_base(knowledge_base)
     wanted = _clean_path(path)
     if not wanted:
@@ -268,10 +188,7 @@ def document(
     detail = document_row(row)
     detail["sha256"] = row["sha256"]
     detail["mime_type"] = row["mime_type"]
-    # The file's health and data quality, every flag with its reason, so a
-    # cleanup can be decided from the file's own metadata.
     detail["quality"] = document_quality(context, row)
-    # Who added it, who keeps it, and its owner where it came from.
     detail.update(stewardship.block(context, str(row["source_id"]), str(row["relative_path"])))
     chunks = int(
         context.state.rows("SELECT COUNT(*) AS n FROM chunks WHERE artifact_id=?", (artifact_id,))[
@@ -286,8 +203,6 @@ def document(
         "outline": _outline(context, artifact_id),
         "symbols": _symbols(context, artifact_id),
         **_document_links(context, artifact_id, principal, principal_groups),
-        # Its links to other sources are still being drawn: the listing is
-        # what the region holds so far (`persistence/reconcile_outbox.py`).
         "links_catching_up": catching_up(context, [str(row["source_id"])]),
     }
 
@@ -299,8 +214,6 @@ def _find(
     principal: str | None,
     groups: list[str] | None,
 ) -> list[Any]:
-    """The readable documents ``wanted`` names, most exact reading first."""
-
     admit = reader(context, principal, groups)
     acl = ", a.acl" if admit is not None else ""
     base = (
@@ -329,8 +242,6 @@ def _find(
         attempts.append(
             (" AND LOWER(a.relative_path) LIKE ? ESCAPE '\\'", (f"%/{_escape_like(lowered)}",))
         )
-    # Last, and loosest: any path containing it ("rotation" finds
-    # `runbooks/rotation.md`). Several matches come back as candidates.
     attempts.append(
         (
             " AND LOWER(a.relative_path) LIKE ? ESCAPE '\\'"
@@ -351,8 +262,6 @@ def _find(
 
 
 def _outline(context: ServiceContext, artifact_id: str) -> dict[str, Any]:
-    """The document's section headings, in reading order, from its chunks."""
-
     rows = context.state.rows(
         "SELECT heading_path, MIN(chunk_index) AS first FROM chunks "
         "WHERE artifact_id=? AND heading_path IS NOT NULL AND heading_path <> '' "
@@ -412,8 +321,6 @@ def _document_links(
     links_to = listed(_pairs(out, readable), far=1)
     linked_from = listed(_pairs(into, readable), far=0)
 
-    # Out-edges to nodes that are not documents: what the text refers to that
-    # this region does not hold (a package, a URL, a page never indexed).
     stubs = sorted({t for _s, t, types in out if t not in readable and types & _REFERENCE_EDGES})
     resolved = _resolved_references(graph, artifact_id)
     unresolved = sorted(
@@ -441,15 +348,6 @@ _REFERENCE_EDGES = frozenset({"references", "imports", "embeds", "links_to"})
 
 
 def _resolved_references(graph: Any, artifact_id: str) -> set[tuple[Any, Any]]:
-    """``(reference_type, reference)`` of every reference the resolvers resolved.
-
-    Each link draws two edges: one to its ``external_reference`` stub at
-    enrichment, and one to the document it names once the resolver found it,
-    carrying the same ``reference``. A stub whose reference resolved is not
-    unresolved. The graph service hands back no edge attributes, so there
-    every stub is listed, which overstates and never hides.
-    """
-
     batch = getattr(graph, "out_edges_batch", None)
     if not callable(batch):
         return set()
@@ -462,14 +360,7 @@ def _resolved_references(graph: Any, artifact_id: str) -> set[tuple[Any, Any]]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# Links between documents
-# ---------------------------------------------------------------------------
-
-
 def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
-    """Document-to-document links, summarised per source pair and listed per pair."""
-
     kb_id = context.knowledge_base(request.knowledge_base)
     limit = max(1, min(int(request.limit), MAX_LINKS))
     offset = max(0, int(request.offset))
@@ -526,8 +417,6 @@ def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
     by_id = {str(r["id"]): r for r in everything}
     a, b = request.source_name, request.other_source
     if anchor:
-        # The document's own source is the scope it was found in, not a filter
-        # on the far end: "links to deploy.md" includes links from code.
         a = b = None
         edges: Iterable[tuple[str, str, set[str]]] = [
             *(_outgoing(context.graph, [anchor]) if request.direction != "in" else []),
@@ -593,19 +482,11 @@ def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
         "total": len(kept),
         "pagination": _pagination(limit, offset, len(page), len(kept)),
         "filters": filters,
-        # Sources whose links are still being drawn: this listing is partial for them.
         "catching_up": catching_up(context, None, kb_id),
     }
 
 
-# ---------------------------------------------------------------------------
-# Shared
-# ---------------------------------------------------------------------------
-
-
 def _registered(context: ServiceContext, name: str) -> dict[str, Any]:
-    """The registry row for ``name``, refusing internal, removed and unknown sources."""
-
     row = context.state.get_source(name) if name else None
     if not row or str(row.get("name") or "").startswith("__"):
         raise SourceNotFound(name)
@@ -620,8 +501,6 @@ def _registered(context: ServiceContext, name: str) -> dict[str, Any]:
 def _artifacts(
     context: ServiceContext, principal: str | None, groups: list[str] | None
 ) -> list[Any]:
-    """Every listable document the caller may read: one narrow scan."""
-
     admit = reader(context, principal, groups)
     acl = ", a.acl" if admit is not None else ""
     rows = context.state.rows(
@@ -634,8 +513,6 @@ def _artifacts(
 def _rows_for(
     context: ServiceContext, ids: list[str], principal: str | None, groups: list[str] | None
 ) -> dict[str, Any]:
-    """``{id: row}`` for the listable, readable documents among ``ids``."""
-
     if not ids:
         return {}
     admit = reader(context, principal, groups)
@@ -660,8 +537,6 @@ def _types(edge_map: Any) -> set[str]:
 
 
 def _outgoing(graph: Any, ids: list[str]) -> Iterator[tuple[str, str, set[str]]]:
-    """``(source, target, link types)`` for every out-edge of ``ids``."""
-
     batch = getattr(graph, "out_edges_batch", None)
     if callable(batch):
         for start in range(0, len(ids), _BLOCK):
@@ -685,7 +560,7 @@ def _outgoing(graph: Any, ids: list[str]) -> Iterator[tuple[str, str, set[str]]]
                     types = {str(t) for t in item.get("edge_types") or []} - STRUCTURAL_EDGES
                     yield src, str(item["node_id"]), types
         return
-    for node_id in ids:  # a graph-shaped object with only the one-node primitive
+    for node_id in ids:
         for src, tgt, edge_map in graph.out_edges(node_id):
             yield str(src), str(tgt), _types(edge_map)
 
@@ -693,12 +568,6 @@ def _outgoing(graph: Any, ids: list[str]) -> Iterator[tuple[str, str, set[str]]]
 def _incoming(
     graph: Any, ids: list[str], *, everyone: list[str]
 ) -> Iterator[tuple[str, str, set[str]]]:
-    """``(source, target, link types)`` for every in-edge of ``ids``.
-
-    Off the graph's own in-edge lookup when it has one; otherwise by reading
-    the out-edges of ``everyone`` and keeping the ones that land in ``ids``.
-    """
-
     batch = getattr(graph, "in_edges_batch", None)
     if callable(batch):
         for start in range(0, len(ids), _BLOCK):
@@ -720,8 +589,6 @@ def _incoming(
 
 
 def _has_in_edges(graph: Any) -> bool:
-    """Whether in-edges can be asked for directly, rather than found by scanning."""
-
     return callable(getattr(graph, "in_edges_batch", None)) or callable(
         getattr(graph, "remote_edges_batch", None)
     )
@@ -730,8 +597,6 @@ def _has_in_edges(graph: Any) -> bool:
 def _pairs(
     edges: Iterable[tuple[str, str, set[str]]], documents: dict[str, Any]
 ) -> dict[tuple[str, str], set[str]]:
-    """Document-to-document pairs and their link types; self-links dropped."""
-
     pairs: dict[tuple[str, str], set[str]] = {}
     for src, tgt, types in edges:
         if types and src != tgt and src in documents and tgt in documents:

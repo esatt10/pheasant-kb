@@ -1,5 +1,3 @@
-# Optional GTM extension and parser sidecar for the root pheasant-kb stack.
-# Paths are relative to the first file (-f compose.yaml).
 x-gtm-image: &gtm-image ${PHEASANT_GTM_RUNTIME_IMAGE:-pheasant:gtm-local}
 x-gtm-runtime: &gtm-runtime
   image: *gtm-image

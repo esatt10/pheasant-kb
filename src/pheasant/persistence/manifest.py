@@ -19,16 +19,6 @@ def _utc_now() -> str:
 
 
 class ManifestStore:
-    """Per-source sync manifests stored in the ``manifests`` SQLite table.
-
-    Synapse step 21.2 moved manifests out of loose JSON files (split-brain
-    risk beside the authoritative DB) into the StateStore. ``root`` is kept
-    as the legacy location: at construction, every remaining
-    ``<src>.manifest.json`` is migrated exactly once — inserted into the
-    table (skipped if a row already exists) and renamed to
-    ``<src>.manifest.json.migrated``. Originals are never deleted.
-    """
-
     def __init__(self, root: str | Path, state: StateStore):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -36,7 +26,6 @@ class ManifestStore:
         self.migrate_legacy_files()
 
     def path_for(self, source_id: str) -> Path:
-        """Legacy loose-JSON path (pre-21.2); manifests now live in SQLite."""
         safe = source_id.replace("/", "__")
         return self.root / f"{safe}{LEGACY_SUFFIX}"
 
@@ -56,12 +45,6 @@ class ManifestStore:
         self.state.delete_manifest(source_id)
 
     def migrate_legacy_files(self) -> int:
-        """One-shot idempotent migration of legacy JSON manifests into SQLite.
-
-        Insert-then-rename: if a crash lands between the two, the next startup
-        sees the existing row, skips the insert, and finishes the rename.
-        A second startup finds no ``*.manifest.json`` files and is a no-op.
-        """
         migrated = 0
         for path in sorted(self.root.glob(f"*{LEGACY_SUFFIX}")):
             try:

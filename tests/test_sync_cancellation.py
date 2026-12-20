@@ -1,12 +1,3 @@
-"""Cancelling a running sync: what stops, what is kept, and who may ask.
-
-The property that matters most is the idempotency one: a sync cancelled
-part-way, followed by an incremental sync, ends in exactly the state a single
-full sync of the same corpus produces. Everything the cancelled pass committed
-is kept (the incremental skips it by checksum), and nothing it never reached is
-recorded as if it had been.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -33,7 +24,6 @@ CANCEL_AT = 4
 
 @pytest.fixture(autouse=True)
 def _check_every_item(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The production throttle is a second; a test corpus syncs in less.
     monkeypatch.setattr(cancellation, "CHECK_INTERVAL_SECONDS", 0.0)
 
 
@@ -72,8 +62,6 @@ def _config(root: Path, corpus: Path, *, workers: int = 1) -> PheasantConfig:
 
 
 def _cancel_after(engine: SyncEngine, committed: int):
-    """A progress hook that asks for a cancel once ``committed`` items landed."""
-
     asked: list[dict] = []
 
     def hook(phase: str, current: int, total: int | None, detail: str) -> None:
@@ -113,14 +101,12 @@ def test_a_cancelled_sync_keeps_what_it_committed_and_the_next_pass_completes_it
         kept = len(engine.state.rows("SELECT id FROM artifacts WHERE source_id='docs'"))
         assert CANCEL_AT <= kept < FILES, "the sync neither stopped nor kept its work"
         assert result.indexed_artifacts == kept
-        # Nothing that claims the pass was complete was recorded.
         assert engine.state.get_source("docs")["last_status"] == "cancelled"
         assert engine.state.get_fingerprint("source:docs") is None
         events = engine.state.rows(
             "SELECT event_type FROM sync_events WHERE source_id='docs' ORDER BY finished_at, id"
         )
         assert [str(e["event_type"]) for e in events] == ["sync.cancelled"]
-        # And the run left nothing behind to cancel the next one.
         assert running(engine.state, "docs") is None
 
         finished = engine.sync_source("docs", "incremental")
@@ -174,7 +160,6 @@ def test_a_cancel_only_reaches_the_run_it_was_made_for(tmp_path: Path) -> None:
                 first.checkpoint()
         assert running(state, "docs") is None
 
-        # A run that died without clearing its row is not running.
         with SyncRun(state, "docs") as orphan:
             old = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
             state.execute(
@@ -182,7 +167,6 @@ def test_a_cancel_only_reaches_the_run_it_was_made_for(tmp_path: Path) -> None:
             )
             assert request_cancel(state, "docs", requested_by="late") is None
 
-        # A new run replaces the row, so nothing an old run was asked carries over.
         with SyncRun(state, "docs") as later:
             later.checkpoint()
     finally:
@@ -223,8 +207,6 @@ def test_a_cancelled_web_pass_keeps_only_the_validators_of_pages_it_finished(
             for n in ("a", "b", "c")
         ]
         connector._previous_cursor = {"validators": {"https://example.test/c": {"etag": "old-c"}}}
-        # `a` was finished; `b` was read ahead and never committed; `c` was
-        # never reached and keeps what the previous checkpoint knew.
         connector._seen_validators = {
             "https://example.test/a": {"etag": "new-a"},
             "https://example.test/b": {"etag": "new-b"},
@@ -257,11 +239,6 @@ def test_a_cancelled_job_says_cancelled_and_a_failure_outranks_it() -> None:
     assert sync_job_status(["healthy"]) == "succeeded"
     assert sync_job_status(["healthy", "cancelled"]) == "cancelled"
     assert sync_job_status(["cancelled", "failed"]) == "failed"
-
-
-# ---------------------------------------------------------------------------
-# The operation, on both surfaces
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -306,8 +283,6 @@ def test_both_surfaces_reach_a_running_sync(region: dict) -> None:
 
 
 def test_both_surfaces_reach_a_queued_sync_in_the_same_shape(region: dict) -> None:
-    """A sync waiting for an indexer: ``stage: queued``, and it never starts."""
-
     from types import SimpleNamespace
 
     from pheasant.sync import request_ledger
@@ -349,14 +324,11 @@ def test_the_service_refuses_a_knowledge_base_this_region_does_not_hold(region: 
 
 
 def test_a_queued_sync_of_a_disabled_source_is_skipped(tmp_path: Path) -> None:
-    """Disabling a source whose sync was looping must stop it: the task an
-    indexer restart redelivers is acknowledged and nothing is read."""
-
     from pheasant.sync.queue import IndexTask
 
     engine = SyncEngine(_config(tmp_path, _corpus(tmp_path)))
     try:
-        engine.sync_source("docs", "validate_only")  # registers the source row
+        engine.sync_source("docs", "validate_only")
         engine.state.set_source_enabled("docs", False)
         result = engine.apply_index_task(IndexTask(id="idx-docs", source_id="docs"))
         assert result.status == "disabled"

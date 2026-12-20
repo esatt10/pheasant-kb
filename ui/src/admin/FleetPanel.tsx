@@ -5,13 +5,6 @@ import type { CapacityRequest, FleetReport } from "../api/admin";
 import { CopyLine } from "../components/CopyLine";
 import { bytes, compact, money } from "./UsagePanel";
 
-/**
- * The knowledge bases of this fleet: create one in a free slot, ask the
- * operator for more, and (for the operator) see every one's usage and answer
- * requests. Creating claims capacity that already exists; nothing on this page
- * provisions anything, which is why "no slot is free" is a request, not a
- * button that spends somebody's money.
- */
 export function FleetPanel() {
   const queryClient = useQueryClient();
   const fleet = useQuery({ queryKey: ["fleet"], queryFn: api.fleet, retry: false });

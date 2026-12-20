@@ -1,10 +1,3 @@
-"""Compact path/reference metadata and the dependencies changed files invalidate.
-
-The first pass reconciles existing links. Later passes read only touched nodes
-and referrers, and match changed target paths against cached reference specs.
-The existing resolver still decides the matches against the complete path set.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -43,29 +36,17 @@ class ReferenceCatalog:
                 attrs = edge_attrs_dict(row)
                 if self.nodes[b]["type"] != "external_reference":
                     if attrs.get("enrichment_pass") in RESOLUTION_PASSES:
-                        # Re-evaluate every old resolution on cold start, even
-                        # if its last reference stub disappeared while offline.
                         self.resolved[a, b, attrs["type"]] = {}
                     continue
                 self.references.setdefault(a, []).append(
                     (a, b, attrs["type"], attrs.get("reference_type"))
                 )
-        # What the pending delta changed is not in those rows yet.
         pending = graph.catalog_dirty_origins | graph.catalog_dirty_nodes
         for key in pending:
             self.references.pop(key, None)
         self._read_references(graph, pending)
 
     def _read_references(self, graph: Any, origins: set[str]) -> None:
-        """``origins``' reference edges as the working set holds them.
-
-        Never from the committed rows alone: between a full sync's items,
-        another lane's cross-source pass runs this, and a re-added file's
-        import stubs are still pending there. Read from the rows they were
-        absent, the pass cleared their dirty marks, and the full sync's own
-        pass found nothing to redraw: 2,316 of 7,602 resolved `imports`
-        lost on the hosted region."""
-
         for origin, entries in graph.out_edges_batch(sorted(origins)).items():
             for a, b, parallel in entries:
                 if self.nodes.get(b, {}).get("type") != "external_reference":
@@ -78,8 +59,6 @@ class ReferenceCatalog:
 
     def refresh(self, graph: Any) -> set[str]:
         dirty_nodes, dirty_origins = graph.catalog_dirty_nodes, graph.catalog_dirty_origins
-        # The working set, not the rows: a node re-added and not yet flushed
-        # is there, and one removed and not yet flushed is not.
         found = graph.prefetch_nodes(sorted(dirty_nodes))
         changed_targets = []
         for key in dirty_nodes:

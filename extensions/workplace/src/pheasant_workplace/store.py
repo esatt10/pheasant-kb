@@ -1,5 +1,3 @@
-"""Reads and writes of the ``workplace_`` tables, and the region's settings row."""
-
 from __future__ import annotations
 
 import hashlib
@@ -11,23 +9,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 PLATFORMS = ("slack", "teams")
-#: The notices a person can have sent to them as messages.
 KINDS = ("watch_change", "watch_notice", "gap_assigned")
-#: A one-time link code lives this long: long enough to open a page and sign
-#: in, short enough that a code someone saw over a shoulder is soon worthless.
 CODE_SECONDS = 600
-#: Platform deliveries remembered for de-duplication (Slack retries for hours).
 EVENT_SECONDS = 2 * 24 * 3600
 SECTION = "workplace"
 DEFAULT_SETTINGS: dict[str, Any] = {
-    # Where links in messages point (the web app's address). Unset: the
-    # identity settings' public URL, then PHEASANT_PUBLIC_URL.
     "public_url": "",
-    # A channel nobody bound answers nothing; a direct message answers from
-    # every source the person may read, under their own access.
     "unbound_channels": "refuse",
     "direct_messages": True,
-    # Where "save" puts a thread when its channel's binding names none.
     "save_source": "workplace-threads",
 }
 
@@ -88,9 +77,6 @@ class Link:
         }
 
 
-# --- settings ---------------------------------------------------------------
-
-
 def settings(services: Any) -> dict[str, Any]:
     rows = services.state.rows(
         "SELECT data_json FROM region_settings WHERE kb_id=? AND section=?",
@@ -108,9 +94,6 @@ def save_settings(services: Any, data: dict[str, Any], actor: str) -> None:
         "updated_by=excluded.updated_by",
         (_kb(services), SECTION, json.dumps(data), now_iso(), actor),
     )
-
-
-# --- bindings ---------------------------------------------------------------
 
 
 def _binding(row: Any) -> Binding:
@@ -171,9 +154,6 @@ def delete_binding(services: Any, platform: str, channel_id: str) -> bool:
         (_kb(services), platform, channel_id),
     )
     return bool(gone)
-
-
-# --- links ------------------------------------------------------------------
 
 
 def _link(row: Any) -> Link:
@@ -248,8 +228,6 @@ def _hash(code: str) -> str:
 
 
 def new_code(services: Any, platform: str, team_id: str, user_id: str, user_name: str) -> str:
-    """A one-time code for this chat account; only its hash is stored."""
-
     code = "-".join(secrets.token_hex(3).upper() for _ in range(2))
     services.state.execute(
         "DELETE FROM workplace_link_codes WHERE kb_id=? AND (expires_at<? OR "
@@ -282,8 +260,6 @@ def peek_code(services: Any, code: str) -> dict[str, Any] | None:
 
 
 def take_code(services: Any, code: str) -> dict[str, Any] | None:
-    """Spend a code: the delete is the claim, so two claims of one code cannot both win."""
-
     rows = services.state.execute_returning(
         "DELETE FROM workplace_link_codes WHERE code_hash=? AND kb_id=? AND expires_at>=? "
         "RETURNING platform, team_id, user_id, user_name",
@@ -292,12 +268,7 @@ def take_code(services: Any, code: str) -> dict[str, Any] | None:
     return dict(rows[0]) if rows else None
 
 
-# --- platform deliveries, turns, conversations ------------------------------
-
-
 def first_delivery(services: Any, platform: str, event_id: str) -> bool:
-    """True the first time a platform delivery is seen; a retry reads False."""
-
     services.state.execute(
         "DELETE FROM workplace_events WHERE kb_id=? AND received_at<?",
         (_kb(services), time.time() - EVENT_SECONDS),
@@ -360,9 +331,6 @@ def conversation(services: Any, platform: str, team_id: str, user_id: str) -> di
     return dict(rows[0]) if rows else None
 
 
-# --- notice delivery --------------------------------------------------------
-
-
 def delivery(services: Any, principal: str) -> list[dict[str, Any]]:
     rows = services.state.rows(
         "SELECT * FROM workplace_delivery WHERE kb_id=? AND principal=? ORDER BY platform",
@@ -416,8 +384,6 @@ def put_delivery(
 
 
 def subscribers(services: Any, principals: list[str], kind: str) -> list[dict[str, Any]]:
-    """Every destination of ``principals`` that takes ``kind``."""
-
     if not principals:
         return []
     marks = ",".join("?" for _ in principals)
@@ -431,8 +397,6 @@ def subscribers(services: Any, principals: list[str], kind: str) -> list[dict[st
 def claim_notice(
     services: Any, notice_key: str, principal: str, platform: str, kind: str, text: str
 ) -> bool:
-    """Record a notice for one destination; False when another pass already did."""
-
     rows = services.state.execute_returning(
         "INSERT INTO workplace_deliveries(kb_id, notice_key, principal, platform, kind, text, "
         "status, created_at) VALUES(?,?,?,?,?,?,'pending',?) "
@@ -452,8 +416,6 @@ def pending(services: Any, limit: int = 50) -> list[dict[str, Any]]:
 
 
 def start_sending(services: Any, notice_key: str, platform: str) -> bool:
-    """Move one pending notice to ``sending``; only one pass can, so it goes once."""
-
     rows = services.state.execute_returning(
         "UPDATE workplace_deliveries SET status='sending' WHERE kb_id=? AND notice_key=? "
         "AND platform=? AND status='pending' RETURNING notice_key",
@@ -507,8 +469,6 @@ def set_cursor(services: Any, feed: str, position: str) -> None:
 
 
 def subscribers_exist(services: Any) -> bool:
-    """Whether anyone takes notices as messages (a pass with nobody to tell is skipped)."""
-
     rows = services.state.rows(
         "SELECT 1 AS one FROM workplace_delivery WHERE kb_id=? LIMIT 1", (_kb(services),)
     )

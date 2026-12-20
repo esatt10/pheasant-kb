@@ -1,38 +1,7 @@
-//! Synapse Step 34.5: WASM-accelerated hot loops.
-//!
-//! Faithful Rust ports of two pure-Python functions, compiled to
-//! `wasm32-unknown-unknown` and run inside the existing 34.1 sandbox
-//! harness. Both are pure, deterministic, input->output transforms with
-//! **no knowledge-base-specific data baked in** — the same compiled
-//! `.wasm` binary works for every knowledge base; graph data is marshaled
-//! in as a function argument on every call, the same way any compiled
-//! Python extension (e.g. a C accelerator module) is a single generic
-//! binary shared across all callers. This module ships as a vendored
-//! package asset (`accel.wasm`, built from this crate), not as
-//! deployment-specific configuration — see `docs/SYNAPSE_INTEGRATION.md`
-//! §5 Step 34.5 for the full rationale and `loader.py` for how a fresh
-//! process avoids paying full JIT-compilation cost on every call (AOT
-//! module serialization, `wasmtime.Module.serialize`/`deserialize`).
-//!
-//! - `resolve_cross_source` mirrors `graph.enrichment.resolve_cross_source_edges`
-//!   exactly, including both the `python_import` and `document_link`/`url`
-//!   reference-type paths (the 34.4 spike ported only the former; this is
-//!   the full production port — silently dropping the link-resolution path
-//!   behind a config flag would be a correctness regression, not just a
-//!   performance change).
-//! - `scan_edges` mirrors `search.graph_search._scan_edges` exactly.
-//!
-//! Any change here must stay byte-for-byte equivalent to its Python
-//! counterpart — `tests/test_wasm_accel.py` asserts parity on every
-//! release, the same discipline the 34.4 benchmark spike used to validate
-//! this port in the first place.
-
 use std::alloc::{alloc, Layout};
 use std::collections::{HashMap, HashSet};
 use std::mem::forget;
 use std::slice;
-
-// ---- shared little-endian binary reader/writer -----------------------------
 
 struct Reader<'a> {
     data: &'a [u8],
@@ -110,8 +79,6 @@ fn norm_rel(value: &str) -> String {
     value.replace('\\', "/").trim_matches('/').to_lowercase()
 }
 
-// ---- resolve_cross_source_edges --------------------------------------------
-
 #[derive(Clone)]
 struct ArtifactRef {
     node_id: String,
@@ -155,11 +122,6 @@ fn resolve_python_import(module: &str, by_path: &HashMap<String, Vec<ArtifactRef
     Vec::new()
 }
 
-/// Mirrors `_resolve_document_link` exactly, including Python's
-/// `str.lstrip("./")` character-SET semantics (strip every leading `.` or
-/// `/`, not the two-character literal prefix once) — a naive
-/// `trim_start_matches("./")` port would silently under-strip a path like
-/// `"../../foo.md"` and mismatch the reference.
 fn resolve_document_link(target: &str, by_path: &HashMap<String, Vec<ArtifactRef>>) -> Vec<ArtifactRef> {
     if target.starts_with("http://") || target.starts_with("https://") || target.starts_with("mailto:") {
         return Vec::new();
@@ -176,7 +138,6 @@ fn resolve_document_link(target: &str, by_path: &HashMap<String, Vec<ArtifactRef
             return direct.clone();
         }
     }
-    // Obsidian-style wiki link without extension -> try common doc suffixes.
     let name = norm.rsplit('/').next().unwrap_or(&norm);
     if !name.contains('.') {
         for suffix in [".md", ".txt"] {
@@ -280,8 +241,6 @@ pub extern "C" fn resolve_cross_source(input_ptr: *const u8, input_len: usize, o
     ptr
 }
 
-// ---- graph_search._scan_edges -----------------------------------------------
-
 const SKIP_KEYS: [&str; 8] = [
     "created_at",
     "updated_at",
@@ -375,26 +334,6 @@ pub extern "C" fn scan_edges(input_ptr: *const u8, input_len: usize, out_len_ptr
     ptr
 }
 
-// ---- PDF content-stream text scanner ---------------------------------------
-//
-// A faithful port of `pheasant.ingestion.extractor.scan_pdf_content_stream`.
-// Unlike the two accelerators above, this one exists for **isolation, not
-// speed**: PDF bytes reaching a region from a connector (a Drive file, a Slack
-// upload, an IMAP attachment) are attacker-controllable, and a content-stream
-// tokenizer is exactly the unbounded-loop, index-arithmetic-heavy code that
-// wants a hard resource ceiling around it. Run through `WasmSandbox` it gets a
-// fuel cap, a linear-memory cap, and zero host capabilities — no ambient env,
-// filesystem, or network to reach even if the parse is subverted. See
-// `pheasant/ingestion/extractor_sandbox.py` for the host side.
-//
-// Byte-for-byte parity with the Python reference is a hard requirement
-// (`tests/test_document_extraction.py` asserts it on every build), which is
-// why the three character-class tables and the cp1252 mapping below are
-// transcribed from CPython's own answers rather than approximated with
-// `is_ascii_alphabetic()` and friends: 65 byte values above 0x7F satisfy
-// Python's `chr(b).isalpha()`, so an ASCII-only test would tokenize
-// high-byte operands differently and silently drop text.
-
 const ALPHA_MASK: [u64; 4] = [
     0x0000000000000000,
     0x07fffffe07fffffe,
@@ -414,9 +353,6 @@ const SPACE_MASK: [u64; 4] = [
     0x0000000000000000,
 ];
 
-// cp1252 code points for bytes 0x80..=0x9F (the only range where cp1252 and
-// latin-1 disagree); 0xFFFD marks the five byte values cp1252 leaves
-// undefined, matching Python's `errors="replace"`.
 const CP1252_HIGH: [u32; 32] = [
     0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039,
     0x0152, 0xFFFD, 0x017D, 0xFFFD, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
@@ -487,7 +423,6 @@ fn decode_pdf_literal(raw: &[u8]) -> Vec<u8> {
                 out.push((value & 0xFF) as u8);
             }
             10 | 13 => {
-                // Line continuation: emits nothing.
                 let was_cr = nxt == 13;
                 i += 1;
                 if was_cr && i < raw.len() && raw[i] == 10 {
@@ -516,8 +451,6 @@ fn decode_pdf_text_bytes(raw: &[u8]) -> String {
                 }
             })
             .collect();
-        // `filter_map(Result::ok)` drops unpaired surrogates, matching
-        // Python's `errors="ignore"`.
         return char::decode_utf16(units).filter_map(|r| r.ok()).collect();
     }
     let mut out = String::with_capacity(raw.len());
@@ -543,7 +476,6 @@ fn scan_pdf_content_stream(stream: &[u8]) -> String {
     while i < n {
         let byte = stream[i];
         if byte == 0x28 {
-            // '(' literal string, honouring balanced parens and escapes.
             let mut depth: i32 = 1;
             i += 1;
             let start = i;
@@ -567,7 +499,6 @@ fn scan_pdf_content_stream(stream: &[u8]) -> String {
             i += 1;
             pending.push(decoded);
         } else if byte == 0x3C && i + 1 < n && stream[i + 1] != 0x3C {
-            // '<' hex string
             match stream[i + 1..].iter().position(|&c| c == b'>') {
                 None => break,
                 Some(offset) => {
@@ -598,7 +529,6 @@ fn scan_pdf_content_stream(stream: &[u8]) -> String {
                 }
             }
         } else if byte == 0x25 {
-            // '%' comment runs to end of line.
             while i < n && stream[i] != 10 && stream[i] != 13 {
                 i += 1;
             }
@@ -627,7 +557,6 @@ fn scan_pdf_content_stream(stream: &[u8]) -> String {
                     pending.clear();
                 }
             } else if op == b"Td" || op == b"TD" || op == b"T*" || op == b"ET" {
-                // flush_line()
                 if !pending.is_empty() {
                     out.push(pending.concat());
                     pending.clear();
@@ -658,7 +587,6 @@ fn hex_val(c: u8) -> Option<u8> {
     }
 }
 
-/// Scan one inflated PDF content stream, returning UTF-8 text bytes.
 #[no_mangle]
 pub extern "C" fn pdf_scan_text(
     input_ptr: *const u8,
@@ -676,16 +604,6 @@ pub extern "C" fn pdf_scan_text(
     }
     ptr
 }
-
-// ---------------------------------------------------------------------------
-// PDF tokenizer: the guest half of `pheasant.ingestion.pdf_objects.lex_pdf`.
-// ---------------------------------------------------------------------------
-//
-// Every PDF syntax the equation reader parses (object dictionaries, object
-// streams, CMaps, content streams) is tokenized here, so attacker-controlled
-// syntax never meets a host-side parser. Output is the Python reference's
-// `serialize_tokens`: one kind byte, a little-endian u32 length, the payload.
-// `tests/test_pdf_math_extraction.py` holds the two byte-for-byte equal.
 
 const TOK_NUMBER: u8 = 1;
 const TOK_NAME: u8 = 2;
@@ -896,7 +814,6 @@ fn lex_pdf(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Tokenize PDF syntax, returning the serialized token stream.
 #[no_mangle]
 pub extern "C" fn pdf_lex(input_ptr: *const u8, input_len: usize, out_len_ptr: *mut u32) -> *const u8 {
     let input = unsafe { slice::from_raw_parts(input_ptr, input_len) };

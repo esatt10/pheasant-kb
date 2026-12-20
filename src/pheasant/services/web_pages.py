@@ -1,14 +1,3 @@
-"""A fetched web page as the parser read it, for a viewer to set beside its text.
-
-A web collection's artifact path is a URL, so once a page's text was extracted
-nothing held what the extractor had read, and a reader checking an extraction
-had nothing to check it against. The indexer keeps that HTML in the media
-store (``ingestion.media``) under the artifact's own sha256; this serves it.
-
-HTTP only, like ``source_browser.raw_document``: it exists for a person's
-viewer, and an agent reads the same page's text through ``read_document``.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
@@ -20,16 +9,6 @@ from pheasant.services.errors import DocumentNotFound, InvalidRequest
 
 
 def page_snapshot(context: ServiceContext, request: Any) -> dict[str, Any]:
-    """``{content, url, sha256, name}``: a fetched page's HTML as it was indexed.
-
-    ``request`` is a ``source_browser.ReadRequest``, resolved exactly as
-    ``read_document`` resolves one. Keyed by the artifact's sha256, so it is
-    the page the chunks were extracted from rather than the page as it is now,
-    and it is the same on a replica that cannot reach the site. A page indexed
-    before snapshots were kept has none until it changes or a ``full`` sync
-    reads it again.
-    """
-
     from pheasant.services.source_browser import _resolve
 
     context.knowledge_base(request.knowledge_base)
@@ -52,9 +31,6 @@ def page_snapshot(context: ServiceContext, request: Any) -> dict[str, Any]:
 
 
 def snapshot_path(context: ServiceContext, row: Any) -> Path | None:
-    """Where ``row``'s page snapshot is stored, or ``None`` when none is held here
-    (or when the content guard masked values in its text: the page still holds them)."""
-
     from pheasant.services.content_guard import guard_masked
 
     if guard_masked(context, str(row["id"])):

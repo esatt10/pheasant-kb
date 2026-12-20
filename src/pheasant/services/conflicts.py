@@ -1,24 +1,3 @@
-"""Sources that disagree: the answer's check, the queue, and its resolution.
-
-One operation for both surfaces (rule 13):
-
-* :func:`check` runs inside ``services.assistant.answer`` once the answer is
-  written: with ``assistant.conflicts.mode: on`` (or ``options.conflicts``
-  on one question) it asks ``assistant/conflicts.py`` whether the cited
-  passages disagree, adds a ``conflicts`` block and a ``conflicts`` step, and
-  dates every cited file. Off, the payload is byte-identical.
-* :func:`list_conflicts` is the queue (``GET /conflicts``, MCP
-  ``list_conflicts``): every pair any answer judged to disagree, newest first,
-  with what was done about it. Under ACL enforcement a pair is listed only to
-  a caller who may read both documents, because the quotes are their text.
-* :func:`resolve` (``POST /conflicts/{id}/resolve``, MCP
-  ``resolve_conflict``) records a person's decision: ``prefer`` one side
-  (a steering ``preference`` record, so later searches rank that document
-  first for the disputed words), ``archive`` one side (the document leaves
-  the index, ``services/archive.py``), or ``dismiss`` (the pair is not a
-  disagreement; it is never shown again while both passages are unchanged).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -37,7 +16,6 @@ logger = logging.getLogger(__name__)
 
 ACTIONS = ("prefer", "archive", "dismiss")
 STATUSES = ("open", "resolved", "all")
-#: Words a preference's ``when:`` clause leaves out of the disputed claim.
 _STOP = frozenset(
     "a an and are as at be by for from has have in is it its of on or that the this to "
     "was were will with which who what when where how than then not no but".split()
@@ -45,8 +23,6 @@ _STOP = frozenset(
 
 
 def enabled(config: Any, request: Any) -> bool:
-    """On for this question: the request's ``options.conflicts``, else the config."""
-
     options = getattr(request, "options", None) or {}
     asked = options.get("conflicts") if isinstance(options, dict) else None
     if isinstance(asked, bool):
@@ -57,13 +33,11 @@ def enabled(config: Any, request: Any) -> bool:
 
 
 def _model(config: Any, credential: Any, env: dict[str, str] | None) -> Any:
-    """The answer's model, resolved as the answer resolved it (``None`` with none)."""
-
     from pheasant.assistant.answering import resolve_llm
 
     try:
         return resolve_llm(config, credential, env)
-    except Exception:  # no model connected: the check says so and skips
+    except Exception:
         logger.debug("no model for the conflict check", exc_info=True)
         return None
 
@@ -78,8 +52,6 @@ def check(
     routed: bool,
     on_step: Any = None,
 ) -> None:
-    """Add ``conflicts`` to a finished answer when the check is on (in place)."""
-
     if not enabled(config, request) or not payload.get("citations"):
         return
     if (payload.get("route") or {}).get("intent") == "inventory":
@@ -97,7 +69,7 @@ def check(
                 settings=config.assistant.conflicts,
                 llm=llm,
             )
-        except Exception:  # the check is advice: a failure never costs the answer
+        except Exception:
             logger.warning("conflict check failed", exc_info=True)
             return
     payload["conflicts"] = block
@@ -177,8 +149,6 @@ _SELECT = (
 def _readable(
     context: ServiceContext, rows: list[Any], principal: str | None, groups: Any
 ) -> list[Any]:
-    """The pairs whose two documents the caller may read (all, with ACLs off)."""
-
     from pheasant.services.inventory import reader
 
     admit = reader(context, principal, groups)
@@ -207,8 +177,6 @@ def list_conflicts(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """The disagreements answers found, newest first, with their resolution."""
-
     require_permission("knowledge.use")
     principal, principal_groups = scoped_principal(principal, principal_groups)
     if status not in STATUSES:
@@ -276,8 +244,6 @@ def resolve(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Record what a person decided about one disagreement, and act on it."""
-
     require_permission("artifacts.manage")
     principal, principal_groups = scoped_principal(principal, principal_groups)
     if action not in ACTIONS:

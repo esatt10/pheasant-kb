@@ -1,5 +1,3 @@
-"""Named, immutable base configurations reuse the existing bundle promotion path."""
-
 from __future__ import annotations
 
 from pheasant.search.ranking import RankingParameters

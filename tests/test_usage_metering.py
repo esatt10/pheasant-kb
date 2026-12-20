@@ -1,17 +1,3 @@
-"""Usage totals: what the region spent and did, counted where it happens.
-
-Offline. Model calls go through the real wires with their one network hop
-(`assistant.providers._http_json`) answering with a provider's `usage` block,
-so what is asserted is what each wire actually reports: OpenAI's input figure
-contains its cached tokens, Anthropic's does not, and the ledger stores the
-same thing for both.
-
-What must hold: off, nothing is counted and nothing is served; on, tokens are
-attributed to the model and the caller and survive a flush from two writers;
-cost uses only prices the operator stated and names what has none; and a
-customer's Admin sees activity but not the operator's cost.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -106,12 +92,10 @@ def _reply(url, payload, headers, timeout):
         return {
             "content": [{"type": "text", "text": "ok"}],
             "stop_reason": "end_turn",
-            # Anthropic: input excludes what was read from cache.
             "usage": {"input_tokens": 500, "output_tokens": 50, "cache_read_input_tokens": 100},
         }
     return {
         "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
-        # OpenAI: prompt_tokens includes the cached 400.
         "usage": {
             "prompt_tokens": 1000,
             "completion_tokens": 200,
@@ -135,8 +119,6 @@ def region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     with TestClient(app) as client:
         yield app, client
     app.state.engine.close()
-    # The app's MCP facade holds a second engine for the life of the process;
-    # in a test that is this fixture, so stop the meter by hand.
     METER.unbind()
 
 
@@ -162,12 +144,11 @@ def test_tokens_are_counted_per_model_and_caller_as_each_wire_bills_them(region)
     _call(config, None, kim)
     _call(config, None, kim)
     _call(config, "claude-opus-5-5", kim)
-    _call(config, "gpt-6-sol")  # no price stated
+    _call(config, "gpt-6-sol")
 
     body = client.get("/usage", headers=ADMIN).json()
     by_model = {m["model"]: m for m in body["by_model"]}
     luna, opus, sol = by_model["gpt-6-luna"], by_model["claude-opus-5-5"], by_model["gpt-6-sol"]
-    # 1000 prompt tokens of which 400 cached, twice: 600 fresh each.
     assert (luna["input_tokens"], luna["cached_input_tokens"], luna["output_tokens"]) == (
         1200,
         800,
@@ -179,8 +160,6 @@ def test_tokens_are_counted_per_model_and_caller_as_each_wire_bills_them(region)
         50,
     )
     assert luna["model_calls"] == 2 and luna["kind"] == "chat"
-    # Cost is tokens times the stated price per million; cache reads at their
-    # own price when one is stated, at the input price when not.
     assert luna["cost"] == pytest.approx((1200 * 1.0 + 800 * 0.1 + 400 * 4.0) / 1e6, abs=1e-4)
     assert opus["cost"] == pytest.approx((500 * 4.0 + 100 * 4.0 + 50 * 20.0) / 1e6, abs=1e-4)
     assert (luna["priced"], sol["priced"], sol["cost"]) == (True, False, 0.0)
@@ -209,7 +188,6 @@ def test_questions_searches_and_latency_are_counted(region):
     assert body["latency"]["answer"]["count"] == 1 and body["latency"]["answer"]["errors"] == 0
     assert body["size"]["documents"] >= 1 and body["size"]["chunks"] >= 1
     assert [c["channel"] for c in body["by_channel"]] == ["api"]
-    # A refused question is not an answer that failed.
     client.post("/assistant/chat", json={"question": "q", "model": "nope"}, headers=READER)
     assert client.get("/usage", headers=ADMIN).json()["latency"]["answer"]["count"] == 1
 
@@ -263,7 +241,7 @@ def test_a_customers_admin_sees_activity_and_not_the_operators_cost(tmp_path, mo
     ours = as_admin(operator, home)
     assert ours["cost_visible"] is True and ours["totals"]["cost"] > 0
     engine.close()
-    assert not METER.bound  # closing the engine that started the meter stops it
+    assert not METER.bound
 
 
 def test_two_writers_add_rather_than_overwrite(region):
@@ -299,9 +277,9 @@ def test_off_nothing_is_counted_and_nothing_is_served(tmp_path, monkeypatch):
 
 def test_a_percentile_is_the_bound_of_the_bucket_it_falls_in():
     buckets = [0] * 10
-    buckets[metering.bucket_of(300)] += 90  # 250 < 300 <= 500
+    buckets[metering.bucket_of(300)] += 90
     buckets[metering.bucket_of(5000)] += 9
-    buckets[metering.bucket_of(900_000)] += 1  # slower than every bound
+    buckets[metering.bucket_of(900_000)] += 1
     assert usage._percentile(buckets, 0.5) == 500
     assert usage._percentile(buckets, 0.95) == 8000
     assert usage._percentile(buckets, 1.0) == metering.BUCKETS_MS[-1] * 2

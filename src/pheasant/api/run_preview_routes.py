@@ -1,5 +1,3 @@
-"""HTTP adapters for the source sync preview."""
-
 from collections.abc import Callable
 from typing import Any
 

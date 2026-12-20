@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# Walk the tuning surface an operator actually touches, against a real region.
-#
-# Every in-process test calls Python functions directly. None of them would
-# notice a mis-wired argparse subcommand, a printer reading a payload shape the
-# report does not have, or a command that exits non-zero for correctly
-# declining to change anything. All three are the kind of thing that reaches a
-# user before it reaches us, and two of them already have.
-#
-# What this asserts, in order:
-#
-#   1. `tune diagnose` names the stages, and labels which are reachable.
-#   2. `tune run` completes and never exits non-zero for a *result* — a batch
-#      that proposes nothing, or whose winner fails a gate, has done its job.
-#   3. `tune show` reports `config` before anything is applied.
-#   4. `tune apply` makes a bundle live and `tune show` says `bundle`.
-#   5. `tune rollback` returns the region to its configured values.
-#   6. Applying an unknown bundle is a refusal with a non-zero exit, not a
-#      silent success that leaves ranking unchanged.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -31,10 +13,6 @@ cleanup() { rm -rf "${WORK}"; }
 trap cleanup EXIT
 
 log "Building a region with real queries, real proof, and a real deficiency"
-# The same seeding the render check uses. Shared rather than duplicated, and
-# deliberately not an import from `tests/`: a CI script coupled to test
-# internals breaks whenever a fixture is renamed, for a check that has nothing
-# to do with the tests.
 run python scripts/seed_render_region.py --work "${WORK}"
 
 CONFIG="${WORK}/pheasant.yaml"
@@ -42,9 +20,6 @@ CONFIG="${WORK}/pheasant.yaml"
 log "1. Diagnose: which step is losing documents"
 run python -m pheasant tune diagnose -c "${CONFIG}"
 
-# The diagnosis has to name stages and say whether each is reachable. A
-# histogram without that distinction invites the same response to "the fusion
-# demoted it" and "it was never indexed".
 python - "${LOG}" <<'PY'
 import sys
 

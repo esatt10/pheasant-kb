@@ -1,14 +1,3 @@
-"""DOCX text, read with the standard library: paragraphs, and their equations.
-
-A ``.docx`` is a ZIP of XML; ``word/document.xml`` holds the body as ``w:t``
-runs inside ``w:p`` paragraphs, tables included, so reading it needs only
-``zipfile`` and ``xml.etree``. Split out of :mod:`pheasant.ingestion.extractor`
-when equations arrived: an Office Math equation (``m:oMath``) is not a ``w:t``
-run, and :func:`docx_paragraph_text` writes one as LaTeX through
-:mod:`pheasant.ingestion.omml` for both DOCX readers, this one and
-python-docx's.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -20,17 +9,6 @@ logger = logging.getLogger(__name__)
 
 
 def extract_docx_text(content: bytes, math: bool = False) -> str:
-    """Pure-stdlib DOCX text extraction.
-
-    Unlike the PDF path this is not a fidelity compromise: ``word/document.xml``
-    stores the body text as ``<w:t>`` runs inside ``<w:p>`` paragraphs, so
-    reading it with ``zipfile`` + ``xml.etree`` recovers the document text
-    directly. Tables are included (their cells are ordinary paragraphs).
-
-    ``math`` writes each Office Math equation as LaTeX
-    (:mod:`pheasant.ingestion.omml`); off, equations are skipped as they
-    always were and the text is byte-identical.
-    """
     import io
     import xml.etree.ElementTree as ET
     import zipfile
@@ -70,13 +48,6 @@ def extract_docx_text(content: bytes, math: bool = False) -> str:
 
 
 def docx_paragraph_text(paragraph: Any) -> str:
-    """A ``w:p``'s text with its equations as LaTeX, in document order.
-
-    The walk the builtin reader does (``w:t``, ``w:tab``, ``w:br``, nested
-    paragraphs included), except that an ``m:oMath`` or ``m:oMathPara`` is
-    written as ``$…$`` / ``$$…$$`` rather than descended into. Shared by
-    both DOCX readers: it reads ``xml.etree`` and lxml elements alike.
-    """
     from pheasant.ingestion.omml import OMATH, OMATH_PARA, math_text
 
     buf: list[str] = []

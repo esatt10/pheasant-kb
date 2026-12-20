@@ -1,5 +1,3 @@
-"""Opt-in private canvas and task HTTP adapters."""
-
 from typing import Any
 
 from fastapi import FastAPI, HTTPException

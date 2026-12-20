@@ -1,25 +1,3 @@
-"""The fleet directory: slots, who administers each, and capacity requests.
-
-A second, small database every stack of a fleet can reach
-(``config/fleet.py``). Free functions over a store, like ``auth_tokens.py``.
-Three tables, plus the usage ledger's own (``usage_daily``), which each stack
-mirrors its daily totals into so the operator reads the whole fleet at once:
-
-``fleet_slots``     one row per stack. ``status`` is ``free`` or ``claimed``;
-                    a claim sets the knowledge base's name and its admins.
-                    Each stack keeps its own row's address, version and size
-                    current (a registration at boot, a heartbeat after).
-``fleet_requests``  somebody asking the operator for more slots or more room.
-                    A record of an ask and its answer; nothing here provisions.
-
-A claim is one conditional ``UPDATE``: its outer ``WHERE status='free'`` is
-the predicate the winner's own write falsifies, so two admins claiming the
-last slot at once cannot both get it (CLAUDE.md, Postgres READ COMMITTED).
-
-The store is opened once per process and never migrated with the region's
-schema: a fleet database holds these tables and nothing of any knowledge base.
-"""
-
 from __future__ import annotations
 
 import json
@@ -35,7 +13,6 @@ from pheasant.persistence.usage_ledger import USAGE_SCHEMA
 FREE, CLAIMED = "free", "claimed"
 OPEN, APPROVED, DECLINED, FULFILLED = "open", "approved", "declined", "fulfilled"
 RESOLUTIONS = (APPROVED, DECLINED, FULFILLED)
-#: How long a process trusts its copy of its own slot's admins.
 SNAPSHOT_SECONDS = 15.0
 
 FLEET_SCHEMA = (
@@ -93,13 +70,6 @@ def _now() -> str:
 
 
 def open_store(config: Any) -> Any | None:
-    """The fleet directory for this config, or ``None`` when it has none.
-
-    Opened once per process and target. A directory that cannot be reached is
-    ``None`` too, with nothing cached, so the next caller tries again: a stack
-    must come up and serve its own knowledge base while the directory is down.
-    """
-
     fleet = getattr(config, "fleet", None)
     if fleet is None or not fleet.enabled or not str(fleet.slot).strip():
         return None
@@ -117,7 +87,6 @@ def open_store(config: Any) -> Any | None:
         backend = open_backend(dsn, pool_size=2)
         store = StateStore(backend=backend)
         store.backend.executescript(FLEET_SCHEMA)
-        # The directory's mirror of every stack's usage is append-only too.
         from pheasant.persistence import usage_ledger
 
         usage_ledger.protect(store)
@@ -126,8 +95,6 @@ def open_store(config: Any) -> Any | None:
 
 
 def close_all() -> None:
-    """For tests and shutdown: drop every open directory."""
-
     with _LOCK:
         for store in _STORES.values():
             try:
@@ -155,12 +122,6 @@ def register(  # noqa: PLR0913 - one argument per registered fact
     version: str | None,
     limit_gb: float | None,
 ) -> None:
-    """Make this stack's row exist and keep its address and version current.
-
-    Never changes a row's ``status``, name or admins once it exists: those
-    belong to whoever claimed it.
-    """
-
     now = _now()
     store.execute(
         f"INSERT INTO fleet_slots({_SLOT_COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
@@ -208,8 +169,6 @@ def get_slot(store: Any, slot: str) -> dict[str, Any] | None:
 def claim(
     store: Any, *, name: str, description: str, admins: list[dict[str, Any]], claimed_by: str
 ) -> dict[str, Any] | None:
-    """Give the lowest free slot a name and its admins; ``None`` when none is free."""
-
     for _attempt in range(8):
         free = store.rows(
             "SELECT slot FROM fleet_slots WHERE status=? ORDER BY slot LIMIT 1", (FREE,)
@@ -244,8 +203,6 @@ def set_admins(store: Any, slot: str, admins: list[dict[str, Any]]) -> None:
 
 
 def admins(store: Any, slot: str) -> list[dict[str, Any]]:
-    """Who a claim made Admin of ``slot``, held per process for a few seconds."""
-
     key, now = (id(store), slot), time.monotonic()
     with _LOCK:
         cached = _ADMINS.get(key)
@@ -259,8 +216,6 @@ def admins(store: Any, slot: str) -> list[dict[str, Any]]:
 
 
 def slot_admins(config: Any) -> list[dict[str, Any]]:
-    """The admins a claim gave *this* stack; empty with no fleet, or it unreachable."""
-
     fleet = getattr(config, "fleet", None)
     if fleet is None or not fleet.enabled:
         return []
@@ -272,8 +227,6 @@ def slot_admins(config: Any) -> list[dict[str, Any]]:
 
 
 def admin_tenants(config: Any) -> set[str]:
-    """The Entra tenants this stack's claimed admins sign in from."""
-
     return {str(a.get("tenant_id") or "") for a in slot_admins(config)} - {""}
 
 

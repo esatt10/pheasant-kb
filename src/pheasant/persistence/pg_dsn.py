@@ -1,12 +1,3 @@
-"""PostgreSQL DSNs, TLS and the socket a connection runs over.
-
-Part of :mod:`pheasant.persistence.pg_driver` (re-exported there). pheasant's
-driver reads the DSN itself rather than through libpq: a ``postgresql://`` URL
-or a libpq ``key=value`` string, ``PG*`` environment fallbacks, ``sslmode``
-mapped without weakening verification, and every option it would otherwise
-ignore refused by name (``docs/configuration.md#postgresql-dsns``).
-"""
-
 from __future__ import annotations
 
 import os
@@ -19,15 +10,8 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from pheasant.persistence.pg_errors import InterfaceError
 
-#: Seconds a connect may take when the DSN names no ``connect_timeout``.
-#: libpq waits forever; a pool waiting forever on a blackholed host is a hung
-#: request, so pheasant has always passed a timeout where it mattered.
 DEFAULT_CONNECT_TIMEOUT = 10.0
 
-#: TCP keepalives on every connection, so an idle connection keeps its network
-#: flow alive (Azure expires idle flows after four minutes by default) and a
-#: dead peer is detected rather than found by the next statement. The values
-#: libpq was given before, applied as socket options.
 KEEPALIVE_IDLE_SECONDS = 60
 KEEPALIVE_INTERVAL_SECONDS = 10
 KEEPALIVE_COUNT = 3
@@ -35,9 +19,6 @@ KEEPALIVE_COUNT = 3
 
 _SSLMODES = {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 
-#: libpq keys pheasant reads. Anything else is refused by name rather than
-#: silently ignored: a DSN that says `target_session_attrs=read-write` and is
-#: quietly connected to a standby is worse than a startup error.
 _SUPPORTED_KEYS = {
     "host",
     "hostaddr",
@@ -53,7 +34,6 @@ _SUPPORTED_KEYS = {
     "application_name",
     "connect_timeout",
     "options",
-    # Accepted for compatibility: keepalives are always on, with these values.
     "keepalives",
     "keepalives_idle",
     "keepalives_interval",
@@ -65,8 +45,6 @@ _SUPPORTED_KEYS = {
 
 @dataclass(frozen=True)
 class ConnectParams:
-    """One parsed DSN. ``repr`` never shows the password."""
-
     host: str = "localhost"
     port: int = 5432
     user: str = "postgres"
@@ -84,21 +62,15 @@ class ConnectParams:
 
     @property
     def unix_socket(self) -> str | None:
-        """The socket path when ``host`` is a directory, as libpq reads it."""
-
         if self.host.startswith("/"):
             return f"{self.host.rstrip('/')}/.s.PGSQL.{self.port}"
         return None
 
     def redacted(self) -> str:
-        """Something safe to put in a log line or an error."""
-
         return f"postgresql://{self.user}@{self.host}:{self.port}/{self.database or ''}"
 
 
 def _conninfo_pairs(text: str) -> list[tuple[str, str]]:
-    """libpq ``key=value`` pairs, with single-quoted values and ``\\`` escapes."""
-
     pairs: list[tuple[str, str]] = []
     position, length = 0, len(text)
     while position < length:
@@ -147,14 +119,6 @@ def _conninfo_pairs(text: str) -> list[tuple[str, str]]:
 
 
 def parse_dsn(dsn: str, *, environ: Mapping[str, str] | None = None) -> ConnectParams:
-    """A ``postgresql://`` URL or libpq ``key=value`` string as :class:`ConnectParams`.
-
-    Fills what the DSN leaves out from the ``PG*`` environment variables, as
-    libpq did (``PGHOST``, ``PGPORT``, ``PGUSER``, ``PGPASSWORD``,
-    ``PGDATABASE``, ``PGSSLMODE``, ``PGSSLROOTCERT``, ``PGAPPNAME``,
-    ``PGCONNECT_TIMEOUT``). Refuses a key it would otherwise ignore.
-    """
-
     env = os.environ if environ is None else environ
     text = (dsn or "").strip()
     values: dict[str, str] = {}
@@ -251,15 +215,6 @@ def parse_dsn(dsn: str, *, environ: Mapping[str, str] | None = None) -> ConnectP
 
 
 def _ssl_context(params: ConnectParams) -> ssl.SSLContext | bool | None:
-    """pg8000's ``ssl_context`` for one ``sslmode``.
-
-    ``None`` is pg8000's own "try TLS without verifying, else plain", which is
-    libpq's ``prefer`` (and ``allow``, which differs only in trying plain
-    first). ``require`` encrypts without verifying -- unless a root
-    certificate is named, which libpq treats as ``verify-ca``.
-    ``verify-full`` is never weakened: no CA file means the system's.
-    """
-
     mode = params.sslmode
     if mode == "disable":
         return False
@@ -295,19 +250,11 @@ def _ssl_context(params: ConnectParams) -> ssl.SSLContext | bool | None:
 
 
 def apply_keepalives(sock: socket.socket) -> None:
-    """TCP keepalives with idle 60 s / interval 10 s / count 3 where the OS allows.
-
-    Linux and macOS take all three as socket options. Windows takes idle and
-    interval through ``SIO_KEEPALIVE_VALS`` (its probe count is fixed by the
-    OS, 10); recent Windows also accepts the three options, which are tried
-    first.
-    """
-
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
     applied = False
     for name, value in (
         ("TCP_KEEPIDLE", KEEPALIVE_IDLE_SECONDS),
-        ("TCP_KEEPALIVE", KEEPALIVE_IDLE_SECONDS),  # macOS spelling of KEEPIDLE
+        ("TCP_KEEPALIVE", KEEPALIVE_IDLE_SECONDS),
         ("TCP_KEEPINTVL", KEEPALIVE_INTERVAL_SECONDS),
         ("TCP_KEEPCNT", KEEPALIVE_COUNT),
     ):

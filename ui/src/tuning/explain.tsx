@@ -1,26 +1,6 @@
 import { useState } from "react";
 import type { GlossaryEntry } from "../api/types";
 
-/**
- * Explanation where the number is, not where the docs are.
- *
- * The failure this exists to prevent is specific: a dashboard of rates read
- * confidently and wrongly. A 42% truncation rate looks alarming and is
- * normal. A 0% empty rate looks fine and proves nothing about quality. A
- * `generalization_gap` sounds like a bug and is supposed to be non-zero.
- * Someone reading those without their meaning acts on the ones that *sound*
- * alarming rather than the ones that are.
- *
- * So every measure on this page can be expanded in place, and the expansion
- * leads with what the number means, then what to do if it moves, then — set
- * apart, because it is the part people skip — the misreading it invites.
- *
- * Deliberately a disclosure rather than a tooltip. Tooltips are unreachable
- * by keyboard on most implementations, vanish while you are reading them, and
- * cannot hold three paragraphs. This is a `<details>`: it works without
- * JavaScript, it is focusable, and it stays open while the reader looks
- * between it and the number.
- */
 export function Explain({ entry, compact }: { entry?: GlossaryEntry; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!entry) return null;
@@ -46,14 +26,6 @@ export function Explain({ entry, compact }: { entry?: GlossaryEntry; compact?: b
   );
 }
 
-/**
- * The objective, stated with its trade.
- *
- * An objective without a stated trade is a preference presented as an
- * optimum, so this never renders the name alone. A reader who sees
- * "recall_at_10" and not "will accept a worse rank-1 in exchange" has been
- * told the name of a decision without its content.
- */
 export function ObjectiveBanner({
   objective,
   baselineSubstituted,
@@ -95,15 +67,6 @@ export function ObjectiveBanner({
   );
 }
 
-/**
- * Each retrieval mechanism scored on its own, against the merge.
- *
- * "Hybrid is better" is an assumption most regions never test and it is
- * frequently false — a vector index that was never built contributes nothing
- * and costs latency on every search. A negative `hybrid_gain` means the merge
- * is *losing* to a single mechanism on this cohort, which is a finding worth
- * saying in words rather than leaving to be inferred from two numbers.
- */
 export function MechanismTable({
   mechanisms,
   objectiveLabel,
@@ -124,9 +87,6 @@ export function MechanismTable({
   const hybrid = mechanisms.hybrid;
   const arms = Object.entries(mechanisms).filter(([name]) => name !== "hybrid");
   const beating = arms.filter(([, m]) => (m.hybrid_gain ?? 0) < 0);
-  // A stub embedder is a bag-of-words hasher, so its row reads like a
-  // semantic result and is not one. Said next to the number rather than in a
-  // footnote, because the number is what gets quoted.
   const stubbed = mechanisms.vector && mechanisms.vector.semantic === false;
   return (
     <div className="mechanisms">

@@ -1,13 +1,5 @@
 import { useSession } from "../state/session";
 
-/**
- * "Leave out of answers": the inverse of {@link ScopeToggle}, for one file.
- *
- * Adds the file to the session's `excluded` list, which every question
- * scoped to its source sends as `exclude_documents` — the same parameter an
- * agent passes, and the same thing `@exclude <name>` says in a message. The
- * composer shows the count and clears it.
- */
 export function OmitToggle({ source, path }: { source: string; path: string }) {
   const { state, dispatch } = useSession();
   const document = `${source}/${path}`;

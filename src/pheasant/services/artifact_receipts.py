@@ -1,5 +1,3 @@
-"""Operation-bound receipts for fleet report publication and suppression."""
-
 from __future__ import annotations
 
 import hashlib
@@ -27,7 +25,6 @@ def _subject() -> str:
 
 
 def issue(context: Any, revision: str, folder: str, artifact_id: str, page: str | None) -> dict:
-    """Called in the transaction that saves the intent, before waking the writer."""
     seq = commit_fence.issue(context.state)
     context.state.conn.execute(
         "INSERT INTO artifact_receipts(kb_id,revision,seq,subject,target,artifact_id,digest,"

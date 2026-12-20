@@ -1,28 +1,3 @@
-"""Cross-backend parity for the Phase 35.2 storage seam.
-
-The seam is only worth having if both backends produce the *same knowledge
-base*. Three things have to hold, in descending order of how badly a break
-would hurt:
-
-1. **Stable IDs are byte-identical.** They are a contract (CLAUDE.md rule 3):
-   every persisted graph, every manifest, every Synapse contract references
-   them. A backend that changed them would silently orphan existing state.
-2. **The same corpus produces the same counts.** Artifacts, chunks, FTS rows,
-   graph nodes and edges.
-3. **Retrieval quality holds.** This one is deliberately *not* an equality
-   assertion. FTS5's ``bm25()`` and Postgres's ``ts_rank_cd`` are different
-   functions; demanding identical scores would be demanding something false.
-   What matters is that the ranking is as good, so the gate is measured
-   quality on a gold set.
-
-These tests need a real Postgres. They skip — loudly, with the reason — when
-``PHEASANT_TEST_POSTGRES_DSN`` is unset, so the offline suite stays offline and
-network-free (CLAUDE.md pillar 3). Point it at a throwaway database:
-
-    createdb pheasant_parity
-    PHEASANT_TEST_POSTGRES_DSN=postgresql://user@127.0.0.1:5432/pheasant_parity pytest -q
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -44,20 +19,6 @@ postgres = pytest.mark.skipif(
     reason="set PHEASANT_TEST_POSTGRES_DSN to a throwaway database to run backend parity",
 )
 
-#: (query, the file that must rank first).
-#:
-#: The last case is the one that actually gates the port. The first three have
-#: a unique winning token, so they rank correctly whatever the column weights
-#: are — mutation testing showed that flattening the ts_rank weights, reversing
-#: them, and stripping the title weighting out of the generated tsvector *all*
-#: still passed. They only prove the query runs.
-#:
-#: ``deploy-gateway.md`` is named for the query and barely mentions it; the
-#: decoy says "gateway" repeatedly in its body. The right answer wins only
-#: because title is weighted above text — which is exactly the 2026-08-03
-#: "locate readme" failure (the repo's own README sat at rank 125) that the
-#: 8/3/2/1 weights were introduced to fix. If the A/B/C/D mapping is wrong,
-#: this case is what says so.
 GOLD: list[tuple[str, str]] = [
     ("gateway restarts nightly", "runbook.md"),
     ("readme install configure", "README.md"),
@@ -66,24 +27,6 @@ GOLD: list[tuple[str, str]] = [
 ]
 
 
-#: The one query the ``tsvector`` lexical arm still ranks differently, and why.
-#: The default Postgres arm (``pg_textsearch``) has no residual; this set is
-#: ``storage.lexical_index: tsvector`` only.
-#:
-#: Three real gaps were found and fixed (see `_postgres_rank_expression` and
-#: the schema's tokenizer note): no IDF at all, no term-frequency saturation,
-#: and filenames tokenizing as a single lexeme so ``deploy-gateway.md`` never
-#: matched "deploy". With those closed, "gateway restarts nightly" — the
-#: rare-term case, and the more important retrieval property — is now correct
-#: on both backends.
-#:
-#: What remains is structural, not a parameter. BM25 normalizes each column's
-#: contribution by *that column's* length; ``ts_rank_cd`` applies one global
-#: normalization to the whole weighted vector. So when a title match on a
-#: common term competes with body matches on rare terms, the two rank
-#: differently, and no weight vector fixes both cases at once — verified at
-#: 8:1, 16:1 and 33:1 title:body ratios, each of which merely moved the
-#: failure to the other query.
 POSTGRES_RANK_RESIDUAL = {"deploy gateway"}
 
 
@@ -101,13 +44,10 @@ def _corpus(root: Path) -> Path:
     (workspace / "billing.md").write_text(
         "# Billing\n\nInvoices are generated monthly by the finance service.\n", encoding="utf-8"
     )
-    # The weighting probe: named for the query, nearly silent about it.
     (workspace / "deploy-gateway.md").write_text(
         "# Deployment\n\nRun the rollout script and wait for the health check.\n",
         encoding="utf-8",
     )
-    # The decoy: says the query's words over and over in its body, and would
-    # win on body frequency alone if `title` were not weighted above `text`.
     (workspace / "notes.md").write_text(
         "# Notes\n\n"
         + "The gateway deploy notes mention deploy and gateway repeatedly. " * 6
@@ -191,7 +131,7 @@ def test_cold_row_writer_preserves_resident_enrichment_on_postgres(
     workspace = _corpus(tmp_path)
     sqlite = SyncEngine(_config(tmp_path, workspace, "sqlite"))
     cold = _config(tmp_path, workspace, "postgres")
-    cold.storage.dsn_env = database_variable()  # a region of its own
+    cold.storage.dsn_env = database_variable()
     pg = SyncEngine(cold, defer_persisted_graph_load=True)
     monkeypatch.setattr(pg.graph_store, "load", lambda *_: pytest.fail("whole graph loaded"))
     try:
@@ -229,23 +169,12 @@ def both(tmp_path: Path) -> dict[str, dict[str, Any]]:
     return {
         "sqlite": _index(tmp_path, workspace, "sqlite"),
         "postgres": _index(tmp_path, workspace, "postgres"),
-        # Last, because selecting it drops the BM25 index the default built.
         "tsvector": _index(tmp_path, workspace, "postgres", "tsvector"),
     }
 
 
 @postgres
 def test_corpus_size_comes_from_the_planner_estimate_once_it_exists(tmp_path: Path) -> None:
-    """IDF's ``N`` was a full ``count(*)`` on every text search.
-
-    Postgres has no O(1) count, so the largest table in the database was
-    sequentially scanned once per query — on the backend chosen precisely
-    because the corpus is too big for SQLite. ``reltuples`` answers from the
-    catalog. Both paths are exercised: before ``ANALYZE`` there are no
-    statistics and the exact count must be used (a zero would flatten every
-    score to nothing), after it the estimate must be.
-    """
-
     from pheasant.persistence import pg_driver
     from pheasant.search.text_store import _postgres_total_chunks
 
@@ -256,7 +185,6 @@ def test_corpus_size_comes_from_the_planner_estimate_once_it_exists(tmp_path: Pa
         real = len(engine.state.rows("SELECT chunk_id FROM chunks_fts"))
         assert real > 0
 
-        # No statistics yet: the sentinel is negative, so the exact count wins.
         with pg_driver.connect(os.environ["PHEASANT_DATABASE_URL"], autocommit=True) as conn:
             conn.query("UPDATE pg_class SET reltuples = -1 WHERE oid = 'chunks_fts'::regclass")
         assert _postgres_total_chunks(engine.state) == real
@@ -266,7 +194,6 @@ def test_corpus_size_comes_from_the_planner_estimate_once_it_exists(tmp_path: Pa
         estimate = _postgres_total_chunks(engine.state)
         assert estimate == real, f"planner estimate {estimate} disagrees with {real}"
 
-        # And ranking still works through the real search path.
         search = HybridSearch(SearchStore(engine.state))
         hits = search.search_context(engine.config.knowledge_base_id, "invoices", "text", 5)
         assert [h.get("relative_path") for h in hits["results"]][:1] == ["billing.md"]
@@ -276,8 +203,6 @@ def test_corpus_size_comes_from_the_planner_estimate_once_it_exists(tmp_path: Pa
 
 @postgres
 def test_a_second_sync_is_zero_work_on_postgres_too(tmp_path: Path) -> None:
-    """Idempotency is a product guarantee (rule 4), not a SQLite behaviour."""
-
     workspace = _corpus(tmp_path)
     config = _config(tmp_path, workspace, "postgres")
     engine = SyncEngine(config)
@@ -292,8 +217,6 @@ def test_a_second_sync_is_zero_work_on_postgres_too(tmp_path: Path) -> None:
 
 
 def _export(root: Path, workspace: Path, backend: str) -> Path:
-    """Index this corpus into ``backend`` and export it. Returns the directory."""
-
     from pheasant import analytics
 
     config = _config(root, workspace, backend)
@@ -313,10 +236,6 @@ def _export(root: Path, workspace: Path, backend: str) -> Path:
     return out
 
 
-#: Columns that record *when a run happened* rather than what it produced. Two
-#: indexing runs are two moments, so these differ between any two runs of the
-#: same corpus on the same backend — excluding them is what makes the rest an
-#: equality assertion instead of an approximate one.
 _RUN_TIMESTAMPS = {
     "last_indexed_at",
     "mtime",
@@ -326,24 +245,14 @@ _RUN_TIMESTAMPS = {
     "finished_at",
     "details_json",
     "last_used_at",
-    "attributes",  # graph attribute bags carry `updated_at` inside the JSON
+    "attributes",
 }
 
 
 @postgres
 def test_export_reports_an_unsynced_postgres_database_actionably(tmp_path: Path) -> None:
-    """The failure an operator hits when the export runs before the sync.
-
-    Without this the error is ``UndefinedTable`` (42P01): ``relation
-    "sources" does not exist``, raised four frames inside the driver — which
-    is a true statement about a database and a useless one about pheasant.
-    """
-
     from pheasant.analytics import StateUnavailable, open_state
 
-    # A config pointing at a database this test never syncs. Reusing the same
-    # DSN is safe: the tables are dropped and recreated per run by _index, and
-    # this only reads.
     config = _config(tmp_path, tmp_path / "docs", "postgres")
     with postgres_dropped_tables(config):
         with pytest.raises(StateUnavailable, match="Run `pheasant sync` first"):
@@ -352,9 +261,6 @@ def test_export_reports_an_unsynced_postgres_database_actionably(tmp_path: Path)
 
 @contextlib.contextmanager
 def postgres_dropped_tables(config: Any):
-    """Drop pheasant's tables for the duration of the block, then leave them
-    dropped — the next test that needs them calls ``migrate()`` itself."""
-
     from pheasant.persistence.state_store import StateStore
 
     state = StateStore.from_config(config)
@@ -365,28 +271,6 @@ def postgres_dropped_tables(config: Any):
     finally:
         state.close()
     yield
-
-
-# ---------------------------------------------------------------------------
-# Agent-memory maintenance on Postgres (compaction plan, Phase 3/5)
-# ---------------------------------------------------------------------------
-#
-# The three cases below each reproduce a real bug SQLite's unenforced-FK,
-# sqlite3-only-syntax path let through silently: (1) `memory_records`
-# declared a `FOREIGN KEY (artifact_id) REFERENCES artifacts(id)` that
-# `delete_source_artifacts`/`delete_artifacts` deliberately violate by
-# design (they leave a memory's row while deleting its artifact row, to
-# preserve earned `uses`/`salience`/`observations` — see those methods'
-# docstrings); Postgres enforces that FK and aborted the whole transaction.
-# (2) `PostgresBackend.statement()` discarded `cursor.rowcount`, so
-# `subsume_records`/`delete_artifacts` raised `AttributeError` the moment
-# either ran against a real Postgres connection. (3) `subsume_records`'s
-# ledger insert used SQLite-only `INSERT OR IGNORE`, a hard `SyntaxError`
-# under Postgres, where the portable form is `INSERT ... ON CONFLICT ...
-# DO NOTHING` (used everywhere else in this codebase already). None of
-# these three surfaced in the offline suite, because SQLite never enforces
-# a declared FK (no `PRAGMA foreign_keys=ON` anywhere) and never rejects
-# its own `OR IGNORE`/`rowcount` shape. CLAUDE.md rule 10.
 
 
 def _memory_config(root: Path, **memory_settings: Any) -> PheasantConfig:
@@ -408,11 +292,6 @@ def _memory_config(root: Path, **memory_settings: Any) -> PheasantConfig:
 
 @postgres
 def test_targeted_archive_survives_the_memory_records_artifact_fk(tmp_path: Path) -> None:
-    """(1) and (2) together: a superseded record's targeted archive
-    (`_drop_archived` -> `state.delete_artifacts`, Phase 0) deletes the
-    `artifacts` row for a `memory_records` row it deliberately leaves in
-    place, and reads `cursor.rowcount` off the result."""
-
     from pheasant.artifacts.maintenance import run_memory_maintenance
     from pheasant.mcp_server.tools import PheasantTools
 
@@ -439,11 +318,6 @@ def test_targeted_archive_survives_the_memory_records_artifact_fk(tmp_path: Path
 
 @postgres
 def test_compaction_and_scope_budgets_run_against_postgres(tmp_path: Path) -> None:
-    """(2) and (3): `subsume_records`'s `UPDATE ... RETURNING`-free
-    demotion (rowcount) and its ledger `INSERT ... ON CONFLICT DO NOTHING`
-    (Phase 3), driven by a per-scope budget prune (Phase 5) in the same
-    maintenance pass."""
-
     from pheasant.artifacts.maintenance import run_memory_maintenance
     from pheasant.mcp_server.tools import PheasantTools
 
@@ -470,10 +344,6 @@ def test_compaction_and_scope_budgets_run_against_postgres(tmp_path: Path) -> No
         assert result.get("compaction", {}).get("subsumed")
         assert result.get("pruned")
 
-        # A second pass over the same content does nothing new — the
-        # idempotency the ledger's `INSERT ... ON CONFLICT DO NOTHING`
-        # exists to guarantee, verified against a real Postgres connection
-        # rather than SQLite's unenforced version of the same statement.
         again = run_memory_maintenance(tools.engine)
         assert not again.get("compaction", {}).get("subsumed")
     finally:
@@ -482,17 +352,6 @@ def test_compaction_and_scope_budgets_run_against_postgres(tmp_path: Path) -> No
 
 @postgres
 def test_the_evaluation_plane_runs_a_whole_batch_against_postgres(tmp_path: Path) -> None:
-    """Every statement the evaluation plane writes, against the real server.
-
-    This backend has caught three portability bugs the offline suite had no
-    opinion about — a declared FK a maintenance path deliberately violates, a
-    discarded ``rowcount``, and one SQLite-only ``INSERT OR IGNORE``. The
-    evaluation plane adds five tables and a dozen statements to the same
-    surface, so it gets the same treatment: a complete batch, then a *second*
-    one over unchanged state to prove the ``ON CONFLICT DO NOTHING`` idempotency
-    is real rather than an accident of two runs landing in the same second.
-    """
-
     import pheasant.evaluation as evaluation
     from pheasant.evaluation import store as evaluation_store
     from pheasant.sync.log_queue import write_events
@@ -569,9 +428,6 @@ def test_the_evaluation_plane_runs_a_whole_batch_against_postgres(tmp_path: Path
         assert first.gates_passed, [g.as_dict() for g in first.gates if not g.passed]
         assert first.report["health_vector"]["evidence_coverage"]["value"]
 
-        # Idempotency across a repeat run: one snapshot row, one run row, no
-        # duplicated proof, and the metric rows re-derive their own
-        # content-addressed ids rather than piling up a second identical set.
         metric_rows = state.rows("SELECT COUNT(*) AS c FROM evaluation_metrics")[0]["c"]
         second = evaluation.run(engine)
         assert second.snapshot_id == first.snapshot_id
@@ -580,7 +436,6 @@ def test_the_evaluation_plane_runs_a_whole_batch_against_postgres(tmp_path: Path
         assert state.rows("SELECT COUNT(*) AS c FROM evaluation_proofs")[0]["c"] == 4
         assert state.rows("SELECT COUNT(*) AS c FROM evaluation_metrics")[0]["c"] == metric_rows
 
-        # A retry that names its interaction is a no-op, not a second judgment.
         evaluation.record_evidence(
             state,
             config,
@@ -593,8 +448,6 @@ def test_the_evaluation_plane_runs_a_whole_batch_against_postgres(tmp_path: Path
         )
         assert state.rows("SELECT COUNT(*) AS c FROM evaluation_proofs")[0]["c"] == 4
 
-        # Every read surface, against the real dialect: the trend join, the
-        # report fetch, the run listing and the cohort listing.
         assert evaluation.latest_report(state, config.knowledge_base_id) is not None
         assert len(evaluation_store.list_runs(state, config.knowledge_base_id)) == 1
         assert len(evaluation_store.list_cohorts(state, config.knowledge_base_id)) >= 4
@@ -613,19 +466,6 @@ def test_the_evaluation_plane_runs_a_whole_batch_against_postgres(tmp_path: Path
 def test_the_evaluation_progress_columns_reach_a_pre_existing_postgres_table(
     tmp_path: Path,
 ) -> None:
-    """The additive-column case, on the backend that returns early from
-    ``migrate()``.
-
-    Two traps in one, and both have bitten this file before. A column stated in
-    only the SQLite path exists on exactly one backend. And a marker written
-    before the column existed makes Postgres skip the whole DDL block unless
-    the ``required`` map names the *newest* column rather than just the table.
-
-    The `/state` this rewinds to is the shape ``evaluation_runs`` shipped in,
-    which is what any deployment that ran the plane before progress was durable
-    actually has.
-    """
-
     from pheasant.persistence.paths import StatePaths
     from pheasant.persistence.state_store import SCHEMA_VERSION, StateStore
 
@@ -635,8 +475,6 @@ def test_the_evaluation_progress_columns_reach_a_pre_existing_postgres_table(
     state = StateStore.from_config(config)
     try:
         state.migrate()
-        # Rewind to the pre-progress shape, with a row in it, and stamp the
-        # schema marker as current so nothing but the `required` map can notice.
         state.conn.execute("DROP TABLE IF EXISTS evaluation_runs")
         state.conn.execute(
             "CREATE TABLE evaluation_runs ("
@@ -663,12 +501,9 @@ def test_the_evaluation_progress_columns_reach_a_pre_existing_postgres_table(
 
         after = state.backend.table_columns("evaluation_runs")
         assert {"phase", "heartbeat_at", "attempts", "total_units"} <= set(after)
-        # The row that was already there survives the widening.
         row = dict(state.rows("SELECT * FROM evaluation_runs WHERE run_id='run-legacy'")[0])
         assert row["status"] == "completed"
 
-        # And a progress write — the thing that would otherwise fail with a
-        # missing column on every heartbeat — now works.
         from pheasant.evaluation import store as evaluation_store
 
         evaluation_store.heartbeat_run(
@@ -688,16 +523,6 @@ def test_the_evaluation_progress_columns_reach_a_pre_existing_postgres_table(
 
 @postgres
 def test_a_killed_batch_frees_its_lease_on_postgres(tmp_path: Path) -> None:
-    """The recovery CI found, on the dialect that has broken three others.
-
-    ``DELETE ... RETURNING`` is the fourth statement shape this plane asks of
-    both backends, and the previous three portability bugs here were each a
-    statement that ran on SQLite and did something else — or nothing — on the
-    real server. So the whole sequence runs against Postgres: a batch that was
-    killed without releasing its lease, the reclaim that frees it, and the
-    resume that then actually happens instead of reporting ``skipped``.
-    """
-
     from datetime import UTC, datetime, timedelta
 
     from pheasant.evaluation import store as evaluation_store
@@ -718,8 +543,6 @@ def test_a_killed_batch_frees_its_lease_on_postgres(tmp_path: Path) -> None:
         state = engine.state
         kb_id = config.knowledge_base_id
 
-        # 25s dead: past the CI region's `run_stale_seconds` (20s), still
-        # inside the lease's own 45s window. That disagreement is the bug.
         stopped = ago(25.0)
         evaluation_store.open_run(
             state,
@@ -751,8 +574,6 @@ def test_a_killed_batch_frees_its_lease_on_postgres(tmp_path: Path) -> None:
 
         assert reclaim_interrupted_runs(state, kb_id, stale_after_seconds=20.0) == ["run-killed"]
         assert evaluation_store.run_status(state, "run-killed")["status"] == "interrupted"
-        # The statement under test: on SQLite this row is gone. It has to be
-        # gone here too, or the resume the reclaim just advertised is a lie.
         assert not state.rows(
             "SELECT owner FROM source_leases WHERE source_id=?", (EVALUATION_LEASE,)
         )

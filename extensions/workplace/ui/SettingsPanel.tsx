@@ -3,13 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PLATFORM_LABEL, workplaceApi } from "./api";
 import type { Platform, WorkplaceSettings } from "./api";
 
-/**
- * The Admin page's Slack & Teams tab: whether each app's credentials reached
- * this region (secrets stay in the environment, never here), the addresses to
- * paste into the Slack and Teams app settings, the region's choices, which
- * channel answers from which sources, and every linked account.
- */
-
 const yes = (flag: boolean) => (flag ? "set" : "missing");
 
 export function SettingsPanel() {

@@ -1,5 +1,3 @@
-"""Product research uses verified publisher evidence and a separate crawl budget."""
-
 from __future__ import annotations
 
 import pytest

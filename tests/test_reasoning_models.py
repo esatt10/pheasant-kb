@@ -1,28 +1,3 @@
-"""Every model call works on a model that thinks before it writes.
-
-A reasoning model (GPT-6, Gemini 2.5) spends hidden tokens out of the same
-output cap its reply comes from. Every structured call in the assistant had a
-cap sized for a model that does not: 400 for the planner, 300 for the grader,
-120 for the follow-up rewrite, 700 for a long answer's outline, 1,200 per
-section, 2,000 for a medium answer. On a thinking model each came back empty,
-and each fell back without a word — the planner to the literal question, the
-rewrite to a joined one, and the grader to **"sufficient"**, which quietly
-turned off every follow-up retrieval round. The outline raised, which turned
-a long answer into extracted passages.
-
-What is asserted, against the real provider wire through its one
-``_http_json`` seam:
-
-* ``LLM.complete`` adds room to think on the first exhaustion, remembers the
-  model, and gives it that room up front afterwards — so no caller has to
-  size its cap for a model it has never met, and a model that does not think
-  is sent exactly the cap it always was;
-* every step that falls back says so in the trace, with the reason;
-* a read timeout or a garbled body is a ``ProviderError``, so a best-effort
-  call degrades rather than failing the question;
-* the planner, grader and outline all run end to end on a thinking model.
-"""
-
 from __future__ import annotations
 
 import json
@@ -46,11 +21,6 @@ def _fresh_models() -> Any:
 
 
 def _thinking_endpoint(thinking: int, reply: Any, seen: list[dict]) -> Any:
-    """An OpenAI endpoint whose model spends ``thinking`` tokens before a word.
-
-    ``reply`` is a string, or a function of the system prompt.
-    """
-
     def fake_http(url, payload, headers, timeout):
         seen.append(payload)
         cap = payload.get("max_completion_tokens") or payload.get("max_tokens")
@@ -67,11 +37,6 @@ def _caps(seen: list[dict]) -> list[int]:
     return [payload.get("max_completion_tokens") or payload.get("max_tokens") for payload in seen]
 
 
-# ---------------------------------------------------------------------------
-# LLM.complete: room to think, learned once
-# ---------------------------------------------------------------------------
-
-
 def test_a_small_cap_on_a_thinking_model_is_retried_with_room_then_remembered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -82,8 +47,6 @@ def test_a_small_cap_on_a_thinking_model_is_retried_with_room_then_remembered(
     assert llm.complete("s", "p", max_output_tokens=300) == "ok"
     assert _caps(seen) == [300, 300 + REASONING_HEADROOM]
 
-    # A new handle on the same model — each request builds one — learns
-    # nothing new and wastes no turn.
     seen.clear()
     again = LLM(provider="openai", api_key="k", model="gpt-6-luna")
     assert again.complete("s", "p", max_output_tokens=120) == "ok"
@@ -93,8 +56,6 @@ def test_a_small_cap_on_a_thinking_model_is_retried_with_room_then_remembered(
 def test_a_reply_cut_off_by_thinking_is_retried_with_room(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The 512-token short answer: thinking leaves room for half a JSON object,
-    # which arrives as visible text with ``finish_reason: length``.
     seen: list[dict] = []
 
     def fake_http(url, payload, headers, timeout):
@@ -207,11 +168,6 @@ def test_a_timeout_or_a_garbled_body_is_a_provider_error(
     assert message in (llm.last_failure or "")
 
 
-# ---------------------------------------------------------------------------
-# the callers
-# ---------------------------------------------------------------------------
-
-
 def test_the_follow_up_rewrite_works_on_a_thinking_model(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[dict] = []
     monkeypatch.setattr(
@@ -269,8 +225,6 @@ def agentic() -> Any:
 
 
 class _Search:
-    """One passage for any query: enough for every step to have evidence."""
-
     vector = None
 
     def search_context(self, kb, query, mode, max_results, source_name, **kwargs):
@@ -316,8 +270,6 @@ def test_the_whole_agent_loop_runs_on_a_thinking_model(
 
 def test_a_planner_and_grader_that_fail_say_so(agentic: Any) -> None:
     class JsonDown(LLM):
-        """Answers prose; every structured call fails."""
-
         def __init__(self) -> None:
             super().__init__(provider="openai", api_key="k")
 

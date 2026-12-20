@@ -1,27 +1,3 @@
-"""What the knowledge base changed, read once by each consumer that cares.
-
-Every finished sync already writes a `sync_events` row, and its id is in write
-order (`StateStore.new_sync_event_id`). The change feed is a cursor over those
-rows per *consumer*: a watched question re-checks its answer, a knowledge gap
-re-asks its question, and each keeps its own place in `change_cursors`, so one
-consumer's slow pass never holds back another's.
-
-Why read the events rather than hook the engine: the engine runs in the
-indexer, often in a child process, while the work a change sets off (asking a
-question again) belongs where answers are made. A row in the database is the
-one thing both sides already share, it survives a restart, and a consumer that
-was down when the sync finished still sees it.
-
-The cursor is ``(finished_at, id)``. ``finished_at`` has one-second resolution,
-so the id breaks a tie inside a second; a pre-ordered id (a uuid from an old
-row) can sort out of write order inside that second, which costs at most one
-event read twice or late, never one skipped for good, because a consumer here
-re-checks state rather than applying deltas.
-
-A consumer with no cursor starts at the newest event rather than replaying the
-whole history: a feature switched on today owes nothing to last year's syncs.
-"""
-
 from __future__ import annotations
 
 import json
@@ -34,15 +10,11 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: Events read in one pass. A consumer re-checks state rather than replaying
-#: each event, so a burst of syncs is one pass's worth of work, not N.
 BATCH = 500
 
 
 @dataclass(frozen=True)
 class Change:
-    """One finished sync, as a consumer reads it."""
-
     id: str
     source_id: str | None
     status: str
@@ -51,15 +23,6 @@ class Change:
 
     @property
     def changed_content(self) -> bool:
-        """Whether the sync indexed or removed anything.
-
-        A sync that read every item and found each unchanged records zero of
-        both, and nothing a consumer could re-check has moved. An event that
-        does not say (an older row, another writer) counts as a change, because
-        a needless re-check costs one search and a missed one costs a stale
-        answer.
-        """
-
         details = self.details or {}
         if "indexed_artifacts" not in details and "removed_artifacts" not in details:
             return True
@@ -91,8 +54,6 @@ def latest(state: Any) -> tuple[str, str] | None:
 
 
 def advance(state: Any, kb_id: str, consumer: str, to: tuple[str, str]) -> None:
-    """Move a consumer's cursor. Never backwards: two replicas may both try."""
-
     at, event_id = to
     state.execute(
         "INSERT INTO change_cursors(consumer, kb_id, position_at, position_id, updated_at) "
@@ -107,12 +68,6 @@ def advance(state: Any, kb_id: str, consumer: str, to: tuple[str, str]) -> None:
 
 
 def pending(state: Any, kb_id: str, consumer: str, *, limit: int = BATCH) -> list[Change]:
-    """Changes after this consumer's cursor, oldest first.
-
-    A consumer with no cursor is placed at the newest event and sees nothing
-    this time: it starts from now.
-    """
-
     cursor = position(state, kb_id, consumer)
     if cursor is None:
         newest = latest(state)
@@ -144,20 +99,10 @@ def pending(state: Any, kb_id: str, consumer: str, *, limit: int = BATCH) -> lis
     return changes
 
 
-#: A consumer is told what changed and answers whether it finished; the cursor
-#: moves only past a pass that returned without raising.
 Consumer = Callable[[list[Change]], None]
 
 
 class Runner:
-    """Drains the feed for each registered consumer, one replica at a time.
-
-    ``lease`` is anything with ``try_acquire()``/``release()`` (a
-    `sync.locks.SourceLease`), so N api replicas run one pass rather than N.
-    Each consumer's failure is logged and leaves its cursor where it was; the
-    next tick tries the same events again.
-    """
-
     def __init__(
         self,
         state: Any,
@@ -176,8 +121,6 @@ class Runner:
         self._consumers[name] = consumer
 
     def tick(self) -> dict[str, int]:
-        """One pass over every consumer. Returns events handed to each."""
-
         if self.lease is not None and not self.lease.try_acquire():
             return {}
         handed: dict[str, int] = {}

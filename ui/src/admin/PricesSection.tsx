@@ -12,12 +12,6 @@ const FIELDS: { key: keyof ModelPrice; label: string }[] = [
 
 const shown = (value: number | null | undefined) => (value == null ? "—" : String(value));
 
-/**
- * What each model costs per million tokens, and the operator's runtime changes
- * to it. A change applies to calls made after it: what was already spent keeps
- * the price it was charged at. Only an operator admin sees or changes prices
- * (`OPERATOR_REQUIRED` for anyone else), so the section is absent for them.
- */
 export function PricesSection() {
   const queryClient = useQueryClient();
   const prices = useQuery({ queryKey: ["model-prices"], queryFn: api.modelPrices, retry: false });

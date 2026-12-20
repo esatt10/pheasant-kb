@@ -1,11 +1,3 @@
-"""Phase 35.5d — the durable index work queue.
-
-The claim being tested is narrow and checkable: with the queue off,
-``sync_all`` does exactly what it always did; with it on, a backlog survives
-the process that created it. Everything else — dead-lettering, visibility
-timeouts, concurrent claims — exists to make that first claim safe.
-"""
-
 from __future__ import annotations
 
 import json
@@ -91,8 +83,6 @@ def _config(
 
 
 def _queue_yaml(settings: dict[str, Any]) -> str:
-    """``settings`` as the ``sync.queue`` block of a YAML config."""
-
     return (
         "sync:\n"
         "  queue:\n"
@@ -118,11 +108,6 @@ def _task(source_id: str = "src0", **kwargs: Any) -> IndexTask:
     return IndexTask(id=kwargs.pop("id", f"t-{source_id}"), source_id=source_id, **kwargs)
 
 
-# --------------------------------------------------------------------------
-# Rule 7: off by default, and off means unchanged
-# --------------------------------------------------------------------------
-
-
 def test_the_queue_is_off_by_default(tmp_path: Path) -> None:
     config = _config(tmp_path)
     assert config.sync.queue.enabled is False
@@ -134,8 +119,6 @@ def test_the_queue_is_off_by_default(tmp_path: Path) -> None:
 
 
 def test_sync_all_is_unchanged_with_the_queue_off(tmp_path: Path) -> None:
-    """Same results, indexed in-process: nothing to publish to."""
-
     config = _config(tmp_path, state_name="off")
     engine = SyncEngine(config)
     try:
@@ -150,8 +133,6 @@ def test_sync_all_is_unchanged_with_the_queue_off(tmp_path: Path) -> None:
 def test_queued_sync_all_matches_unqueued_sync_all(
     tmp_path: Path, nats_queue_settings: dict
 ) -> None:
-    """The queue is plumbing: it must not change what an index contains."""
-
     def artifacts(engine: SyncEngine) -> list[tuple[Any, ...]]:
         return sorted(
             (row["source_id"], row["relative_path"], row["sha256"])
@@ -268,26 +249,12 @@ def test_queued_sync_all_works_with_several_source_workers(
 
     assert [result.source_id for result in results] == ["src0", "src1", "src2", "src3"]
     assert all(result.indexed_artifacts == 2 for result in results)
-    # Every task ran exactly once and none is left: four drain loops sharing
-    # one queue must not double-claim.
     assert depth[PENDING] == 0 and depth[INFLIGHT] == 0
-
-
-# --------------------------------------------------------------------------
-# The reason the queue exists: a backlog that survives the process
-# --------------------------------------------------------------------------
 
 
 def test_a_backlog_survives_the_process_that_created_it(
     tmp_path: Path, nats_queue_settings: dict
 ) -> None:
-    """The failure the in-memory list cannot survive, reproduced.
-
-    A process is killed partway through ``sync_all``. With sources held in a
-    Python list the remaining ones are simply gone; here they are rows, so a
-    fresh engine over the same ``/state`` finishes the job.
-    """
-
     config = _config(tmp_path, state_name="resume", sources=4, queue=nats_queue_settings)
 
     class Crash(RuntimeError):
@@ -307,8 +274,6 @@ def test_a_backlog_survives_the_process_that_created_it(
     claimed: list[str] = []
     try:
         with pytest.raises(Crash):
-            # drain() nacks a failing task and moves on, so force the crash
-            # out through the publish/claim loop the way a SIGKILL would.
             queue = queue_from_config(config, engine.state)
             for source in config.sources:
                 queue.publish(
@@ -327,20 +292,15 @@ def test_a_backlog_survives_the_process_that_created_it(
     finally:
         engine.close()
 
-    # A new process over the same state. Nothing was handed to it.
     resumed = SyncEngine(config)
     try:
         queue = queue_from_config(config, resumed.state)
-        # The claimed-but-unfinished task is invisible until its ack window
-        # lapses; the rest are immediately claimable.
         results = drain(queue, lambda task: resumed.sync_source(task.source_id, "full"))
         depth = queue.depth()
         queue.close()
     finally:
         resumed.close()
 
-    # Sources sit in their own partitions, claimed round-robin rather than in
-    # publish order: the one left is whichever was never claimed.
     never = {source.name for source in config.sources} - set(claimed)
     assert {result.source_id for result in results} == never and len(never) == 1
     assert depth[PENDING] == 0
@@ -353,14 +313,6 @@ def test_a_broker_that_refuses_a_task_is_reported_not_swallowed(
     caplog: pytest.LogCaptureFixture,
     nats_queue_settings: dict,
 ) -> None:
-    """A failed publish used to be logged at debug as "already queued".
-
-    No backend raises for a duplicate, so the exception was always the broker
-    refusing the task -- found with NATS's storage deleted under it, where the
-    sync reported success having indexed nothing. The refused source is now a
-    result with its own status and an error log; the others still run.
-    """
-
     from pheasant.sync.queue import NatsQueue
 
     original = NatsQueue.publish
@@ -396,11 +348,6 @@ def test_a_broker_that_refuses_a_task_is_reported_not_swallowed(
 def test_a_large_task_payload_reaches_the_child_by_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Linux refuses one argument over 128 KiB (Windows a whole command line
-    over 32 KiB), and the payload used to travel base64-encoded on argv: a
-    4,698-URL web collection failed every queued sync with ``[Errno 7]
-    Argument list too long`` before the child started."""
-
     from pheasant.sync import worker
 
     payload = {"operation": "replace_source", "blob": "x" * 300_000}
@@ -421,8 +368,6 @@ def test_a_large_task_payload_reaches_the_child_by_file(
 
 
 def test_a_child_installs_a_source_with_thousands_of_urls(tmp_path: Path) -> None:
-    """The real child process, end to end, with the shape that failed live."""
-
     import yaml
 
     from pheasant.sync.worker import run_sync
@@ -466,14 +411,8 @@ def test_a_child_installs_a_source_with_thousands_of_urls(tmp_path: Path) -> Non
 
 
 def test_owner_ids_are_unique_per_claimant() -> None:
-    """A recycled pid must not be mistaken for the process that died."""
-
     assert owner_id() != owner_id()
 
-
-# --------------------------------------------------------------------------
-# Postgres: where concurrent claiming is actually contended
-# --------------------------------------------------------------------------
 
 POSTGRES_DSN = os.environ.get("PHEASANT_TEST_POSTGRES_DSN", "").strip()
 
@@ -486,12 +425,6 @@ postgres = pytest.mark.skipif(
 def test_queue_depth_reaches_the_metrics_endpoint(
     tmp_path: Path, nats_queue_settings: dict
 ) -> None:
-    """The autoscaling signal, which is most of why the queue is durable.
-
-    The in-memory job registry only knows this process's work, so a restarted
-    fleet with rows waiting would scrape zero. The queue's own depth wins.
-    """
-
     from fastapi.testclient import TestClient
 
     from pheasant.api.app import create_app
@@ -572,10 +505,6 @@ def test_the_queue_cli_reports_and_replays(
 def test_the_queue_cli_talks_to_the_configured_backend(
     tmp_path: Path, capsys: Any, monkeypatch: Any, nats_queue_settings: dict
 ) -> None:
-    """`pheasant queue` once built its queue directly, ignoring the config,
-    and reported an empty queue on a backlog of thousands. Asserted through
-    `queue_from_config`, so it holds without a live broker."""
-
     from pheasant.cli import main
     from pheasant.sync.queue import DEAD, DONE, INFLIGHT, PENDING
 
@@ -615,10 +544,6 @@ def test_the_queue_cli_talks_to_the_configured_backend(
     assert _Sentinel.closed, "the queue handle was never closed"
 
 
-# --------------------------------------------------------------------------
-# NATS JetStream, against a real broker when one is reachable
-# --------------------------------------------------------------------------
-
 NATS_URL = nats_url()
 
 
@@ -652,8 +577,6 @@ def test_nats_round_trips_a_task(nats_queue: Any) -> None:
 
 
 def test_nats_publish_retry_is_deduplicated(nats_queue: Any) -> None:
-    """Retrying one publish must not enqueue the same invocation twice."""
-
     task = _task("docs", id="same-id")
     for _ in range(3):
         nats_queue.publish(task)
@@ -671,13 +594,6 @@ def test_nats_accepts_a_new_run_with_the_same_logical_task_id(nats_queue: Any) -
 
 
 def test_nats_depth_reports_unprocessed_work(nats_queue: Any) -> None:
-    """The autoscaling signal must come down as work is done.
-
-    A stream's message count does not drop on ack under the default
-    retention, so reading it would give an HPA a number that only ever
-    grows. This reads the durable consumer instead.
-    """
-
     assert nats_queue.depth()[PENDING] == 0
     for index in range(3):
         nats_queue.publish(_task(f"src{index}", id=f"d{index}"))
@@ -707,8 +623,6 @@ def test_nats_redelivers_a_nacked_task(nats_queue: Any) -> None:
 
 
 def test_nats_terminates_a_task_that_exhausts_its_attempts(nats_queue: Any) -> None:
-    """Exhaustion creates an observable, replayable DLQ record."""
-
     nats_queue.publish(_task("docs", id="doomed", max_attempts=2))
 
     for expected in (1, 2):
@@ -730,12 +644,6 @@ def test_nats_terminates_a_task_that_exhausts_its_attempts(nats_queue: Any) -> N
 
 
 def test_nats_an_acked_task_leaves_the_broker(nats_queue: Any) -> None:
-    """Work-queue retention: the stream holds what is outstanding, not history.
-
-    Created with the default ``limits`` retention and no limits, the stream
-    kept every task ever published -- on the broker's disk, forever.
-    """
-
     for index in range(5):
         nats_queue.publish(_task(f"s{index}", id=f"kept-{index}"))
     while (task := nats_queue.claim("worker")) is not None:
@@ -748,16 +656,10 @@ def test_nats_an_acked_task_leaves_the_broker(nats_queue: Any) -> None:
     messages, retention = nats_queue._run(stored())
     assert "workqueue" in retention.lower()
     assert messages == 0
-    assert nats_queue.depth()[DONE] == 5  # still counted, from the consumer
+    assert nats_queue.depth()[DONE] == 5
 
 
 def test_nats_dead_letters_a_task_whose_workers_keep_dying(nats_queue: Any) -> None:
-    """A claimer that crashes never nacks, so the cap must hold at claim time.
-
-    The attempt cap lived only in `nack`, and the consumer's `max_deliver` is
-    unlimited, so a task that killed its worker was redelivered forever.
-    """
-
     js = nats_queue._connect()
 
     async def fast_redelivery() -> None:
@@ -783,7 +685,7 @@ def test_nats_dead_letters_a_task_whose_workers_keep_dying(nats_queue: Any) -> N
     while _time.monotonic() < deadline and nats_queue.depth()[DEAD] == 0:
         task = nats_queue.claim("worker")
         if task is not None:
-            handed_out.append(task.attempts)  # the worker "dies": no ack, no nack
+            handed_out.append(task.attempts)
         _time.sleep(1.2)
 
     assert handed_out == [1, 2]
@@ -792,18 +694,12 @@ def test_nats_dead_letters_a_task_whose_workers_keep_dying(nats_queue: Any) -> N
 
 
 def test_nats_depth_refuses_to_report_an_unreachable_broker_as_empty(monkeypatch: Any) -> None:
-    """An empty queue is a reading an autoscaler acts on; an outage is not one.
-
-    It returned zeros -- and before it could, the initial connect sat in the
-    client's own retry loop for minutes.
-    """
-
     import socket as _socket
     import time as _time
 
     from pheasant.sync.queue import NatsQueue, QueueUnavailable
 
-    with _socket.socket() as probe:  # a port nothing listens on
+    with _socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     monkeypatch.setattr(NatsQueue, "CONNECT_DEADLINE_SECONDS", 1.0)
@@ -831,26 +727,6 @@ nats_server_binary = pytest.mark.skipif(
 
 @nats_server_binary
 def test_nats_survives_an_idle_period_between_calls(tmp_path: Path) -> None:
-    """Regression: the loop must keep running between calls, not just for
-    the duration of each one.
-
-    Before the fix, ``NatsQueue._run`` spun its private event loop only via
-    ``run_until_complete`` per call and let it sit idle in between. nats-py's
-    own background tasks — the socket reader and its ping/keepalive
-    coroutine, both created by ``nats.connect()`` — only run while something
-    is actually driving the loop, so an indexer idle between ``claim()``
-    polls never processed the server's own keepalive pings and the
-    connection was silently broken server-side; the next call failed with a
-    ``TimeoutError``.
-
-    Runs its own broker (rather than the shared ``nats_broker`` fixture)
-    with an aggressive ``ping_interval``/``ping_max`` — a scaled-down
-    analogue of production's ``2min``/``2`` — so the idle window that would
-    take minutes against a default broker takes seconds here. This is a
-    regression guard for the mechanism, not a timing-exact reproduction of
-    production's window.
-    """
-
     import socket
     import subprocess
 
@@ -890,7 +766,6 @@ def test_nats_survives_an_idle_period_between_calls(tmp_path: Path) -> None:
         )
         try:
             queue.publish(_task("docs", id="before-idle"))
-            # The loop must survive this unattended — nothing here drives it.
             time.sleep(8.0)
             queue.publish(_task("docs", id="after-idle"))
             claimed = drain(queue, lambda task: task.source_id)
@@ -906,8 +781,6 @@ def test_nats_survives_an_idle_period_between_calls(tmp_path: Path) -> None:
 
 
 def test_a_full_sync_all_runs_over_nats(tmp_path: Path) -> None:
-    """End to end: the broker really does drive a real index."""
-
     suffix = abs(hash(tmp_path.name)) % 100_000
     config = _config(
         tmp_path,
@@ -935,34 +808,17 @@ def test_a_full_sync_all_runs_over_nats(tmp_path: Path) -> None:
 def test_a_queued_sync_carries_the_trace_of_the_request_that_asked_for_it(
     tmp_path: Path, nats_queue_settings: dict
 ) -> None:
-    """`POST /sync` publishes; an indexer in another process runs it. Without a
-    trace on the task those are two unrelated traces for one thing a person
-    asked for.
-
-    The trace is attached *after* the task id digest, never before: the id is
-    content-addressed over the payload so two replicas answering one
-    double-click enqueue one task, and a per-request value inside the digest
-    would defeat that entirely.
-    """
-
     from fastapi.testclient import TestClient
 
     from pheasant.api.app import create_app
 
-    # The `api` role, because that is the one that publishes: a role that
-    # indexes locally runs the sync on a background thread instead, and a
-    # contextvar does not cross a raw thread -- so the trace is carried where
-    # the hand-off actually is, which is the fleet.
     config = _config(tmp_path, state_name="traced", sources=1, queue=nats_queue_settings)
     config.observability.interactions.enabled = True
-    # In-process: this binds nothing, so loopback is what it actually is. A
-    # fleet role on a routable bind refuses to start unauthenticated.
     config.server.host = "127.0.0.1"
     app = create_app(config, role="api")
     inbound = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
 
     with TestClient(app) as client:
-        # `wait: false` is the path that publishes instead of syncing inline.
         first = client.post("/sync", json={"wait": False}, headers={"traceparent": inbound})
         assert first.status_code < 400, first.text
         second = client.post("/sync", json={"wait": False}, headers={"traceparent": inbound})
@@ -973,7 +829,6 @@ def test_a_queued_sync_carries_the_trace_of_the_request_that_asked_for_it(
         claimed = [queue.claim("reader"), queue.claim("reader")]
         tasks = [task for task in claimed if task is not None]
         assert tasks, "nothing was published"
-        # The logical id is the digest, unmoved by the trace on the payload.
         assert len({task.id for task in tasks}) == 1
         assert tasks[0].payload["traceparent"].startswith("00-" + "a" * 32 + "-")
     finally:
@@ -983,9 +838,6 @@ def test_a_queued_sync_carries_the_trace_of_the_request_that_asked_for_it(
 def test_an_untraced_sync_queues_a_task_with_no_traceparent(
     tmp_path: Path, nats_queue_settings: dict
 ) -> None:
-    """Observation is off by default, so the ordinary case must be byte-for-byte
-    what it always was -- no extra payload key, and therefore the same task id."""
-
     from fastapi.testclient import TestClient
 
     from pheasant.api.app import create_app

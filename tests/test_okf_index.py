@@ -1,22 +1,3 @@
-"""OKF bundles wherever they arrive, and what each document's nearest index says.
-
-Acceptance:
-
-1. A repository that *is* a bundle (root ``index.md``, developer docs and
-   ``.github/`` beside the concepts) is one bundle at its root, not fragments.
-2. Every Markdown document in a bundle has one ``indexed_by`` edge to its
-   nearest ``index.md``, saying whether that index lists it (by file or by a
-   folder) and what the entry states; boilerplate gets none.
-3. An entry's words are read deterministically (superseded, deprecated,
-   stale, draft, current, a stated date), and the verdict at retrieval puts
-   the index first, says when it and the document disagree, and reads
-   ``stale_after`` against the clock without storing it.
-4. A search hit or an answer passage inside a bundle carries that block, one
-   hop, and the answer's prompt says it; on the graph service it is one call.
-5. A folder uploaded directly keeps its tree, so a bundle uploaded as files is
-   detected like a folder source or a ZIP, and no path leaves the upload root.
-"""
-
 from __future__ import annotations
 
 import io
@@ -34,8 +15,6 @@ from pheasant.ingestion.landing import safe_relative_path, store_upload
 from pheasant.ingestion.okf import parse_okf
 from pheasant.sync.engine import SyncEngine
 from tests.test_okf_bundles import _art, _config, write_bundle
-
-# --------------------------------------------------------------- reading words
 
 
 @pytest.mark.parametrize(
@@ -60,8 +39,6 @@ def test_the_strongest_statement_wins_and_a_date_is_kept():
     words = okf_index.classify("Margin", "Current until replaced by v2; updated 2026-07-01", None)
     assert words["statement"] == "superseded" and words["stated_date"] == "2026-07-01"
 
-
-# ------------------------------------------------------------- the verdict
 
 NOW = datetime(2026, 9, 1, tzinfo=UTC)
 
@@ -99,9 +76,6 @@ def test_the_index_comes_first_and_disagreement_is_said(edge, okf, verdict, conf
         assert "the index is newer evidence" in block["note"]
 
 
-# -------------------------------------------------------- detection in a repo
-
-
 def _artifacts(root: Path) -> list[SourceArtifact]:
     found = []
     for path in sorted(root.rglob("*.md")):
@@ -135,9 +109,6 @@ def test_a_folder_without_a_bundle_still_has_none(tmp_path: Path):
     for relative in ("index.md", "a.md", "b.md", "c.md"):
         (tmp_path / relative).write_text("# Plain\n\n* [a](a.md) - A note.\n")
     assert detect_bundles(_artifacts(tmp_path)) == []
-
-
-# ---------------------------------------------------------- the nearest index
 
 
 @pytest.fixture
@@ -197,7 +168,6 @@ def test_the_block_is_one_hop_and_an_unchanged_resync_moves_nothing(synced):
         {"node_id": "file:kb:notes.txt:branch=none", "relative_path": "notes.txt"},
     ]
     okf_index.annotate(hits, graph)
-    # Listed as superseded, and the document itself says deprecated: they agree.
     assert hits[0]["okf"]["verdict"] == "superseded" and hits[0]["okf"]["conflict"] is False
     assert hits[1]["okf"]["verdict"] == "current"
     assert "okf" not in hits[2], "only Markdown is looked up"
@@ -251,9 +221,6 @@ def test_the_prompt_carries_what_the_index_says():
     )
     plain = build_prompt("What is gross margin?", [{**citation, "okf": None}], [])
     assert "OKF index check" not in plain, "no block, no extra tokens"
-
-
-# --------------------------------------------------------- arriving as files
 
 
 def test_a_folder_upload_keeps_its_tree_and_cannot_leave_the_root(tmp_path: Path):

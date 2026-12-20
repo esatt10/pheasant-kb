@@ -1,14 +1,3 @@
-"""A pasted target never replaces a different source, and a web collection's
-pages are edited one at a time.
-
-Quick add and ``pheasant up`` name a source after what was pasted, and two
-different things can derive one name. Registering under a taken name replaced
-the source there and dropped its index: ``/a/docs`` then ``/b/docs``, two
-repositories called ``tools``, two folders of one GitHub repository. A web
-page shares its host's name with every other page of the site, and there the
-shared name is right - that case is ``test_web_page_registration.py``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -39,11 +28,6 @@ def _config(tmp_path: Path) -> PheasantConfig:
 
 def _registered(client: TestClient) -> dict[str, dict]:
     return {row["name"]: json.loads(row["config_json"]) for row in client.get("/sources").json()}
-
-
-# ---------------------------------------------------------------------------
-# folders and files
-# ---------------------------------------------------------------------------
 
 
 def test_two_folders_with_one_name_are_two_sources(tmp_path: Path) -> None:
@@ -81,11 +65,6 @@ def test_re_adding_a_folder_keeps_what_was_set_on_it(tmp_path: Path) -> None:
     again = client.post("/sources/quick-add", json={"target": str(folder), "sync_now": False})
     assert [s["name"] for s in again.json()["sources"]] == ["docs"]
     assert _registered(client)["docs"]["description"] == "edited by hand"
-
-
-# ---------------------------------------------------------------------------
-# repositories
-# ---------------------------------------------------------------------------
 
 
 def _repo(url: str, tmp_path: Path):
@@ -233,10 +212,6 @@ def test_mcp_edits_urls_the_same_way(tmp_path: Path, site: str) -> None:
 
 
 def test_a_quick_added_collection_can_be_edited(tmp_path: Path, site: str) -> None:
-    """Quick add gives a web collection an anchor path nothing reads or creates,
-    and the edit form sends it back: `PUT /sources` checked it as a folder and
-    refused every edit with "Path does not exist"."""
-
     client = TestClient(create_app(config=_config(tmp_path)))
     added = client.post("/sources/quick-add", json={"target": f"{site}/one", "sync_now": False})
     name = added.json()["sources"][0]["name"]
@@ -251,10 +226,6 @@ def test_a_quick_added_collection_can_be_edited(tmp_path: Path, site: str) -> No
 
 
 def test_replacing_a_collection_reads_its_pages_again(tmp_path: Path, site: str) -> None:
-    """Replacing a source cleared its documents and kept its checkpoint, which
-    is where each page's next check lives: the sync after an edit found every
-    page "not due" and the collection stayed empty for an hour."""
-
     from pheasant.sync.engine import SyncEngine
 
     config = _config(tmp_path)

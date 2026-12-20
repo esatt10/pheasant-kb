@@ -1,5 +1,3 @@
-"""Offline lookup for the U.S. Census Bureau's 2022 NAICS structure."""
-
 import re
 from collections import Counter
 from functools import cache
@@ -28,9 +26,6 @@ def titles() -> dict[str, str]:
 
 @cache
 def descriptions() -> dict[str, str]:
-    """The Census Bureau's 2022 definitions, opened and clipped
-    (``scripts/build_naics_descriptions.py``); most industry groups have none."""
-
     lines = (
         files("pheasant_gtm")
         .joinpath("naics_2022_descriptions.tsv")
@@ -41,13 +36,6 @@ def descriptions() -> dict[str, str]:
 
 
 def described(code: str) -> str:
-    """``code``'s title and what it covers, for a judge choosing among siblings.
-
-    Titles alone misled it: Basecamp's "web-based software" read as Computing
-    Infrastructure Providers, whose definition excludes software publishing,
-    while Software Publishers' says it publishes "through subscriptions". A
-    code the Census leaves undefined is described by the codes beneath it."""
-
     title = titles()[code]
     if text := descriptions().get(code):
         return f"{title}. {text}"
@@ -72,15 +60,6 @@ def classification(code: str, source: str) -> dict:
 
 
 def children(code: str | None) -> list[tuple[str, str]]:
-    """The codes one level below ``code`` in the 2022 structure, with titles.
-
-    ``None`` is the root (the 20 sectors, ranges as one sector). A sector's
-    children are its subsectors, a subsector's its industry groups, and an
-    industry group's its six-digit national industries: the five-digit level
-    is skipped, because a group's six-digit industries are what a reader acts
-    on and a five-digit code is nearly always its only six-digit child's
-    parent. A six-digit industry has none."""
-
     labels = titles()
     if not code:
         return [(key, title) for key, title in labels.items() if len(key) == 2 or "-" in key]
@@ -97,8 +76,6 @@ def children(code: str | None) -> list[tuple[str, str]]:
 
 
 def contains(ancestor: str, code: str) -> bool:
-    """Whether ``code`` is ``ancestor`` or sits beneath it ("31-33" holds 333120)."""
-
     if "-" in ancestor:
         low, high = (int(part) for part in ancestor.split("-"))
         return code[:2].isdigit() and low <= int(code[:2]) <= high
@@ -113,8 +90,6 @@ _SUFFIXES = ("ing", "ers", "er", "es", "ed", "s", "e")
 
 
 def _stem(word: str) -> str:
-    """One word form for title matching: "manufacture", "manufacturing" and
-    "manufacturers" are one term, as are "medicine" and "medicines"."""
     for suffix in _SUFFIXES:
         if word.endswith(suffix) and len(word) - len(suffix) >= 4:
             return word[: -len(suffix)]
@@ -145,7 +120,6 @@ def _indexed_titles() -> tuple[dict[str, set[str]], Counter]:
 
 
 def shortlist(evidence: str, limit: int = 6) -> list[tuple[str, str]]:
-    """Retrieve valid broad codes from activity wording before any decision call."""
     query = _terms(evidence)
     groups, frequencies = _indexed_titles()
     matches = []
@@ -158,7 +132,6 @@ def shortlist(evidence: str, limit: int = 6) -> list[tuple[str, str]]:
 
 
 def search_scope(evidence: str) -> str | None:
-    """Use the common valid ancestor of activity matches for discovery."""
     codes = [code for code, _ in shortlist(evidence)]
     if not codes:
         return None
@@ -174,12 +147,6 @@ def search_scope(evidence: str) -> str | None:
     )
 
 
-# What a company says it does, read as the NAICS industry it most likely
-# sits in. Each rule names one 2022 code and the activity wording that points
-# at it; the activity shortlist above contributes weakly beside them. Rules
-# match the company's own descriptions (first-party pages, cited field
-# evidence), so a customer industry named in a case study scores only when
-# the company calls it its own business.
 _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
     (
         "541512",
@@ -246,9 +213,6 @@ _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
         r"distribution system operator|electric (?:service|power) to",
     ),
     (
-        # Operating or controlling transmission is 221121's own definition:
-        # grid operators (ISOs, RTOs, TSOs) are classified here, not as
-        # distribution utilities.
         "221121",
         r"electric (?:transmission|grid) (?:company|owner)|bulk power system|"
         r"transmission system operator|independent system operator|"
@@ -330,17 +294,6 @@ def _band(value: float) -> str:
 
 
 def infer(passages: list[tuple[str, str]]) -> dict | None:
-    """The most likely NAICS sector, group and industry for what a company says
-    it does, with a confidence at each level and the phrases behind it.
-
-    ``passages`` are ``(text, source url)``. Sector and industry are always
-    answered when any activity wording matched; the confidence says how far
-    to trust them. A rule match counts once per passage, the activity
-    shortlist a quarter as much, and confidence scales with both the share of
-    the score a level holds and how much evidence there was: one phrase is
-    never more than a medium-confidence sector.
-    """
-
     scores: Counter = Counter()
     basis: dict[str, dict] = {}
     for text, source in passages:

@@ -1,10 +1,3 @@
-"""The read side: lineage, resolution, memory state, latency.
-
-What a result has to be able to say about itself before an outside harness can
-cite it — which snapshot, which profile, which memory state, and an id that
-resolves back to the content it named.
-"""
-
 from __future__ import annotations
 
 import time
@@ -22,15 +15,6 @@ from pheasant.services.retrieval import memory_enabled
 
 @probe("retrieval_lineage")
 def _retrieval_lineage(context: ProbeContext) -> ProbeResult:
-    """Every field the specification's retrieval contract requires is present.
-
-    Checked as a field list rather than by eyeballing one response, because
-    what goes wrong here is a key quietly disappearing when some optional
-    subsystem is off — `memory_policy` was already reported only when the
-    region held memory, which is right for that key and would be wrong for
-    these.
-    """
-
     payload = retrieval_service.search(
         context.services,
         retrieval_service.SearchRequest(
@@ -88,8 +72,6 @@ def _retrieval_lineage(context: ProbeContext) -> ProbeResult:
 
 @probe("resolve_result")
 def _resolve_result(context: ProbeContext) -> ProbeResult:
-    """A returned id resolves back to the persisted content it named."""
-
     from pheasant.services import graph as graph_service
 
     payload = retrieval_service.search(
@@ -124,14 +106,6 @@ def _resolve_result(context: ProbeContext) -> ProbeResult:
 
 @probe("memory_state_reported")
 def _memory_state_reported(context: ProbeContext) -> ProbeResult:
-    """Every query says which memory state answered it.
-
-    Reported even when the region holds no memory, which is the case a
-    memory-off arm has to be able to *record*: an absent key is
-    indistinguishable from a key nobody looked at, and a P0 result that cannot
-    prove memory was off is not a baseline.
-    """
-
     payload = retrieval_service.search(
         context.services,
         retrieval_service.SearchRequest(query=PROBE_MARKER, mode="hybrid", max_results=5),
@@ -152,8 +126,6 @@ def _memory_state_reported(context: ProbeContext) -> ProbeResult:
 
 @probe("memory_export")
 def _memory_export(context: ProbeContext) -> ProbeResult:
-    """Memory records and candidates are enumerable for audit."""
-
     if not memory_enabled(context.services):
         raise NotRunnable(
             "this region has no enabled memory source, so there is nothing to "
@@ -174,14 +146,6 @@ def _memory_export(context: ProbeContext) -> ProbeResult:
 
 @probe("memory_as_of")
 def _memory_as_of(context: ProbeContext) -> ProbeResult:
-    """`as_of` names an instant, and the response reports which one answered.
-
-    Deliberately modest. This establishes that the parameter travels and is
-    echoed — the corpus half of temporal replay is declared *unsupported* in
-    the contract, and a probe that implied otherwise by passing would be worse
-    than no probe at all.
-    """
-
     if not memory_enabled(context.services):
         raise NotRunnable(
             "this region has no enabled memory source, so validity has nothing to replay."
@@ -208,14 +172,6 @@ def _memory_as_of(context: ProbeContext) -> ProbeResult:
 
 @probe("search_latency")
 def _search_latency(context: ProbeContext) -> ProbeResult:
-    """p95 search latency against the configured budget.
-
-    Below ``latency_probe_queries`` this publishes nothing rather than a p95
-    over four searches — the floor `tuning.health` already keeps, for the same
-    reason: a confident number from too few samples invites exactly the wrong
-    action.
-    """
-
     settings = context.settings()
     budget = float(getattr(settings, "max_search_latency_ms", 0.0) or 0.0)
     if budget <= 0:

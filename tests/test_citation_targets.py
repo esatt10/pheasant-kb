@@ -1,15 +1,3 @@
-"""Every cited passage can be opened where it is.
-
-A passage found through the graph arm is cited by its chunk *node*, which used
-to carry neither ``chunk_id`` nor ``relative_path``. The web UI opens a
-citation by source, path and chunk, so those chips opened nothing: with the
-taxonomy view showing, clicking one switched the panel to the Node tab and the
-document the reader had open disappeared.
-
-Found in a browser, by clicking each chip of one answer in turn: the first
-opened and highlighted, the next two did not.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -29,7 +17,6 @@ def test_a_chunk_node_names_its_own_file_and_passage():
         {"node_id": CHUNK, "chunk_id": None, "relative_path": None, "source_id": "notes"}
     )
     assert found["chunk_id"] == CHUNK and found["relative_path"] == "birds/pheasants.md"
-    # A path may contain ':' (and even look like a digest marker's start).
     odd = "chunk:notes:a:b/c:sha256.md:sha256=ff:chunk=0001"
     assert locate({"node_id": odd, "source_id": "notes"})["relative_path"] == "a:b/c:sha256.md"
 
@@ -45,15 +32,13 @@ def test_what_is_already_named_or_is_not_a_document_is_left_alone():
     for untouched in (
         {"node_id": "heading:notes:a.md:intro", "source_id": "notes"},
         {"node_id": CHUNK, "source_id": None},
-        {"node_id": CHUNK, "source_id": "other"},  # a chunk of another source's id
+        {"node_id": CHUNK, "source_id": "other"},
         {"node_id": CHUNK, "source_id": "notes", "memory": {"scope": "org"}},
     ):
         assert locate(dict(untouched)) == untouched
 
 
 def _corpus(root: Path) -> None:
-    """The two files the bug was found on: one long enough to have many chunks."""
-
     for name in ("ws/notes/birds", "ws/notes/fish", "state", "exports"):
         (root / name).mkdir(parents=True)
     sections = []
@@ -114,12 +99,10 @@ def test_every_passage_an_answer_cites_can_be_opened(tmp_path: Path):
             "/assistant/chat", json={"question": "where do pheasants roost at night?"}
         ).json()
         by_node = [c for c in answer["citations"] if str(c["node_id"]).startswith("chunk:")]
-        # The case this guards is in the answer: passages cited by their node.
         assert by_node, answer["citations"]
         for citation in by_node:
             assert citation["chunk_id"] == citation["node_id"], citation
             assert citation["relative_path"] == "birds/pheasants.md", citation
-            # ...and the viewer finds that passage in that file.
             opened = client.get(
                 "/documents/content",
                 params={

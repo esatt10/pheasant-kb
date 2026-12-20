@@ -26,7 +26,6 @@ export interface SourceUi {
   };
 }
 
-/** A tab an extension adds to the Admin page, offered only with `permission`. */
 export interface AdminTabUi {
   id: string;
   label: string;
@@ -34,23 +33,12 @@ export interface AdminTabUi {
   Panel: ComponentType;
 }
 
-/**
- * Where an extension's pages sit in the navigation. Extension pages always
- * join More (a phone's bar holds the five primary places and nothing else);
- * `section` is the heading they go under there, `icon` a glyph name from
- * `shell/Icon.tsx` and `order` their place within the section.
- */
 export interface ExtensionNavUi {
   section?: string;
   icon?: string;
   order?: number;
 }
 
-/**
- * A command the extension adds to the command bar (⌘K): a page to open (`to`)
- * or something to do (`run`). Each should be something its page or the api
- * client already does; the bar adds no capability of its own.
- */
 export interface ExtensionCommandUi {
   id: string;
   label: string;
@@ -59,17 +47,11 @@ export interface ExtensionCommandUi {
   run?: () => void | Promise<unknown>;
 }
 
-/** How Activity shows the extension's items of one kind (`<id>:<kind>` on the server). */
 export interface ActivityKindUi {
   label: string;
   icon?: string;
 }
 
-/**
- * The contract every UI extension meets. `apiVersion` stays 1: `nav`,
- * `commands` and `activityKinds` were added as optional fields, so an
- * extension written before them loads unchanged.
- */
 export interface UiExtension {
   id: string;
   apiVersion: 1;

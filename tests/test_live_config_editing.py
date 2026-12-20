@@ -1,17 +1,3 @@
-"""Changing the live knowledge base from the UI.
-
-Acceptance:
-
-1. One section can be validated, persisted and hot-applied on its own — the
-   whole-file `PUT /config` always demanded a restart.
-2. The reply is **honest**: a section the running process cannot pick up
-   reports ``restart_required``, not "saved".
-3. Validation runs over the whole config, not the fragment, because sections
-   are not independent.
-4. Renaming the knowledge base reports the re-index it implies instead of
-   silently orphaning the indexed graph.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -28,13 +14,11 @@ def test_sections_are_listed_with_whether_they_apply_live(loaded_config, config_
     by_id = {section["id"]: section for section in body["sections"]}
 
     assert by_id["search"]["live_applicable"] is True
-    # The server's bind address cannot change under a running server.
     assert by_id["server"]["live_applicable"] is False
     assert by_id["search"]["values"]["default_mode"] == loaded_config.search.default_mode
 
 
 def test_every_declared_section_is_a_real_config_field(loaded_config) -> None:
-    """A typo in the table would 404 a section that exists, forever."""
     fields = set(loaded_config.model_dump(mode="json"))
     for section in LIVE_APPLICABLE_SECTIONS:
         assert section in fields, section
@@ -68,7 +52,6 @@ def test_a_non_live_section_is_written_but_reported_as_needing_a_restart(
     assert body["applied"] is False
     assert body["restart_required"] is True
     assert body["wrote_config"] is True
-    # Saying "applied" here would be a lie: the socket is already bound.
     assert loaded_config.server.port == original_port
     written = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
     assert written["server"]["port"] == 9321
@@ -96,7 +79,6 @@ def test_an_invalid_value_is_rejected_and_changes_nothing(loaded_config, config_
 
     assert response.status_code == 400
     assert loaded_config.server.port == before
-    # A rejected patch must not have written a half-applied file either.
     written = yaml.safe_load(Path(config_path).read_text(encoding="utf-8")) or {}
     assert written.get("server", {}).get("port") != "not-a-port"
 
@@ -114,9 +96,6 @@ def test_values_must_be_a_mapping(loaded_config, config_path: Path) -> None:
     client = TestClient(create_app(config=loaded_config, config_path=config_path))
     response = client.patch("/config/section/search", json={"values": ["nope"]})
     assert response.status_code == 422 or response.status_code == 400
-
-
-# ------------------------------------------------------- knowledge base
 
 
 def test_knowledge_base_identity_is_readable(loaded_config, config_path: Path) -> None:
@@ -138,9 +117,6 @@ def test_the_description_changes_freely(loaded_config, config_path: Path) -> Non
 
 
 def test_renaming_reports_the_reindex_it_implies(loaded_config, config_path: Path) -> None:
-    """The name IS the kb_id: the graph root node and every stable artifact
-    id hang off it. Accepting a rename silently leaves the user with an
-    apparently-empty knowledge base and no explanation."""
     client = TestClient(create_app(config=loaded_config, config_path=config_path))
     previous = loaded_config.pheasant.name
 
@@ -151,8 +127,6 @@ def test_renaming_reports_the_reindex_it_implies(loaded_config, config_path: Pat
     assert body["rename"]["current"] == "renamed-kb"
     assert body["rename"]["reindex_required"] is True
     assert "full" in body["rename"]["detail"]
-    # The live process keeps the old id — repointing it mid-flight would write
-    # into a graph this process has not loaded.
     assert loaded_config.pheasant.name == previous
     written = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
     assert written["pheasant"]["name"] == "renamed-kb"

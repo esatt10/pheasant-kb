@@ -7,25 +7,8 @@ import { trackWrite } from "../state/receipts";
 import { useSession } from "../state/session";
 import { artifactFolder } from "./folders";
 
-/** The source every kept artifact lives in (`services/artifacts.py`). */
 export const ARTIFACTS_SOURCE = "artifacts";
 
-/**
- * The Artifacts tab: what the region keeps, and a viewer.
- *
- * Keeping is a choice made after an answer (Save on the answer, Save thread
- * in the composer) unless auto-save is on -- a switch at the top of this
- * list, held by the region for everyone (`services/artifact_settings.py`).
- * Nothing kept depends on the chat that produced it: a reload empties the
- * conversation (the region keeps no chat state) and leaves every artifact
- * here, the open one included.
- *
- * Every document shown is rendered by the region in pheasant's style
- * (`services/artifact_render.py`, the same renderer MCP and the downloads
- * use) and goes into a frame sandboxed to scripts alone, with an opaque
- * origin: an HTML report runs, and can reach neither this page, its token,
- * nor the network (the document's own policy forbids every fetch).
- */
 export function ArtifactsPanel({
   selectedId,
   onSelect,
@@ -37,10 +20,6 @@ export function ArtifactsPanel({
   return <ArtifactList onSelect={onSelect} />;
 }
 
-/**
- * The region's artifact settings: auto-save, the indexing schedule and
- * retention. A change here is a change for every replica and every reader.
- */
 function ArtifactSettingsBar() {
   const queryClient = useQueryClient();
   const settings = useQuery({ queryKey: ["artifact-settings"], queryFn: api.artifactSettings, staleTime: 30_000 });
@@ -128,11 +107,6 @@ function ArtifactSettingsBar() {
   );
 }
 
-/**
- * The list as the directory it is: by day, then by who kept each artifact --
- * the same folders the `artifacts` source holds them in, which the taxonomy
- * view browses. Select several to delete or archive them together.
- */
 function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
   const navigate = useNavigate();
   const [archived, setArchived] = useState(false);
@@ -277,7 +251,6 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
   );
 }
 
-/** "Composed files · 2 files · ui · Nov 9, 01:12". */
 export function describe(item: ArtifactSummary): string {
   const kind = item.kind === "files" ? "Composed files" : item.kind === "thread" ? "Conversation" : "Report";
   const files = item.files.length ? ` · ${item.files.length} file${item.files.length === 1 ? "" : "s"}` : "";
@@ -289,7 +262,6 @@ export function describe(item: ArtifactSummary): string {
   return `${kind}${files}${channel}${date}`;
 }
 
-/** The theme the page is drawn in, which a rendered document follows. */
 function useTheme(): "light" | "dark" {
   const read = (): "light" | "dark" => {
     const set = document.documentElement.dataset.theme;
@@ -333,14 +305,11 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
     onSuccess: ({ visibility }) => {
       if (visibility) trackWrite({ label: "Report removal", source: visibility.source_id, token: visibility, removal: true });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
-      // Its files left the index too: the taxonomy and the overview are stale.
       queryClient.invalidateQueries({ queryKey: ["browse"] });
       queryClient.invalidateQueries({ queryKey: ["overview"] });
       onBack();
     },
   });
-  // Watching an artifact tells you before it is deleted or archived; a
-  // question artifact is also asked again after a sync (`POST /artifacts/{id}/watch`).
   const watching = useMutation({
     mutationFn: async (on: boolean): Promise<unknown> => (on ? api.watch({ artifact_id: id }) : api.unwatch(id)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["watches"] }),
@@ -357,7 +326,6 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
       if (event.source !== frameRef.current?.contentWindow) return;
       const message = event.data;
       if (message?.type !== "pheasant-evidence" || typeof message.source !== "string" || typeof message.path !== "string") return;
-      // The sandboxed report can only request a normal authenticated source read.
       dispatch({ type: "open-file", file: { source: message.source, path: message.path } });
       navigate("/");
     };
@@ -399,10 +367,6 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
 
   return (
     <div className="artifact">
-      {/* Three bands, each with one job: what this is (and where it lives),
-          which part of it is shown with what can be done to the whole, and
-          what can be done to the one file on screen. Delete sits last and
-          apart, so it is never the button beside Export. */}
       <div className="artifact__head">
         <button type="button" className="btn btn--small btn--ghost" onClick={onBack} title="All artifacts" aria-label="All artifacts">
           ←
@@ -539,17 +503,12 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
   );
 }
 
-/**
- * Asks the Notebook to show the Artifacts section. On a phone the chat and the
- * artifacts are separate sections, so opening one from the chat must move there.
- */
 export const SHOW_ARTIFACTS_EVENT = "pheasant:show-artifacts";
 
 export function showArtifacts(): void {
   window.dispatchEvent(new Event(SHOW_ARTIFACTS_EVENT));
 }
 
-/** A kept artifact in the chat, the way Claude shows one: open it, or take it. */
 export function ArtifactCard({ artifact, onOpen }: { artifact: ArtifactSummary; onOpen: () => void }) {
   const download = useMutation({ mutationFn: () => api.downloadArtifact(artifact.id, { format: "zip" }) });
   return (

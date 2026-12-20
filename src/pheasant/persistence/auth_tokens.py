@@ -1,27 +1,3 @@
-"""Credentials the region issued, as rows.
-
-Free functions over a state store, the shape `persistence/receipts.py` uses:
-one bounded context with a handful of operations and no state of its own.
-
-A credential is ``pht_<id>_<secret>``. The id is stored as it is and is what a
-presented credential is looked up by; the secret is stored only as a SHA-256
-digest, so a copy of this table opens nothing. Kinds:
-
-``session``        a browser sign-in (``identity.ENTRA_SSO``)
-``personal``       a key a signed-in user minted (``identity.PERSONAL_KEY``)
-``oauth_access``   an MCP client's access token (``identity.MCP_OAUTH``)
-``oauth_refresh``  its refresh token
-``oauth_code``     a one-use authorization code handed to an MCP client
-``login``          the state of a round trip to Entra, ten minutes at most
-``consent``        a signed-in user deciding whether an MCP client may connect
-``voice_relay``    a one-use ticket for the dictation relay's WebSocket
-                   (``services/voice.py``), which a browser cannot send a
-                   bearer token on
-
-Rows live in the state store rather than in a process so every api replica
-honours what any of them issued -- and a revocation everywhere.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -52,8 +28,6 @@ def _digest(secret: str) -> str:
 
 
 def split(credential: str) -> tuple[str, str] | None:
-    """``(id, secret)`` of a credential this module minted, else ``None``."""
-
     if not credential.startswith(PREFIX):
         return None
     token_id, sep, secret = credential[len(PREFIX) :].partition("_")
@@ -75,11 +49,6 @@ def issue(
     client_id: str | None = None,
     data: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Store a new credential and return ``(credential, row)``.
-
-    The credential is returned once and never again: only its digest is kept.
-    """
-
     token_id = secrets.token_hex(8)
     secret = secrets.token_urlsafe(32)
     now = _now()
@@ -114,13 +83,6 @@ def _decode(row: Any) -> dict[str, Any]:
 
 
 def lookup(state: Any, credential: str, *, kinds: tuple[str, ...]) -> dict[str, Any] | None:
-    """The live row a credential names, or ``None``.
-
-    Live means: one of ``kinds``, the secret's digest matches, not revoked and
-    not expired. Any failure is the same ``None`` -- a caller must not learn
-    which check it failed.
-    """
-
     parts = split(credential)
     if parts is None:
         return None
@@ -140,12 +102,6 @@ def lookup(state: Any, credential: str, *, kinds: tuple[str, ...]) -> dict[str, 
 
 
 def consume(state: Any, credential: str, *, kind: str) -> dict[str, Any] | None:
-    """:func:`lookup` for a one-use credential, revoking it in the same step.
-
-    The revoke is a conditional ``UPDATE`` whose ``WHERE`` the winner's own
-    write falsifies, so two replicas redeeming one code cannot both succeed.
-    """
-
     record = lookup(state, credential, kinds=(kind,))
     if record is None:
         return None
@@ -161,8 +117,6 @@ def touch(state: Any, token_id: str) -> None:
 
 
 def revoke(state: Any, token_id: str, *, principal: str | None = None) -> bool:
-    """Revoke one credential; with ``principal``, only if it is theirs."""
-
     sql = "UPDATE auth_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL"
     params: tuple[Any, ...] = (_iso(_now()), token_id)
     if principal is not None:
@@ -172,8 +126,6 @@ def revoke(state: Any, token_id: str, *, principal: str | None = None) -> bool:
 
 
 def revoke_family(state: Any, family: str) -> None:
-    """Revoke every OAuth token minted from one authorization (``data.family``)."""
-
     rows = state.rows(
         "SELECT id, data_json FROM auth_tokens WHERE kind IN ('oauth_access','oauth_refresh') "
         "AND revoked_at IS NULL",
@@ -184,14 +136,6 @@ def revoke_family(state: Any, family: str) -> None:
 
 
 def revoke_person(state: Any, *, principals: tuple[str, ...] = (), subject: str = "") -> int:
-    """Revoke every live credential a person holds; the count revoked.
-
-    Sessions, personal keys and OAuth tokens alike, matched by sign-in name
-    (any of ``principals``, compared lowercased) or by object id. Used when a
-    person's access is withdrawn (``security/offboarding.py``): what they
-    already hold must stop working, not only what they would sign in for next.
-    """
-
     names = sorted({str(name).strip().lower() for name in principals if str(name).strip()})
     clauses, params = [], [_iso(_now())]
     if names:
@@ -211,12 +155,6 @@ def revoke_person(state: Any, *, principals: tuple[str, ...] = (), subject: str 
 
 
 def live_people(state: Any) -> list[dict[str, Any]]:
-    """Each person holding an unexpired, unrevoked credential.
-
-    ``principal``, ``subject`` and the ``tenant_id`` the credential was issued
-    for, one entry per distinct triple.
-    """
-
     rows = state.rows(
         "SELECT principal, subject, data_json FROM auth_tokens WHERE revoked_at IS NULL "
         "AND kind IN ('session','personal','oauth_refresh') "
@@ -235,8 +173,6 @@ def live_people(state: Any) -> list[dict[str, Any]]:
 
 
 def list_for(state: Any, principal: str, *, kind: str) -> list[dict[str, Any]]:
-    """A principal's credentials of one kind, newest first, without secrets."""
-
     rows = state.rows(
         f"SELECT {_COLUMNS} FROM auth_tokens WHERE principal=? AND kind=? ORDER BY created_at DESC",
         (principal, kind),
@@ -250,8 +186,6 @@ def list_for(state: Any, principal: str, *, kind: str) -> list[dict[str, Any]]:
 
 
 def purge_expired(state: Any, *, older_than: timedelta = timedelta(days=30)) -> None:
-    """Drop rows that expired or were revoked more than ``older_than`` ago."""
-
     cutoff = _iso(_now() - older_than)
     state.execute(
         "DELETE FROM auth_tokens WHERE (expires_at IS NOT NULL AND expires_at < ?) "

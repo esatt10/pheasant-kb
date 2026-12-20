@@ -1,12 +1,3 @@
-"""Step 34.2 acceptance: reference sandboxed connector.
-
-The sandboxed reference connector (``SandboxedConnector``, the
-`StaticDirConnector` shape ported to run its per-item transform inside a
-fuel/memory-capped WASM guest) must pass the identical
-``ConnectorConformance`` suite as the native connector it mirrors, and its
-sandboxed transform must be doing real work, not a pass-through.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

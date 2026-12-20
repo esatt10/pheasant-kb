@@ -1,29 +1,3 @@
-"""Which knowledge bases an MCP URL serves, and what it tells the agent.
-
-One server answers three kinds of URL:
-
-* ``/mcp`` -- the region, as it always was (rule 8). A tool that takes
-  ``knowledge_base`` defaults to the configured one, and any knowledge base
-  the caller can see may be named.
-* ``/k/<kb>/mcp`` (or ``X-Pheasant-Knowledge-Base``) -- one knowledge base.
-  The binding middleware strips the prefix and binds the request
-  (``api/knowledge_base_routes.py``); here ``knowledge_base`` is listed as
-  optional, filled in on every call that leaves it out, and a call naming
-  another knowledge base is refused (``KNOWLEDGE_BASE_NOT_SERVED_HERE``).
-* ``/mcp/workspace`` -- every knowledge base the caller can see, or a
-  selection with ``?kb=a,b``. Nothing defaults here: a tool that acts on one
-  knowledge base must name it (``KNOWLEDGE_BASE_REQUIRED``), because guessing
-  the configured one is how an agent's write lands where it never meant. A
-  selection of one behaves as that knowledge base's own URL.
-
-Profiles compose with each: ``/k/<kb>/mcp/agent`` and
-``/mcp/workspace/agent`` serve the agent tools for one knowledge base and for
-the workspace. ``initialize`` sends instructions that say which of these the
-agent connected to, read per request like the profile in force
-(``profiles.py``): the SDK runs each stateless request in a task created from
-the request's context.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -37,21 +11,16 @@ from pheasant.mcp_server.kb_binding import NAMES_ITS_SUBJECT
 from pheasant.services import kb_scope
 
 WORKSPACE = "workspace"
-#: The query parameter that selects knowledge bases on ``/mcp/workspace``.
 SELECTION_PARAMETER = "kb"
 
 
 @dataclass(frozen=True)
 class Endpoint:
-    """What one MCP URL serves: one knowledge base, a selection, or all."""
-
-    kind: str  # "kb" or "workspace"
+    kind: str
     knowledge_bases: tuple[str, ...] = ()
 
     @property
     def single(self) -> str | None:
-        """The one knowledge base every call runs in, when there is one."""
-
         return self.knowledge_bases[0] if len(self.knowledge_bases) == 1 else None
 
 
@@ -59,8 +28,6 @@ _WORKSPACE: ContextVar[Endpoint | None] = ContextVar("pheasant_mcp_workspace", d
 
 
 def current() -> Endpoint | None:
-    """The endpoint serving this request; None for ``/mcp`` (the region)."""
-
     workspace = _WORKSPACE.get()
     if workspace is not None:
         return workspace
@@ -80,13 +47,6 @@ def serving_workspace(selection: tuple[str, ...] = ()) -> Iterator[None]:
 
 @contextmanager
 def pinned(knowledge_bases: tuple[str, ...] | None) -> Iterator[None]:
-    """A stdio server's endpoint, which has no URL to choose one with.
-
-    None is ``/mcp`` (the region), ``()`` ``/mcp/workspace``, one name
-    ``/k/<kb>/mcp`` and several a selection (``pheasant mcp --knowledge-base``,
-    ``--workspace``). Set before the server runs, so every task inherits it.
-    """
-
     if knowledge_bases is None:
         yield
     elif len(knowledge_bases) == 1:
@@ -101,8 +61,6 @@ def pinned(knowledge_bases: tuple[str, ...] | None) -> Iterator[None]:
 
 
 def stdio_selection(knowledge_base: str | None, workspace: str | None, config: Any):
-    """``--knowledge-base`` / ``--workspace [a,b]`` as :func:`pinned`'s argument."""
-
     if knowledge_base and workspace is not None:
         raise SystemExit("Choose --knowledge-base or --workspace, not both.")
     if knowledge_base:
@@ -113,8 +71,6 @@ def stdio_selection(knowledge_base: str | None, workspace: str | None, config: A
 
 
 def selection_from(query: bytes | str, config: Any) -> tuple[str, ...]:
-    """``?kb=a,b`` (or ``?kb=a&kb=b``) as knowledge base ids, in order, once each."""
-
     text = query.decode("latin-1") if isinstance(query, bytes) else query
     names: list[str] = []
     for value in parse_qs(text).get(SELECTION_PARAMETER, []):
@@ -132,20 +88,12 @@ def _normal(name: Any, config: Any) -> str:
     return text
 
 
-#: Tools that, on a URL serving several knowledge bases, search across them
-#: when a call names none: one retrieval with a share per knowledge base
-#: (`services.workspace_search`), not a refusal.
 SEARCHES_ACROSS = frozenset({"search_context", "search_context_batch"})
 
 
 def arguments_for(
     endpoint: Endpoint, tool: str, arguments: dict[str, Any], config: Any
 ) -> dict[str, Any]:
-    """The call's arguments with ``knowledge_base`` filled in or checked.
-
-    Raises a ``ServiceError`` when the call cannot run on this URL.
-    """
-
     from pheasant.services.errors import KnowledgeBaseNotServedHere, KnowledgeBaseRequired
 
     named = _normal(arguments.get("knowledge_base"), config)
@@ -160,7 +108,6 @@ def arguments_for(
         return {**arguments, "knowledge_base": named or ""}
     if not named:
         if endpoint.single is None and tool in SEARCHES_ACROSS:
-            # The tool's signature requires one; empty resolves to none named.
             return {**arguments, "knowledge_base": ""}
         if endpoint.single is None:
             raise KnowledgeBaseRequired(tool, served or None)
@@ -171,8 +118,6 @@ def arguments_for(
 
 
 def instructions(base: str, endpoint: Endpoint | None) -> str:
-    """The server's instructions for the URL an agent connected to."""
-
     if endpoint is None:
         return base
     if endpoint.single is not None:
@@ -199,8 +144,6 @@ def instructions(base: str, endpoint: Endpoint | None) -> str:
 
 
 def _optional(tool: Any) -> Any:
-    """The listed tool with ``knowledge_base`` no longer required."""
-
     schema = dict(tool.input_schema or {})
     required = [name for name in schema.get("required") or [] if name != "knowledge_base"]
     if required:
@@ -211,12 +154,6 @@ def _optional(tool: Any) -> Any:
 
 
 def serve_endpoints(mcp: Any, config: Any) -> frozenset[str]:
-    """Fill or check ``knowledge_base`` per URL, and send instructions per URL.
-
-    Returns the tools that take ``knowledge_base``. Wraps what
-    ``serve_profiles`` left, so a profile narrows first.
-    """
-
     from mcp.server.mcpserver.exceptions import ToolError
 
     from pheasant.services.errors import ServiceError
@@ -257,13 +194,6 @@ def serve_endpoints(mcp: Any, config: Any) -> frozenset[str]:
 
 
 def _instructions_per_url(server: Any) -> None:
-    """Make ``server.instructions`` depend on the URL serving the request.
-
-    The SDK reads the attribute when it answers ``initialize`` (and
-    ``server/discover``), inside the request's context, so a property on the
-    one instance is enough; the text a caller sets stays the base.
-    """
-
     cls = type(server)
     if getattr(cls, "_pheasant_instructions_per_url", False):
         return
@@ -285,8 +215,6 @@ def _instructions_per_url(server: Any) -> None:
 
 
 class WorkspaceEndpoint:
-    """The streamable-HTTP endpoint with the workspace (or a selection) in force."""
-
     def __init__(self, app: Any, config: Any, profile: str | None = None):
         self.app = app
         self.config = config
@@ -305,8 +233,6 @@ class WorkspaceEndpoint:
 
 
 def mount_workspace(starlette_app: Any, served: dict[str, Any], config: Any) -> None:
-    """Add ``/workspace`` and ``/workspace/<profile>`` onto the SDK's handler."""
-
     from starlette.routing import Route
 
     root = next(

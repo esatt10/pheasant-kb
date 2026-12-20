@@ -1,29 +1,3 @@
-"""Which technology categories a run found, and what it scanned to say so.
-
-A technology category is answered four ways, and each answer is traceable:
-
-- ``named``: at least one catalogued product is linked to the company, each
-  with the page that says so and that page's content sha256. A practice
-  category (``kind: practice``: data mesh, gradient boosting, RAG, LLM
-  evaluation) is named by the method itself, which is what makes data, software
-  and AI maturity traceable rather than inferred.
-- ``category_only``: the company's own pages or postings name the category
-  ("our ERP system", "machine learning models") but no product.
-- ``searched_not_found``: the run read pages that could have said so and none
-  did. The basis says how many of each kind were read.
-- ``not_scanned``: nothing that could answer it was read (no page markup for
-  website technology, for instance). A gap here is a crawl gap, not a finding.
-- ``not_selected``: the request's technology selection left every product of
-  the category out, so the run did not look. Never a finding either.
-
-Absence is never inferred from a search that did not happen, and a category
-mentioned only in a third party's page about something else is not counted.
-
-Sources carry the page's content sha256 and never the time it was fetched:
-re-reading an unchanged page must publish the same report. When a page was
-checked is the observation ledger's job (``observations``).
-"""
-
 from __future__ import annotations
 
 import re
@@ -40,10 +14,6 @@ _TEXT_KINDS = ("official", "jobs", "filing", "news", "external")
 _MAX_SOURCES = 5
 _MAX_GENERIC = 3
 
-# A category is "mentioned" only by a phrase that names the system or
-# discipline, never by a bare business word: "supply chain" alone is an
-# industry, "supply chain planning system" is technology. Phrases match in any
-# case; acronyms only as written (MES is not "mes", RAG is not "rag").
 _GENERIC: dict[str, tuple[str, tuple[str, ...]]] = {
     "ai": (
         r"artificial intelligence|AI[- ](?:models?|agents?|solutions?|platforms?|tools?|"
@@ -59,7 +29,6 @@ _GENERIC: dict[str, tuple[str, tuple[str, ...]]] = {
         r"generative AI|large language models?|retrieval[- ]augmented generation|AI agents?|"
         r"agentic (?:AI|workflows?|systems?)|LLM[- ](?:based|powered|applications?|models?|"
         r"agents?|apps?)",
-        # A bare "LLM" is as often the law degree on a board page.
         ("GenAI", "LLMs", "RAG"),
     ),
     "mlops": (r"model (?:deployment|monitoring|serving|registry)", ("MLOps",)),
@@ -75,7 +44,6 @@ _GENERIC: dict[str, tuple[str, tuple[str, ...]]] = {
         ("NoSQL", "DBA", "RDBMS"),
     ),
     "programming-languages": (
-        # "Software development" names a function, not a language.
         r"programming languages?|scripting languages?|object[- ]oriented programming",
         (),
     ),
@@ -215,7 +183,6 @@ def coverage(
     as_of: str,
     scope: Scope = ALL,
 ) -> dict:
-    """Per-category answer with its sources and the scan basis behind a gap."""
     selected = {
         concept.id
         for concept in CONCEPTS
@@ -247,8 +214,6 @@ def coverage(
                     continue
                 if match := pattern.search(passage):
                     seen_here.add(concept)
-                    # The matched term, never the publisher's sentence: the
-                    # archived page under this content sha256 holds the text.
                     generic[concept].append({**_source(doc), "term": " ".join(match[0].split())})
     named: dict[str, dict[str, list[dict]]] = defaultdict(dict)
     for item in candidates:

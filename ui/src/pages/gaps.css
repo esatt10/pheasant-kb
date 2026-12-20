@@ -1,5 +1,3 @@
-/* The knowledge gaps queue (GapsPage). Built from the shared page, card,
-   chip and button classes; only the list's own layout lives here. */
 .gaps .chip-row { margin-bottom: 0.5rem; }
 .gaps__list { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
 .gaps__row { padding: 0; }

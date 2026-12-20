@@ -1,4 +1,3 @@
-/** Preserve the source and real directory for every artifact category. */
 export function artifactFolder(item: { source?: string | null; folder?: string | null }) {
   const source = item.source || "artifacts";
   const raw = item.folder || "";

@@ -1,11 +1,3 @@
-"""Sources that disagree: the answer's check, the queue and its resolution.
-
-`services/conflicts.py` asks the answer's model, once per pair of cited
-passages, whether they disagree, and keeps the verdict keyed by both
-passages' text, so a repeated question makes no call. The model and the
-workflow are fixtures; the passages are rows written by hand.
-"""
-
 from __future__ import annotations
 
 import json

@@ -15,7 +15,6 @@ export interface GtmCatalogQuery {
   limit?: number;
 }
 
-/** An industry playbook research can use (GET /gtm/playbooks). */
 export interface GtmPlaybook {
   id: string;
   name: string;
@@ -34,7 +33,6 @@ export interface GtmIndustry {
   sub_industry: string | null;
   source: "operator" | "reported" | "reference" | "inferred" | "proposed";
   industry_group?: string | null;
-  /** 0-1 per level; 1 for an operator's or a registry's code. */
   confidence?: { sector: number; industry_group: number; industry: number };
   confidence_label?: "high" | "medium" | "low";
   method?: string;
@@ -52,7 +50,6 @@ export interface GtmCompanyRow {
   revision: string;
 }
 
-/** One catalog company's standing (`describe_gtm_collection`'s `companies`). */
 export interface GtmCatalogCompanyStatus {
   company_id: string;
   status: "published" | "waiting" | "collecting" | "failed" | "stopped";
@@ -61,9 +58,7 @@ export interface GtmCatalogCompanyStatus {
   checked_at: number | null;
   refresh_requested: boolean;
   description?: { status: string; reason?: string; confidence?: string; confidence_reason?: string };
-  /** The inferred industry's confidence band, when one is published. */
   industry_confidence?: string;
-  /** How many manual values are stored, and which a refresh replaced. */
   manual_values?: number;
   superseded_fields?: string[];
   failure?: {
@@ -88,7 +83,6 @@ export interface GtmManualValue {
   outcome?: "superseded" | "confirmed";
 }
 
-/** The fields a value can be set for, whether or not the company published. */
 export interface GtmManualFields {
   company_id: string;
   published: boolean;
@@ -208,14 +202,9 @@ export interface GtmCompanyProfile extends Pick<GtmCompanyRow, "company_id" | "c
     withheld: boolean;
     evidence_ids: string[];
     reason?: string;
-    /** An approximate figure the company states; kept until an exact one or a manual value. */
     estimate?: GtmEstimate;
-    /** An operator's value (status "manual"), with what research found in `research`.
-     * On a field research now holds, `outcome` says the stored manual `value`
-     * was superseded (or confirmed) by a confident refresh; it can be restored. */
     manual?: GtmManualValue;
     research?: { status: string; value?: unknown; estimate?: GtmEstimate; evidence_ids?: string[]; confidence?: number };
-    /** A description written from evidence short of what the field asks. */
     confidence_label?: "high" | "medium" | "low";
     confidence_reason?: string;
     detail?: {
@@ -226,7 +215,6 @@ export interface GtmCompanyProfile extends Pick<GtmCompanyRow, "company_id" | "c
     };
     related_passage_count?: number;
   }>;
-  /** `path`: the indexed page the citation came from, opened in the taxonomy view. */
   evidence: { id: string; graph_node_id: string; path?: string; kind: string; publisher: string; published: string | null; field_keys: string[] }[];
 }
 
@@ -261,7 +249,6 @@ export interface GtmFieldEvidence {
   }) | null;
 }
 
-/** GTM research for an operator (`GET /gtm/telemetry`). */
 export interface GtmTelemetry {
   knowledge_base: string;
   window_hours: number;
@@ -285,7 +272,6 @@ export interface GtmTelemetry {
     models: string[];
   };
   errors_by_stage: Record<string, number>;
-  /** What GTM's model calls cost: the region's usage totals over the gtm channel, and the research runs' share. */
   cost: (ChannelCost & { runs?: { costed: number; cost: number | null } }) | null;
   company_costs?: {
     source: string;
@@ -308,7 +294,6 @@ export interface GtmTelemetry {
     last_issue_stage: string | null;
     model_calls: number | null;
     tokens: number | null;
-    /** What this run's model calls cost; null unless the caller operates the region. */
     cost: number | null;
     created_at: string;
     updated_at: string;
@@ -329,7 +314,6 @@ export interface GtmTelemetry {
   metrics: Record<string, { series: string; value: number }[]>;
 }
 
-/** Web searches one company's research made (`acquisition.web_search` on its run). */
 export interface GtmWebSearches {
   searches?: number;
   results?: number;
@@ -339,7 +323,6 @@ export interface GtmWebSearches {
   unavailable?: string;
 }
 
-/** One company being researched, or one that finished this pass. */
 export interface GtmResearchCompany {
   company_id: string;
   stage: string;
@@ -360,7 +343,6 @@ export interface GtmResearchCompany {
   error?: string;
 }
 
-/** What a catalog's research is doing now (`get_gtm_catalog_activity`). */
 export interface GtmCatalogActivity {
   knowledge_base: string;
   source_name: string;

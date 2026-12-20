@@ -1,16 +1,3 @@
-"""The sensitive content guard's tables, as DDL, and the store over them.
-
-Kept beside the module that owns them (``security/content_guard.py`` decides,
-``services/content_guard.py`` serves) the way ``answer_tables.py`` is, appended
-to :data:`pheasant.persistence.schema.CORE_SCHEMA` and named in `StateStore`'s
-``required`` map through ``REQUIRED_COLUMNS`` so an upgraded Postgres region
-gets them (CLAUDE.md §6, the first trap).
-
-No row holds a sensitive value. A finding carries a salted HMAC of it, so two
-findings of one leaked key can be told apart from two different keys without
-the record of a leak being a copy of it.
-"""
-
 from __future__ import annotations
 
 import secrets
@@ -74,7 +61,6 @@ REQUIRED_COLUMNS = {
     "guard_salt": "salt",
 }
 
-#: Columns a caller reads back.
 FINDING_COLUMNS = (
     "artifact_id, finding_key, source_id, relative_path, sha256, detector, category, "
     "severity, action, outcome, exception, occurrences, first_line, status, "
@@ -87,8 +73,6 @@ def _now() -> str:
 
 
 def salt(state: Any) -> str:
-    """The region's finding salt, made once."""
-
     rows = state.rows("SELECT salt FROM guard_salt WHERE id=1")
     if rows:
         return str(dict(rows[0])["salt"])
@@ -101,8 +85,6 @@ def salt(state: Any) -> str:
 
 
 def flagged_artifacts(state: Any, kb_id: str, source_id: str) -> set[str]:
-    """Documents of a source that hold findings now: one read per sync."""
-
     rows = state.rows(
         "SELECT DISTINCT artifact_id FROM guard_findings WHERE kb_id=? AND source_id=?",
         (kb_id, source_id),
@@ -129,8 +111,6 @@ def replace_findings(
     outcome: str,
     findings: Iterable[Any],
 ) -> None:
-    """One document's findings now, keeping a status someone set."""
-
     now = _now()
     findings = list(findings)
     keys = [f.key for f in findings]
@@ -155,8 +135,6 @@ def replace_findings(
             "ON CONFLICT (kb_id, artifact_id, finding_key) DO UPDATE SET "
             "sha256=excluded.sha256, action=excluded.action, outcome=excluded.outcome, "
             "exception=excluded.exception, occurrences=excluded.occurrences, "
-            # A new version is a new question: a decision about the old one
-            # does not carry over to it.
             "status=CASE WHEN guard_findings.sha256 IS DISTINCT FROM excluded.sha256 "
             "THEN 'open' ELSE guard_findings.status END, "
             "first_line=excluded.first_line, relative_path=excluded.relative_path, "
@@ -231,17 +209,10 @@ def set_status(state: Any, kb_id: str, *, source_id: str, relative_path: str, st
     return int(count or 0)
 
 
-#: Outcomes under which the index holds the masked text, not the original.
 MASKED_OUTCOMES = ("index", "released")
 
 
 def masked_artifacts(state: Any, artifact_ids: Iterable[str]) -> set[str]:
-    """Which of these documents were indexed with values masked.
-
-    Their original file still holds the values, so a reader is shown the
-    indexed text instead (`services/source_browser.py`).
-    """
-
     ids = [str(i) for i in artifact_ids if i]
     if not ids:
         return set()
@@ -319,14 +290,6 @@ def drop_document(state: Any, kb_id: str, source_id: str, relative_path: str) ->
 
 
 def source_flags(state: Any, source_id: str) -> dict[str, dict[str, Any]]:
-    """Each flagged document of a source: ``{path: {count, outcome, artifact_id}}``.
-
-    Open findings only, and none kept under an exception (a business contact
-    GTM keeps on purpose is not a problem to clean up). ``outcome`` is the
-    worst: held or blocked before masked before flagged. Read by the quality
-    view (`services/quality.py`) for the ``sensitive`` flag.
-    """
-
     rank = {"held": 0, "blocked": 0, "indexed_unmasked": 1, "index": 2, "released": 2}
     found: dict[str, dict[str, Any]] = {}
     try:
@@ -353,8 +316,6 @@ def source_flags(state: Any, source_id: str) -> dict[str, dict[str, Any]]:
 
 
 def source_version(state: Any, source_id: str) -> tuple[int, str]:
-    """``(open findings, latest change)`` of a source: part of a quality snapshot's key."""
-
     try:
         row = state.rows(
             "SELECT COUNT(*) AS n, MAX(last_seen_at) AS latest FROM guard_findings "

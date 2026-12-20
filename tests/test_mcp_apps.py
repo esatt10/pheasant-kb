@@ -1,24 +1,3 @@
-"""pheasant's MCP App, as a real 2026-era client sees it.
-
-The MCP Apps extension links a tool to a ``ui://`` resource through the
-tool's ``_meta.ui.resourceUri``; the resource is HTML served as
-``text/html;profile=mcp-app``. Driven through the SDK's own client against the
-mounted ``/mcp`` endpoint, because every one of those facts is a field the SDK
-serializes — a facade-level test would pass with a key the wire never carries.
-
-What must hold:
-
-* the three assistant tools declare the view, in the current *and* the
-  deprecated flat spelling (hosts built against the draft read the latter);
-* the view is listed and readable with the mcp-app MIME type, and is
-  self-contained — no script, style or image from anywhere but itself;
-* ``get_image`` returns MCP image content that decodes to the indexed bytes,
-  because the view (and any vision-capable agent) reads it that way;
-* the view never turns a result into markup: no ``innerHTML``, no
-  ``insertAdjacentHTML``, no ``document.write`` — the answer and the diagram
-  labels are model output.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -37,18 +16,14 @@ def test_the_view_is_self_contained_and_builds_no_markup_from_data() -> None:
     html = app_html()
 
     assert html.lstrip().lower().startswith("<!doctype html>")
-    # Nothing loaded from anywhere: the view runs in a sandbox with no network.
     assert not re.search(r"<(script|link|img)[^>]+(src|href)\s*=\s*[\"']?(https?:)?//", html)
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert sink not in html, f"the view must not use {sink}"
-    # It speaks the protocol revision it was written against.
     assert '"2026-01-26"' in html and "ui/initialize" in html
     assert "ui/notifications/tool-result" in html
 
 
 def test_the_artifact_view_is_self_contained_and_frames_what_it_shows() -> None:
-    """Its only markup sink is a sandboxed frame's srcdoc, holding the region's rendering."""
-
     from pheasant.mcp_server.artifact_tools import artifact_app_html
 
     html = artifact_app_html()
@@ -100,8 +75,6 @@ sources:
 """,
         encoding="utf-8",
     )
-    # Indexed first, as a deployment would be: the app (and the MCP facade it
-    # mounts) loads the graph it serves at startup.
     from pheasant.sync.engine import SyncEngine
 
     indexer = SyncEngine(load_config(config_path))
@@ -140,7 +113,6 @@ sources:
                     assert read.contents[0].mime_type == APP_MIME
                     assert read.contents[0].text == app_html()
 
-                    # Kept artifacts have their own view, and the tool that reads one declares it.
                     from pheasant.mcp_server.artifact_tools import ARTIFACT_APP_URI
 
                     assert resources[ARTIFACT_APP_URI].mime_type == APP_MIME
@@ -180,9 +152,6 @@ sources:
                         },
                     )
                     assert not answer.is_error, answer
-                    # A dict-returning tool arrives as JSON text, which is the
-                    # fallback the view reads when a host sends no structured
-                    # content — so this is the path the view depends on.
                     payload = json.loads(
                         next(block.text for block in answer.content if block.type == "text")
                     )
@@ -195,14 +164,6 @@ sources:
 def test_the_mounted_facade_shares_the_apps_vector_searcher(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One resident vector matrix per process, not one per surface.
-
-    The MCP facade built its own engine and searcher, so on an api replica
-    holding its vectors resident (478 MB on the Azure fleet) the first MCP
-    search loaded a second copy and the 2 GiB container was OOM-killed --
-    every agent's search_context took the region's api down.
-    """
-
     import importlib
 
     app_module = importlib.import_module("pheasant.api.app")

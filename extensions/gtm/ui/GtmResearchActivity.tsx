@@ -4,7 +4,6 @@ import { ProgressBar, formatDuration } from "@pheasant/ui/components/SyncProgres
 import { gtmApi } from "./api";
 import type { GtmCatalogActivity, GtmResearchCompany } from "./types";
 
-/** How long a finished pass's summary stays on the page. */
 const RECENT_SECONDS = 15 * 60;
 
 function ago(at: number, now: number): string {
@@ -52,7 +51,6 @@ function outcomeText(activity: GtmCatalogActivity): string {
   return parts.join(", ");
 }
 
-/** Whether the catalog's research is running, how far along it is, and a way to stop it. */
 export function GtmResearchActivity({ source }: { source: string }) {
   const queryClient = useQueryClient();
   const activity = useQuery({

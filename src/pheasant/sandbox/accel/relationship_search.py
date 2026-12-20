@@ -1,16 +1,3 @@
-"""WASM-accelerated `search.graph_search._scan_edges` (Step 34.5b).
-
-Drop-in replacement for the edge-scoring half of relationship search.
-Rather than re-marshal every field of every hit back out of the guest (the
-host already has all of it — it built the input rows), the guest returns
-only ``(edge_index, score)`` pairs and the host reconstructs the exact same
-hit dict `_scan_edges` would have built, keyed by the edge's position in
-the same iteration order it was serialized in. This keeps the wire format
-proportional to what actually changed (scores), not what the host already
-knows, and matches `_scan_edges`'s exact hit-dict shape byte for byte —
-verified in `tests/test_wasm_accel.py`.
-"""
-
 from __future__ import annotations
 
 import struct
@@ -59,21 +46,10 @@ def _edge_rows(
     source_name: str | None,
     tokens: list[str] | None = None,
 ) -> list[tuple[str, str, dict[str, Any], str, str]]:
-    """(source, target, data, source_label, target_label) per edge instance, in iteration order.
-
-    Narrowed through the graph's own candidate query where it has one, the
-    same as the pure-Python scan. Acceleration that streamed every edge out of
-    a database to hand it to a guest would be slower than the thing it
-    accelerates — the WASM path pays off against a resident dict, which is
-    what it was written for.
-    """
     nodes = graph.node_map()
     rows = []
     narrow = getattr(graph, "candidate_edges", None)
     edges = narrow(tokens, source_name) if (callable(narrow) and tokens) else graph.iter_edges()
-    # A store-backed node_map() fetches every endpoint in one query, as the
-    # Python scan does (`graph_search._primed_candidates`); one query per
-    # endpoint was up to 480 a search. The resident graph's map is a dict.
     prime = getattr(nodes, "prime", None)
     if callable(prime):
         edges = list(edges)
@@ -83,7 +59,7 @@ def _edge_rows(
         target_label = str((nodes.get(target) or {}).get("label") or target)
         for _key, data in edge_map.items():
             if data.get("type") in UNRANKED_EDGE_TYPES:
-                continue  # never scored, as in `graph_search._scan_edges`
+                continue
             rows.append((source, target, data, source_label, target_label))
     return rows
 
@@ -94,7 +70,6 @@ def scan_edges_wasm(
     q: str,
     source_name: str | None,
 ) -> list[tuple[float, dict[str, Any]]]:
-    """WASM-accelerated equivalent of ``_scan_edges``. Caller holds ``reading()``."""
     edge_rows = _edge_rows(graph, source_name, tokens)
     serializable_rows = [
         (

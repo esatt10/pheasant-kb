@@ -1,5 +1,3 @@
-"""Authenticated stateless coordinator/worker protocol for text preparation."""
-
 from __future__ import annotations
 
 import base64
@@ -21,8 +19,7 @@ from pheasant.ingestion.taxonomy import Ordinal, SectionHeading
 from pheasant.sync.connectors import ConnectorItem, ConnectorPayload
 
 
-class RemoteWorkerError(RuntimeError):
-    """A remote preparation worker could not complete an immutable task."""
+class RemoteWorkerError(RuntimeError): ...
 
 
 REMOTE_DOCUMENT_EXTENSIONS = frozenset(DOCUMENT_EXTENSIONS)
@@ -34,14 +31,6 @@ def _remote_text_path(path: str) -> bool:
 
 
 def _remote_preparation_path(path: str, *, html_text: bool = False) -> bool:
-    """Return whether a stateless worker can prepare ``path`` safely.
-
-    Documents are pure bytes-to-text work and belong on the preparation
-    fleet just as much as source code does.  Images and audio deliberately do
-    not: those handlers may carry model credentials, which the coordinator
-    never forwards across this trust boundary.
-    """
-
     candidate = Path(path)
     suffix = candidate.suffix.lower()
     return (
@@ -52,8 +41,6 @@ def _remote_preparation_path(path: str, *, html_text: bool = False) -> bool:
 
 
 def configured_token(env_name: str, identity: Any = None) -> str:
-    """The worker boundary's bearer value: the token, else a managed identity's."""
-
     from pheasant.security.service_auth import outbound_token
 
     token = outbound_token(env_name, identity)
@@ -64,14 +51,7 @@ def configured_token(env_name: str, identity: Any = None) -> str:
     return token
 
 
-class IncompatibleResult(RemoteWorkerError):
-    """A worker's answer was produced by a different chunk planner.
-
-    Planning is deterministic only *per version*: a worker on another release
-    could cut the same file differently, and committing that would make the
-    indexed chunks depend on which replica answered. The coordinator prepares
-    such a file itself.
-    """
+class IncompatibleResult(RemoteWorkerError): ...
 
 
 def _heading_to_wire(heading: SectionHeading) -> dict[str, Any]:
@@ -89,15 +69,6 @@ def _heading_from_wire(payload: dict[str, Any]) -> SectionHeading:
 
 
 def parsed_to_wire(parsed: ParsedArtifact | None) -> dict[str, Any] | None:
-    """A worker's answer, headings and chunk plan included.
-
-    Headings used to be refused here, so remote preparation turned away every
-    taxonomy-enabled source -- and a region that enables taxonomy everywhere
-    (the compose fleet does) parsed every file on its indexer with the fleet
-    idle. Section detection is as deterministic as chunking, so the outline
-    travels with the chunks it labels.
-    """
-
     if parsed is None:
         return None
     return {
@@ -130,17 +101,10 @@ def parsed_from_wire(payload: dict[str, Any] | None) -> ParsedArtifact | None:
             f"{PLANNER_VERSION!r}"
         )
     if "okf" not in payload and str(payload.get("relative_path", "")).lower().endswith(".md"):
-        # A worker from before OKF parsing answers without the key at all, and
-        # committing that would make whether a concept joins its bundle depend
-        # on which replica prepared it. Markdown only, so a rolling upgrade
-        # does not send every other file back to the indexer.
         raise IncompatibleResult("worker predates OKF parsing; preparing locally")
     if "page_lines" not in payload and str(payload.get("relative_path", "")).lower().endswith(
         ".pdf"
     ):
-        # Same rule: a worker from before pages were kept answers without the
-        # key, and committing that would leave a PDF's chunks without pages
-        # depending on which replica read it.
         raise IncompatibleResult("worker predates page numbers; preparing locally")
     return ParsedArtifact(
         id=str(payload["id"]),
@@ -166,8 +130,6 @@ _CHUNK_FIELDS = frozenset(field.name for field in fields(TextChunk))
 
 
 def _chunk_from_wire(row: dict[str, Any]) -> TextChunk:
-    """A chunk off the wire, ignoring fields this process does not know."""
-
     return TextChunk(**{key: value for key, value in row.items() if key in _CHUNK_FIELDS})
 
 
@@ -179,9 +141,6 @@ def task_payload(
     extractor_settings: ExtractorSettings | None = None,
 ) -> dict[str, Any]:
     return {
-        # Only parsing inputs cross the trust boundary. In particular, do not
-        # forward connector headers: they may contain source credentials and a
-        # stateless text worker has no reason to receive them.
         "source": {
             "name": source.name,
             "type": source.type.value,
@@ -199,9 +158,6 @@ def task_payload(
             "metadata": payload.metadata,
         },
         "git_metadata": list(git_metadata) if git_metadata is not None else None,
-        # Extractors are deterministic, offline parser settings.  This is
-        # intentionally narrower than forwarding the whole ingestion config:
-        # captioner/transcriber settings can name credential-bearing services.
         "extractor": (
             extractor_settings.model_dump(mode="json") if extractor_settings is not None else None
         ),
@@ -209,8 +165,6 @@ def task_payload(
 
 
 def prepare_task(task: dict[str, Any]) -> dict[str, Any] | None:
-    """Execute one immutable preparation task without touching state or graph."""
-
     source = PheasantConfig.model_validate({"sources": [task["source"]]}).sources[0]
     item = ConnectorItem(**task["item"])
     extractor_raw = task.get("extractor")
@@ -256,18 +210,6 @@ def prepare_task(task: dict[str, Any]) -> dict[str, Any] | None:
 
 
 class ResultCache:
-    """Bounded content-addressed cache of prepared results (Phase 35.5).
-
-    Preparation is a pure function of the task, so a retry after a timeout —
-    the case at-least-once delivery exists to make safe — asks for something
-    the worker may already have computed. Answering it from here turns the
-    duplicate into a lookup instead of a second parse.
-
-    Bounded and LRU on purpose: a worker serving a 50k-file source must not
-    accumulate 50k parse results, and the value of an entry decays fast (a
-    retry follows its original within one deadline, not one sync).
-    """
-
     def __init__(self, maxsize: int = 256) -> None:
         self._maxsize = max(1, int(maxsize))
         self._entries: OrderedDict[str, dict[str, Any] | None] = OrderedDict()
@@ -296,13 +238,7 @@ class ResultCache:
             return len(self._entries)
 
 
-class DeadlineExceeded(RemoteWorkerError):
-    """The caller's budget ran out before this task was started.
-
-    Raised rather than answered: a worker that returns an answer after its
-    caller gave up has spent CPU that the next, still-live task needed. The
-    coordinator has already moved on or retried elsewhere.
-    """
+class DeadlineExceeded(RemoteWorkerError): ...
 
 
 def prepare_batch_tasks(
@@ -312,23 +248,6 @@ def prepare_batch_tasks(
     cache: ResultCache | None = None,
     deadline: Any = None,
 ) -> list[dict[str, Any]]:
-    """Prepare several tasks, returning one ``{"parsed": ...}`` entry each.
-
-    ``deadline`` is a zero-argument callable returning the seconds remaining
-    (or ``None`` for no budget). It is checked *between* tasks: a batch whose
-    caller has given up stops rather than finishing work nobody is waiting for.
-
-    **The completed tasks are not returned** — an earlier version of this
-    docstring said they were, and they never could be: the coordinator
-    requires one result per task (a short list is rejected as a malformed
-    answer), so a partial batch has nowhere to go on the wire. What survives
-    is the *work*, in ``cache``: each task is stored under its idempotency key
-    as it finishes, so the retry that follows the 408 is a lookup rather than
-    a second parse. That only holds when the caller supplies keys, which the
-    coordinator always does; without them a deadline abort really does discard
-    the finished work, and the loop below is where that would change.
-    """
-
     supplied = list(keys or [])
     results: list[dict[str, Any]] = []
     for position, task in enumerate(tasks):

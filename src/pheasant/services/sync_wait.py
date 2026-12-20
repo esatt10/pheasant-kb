@@ -1,20 +1,3 @@
-"""Wait for a source's sync to finish, and say how it went.
-
-On a role-split region a write only *publishes* a sync: `register_source`,
-`edit_source_urls` and `sync_source` answer at once, the job they return reads
-``succeeded`` as soon as the task is queued, and an indexer in another process
-does the work some time later. An agent that took that answer as "indexed"
-searched, composed and graded over content that was not there yet -- and a
-sync that did run could read 1 of 80 pages and still be called healthy, with
-the reason recorded in a `sync_events` row nothing ever read.
-
-This is the other half: one call that waits, server side and bounded, until
-nothing is outstanding for the source, and answers with what the last sync
-did. Built from state alone -- the queue, the ``sync_runs`` heartbeat, the
-source row and its last event -- so it reads the same on an api replica, an
-indexer and a single container, and over both transports.
-"""
-
 from __future__ import annotations
 
 import time
@@ -28,16 +11,10 @@ from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.sync.queue import INFLIGHT, PENDING
 
-#: The longest one call waits. Under the request timeouts between an agent
-#: and a region (proxies, MCP clients); a longer wait is another call.
 MAX_WAIT_SECONDS = 55.0
 DEFAULT_WAIT_SECONDS = 30.0
-#: How often the wait looks again. Each look is a handful of indexed reads.
 POLL_SECONDS = 2.0
-#: Unreadable items quoted in an outcome; the event keeps up to 25.
 UNREADABLE_SAMPLE = 5
-#: How long "nothing outstanding" must hold before it is believed. A sync
-#: started in this process takes a moment to write its heartbeat row.
 NOT_STARTED_GRACE_SECONDS = 6.0
 
 
@@ -45,9 +22,6 @@ NOT_STARTED_GRACE_SECONDS = 6.0
 class WaitRequest:
     source_name: str
     knowledge_base: str | None = None
-    #: An ISO timestamp the sync must finish after: the source's
-    #: ``last_indexed_at`` before the write, or when the write was made.
-    #: Without it, "nothing outstanding" is enough.
     since: str | None = None
     timeout_seconds: float = DEFAULT_WAIT_SECONDS
 
@@ -59,13 +33,6 @@ def wait_for_sync(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """Wait until ``request.source_name`` has nothing outstanding, or time runs out.
-
-    ``state`` is ``finished`` (and ``last_sync`` says how), ``running``,
-    ``queued`` (published, not claimed), or ``not_started`` (nothing
-    outstanding and no sync finished since ``since``: start one).
-    """
-
     kb_id = context.knowledge_base(request.knowledge_base)
     name = str(request.source_name or "").strip()
     if not name or context.state.get_source(name) is None or context.state.source_removed(name):
@@ -112,13 +79,6 @@ def _outcome(context: ServiceContext, observed: dict[str, Any], waited: float) -
 def last_sync(
     state: Any, source_name: str, *, health: dict[str, Any] | None = None
 ) -> dict[str, Any] | None:
-    """What the source's most recent sync did, from its event; ``None`` if none ran.
-
-    ``status`` is the health score's for a sync that finished reading, so an
-    event recorded as ``degraded`` for 4 dead links among 17,000 pages reads
-    as what it is, and ``health`` carries the percentage (`sync/health.py`).
-    """
-
     from pheasant.sync.health import scored_status, source_health
 
     events = state.list_sync_events(source_name, limit=1)
@@ -144,8 +104,6 @@ def last_sync(
         "unchanged_artifacts": details.get("skipped_artifacts"),
         "removed_artifacts": details.get("removed_artifacts", 0),
         "unreadable_items": int(details.get("unreadable_items") or len(unreadable)),
-        # The items still counted against the source: a removed URL or an
-        # archived document is no longer one of them.
         "unreadable": health["unreadable_sample"] if health else unreadable[:UNREADABLE_SAMPLE],
     }
 
@@ -189,16 +147,11 @@ def _observe(
 
 
 def _depth(queue: dict[str, Any]) -> int:
-    """Work waiting or in hand, region-wide: a backend that cannot list its
-    tasks cannot say whose they are."""
-
     depth = queue.get("depth") or {}
     return sum(int(depth.get(key) or 0) for key in (PENDING, INFLIGHT))
 
 
 def _instant(value: Any, *, strict: bool = True) -> datetime | None:
-    """An ISO timestamp as an aware UTC instant (``Z``, an offset, or naive = UTC)."""
-
     try:
         parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
     except ValueError as exc:

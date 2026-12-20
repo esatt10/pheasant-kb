@@ -1,11 +1,3 @@
-"""Offline sync-throughput benchmark for local capacity planning.
-
-Run with ``python -m pheasant.sync.benchmark``. The fixture is generated in a
-temporary directory, uses deterministic text and optional stub embeddings, and
-never calls a network service. Results are JSON so CI or a capacity worksheet
-can compare worker counts without scraping prose.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -48,7 +40,6 @@ def _config(
         {
             "pheasant": {
                 "name": "sync-benchmark",
-                # A local SQLite region, measured as the code has always run it.
                 "defaults": "standalone",
                 "state_path": str(root / f"state-{file_executor}-{workers}-{run_id}"),
                 "workspace_root": str(workspace),
@@ -131,8 +122,6 @@ def run_benchmark(
                 calls_after - calls_before,
             )
 
-        # Warm imports, parser caches and the fixture's filesystem pages before
-        # comparing capacities. Cold-storage latency is deployment-specific.
         run_once(workers[0], "warmup")
         full_samples: dict[int, list[float]] = {count: [] for count in workers}
         incremental_samples: dict[int, list[float]] = {count: [] for count in workers}
@@ -198,13 +187,6 @@ def run_benchmark(
 
 
 def _resident_bytes() -> int | None:
-    """Current RSS, or None where the platform will not say.
-
-    ``/proc`` first because it is exact and current; ``ru_maxrss`` is a
-    high-*water* mark, which for a sweep that grows monotonically is close
-    enough and is the only portable option.
-    """
-
     try:
         with open("/proc/self/status", encoding="utf-8") as handle:
             for line in handle:
@@ -223,15 +205,6 @@ def _resident_bytes() -> int | None:
 
 
 def _directory_bytes(root: Path) -> dict[str, int]:
-    """Bytes under /state, split by what actually holds them.
-
-    Split rather than totalled because the parts scale differently: the
-    database tracks *content* (it stores every chunk's text again, plus its
-    FTS index), the graph tracks *structure*, and vectors track chunks times
-    dimensions. A single total would hide which one is about to be the
-    problem.
-    """
-
     buckets = {"database": 0, "graph": 0, "vectors": 0, "manifests": 0, "other": 0}
     if not root.exists():
         return buckets
@@ -261,19 +234,6 @@ def run_capacity(
     embeddings: bool = False,
     workers: int = 1,
 ) -> dict[str, Any]:
-    """Sweep corpus *size* and record what each one costs (Phase 35.7).
-
-    A different axis from :func:`run_benchmark`, which sweeps worker counts at
-    one size. This one answers the sizing questions: how much RAM, how much
-    disk, how long — the coefficients in :mod:`pheasant.capacity`.
-
-    Each size gets its own process-lifetime measurement of RSS. That is the
-    honest caveat: RSS is measured in *this* process, which has already
-    imported everything and holds the previous size's garbage, so the reported
-    delta is a floor. `python -m pheasant.graph.capacity` isolates the graph
-    itself if you need the number without that noise.
-    """
-
     from pheasant.capacity import (
         BYTES_PER_CHUNK,
         NODES_PER_FILE,
@@ -334,8 +294,6 @@ def run_capacity(
             "fixture": {"lines_per_file": lines, "workers": workers},
             "embeddings": "stub" if embeddings else "disabled",
             "points": points,
-            # The constants this run is meant to check. Printed beside the
-            # measurements so drift is visible without opening two files.
             "model": {
                 "nodes_per_file": NODES_PER_FILE,
                 "bytes_per_chunk": BYTES_PER_CHUNK,

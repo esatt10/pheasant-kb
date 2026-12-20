@@ -1,5 +1,3 @@
-"""Routing decisions use the runtime policy, eligible catalog and authenticated role."""
-
 from __future__ import annotations
 
 import json
@@ -114,7 +112,6 @@ def test_series_and_credential_availability_narrow_the_choices(context, monkeypa
     assert picked == "sol"
     assert trace["candidates"] == ["gpt-6-luna", "sol", "terra"]
     assert "missing" not in json.dumps(calls) and "opus" not in json.dumps(calls)
-    # Only one available Anthropic entry: no paid decision needed.
     picked, trace = model_routing.select(
         context,
         AnswerRequest("Write", model_routing={"mode": "anthropic"}),
@@ -145,9 +142,6 @@ def _judged_shape(calls) -> dict:
 def test_the_judge_weighs_the_answer_the_router_will_write(
     context, monkeypatch, question, depth, intent
 ):
-    """Depth and kind of answer are read by the router's own rules before the
-    judge runs, so "in detail" and "briefly" reach it as the workflow will
-    read them, not as the caller's (usually unset) pins."""
     calls = wire(monkeypatch)
     _, trace = model_routing.select(context, AnswerRequest(question), env=ENV)
     shape = _judged_shape(calls)
@@ -321,7 +315,6 @@ def test_recent_failures_exclude_a_model_until_recovery_without_probes(context, 
     with pytest.raises(providers.ProviderError):
         handle.complete("s", "p")
     assert not handle.available()
-    # Another account's credential is not affected.
     assert replace(handle, api_key="another-key").available()
     wire(monkeypatch, selected="terra")
     _, trace = model_routing.select(context, AnswerRequest("q"), env=ENV)
@@ -341,7 +334,6 @@ def test_runtime_is_available_to_readers_but_saving_requires_a_contributor(conte
                 model_routing.save(context, policy)
         else:
             model_routing.save(context, policy)
-            # Another replica reads the row, without a restart or local YAML change.
             other = StateStore()
             try:
                 replica = replace(context, state=other)
@@ -374,7 +366,6 @@ def test_http_mcp_save_and_runtime_have_the_same_behavior(region, monkeypatch):
         assert tools.configure_model_routing("kb", policy) == saved.json()
     finally:
         reset_identity(token)
-    # A runtime override on either answering surface reaches the same service.
     monkeypatch.setattr("pheasant.assistant.chat.answer_question", lambda *a, **k: {"answer": "ok"})
     wire(monkeypatch, "claude-opus-5-5")
     monkeypatch.setenv("OPENAI_API_KEY", "routing-test-key")

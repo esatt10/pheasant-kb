@@ -11,13 +11,6 @@ import { usePermissions } from "../state/permissions";
 type Source = Monitor["sources"][number];
 type Item = Source["unreadable"]["items"][number];
 
-/**
- * Activity's ingest monitor: every source as a lane (its index partition and
- * the indexer that owns it), what it is doing now (Activity's own item, no
- * second poll for it), how fresh what a search reads is, whether its links to
- * other sources are still being drawn, and what could not be read, each with
- * the fixes that can work (`GET /ingest/monitor`, `services/ingest_monitor.py`).
- */
 export function IngestMonitor() {
   const { items } = useActivity();
   const monitor = useQuery({
@@ -64,10 +57,9 @@ export function IngestMonitor() {
   );
 }
 
-/** The source's freshness target, and the last day's median beside it. */
 function Target({ freshness }: { freshness: Source["freshness"] }) {
   const { target, measured } = freshness;
-  if (!target) return null; // a server from before targets
+  if (!target) return null;
   const median = measured?.p50_seconds;
   const missed = target.seconds != null && median != null && median > target.seconds;
   return (

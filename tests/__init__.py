@@ -1,1 +1,0 @@
-"""pheasant acceptance test package."""

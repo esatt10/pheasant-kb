@@ -1,13 +1,3 @@
-"""Web research on every surface: switched from chat, MCP and HTTP, kept only where it helped.
-
-When the knowledge base cannot answer, `services.web_research.augment` searches
-the web, reads a few pages and answers again over both, numbering the pages
-after the knowledge base's passages. Only the pages the new answer *cites* are
-registered as sources; a page that was read and not cited is reported, never
-kept. The search provider, the page reader and the model are fixtures here, so
-nothing reaches the network.
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -48,8 +38,6 @@ class FakeReader:
 
 
 class CitesOnly:
-    """A model that cites the passages whose text mentions ``word``."""
-
     model_id = "fake-writer"
 
     def __init__(self, word: str) -> None:
@@ -67,8 +55,6 @@ class CitesOnly:
 
 
 def _thin(question: str, **_k: Any) -> dict[str, Any]:
-    """The knowledge base found nothing to cite."""
-
     return {
         "question": question,
         "answer": "Nothing in the indexed sources matches that question.",
@@ -82,8 +68,6 @@ def _thin(question: str, **_k: Any) -> dict[str, Any]:
 
 @pytest.fixture()
 def web(monkeypatch: pytest.MonkeyPatch, loaded_config) -> dict[str, Any]:
-    """The web, the model and the keep step stand-ins; what was kept is recorded."""
-
     from pheasant.assistant import chat
     from pheasant.web import reader, search
 
@@ -116,9 +100,6 @@ def _surfaces(loaded_config) -> tuple[TestClient, PheasantTools]:
     return TestClient(app), tools
 
 
-# ------------------------------------------------------------------ the switch
-
-
 def test_the_region_switch_is_the_same_on_http_mcp_and_chat(loaded_config) -> None:
     client, tools = _surfaces(loaded_config)
     kb = loaded_config.knowledge_base_id
@@ -146,7 +127,6 @@ def test_the_region_switch_is_the_same_on_http_mcp_and_chat(loaded_config) -> No
 
 def test_a_bad_setting_is_refused_in_the_same_words_on_both_surfaces(loaded_config) -> None:
     client, tools = _surfaces(loaded_config)
-    # `InvalidRequest` is a 422 on every surface, as intent's refusal is.
     over_http = client.put("/research/settings", json={"mode": "sometimes"})
     assert over_http.status_code == 422
     with pytest.raises(InvalidRequest) as over_mcp:
@@ -156,9 +136,6 @@ def test_a_bad_setting_is_refused_in_the_same_words_on_both_surfaces(loaded_conf
     assert unknown.status_code == 422 and "unknown web research setting" in unknown.text
     bad = client.post("/assistant/chat", json={"question": "q", "web": "sometimes"})
     assert bad.status_code == 422 and "web must be one of" in bad.text
-
-
-# ------------------------------------------------------------------ an answer
 
 
 def test_only_the_pages_the_answer_cited_are_kept(loaded_config, web) -> None:
@@ -250,13 +227,10 @@ def test_keeping_can_be_turned_off(loaded_config, web) -> None:
     assert block["kept"] == [] and block["keep"] == "keeping pages is off" and web["kept"] == []
 
 
-# ------------------------------------------------------------------ keeping
-
-
 def test_kept_pages_join_one_web_collection(loaded_config, monkeypatch: pytest.MonkeyPatch) -> None:
     from pheasant.security import url_policy
 
-    monkeypatch.setattr(url_policy, "require_public_urls", lambda urls: list(urls))  # no DNS
+    monkeypatch.setattr(url_policy, "require_public_urls", lambda urls: list(urls))
     app = create_app(config=loaded_config)
     context = _context(app)
     first = web_research.keep_pages(context, ["https://beta.example.org/blog"])
@@ -274,8 +248,6 @@ def test_kept_pages_join_one_web_collection(loaded_config, monkeypatch: pytest.M
 
 
 def test_a_scoped_question_reads_the_web_only_when_it_asks_to(loaded_config, web) -> None:
-    """The region's mode is a default for open questions, never for a folder scope."""
-
     client, _tools = _surfaces(loaded_config)
     client.put("/research/settings", json={"mode": "always"})
     searches = len(web["search"].queries)
@@ -307,14 +279,10 @@ def test_a_scoped_question_reads_the_web_only_when_it_asks_to(loaded_config, web
 def test_a_kept_page_is_cited_where_it_is_indexed_at_the_part_it_was_cited_for(
     loaded_config, web, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A kept page's citation names its source and document, so it opens in the
-    taxonomy view, and its snippet is the stretch the answer leaned on."""
-
     from pheasant.security import url_policy
     from pheasant.sync.web_connector import seed_paths
 
-    monkeypatch.setattr(url_policy, "require_public_urls", lambda urls: list(urls))  # no DNS
-    # Kept for real, with no sync behind it: nothing reaches the network.
+    monkeypatch.setattr(url_policy, "require_public_urls", lambda urls: list(urls))
     monkeypatch.setattr(
         web_research,
         "keep_pages",

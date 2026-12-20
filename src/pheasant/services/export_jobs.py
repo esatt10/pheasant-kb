@@ -1,30 +1,3 @@
-"""Exporting as a job: started once, watched from anywhere, downloaded when ready.
-
-A source's export takes as long as reading every document it holds -- 254 MB
-of an uploads source is tens of seconds -- and a request that blocks for that
-long holds the person's attention on one panel. So :func:`start_export` returns
-a job at once, and the work runs in the background of the process that took the
-request. It shows in the jobs tray (``GET /jobs``, ``/jobs/stream``), over MCP
-(``get_job``, ``wait_for_job``), and the finished file is fetched with
-``GET /jobs/{id}/download`` while the person carries on with something else.
-
-**Idempotent.** An export is named by what it would contain: the knowledge
-base, source, folder, format, chunk option, reader, and every selected
-document's id and content hash. Asking again while it runs returns the same
-job; asking again once it has finished, with nothing changed, returns that
-finished job and its file. A change to any document is a new export.
-
-**Any replica can serve it.** Files are written under
-``<exports_path>/source-exports/<kb>/<key>/``: ``/exports`` is the volume every
-api replica mounts read-write (``/state`` is read-only there), and job records
-are already shared, so a download need not reach the replica that wrote it. A
-claim file created with ``O_EXCL`` in that directory stops two replicas that
-receive the same request at once from both writing it.
-
-Files are regenerable payloads, kept :data:`KEEP_SECONDS` and swept when the
-next export starts.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -43,9 +16,7 @@ from pheasant.services.errors import ExportExpired, ExportNotReady, UnknownJob
 logger = logging.getLogger(__name__)
 
 SUBDIR = "source-exports"
-#: How long a finished export's files are kept for downloading.
 KEEP_SECONDS = 24 * 3600
-#: A claim whose job nobody can see any more is abandoned after this long.
 CLAIM_STALE_SECONDS = 15 * 60
 CLAIM = "claim.json"
 KIND = "export"
@@ -58,8 +29,6 @@ def _root(context: ServiceContext) -> Path:
 
 
 def export_key(context: ServiceContext, request: source_export.ExportRequest) -> str:
-    """What the export would contain, as a digest. Validates the request on the way."""
-
     selection = source_export._select(context, request)
     parts = {
         "kb": selection.kb_id,
@@ -85,8 +54,6 @@ def _files_present(context: ServiceContext, job: dict[str, Any]) -> bool:
 
 
 def _reusable(context: ServiceContext, job: dict[str, Any] | None) -> str | None:
-    """``running`` or ``ready`` when ``job`` answers the request, else ``None``."""
-
     if not job or job.get("kind") != KIND:
         return None
     if job.get("active"):
@@ -99,8 +66,6 @@ def _reusable(context: ServiceContext, job: dict[str, Any] | None) -> str | None
 def start_export(
     context: ServiceContext, jobs: Any, request: source_export.ExportRequest
 ) -> dict[str, Any]:
-    """Start (or rejoin) the export ``request`` names; its job, with ``reused``."""
-
     key = export_key(context, request)
     target = f"export:{key}"
     folder = _root(context) / key
@@ -141,8 +106,6 @@ def start_export(
 
 
 def _claim(context: ServiceContext, jobs: Any, folder: Path) -> dict[str, Any] | None:
-    """Take this export for this process, or the job another replica is running."""
-
     path = folder / CLAIM
     for _ in range(2):
         try:
@@ -164,10 +127,7 @@ def _claim(context: ServiceContext, jobs: Any, folder: Path) -> dict[str, Any] |
                 and not held.get("done")
                 and time.time() - started < CLAIM_STALE_SECONDS
             ):
-                # Another replica's job, not yet visible here: wait it out
-                # rather than write the same file twice.
                 raise ExportNotReady("the same export is starting on another replica") from None
-            # Finished badly, or abandoned: this request takes it over.
             path.unlink(missing_ok=True)
     return None
 
@@ -231,8 +191,6 @@ def _run(
 def download(
     context: ServiceContext, jobs: Any, job_id: str, part: int = 0
 ) -> tuple[Path, str, str]:
-    """``(path, filename, media_type)`` of one finished export file."""
-
     job = jobs.get(job_id)
     if job is None or job.get("kind") != KIND:
         raise UnknownJob(job_id)
@@ -252,8 +210,6 @@ def download(
 
 
 def _sweep(context: ServiceContext, jobs: Any, *, keep: str) -> None:
-    """Remove export folders older than :data:`KEEP_SECONDS` that nothing is writing."""
-
     root = _root(context)
     cutoff = time.time() - KEEP_SECONDS
     try:

@@ -10,16 +10,6 @@ import type {
   TelemetryTestResult,
 } from "../api/admin";
 
-/**
- * The Admin page's Telemetry tab: where this region's traces, logs and metrics
- * go -- an OpenTelemetry collector, Application Insights (directly or through
- * Container Apps' managed agent), Prometheus, stdout -- what it records and at
- * what detail, the names a collector stores, KQL to find them, and each
- * installed extension's telemetry with a link to its own tab. Every row is
- * true of the server that answered (`answered_by`); a fleet's tiers each carry
- * their own settings. Adapter over `GET /telemetry` (MCP `get_telemetry_status`).
- */
-
 const WINDOWS = [
   [24, "Last 24 hours"],
   [168, "Last 7 days"],

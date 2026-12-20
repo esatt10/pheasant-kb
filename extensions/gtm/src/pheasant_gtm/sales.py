@@ -1,5 +1,3 @@
-"""Dated events and analyst questions grounded in admitted publisher evidence."""
-
 from __future__ import annotations
 
 import re
@@ -27,10 +25,6 @@ _AUDIENCE = re.compile(
 _DENIAL = re.compile(
     r"\b(?:not designed for|not intended for|not for|no longer|do(?:es)? not serve)\b", re.I
 )
-# Customer segments a company names, as one vocabulary: industries and sizes.
-# A phrase that names none of them is kept only when it ends at an
-# organization or person noun ("business and residential package shippers"),
-# so a verb that followed "helps" ("helps align people") is never a segment.
 SEGMENTS: dict[str, tuple[str, ...]] = {
     "Manufacturing": (
         "manufacturing",
@@ -177,8 +171,6 @@ _SIZE_CONTEXT = re.compile(
 
 
 def segments(text: str) -> set[str]:
-    """Vocabulary segments named in ``text``."""
-
     found, normalized = set(), f" {words(text)} "
     for term, label in _SEGMENT_TERMS:
         if f" {term} " in normalized:
@@ -188,9 +180,6 @@ def segments(text: str) -> set[str]:
 
 
 def segment_name(text: str) -> bool:
-    """Whether ``text`` is nothing but segment names ("Food and Beverage",
-    "Heavy Equipment"): an industry a page lists, never an offering."""
-
     normalized = f" {words(text)} "
     for term, _label in _SEGMENT_TERMS:
         normalized = normalized.replace(f" {term} ", " ")
@@ -198,14 +187,7 @@ def segment_name(text: str) -> bool:
 
 
 def audience(phrase: str) -> set[str]:
-    """What a captured "built for ..." phrase says about who is served: its
-    vocabulary segments, else the noun phrase itself when it ends at an
-    organization or person noun, else nothing."""
-
     tokens = words(phrase).split()
-    # The noun phrase ends at its first head noun, generic ones included:
-    # "helps clients reinvent their businesses" names clients, not a segment
-    # called "clients reinvent their businesses".
     head = next(
         (index for index, token in enumerate(tokens) if token in _HEADS or token in _GENERIC),
         None,
@@ -218,7 +200,6 @@ def audience(phrase: str) -> set[str]:
     named = segments(" ".join(tokens))
     if named:
         return named
-    # "clients", "people", "customers": whoever they are, the phrase does not say.
     if tokens and tokens[-1] in _GENERIC and tokens[-1] not in _HEADS:
         return set()
     if not tokens or " ".join(tokens) in _GENERIC or not 2 <= len(tokens) <= 6:
@@ -267,11 +248,6 @@ _INDUSTRY_HEADING = re.compile(
 
 
 def _listed_industries(lines: list[str]) -> set[str]:
-    """The segments a page lists under an "Industries" heading, one per short
-    title-case line, in the card layout large sites use (name, tagline,
-    description). Ends at prose (two long lines in a row) or at another
-    all-capitals heading."""
-
     found, long_run = set(), 0
     for line in lines:
         text = line.strip()
@@ -293,7 +269,6 @@ def _listed_industries(lines: list[str]) -> set[str]:
 def archived(
     profile: dict, pages: dict, *, recover_offers: bool = True
 ) -> tuple[dict, list[dict], list[dict]]:
-    """Read the verified issuer's audiences, products, and dated developments."""
     buyers = defaultdict(set)
     signals = {}
     documents = []
@@ -321,8 +296,6 @@ def archived(
                     if _INDUSTRY_LIST.search(line):
                         for segment in segments(line):
                             buyers[segment].add(address)
-                        # "We specialize in ... industries" followed by the
-                        # industries as headings.
                         for heading in every[index + 1 : index + 13]:
                             if len(heading.split()) > 5:
                                 break
@@ -333,7 +306,6 @@ def archived(
                     for segment in _listed_industries(every[index + 1 : index + 120]):
                         buyers[segment].add(address)
             if industry_page:
-                # An industries page's headings are the segments it serves.
                 for line in text.splitlines():
                     if 1 <= len(line.split()) <= 6 and not line.endswith((".", "?", "!")):
                         for segment in segments(line):

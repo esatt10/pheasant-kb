@@ -1,20 +1,3 @@
-"""Symbols, imports and calls for every language the graph reads besides Python.
-
-Three layers, each held separately so a failure names the layer:
-
-* **extraction**: one realistic file per language in
-  ``tests/fixtures/polyglot/``. Each case pins the imports (spec and reference
-  type), the symbols (name, kind) and a set of calls, plus a ``ghost`` defined
-  or imported only inside a comment or a string, which must never appear.
-* **resolution**: :func:`resolve_code_import` per reference type, including
-  the cases that must resolve to nothing (packages, the standard library,
-  namespaces with no file).
-* **the graph**: the fixture tree synced through the real engine. Every
-  importing file gains ``imports`` edges to exactly the files it names, the
-  ``symbols`` table carries each language. That a re-sync changes nothing is
-  held where every sync guarantee is, in ``tests/test_sync_idempotency.py``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -38,7 +21,6 @@ def _read(path: str) -> str:
     return (FIXTURES / path).read_text(encoding="utf-8")
 
 
-# (path, language, imports, symbols, calls that must be found)
 CASES = [
     (
         "web/app.ts",
@@ -226,7 +208,7 @@ CASES = [
         "haskell",
         {("Data.Map", "haskell_import"), ("App.Store", "haskell_import")},
         {("Item", "class"), ("render", "function"), ("main", "function")},
-        set(),  # application without parentheses: calls are not extracted
+        set(),
     ),
     (
         "lib/acme/app.ex",
@@ -286,7 +268,6 @@ def test_each_language_yields_its_imports_symbols_and_calls(
     assert symbols <= {(symbol.name, symbol.kind) for symbol in analysis.symbols}
     found_calls = {call.name for call in analysis.calls}
     assert calls <= found_calls
-    # Every sample hides a `ghost` in a comment or a string; none may surface.
     names = (
         {item.spec for item in analysis.imports}
         | {symbol.name for symbol in analysis.symbols}
@@ -307,7 +288,6 @@ def test_symbol_spans_follow_the_block_not_the_signature() -> None:
         (symbol.name, symbol.start_line, symbol.end_line)
         for symbol in analyze("src/net/socket.c", _read("src/net/socket.c")).symbols
     }
-    # A body with an inner block, and an opening brace on its own line.
     assert ("open_socket", 12, 19) in spans
     go = {
         s.name: (s.start_line, s.end_line)
@@ -318,7 +298,7 @@ def test_symbol_spans_follow_the_block_not_the_signature() -> None:
         s.name: (s.start_line, s.end_line)
         for s in analyze("a.rb", _read("lib/acme/app.rb")).symbols
     }
-    assert ruby["render"] == (9, 12)  # the closing `end` belongs to it
+    assert ruby["render"] == (9, 12)
 
 
 def test_an_expression_bodied_function_does_not_borrow_the_next_body() -> None:
@@ -338,10 +318,6 @@ def test_python_and_unknown_suffixes_are_not_handled_here() -> None:
     assert analyze("notes.md", "# x\n") is None
     assert language_for("src/Main.KT") == "kotlin"
 
-
-# --------------------------------------------------------------------------
-# Resolution
-# --------------------------------------------------------------------------
 
 INDEXED = [
     "web/store.ts",
@@ -383,7 +359,7 @@ def _resolve(spec: str, reference_type: str, importer: str) -> list[str]:
     [
         ("./store", "js_import", "web/app.ts", ["web/store.ts"]),
         ("./lazy", "js_import", "web/app.ts", ["web/lazy/index.js"]),
-        ("./util.js", "js_import", "web/app.ts", ["web/util.ts"]),  # TS ESM convention
+        ("./util.js", "js_import", "web/app.ts", ["web/util.ts"]),
         ("../web/store", "js_import", "pages/home.tsx", ["web/store.ts"]),
         ("react", "js_import", "web/app.ts", []),
         (
@@ -395,7 +371,7 @@ def _resolve(spec: str, reference_type: str, importer: str) -> list[str]:
                 "internal/store/store.go",
             ],
         ),  # fmt: skip
-        ("errors", "go_import", "cmd/main.go", []),  # one segment is the stdlib
+        ("errors", "go_import", "cmd/main.go", []),
         ("parser", "rust_mod", "src/lib.rs", ["src/parser.rs"]),
         ("item", "rust_mod", "src/model/mod.rs", ["src/model/item.rs"]),
         ("crate::model::item::Item", "rust_use", "src/lib.rs", ["src/model/item.rs"]),
@@ -433,8 +409,6 @@ def test_imports_resolve_to_the_files_they_name(
 
 
 def test_a_relative_import_is_resolved_against_its_own_importer() -> None:
-    # One external_reference node serves every `./store`; the edge, not the
-    # node, says which file asked.
     assert _resolve("./store", "js_import", "web/app.ts") == ["web/store.ts"]
     assert _resolve("./store", "js_import", "admin/app.ts") == []
     assert _resolve("./store", "js_import", None) == []  # type: ignore[arg-type]
@@ -445,11 +419,6 @@ def test_every_emitted_reference_type_is_known_to_the_resolver() -> None:
         item.reference_type for path, *_ in CASES for item in analyze(path, _read(path)).imports
     }
     assert emitted <= CODE_REFERENCE_TYPES
-
-
-# --------------------------------------------------------------------------
-# The graph
-# --------------------------------------------------------------------------
 
 
 def _engine(tmp_path: Path) -> SyncEngine:
@@ -504,7 +473,7 @@ EXPECTED_GRAPH = {
     "src/main.zig": {"src/store.zig"},
     "src/App/Main.hs": {"src/App/Store.hs"},
     "lib/acme/app.ex": {"lib/acme/store.ex"},
-    "src/acme_app.erl": {"src/acme_store.erl", "src/acme.hrl"},  # .hrl is Erlang too
+    "src/acme_app.erl": {"src/acme_store.erl", "src/acme.hrl"},
     "src/acme/app.clj": {"src/acme/store_api/core.clj"},
     "lua/app.lua": {"lua/acme/store.lua"},
     "scripts/deploy.sh": {"scripts/lib/common.sh"},
@@ -534,9 +503,6 @@ def test_a_polyglot_repository_gains_file_to_file_import_edges(tmp_path: Path) -
 
 
 def test_the_wasm_path_hands_code_imports_to_python(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The compiled guest knows Python imports and links only. Acceleration
-    must not drop the edges the default path draws for every other language."""
-
     from pheasant.graph.enrichment import resolve_cross_source_edges
     from pheasant.sandbox.accel import cross_source
 
@@ -569,10 +535,6 @@ def test_the_wasm_path_hands_code_imports_to_python(monkeypatch: pytest.MonkeyPa
 
 
 def test_python_analysis_and_its_ids_are_unchanged(tmp_path: Path) -> None:
-    """Persisted graphs hold these ids (rule 3). Python still goes through
-    ``ast``, labels its symbols ``python`` and keeps the call-target id it
-    always had; only the other languages gain a language segment."""
-
     from pheasant.config.schema import SourceConfig, SourceType
     from pheasant.graph.enrichment import CodeEnrichmentPass
     from pheasant.ingestion.pipeline import parse_file
@@ -584,11 +546,6 @@ def test_python_analysis_and_its_ids_are_unchanged(tmp_path: Path) -> None:
     assert {s["language"] for s in enrichment.symbols} == {"python"}
     call_ids = {n.id for n in enrichment.nodes if n.attrs.get("symbol_type") == "call_target"}
     assert call_ids == {_node_id("symbol", "kb", "src", "call", "os.walk")}
-
-
-# --------------------------------------------------------------------------
-# Notebooks
-# --------------------------------------------------------------------------
 
 
 def test_a_notebook_is_read_as_its_cells_without_outputs() -> None:
@@ -610,13 +567,6 @@ def test_a_notebook_is_read_as_its_cells_without_outputs() -> None:
     assert notebook_text("not json") == "not json"
 
 
-# --------------------------------------------------------------------------
-# Cost: linear in the file, whatever the file holds
-# --------------------------------------------------------------------------
-
-#: Shapes that once made a pattern or a block search quadratic: a construct
-#: that opens and never closes, repeated. Generated files and minified bundles
-#: look like this, and this runs on the indexing path.
 HOSTILE = {
     "a.c": "int alpha beta gamma delta epsilon\n",
     "b.cpp": "class A : public B, public C, public D\n",
@@ -631,10 +581,6 @@ HOSTILE = {
 
 @pytest.mark.parametrize("name", sorted(HOSTILE))
 def test_analysis_cost_grows_linearly_on_hostile_input(name: str) -> None:
-    """A ratio, not a stopwatch: 4x the input must cost well under the 16x a
-    quadratic pass would, so the runner's speed cancels out. Minimum of three
-    runs, because the question is the algorithm and not the scheduler."""
-
     import time
 
     def cost(repeats: int) -> float:
@@ -648,11 +594,6 @@ def test_analysis_cost_grows_linearly_on_hostile_input(name: str) -> None:
 
     small, large = cost(1_000), cost(4_000)
     assert large < 10 * max(small, 1e-4), (name, small, large)
-
-
-# --------------------------------------------------------------------------
-# Retraction: what an edit takes back (graph/retraction.py)
-# --------------------------------------------------------------------------
 
 
 def _enrichment(*edges: tuple[str, str, str], nodes=()):
@@ -677,7 +618,7 @@ def _graph():
     graph.add_edge("file:a", "file:b", type="imports", reference="./b", reference_type="js_import")
     graph.add_edge("file:a", "sym:a:run-1", type="mentions")
     graph.add_edge("file:a", "entity:x", type="mentions")
-    graph.add_edge("file:a", "entity:x", type="about")  # a memory record's, say
+    graph.add_edge("file:a", "entity:x", type="about")
     return graph
 
 
@@ -695,7 +636,7 @@ def test_retraction_leaves_an_unchanged_file_untouched() -> None:
         ],
     )
     assert retract_stale_enrichment(graph, "file:a", same) == set()
-    assert graph.to_node_link() == before  # nothing removed, nothing re-keyed
+    assert graph.to_node_link() == before
 
 
 def test_retraction_removes_by_type_and_detaches_shared_nodes() -> None:
@@ -708,8 +649,7 @@ def test_retraction_removes_by_type_and_detaches_shared_nodes() -> None:
         for (source, target), edge_map in graph.iter_edges()
         for data in edge_map.values()
     }
-    # The import, its resolved file edge and both mentions went; `about` stayed.
     assert remaining == {("file:a", "entity:x", "about")}
-    assert "sym:a:run-1" not in graph  # owned by file:a, so removed outright
-    assert detached == {"ext:b", "entity:x"}  # shared: the cross-source pass decides
+    assert "sym:a:run-1" not in graph
+    assert detached == {"ext:b", "entity:x"}
     assert "ext:b" in graph and "entity:x" in graph

@@ -1,17 +1,3 @@
-"""``@remove``: take documents out of the index from the chat, with no model.
-
-The chat's spelling of ``archive_documents`` / ``POST /documents/archive``,
-and the same operation (``services.archive``), handed in by the service layer
-as ``remove`` so this module needs no transport and no engine. ``@remove
-<names>`` removes the named documents and ``@current @remove`` the one the
-caller has open; a bare ``@remove`` removes nothing and says how to ask.
-
-A refusal is answered, not raised: a name matching no document, or several,
-is something the reader fixes by typing a better name, and the answer says
-what the refusal said. Nothing is searched and nothing is rewritten from
-history, so the same message removes the same documents.
-"""
-
 from __future__ import annotations
 
 import time
@@ -25,8 +11,6 @@ def answer(
     remove: Any,
     report: Any,
 ) -> tuple[Any, dict[str, Any] | None]:
-    """A ``WorkflowResult`` saying what was removed, and the operation's payload."""
-
     from pheasant.assistant.workflows import WorkflowResult, WorkflowStep
     from pheasant.services.errors import ServiceError
 

@@ -1,9 +1,3 @@
-"""Transport-independent application roles. Local operator calls stay trusted.
-
-An authenticated request never obtains privileges from asserted tool arguments.
-The manifest in ``permissions`` is an explicit inventory, not a verb heuristic.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -82,8 +76,6 @@ def effective_identity() -> Identity | None:
 
 
 def allowed(permission: str) -> bool:
-    # No request context means a local CLI/indexer/operator, not an anonymous
-    # HTTP caller: the front-door guard refuses those before dispatch.
     return current_identity() is None or permission in permissions(effective_identity())
 
 
@@ -102,18 +94,16 @@ def require_permission(permission: str) -> None:
 def scoped_principal(asserted: str | None, groups: list[str] | None = None):
     identity = current_identity()
     if identity is not None:
-        return identity.principal, []  # directory/config groups are expanded by the ACL layer
+        return identity.principal, []
     return asserted, groups
 
 
 def background_target(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Capture identity and its revalidation callback before starting a thread."""
     context = copy_context()
     return lambda *args, **kwargs: context.run(fn, *args, **kwargs)
 
 
 def require_configuration_change(current: dict, candidate: dict) -> None:
-    """Contributors edit application settings; only admins edit the perimeter."""
     if allowed("security.manage"):
         return
     safe = (

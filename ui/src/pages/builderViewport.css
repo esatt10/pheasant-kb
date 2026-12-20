@@ -1,4 +1,3 @@
-/* Camera controls and input affordances for the Knowledge Builder catalog. */
 .builder-tree {
   overscroll-behavior: contain;
   touch-action: pan-x pan-y;

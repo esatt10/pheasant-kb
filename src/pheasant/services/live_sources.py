@@ -1,26 +1,3 @@
-"""Live sources: register another system, search it at question time, keep what helped.
-
-One implementation behind HTTP (``/live-sources*``, the ``live`` field on
-``POST /search`` and ``/assistant/chat``) and MCP (``live_sources``, the
-``live`` argument on ``search_context`` / ``ask_knowledge_base``,
-``register_source(source_type="live")``). ``docs/how-to/live-sources.md``.
-
-A live source is an ordinary source row of type ``live``, so listing,
-describing, removing and the Syncs page treat it like any other. What is new:
-
-* **The switch.** ``search.live.enabled`` with a ``region_settings`` row laid
-  over it (section ``live_sources``), so an operator turns live search off for
-  every replica at once; a call that asks for live results while it is off is
-  refused (``LIVE_SOURCES_OFF``) rather than quietly answered without them.
-* **The scope.** A live source is a source, so ``source_name`` /
-  ``source_names`` / ``exclude_sources`` choose it like one, and its ``@key``
-  (made at registration from its name) scopes a question to it on any surface:
-  ``@linear login bug`` searches Linear live plus what was kept from it.
-* **The trace.** Every call is a ``pheasant.live.call`` span, a metric and a
-  ``live_calls`` row with the caller, surface, trace id and outcome
-  (``federation/arm.py``); a search's payload carries the per-source report.
-"""
-
 from __future__ import annotations
 
 import json
@@ -52,13 +29,10 @@ from pheasant.services.errors import (
 
 SECTION = "live_sources"
 TYPE = "live"
-#: What ``live`` takes on a search or a question.
 LIVE_MODES = ("include", "exclude", "only")
 _SETTING_TYPES = {f.name: f.type for f in fields(LiveSearchSettings)}
 _CACHE: dict[Any, tuple[float, Any]] = {}
 _CACHE_LOCK = threading.Lock()
-#: How long one process trusts its list of live sources (a registration on
-#: another replica reaches this one within it; one here, at once).
 SOURCES_TTL_SECONDS = 5.0
 _LEADING = re.compile(r"^\s*@(?P<name>[A-Za-z][\w.-]*)(?=\s|$)\s*")
 
@@ -66,9 +40,6 @@ _LEADING = re.compile(r"^\s*@(?P<name>[A-Za-z][\w.-]*)(?=\s|$)\s*")
 def invalidate() -> None:
     with _CACHE_LOCK:
         _CACHE.clear()
-
-
-# ---------------------------------------------------------------- settings
 
 
 def _overlay(
@@ -85,10 +56,6 @@ def _defaults(context: ServiceContext) -> dict[str, Any]:
 
 
 def settings(context: ServiceContext, knowledge_base: str | None = None) -> LiveSearchSettings:
-    """The switch and limits in force: the config's, with the region's changes
-    on top. Read at most every ``SOURCES_TTL_SECONDS`` per process, because a
-    search asks; a change made here is seen at once (`invalidate`)."""
-
     kb_id = context.knowledge_base(knowledge_base)
     key = ("settings", id(context.state), kb_id)
     now = time.monotonic()
@@ -145,11 +112,6 @@ def update_settings(
     actor: str | None,
     knowledge_base: str | None = None,
 ) -> dict:
-    """Turn live search on or off, or change its limits, for every replica.
-
-    ``enabled`` and ``default`` may differ per knowledge base; the limits are
-    the workspace's (``setting_scopes``)."""
-
     require_permission("settings.manage")
     from pheasant.services import setting_scopes
 
@@ -174,17 +136,12 @@ def update_settings(
     return describe_settings(context, knowledge_base)
 
 
-# ----------------------------------------------------------------- sources
-
-
 def _is_live(source: Any) -> bool:
     kind = getattr(source, "type", None)
     return str(getattr(kind, "value", kind)) == TYPE
 
 
 def _all_sources(context: ServiceContext) -> list[Any]:
-    """Every enabled live source this region holds, across knowledge bases."""
-
     key = id(context.state)
     now = time.monotonic()
     with _CACHE_LOCK:
@@ -205,7 +162,7 @@ def _all_sources(context: ServiceContext) -> list[Any]:
     for row in rows:
         try:
             found[row["name"]] = _source_config(json.loads(row["config_json"]))
-        except Exception:  # a row a later release wrote; the config's copy stands
+        except Exception:
             continue
     sources = [s for s in found.values() if s.enabled]
     with _CACHE_LOCK:
@@ -214,16 +171,12 @@ def _all_sources(context: ServiceContext) -> list[Any]:
 
 
 def _source_config(payload: dict[str, Any]) -> Any:
-    """A ``SourceConfig`` from its stored form, built as the registry builds one."""
-
     from pheasant.config.schema import PheasantConfig
 
     return PheasantConfig.model_validate({"sources": [payload]}).sources[0]
 
 
 def sources(context: ServiceContext, kb_id: str | None = None) -> list[Any]:
-    """The enabled live sources of one knowledge base."""
-
     from pheasant.registry.kb_names import owner_of
 
     configured = context.config.knowledge_base_id
@@ -263,8 +216,6 @@ def _find(context: ServiceContext, kb_id: str, name: str) -> Any:
 
 
 def _endpoint_shown(endpoint: str | None) -> str | None:
-    """The endpoint without a query string or user part, which can hold a key."""
-
     if not endpoint:
         return None
     parts = urlsplit(endpoint)
@@ -290,8 +241,6 @@ def brief(context: ServiceContext, source: Any) -> dict[str, Any]:
 
 
 def list_all(context: ServiceContext, kb_id: str | None = None) -> dict[str, Any]:
-    """Every live source of the knowledge base, with the switch and the last day's calls."""
-
     require_permission("knowledge.use")
     kb = context.knowledge_base(kb_id)
     current = settings(context)
@@ -308,8 +257,6 @@ def list_all(context: ServiceContext, kb_id: str | None = None) -> dict[str, Any
 
 
 def describe(context: ServiceContext, name: str, kb_id: str | None = None) -> dict[str, Any]:
-    """One live source: how it is reached, what was kept from it, its recent calls."""
-
     require_permission("knowledge.use")
     kb = context.knowledge_base(kb_id)
     source = _find(context, kb, name)
@@ -324,8 +271,6 @@ def describe(context: ServiceContext, name: str, kb_id: str | None = None) -> di
 
 
 def describe_block(context: ServiceContext, kb_id: str, source_name: str) -> dict | None:
-    """``describe_source``'s ``live`` block, or ``None`` for a source that is not live."""
-
     try:
         source = _find(context, kb_id, source_name)
     except SourceNotFound:
@@ -339,8 +284,6 @@ def describe_block(context: ServiceContext, kb_id: str, source_name: str) -> dic
 def test(
     context: ServiceContext, name: str, query: str | None = None, kb_id: str | None = None
 ) -> dict[str, Any]:
-    """What pheasant may call on a live source, and (with ``query``) one search of it."""
-
     require_permission("knowledge.use")
     kb = context.knowledge_base(kb_id)
     source = _find(context, kb, name)
@@ -393,13 +336,6 @@ def register(
     live: dict[str, Any] | None = None,
     probe: bool = True,
 ) -> dict[str, Any]:
-    """Register a live source and make its ``@key``; the source as registered.
-
-    ``probe`` lists the server's tools first, so a source that cannot be
-    searched (unreachable, or no read tool that searches) is refused rather
-    than registered to fail on every question.
-    """
-
     from pheasant.assistant import keywords
     from pheasant.config.schema import PLACEHOLDER_SOURCE_PATH
     from pheasant.registry.kb_names import qualify
@@ -475,8 +411,6 @@ def keep_item(
     kb_id: str | None = None,
     actor: str | None = None,
 ) -> dict[str, Any]:
-    """Read one result whole and index it as a document of the source."""
-
     from pheasant.services.archive import _indexing
 
     require_permission("sources.manage")
@@ -504,8 +438,6 @@ def keep_item(
 def forget_item(
     context: ServiceContext, name: str, item_id: str, *, kb_id: str | None = None
 ) -> dict[str, Any]:
-    """Stop keeping one result; the next sync takes its document out of the index."""
-
     from pheasant.services.archive import _indexing
 
     require_permission("sources.manage")
@@ -516,17 +448,7 @@ def forget_item(
     return {"forgotten": str(item_id), "sync": _indexing(context).start_sync(source.name)}
 
 
-# ------------------------------------------------------- search and questions
-
-
 def keyed(context: ServiceContext, kb_id: str, text: str) -> tuple[str, list[Any], str | None]:
-    """Take the live ``@key``s and ``@live``/``@nolive`` off the front of ``text``.
-
-    Answers ``(text without them, the sources the keys named, switch)``; other
-    leading keywords (``@table``) stay where they are, for the answer to read.
-    Reading stops at the first word that is neither, as ``keywords.read`` does.
-    """
-
     from pheasant.assistant import keywords
 
     remaining = text or ""
@@ -568,27 +490,19 @@ def plan(
     scoped: bool = False,
     keyed_sources: list[Any] | None = None,
 ) -> LiveQuery | None:
-    """Which live sources one search asks, or ``None`` when it asks none.
-
-    A source scope chooses live sources like any other (only those named); no
-    scope asks every live source but the excluded ones, when ``live`` (or the
-    region's default) says ``include``. ``only`` turns the local arms off. A
-    folder or section scope asks none: a live source has no folders.
-    """
-
     if live is not None and live not in LIVE_MODES:
         raise InvalidRequest(f"live is one of {', '.join(LIVE_MODES)}")
     asked = bool(keyed_sources) or live == "only"
     available = sources(context, kb_id)
     if not available and not asked:
-        return None  # the common case: no live source, nothing read, nothing added
+        return None
     current = settings(context)
     if not current.enabled:
         if asked:
             raise LiveSourcesOff()
         return None
     if (live == "exclude" or scoped) and not keyed_sources:
-        return None  # a leading @key names its source, whatever else says not to
+        return None
     from pheasant.registry.kb_names import local_name
 
     if keyed_sources:
@@ -616,9 +530,6 @@ def for_answer(
     source_names: list[str] | None,
     exclude_sources: list[str] | None,
 ) -> tuple[str, str | None, list[str] | None, LiveQuery | None]:
-    """A question's live ``@key``s taken off it and made its scope, and the
-    live sources its answer asks: the answer's half of what ``search`` does."""
-
     question, keyed_sources, switch = keyed(context, kb_id, question)
     if keyed_sources:
         source_names = [source.name for source in keyed_sources]
@@ -635,7 +546,7 @@ def for_answer(
     )
     if query is not None:
         query.pace(answer_depth(request, question))
-    from pheasant.services import agentic_web  # the web joins the same slot
+    from pheasant.services import agentic_web
 
     return (
         question,
@@ -646,9 +557,6 @@ def for_answer(
 
 
 def answer_depth(request: Any, question: str) -> str:
-    """The depth an answer's live sources are paced by: ``short``, ``medium``
-    or ``long`` (deep research included), read as the answer reads it."""
-
     from pheasant.assistant.routing import classify_depth
 
     options = getattr(request, "options", None) or {}
@@ -658,17 +566,12 @@ def answer_depth(request: Any, question: str) -> str:
 
 
 def report(payload: dict[str, Any], query: LiveQuery | None) -> None:
-    """What each live source was asked over the whole answer, added only when
-    the answer asked one, so an answer with none is unchanged."""
-
     summary = query.summary() if query is not None else None
     if summary is not None and isinstance(payload, dict):
         payload["live"] = summary
 
 
 def keyword_rows(context: ServiceContext, kb_id: str | None = None) -> list[dict[str, Any]]:
-    """Each live source's ``@key``, in the keyword catalog's shape."""
-
     if not settings(context).enabled:
         return []
     from pheasant.registry.kb_names import local_name
@@ -691,10 +594,6 @@ def keyword_rows(context: ServiceContext, kb_id: str | None = None) -> list[dict
 
 
 def for_search(context: ServiceContext, kb_id: str, request: Any) -> tuple[Any, Any]:
-    """A search request (`services.retrieval.SearchRequest`) with any live
-    ``@key`` taken off its query and made its source scope, and the live
-    sources it asks (`plan`)."""
-
     query, keyed_sources, switch = keyed(context, kb_id, request.query)
     if keyed_sources or switch:
         names = [source.name for source in keyed_sources]

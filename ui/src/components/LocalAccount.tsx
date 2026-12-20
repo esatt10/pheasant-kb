@@ -3,7 +3,6 @@ import { apiBase, requestHeaders } from "../api/client";
 
 type Config = { enabled: boolean; enrolled: boolean };
 
-/** Optional local identity. Passwords and bootstrap values live only in this form. */
 export function LocalAccount() {
   const [config, setConfig] = useState<Config | null>(null);
   const [open, setOpen] = useState(false);

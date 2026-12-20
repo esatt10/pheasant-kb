@@ -4,15 +4,6 @@ import { api } from "../api/client";
 import type { ArchivedDocument } from "../api/types";
 import { useArchiveRefresh } from "./archive";
 
-/**
- * The documents removed from this folder (and below), with **Reinstate**.
- *
- * Read from `GET /documents/archived`, the list `list_archived_documents`
- * returns. Reinstating syncs the source, which reads the file again, so the
- * document reappears in the listing once that sync lands. An upload is not
- * reinstatable: removing it deleted it, and it is listed only until the
- * indexer has done so.
- */
 export function ArchivedList({ source, path }: { source: string; path: string }) {
   const [open, setOpen] = useState(false);
   const refresh = useArchiveRefresh();

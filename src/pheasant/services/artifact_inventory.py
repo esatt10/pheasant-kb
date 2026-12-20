@@ -1,5 +1,3 @@
-"""One inventory for saved files, typed knowledge and durable run outputs."""
-
 from __future__ import annotations
 
 import json
@@ -11,8 +9,6 @@ from pheasant.services.artifact_scope import ARTIFACTS_SOURCE, source_of
 
 
 def mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> None:
-    """``index_status`` for each record: whether the source holds its index page yet."""
-
     paths = {
         f"{r['payload']['folder']}/{INDEX_FILE}": r
         for r in records
@@ -47,15 +43,6 @@ def list_artifacts(
     kind: str | None = None,
     archived: bool = False,
 ) -> dict[str, Any]:
-    """The bound knowledge base's artifacts without contents: newest day first,
-    then person, then time.
-
-    ``owner_name``, ``conversation_id`` and ``kind`` narrow it; ``archived``
-    lists what retention (or a person) archived instead of what is live. What
-    was kept in one knowledge base is listed there and in no other; typed
-    records and evaluation outputs are the configured knowledge base's.
-    """
-
     from pheasant.services.artifacts import COLUMNS, _record, owner, summary_of
 
     limit = max(1, min(int(limit or 50), 200))
@@ -103,7 +90,6 @@ def list_artifacts(
                     record=SimpleNamespace(**item, as_dict=lambda data=item: data),
                 )
             )
-    # Preserve the date/person/time contract, including across typed outputs.
     records = sorted(records, key=lambda r: str(r["created_at"]), reverse=True)
     records = sorted(records, key=lambda r: str(r.get("owner") or ""))
     records = sorted(records, key=lambda r: str(r["created_at"])[:10], reverse=True)[:limit]
@@ -132,8 +118,6 @@ def record(row: Any) -> dict[str, Any]:
 
 
 def summary_of(record: dict[str, Any]) -> dict[str, Any]:
-    """What a listing shows: no file contents."""
-
     from pheasant.services import artifact_render as render
     from pheasant.services.artifact_trace import trace_summary as _trace_summary
 
@@ -168,8 +152,6 @@ def summary_of(record: dict[str, Any]) -> dict[str, Any]:
         "conversation_id": record.get("conversation_id"),
         "channel": record.get("channel"),
         "archived_at": record.get("archived_at"),
-        # `indexed` once the artifacts source has it, `pending` until the beat
-        # reaches it; a record read without the check says nothing.
         "index_status": record.get("index_status"),
         "trace": _trace_summary(payload),
     }

@@ -1,14 +1,3 @@
-"""The builtin reader's object table: lexed when read, and the same values.
-
-`read_document` lexed every object a PDF holds before anything read one, and a
-math page reads its page tree, resources and fonts -- a few dozen of a paper's
-thousands. That lexing was most of what a PDFium math page cost for the
-builtin advances it borrows. These hold the two halves of making it lazy: what
-nobody reads is never lexed, and what is read is exactly what the eager table
-held, including the two corners the eager loop decided by parsing (an
-object-stream member that parses to nothing, and a name spelled with ``#``).
-"""
-
 from __future__ import annotations
 
 import random
@@ -25,8 +14,8 @@ from pheasant.ingestion.pdf_objects import (
 
 
 def _document() -> bytes:
-    member_offsets = b"7 0 8 1 "  # /First is its length: 8
-    members = b" 42"  # object 7 is " " (nothing), object 8 is "42"
+    member_offsets = b"7 0 8 1 "
+    members = b" 42"
     objstm = member_offsets + members
     return b"".join(
         [
@@ -52,7 +41,7 @@ def test_an_empty_object_stream_member_keeps_the_definition_it_would_have_replac
 def test_a_catalog_spelled_with_an_escape_is_still_the_catalog() -> None:
     found = pages(read_document(_document()))
     assert len(found) == 1 and found[0].height == 300.0
-    assert found[0].contents == [b"BT ET"]  # cut to /Length, as before
+    assert found[0].contents == [b"BT ET"]
 
 
 def test_reading_the_pages_lexes_only_the_objects_they_read() -> None:
@@ -63,7 +52,6 @@ def test_reading_the_pages_lexes_only_the_objects_they_read() -> None:
         return lex_pdf(data)
 
     document = read_document(_document(), counting)
-    # Only the object stream is read to find its members.
     assert len(seen) == 2 and b"/ObjStm" in seen[0]
     pages(document)
     lexed = b"\n".join(seen)
@@ -72,9 +60,6 @@ def test_reading_the_pages_lexes_only_the_objects_they_read() -> None:
 
 
 def test_finding_objects_backwards_from_obj_is_the_pattern_it_replaced() -> None:
-    """Every `obj` read backwards gives exactly the pattern's matches: the
-    pattern began with a lookbehind and was tried at every byte of a file."""
-
     pieces = [b"obj", b"obj ", b"objx", b"_obj", b"0", b"12", b"1234567", b"12345678",
               b"123456", b" ", b"\n", b"\r\n", b"\t", b"\x0b", b"\x0c", b"\x00", b"a",
               b"<<", b"endobj", b"9 0 obj", b"x9 0 obj"]  # fmt: skip

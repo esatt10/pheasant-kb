@@ -1,5 +1,3 @@
-"""Who can open each knowledge base, read and set in one place (`services/kb_access.py`)."""
-
 from __future__ import annotations
 
 import pytest
@@ -41,7 +39,6 @@ def _entry(context: ServiceContext, kb_id: str) -> dict:
 
 
 def test_the_map_names_who_can_open_each_and_warns_where_it_hides(context) -> None:
-    # Made with the region's token: no person owns it.
     kb_service.create(context, kb_service.CreateRequest(name="kb-shared", visibility="members"))
     access = kb_access.access_map(context)
     configured = next(e for e in access["knowledge_bases"] if e["kind"] == "configured")
@@ -77,7 +74,6 @@ def test_one_change_sets_visibility_owner_and_members(context) -> None:
         with _As(who, "Reader"):
             assert kb_scope.visible(row, context.state) is sees, who
 
-    # Repeating it changes nothing more.
     with _As("ana@example.com", "Admin"):
         again = kb_access.set_access(
             context,
@@ -109,7 +105,6 @@ def test_handing_it_over_moves_who_may_change_it(context) -> None:
         handed = kb_access.set_access(
             context, "kb-dev", kb_access.AccessChange(owner="dana@example.com")
         )
-    # Owner only, and ana is no longer the owner: it is out of her sight.
     assert handed == {"id": "kb-dev", "hidden_from_you": True}
     with _As("dana@example.com", "Contributor"):
         entry = kb_access.set_access(

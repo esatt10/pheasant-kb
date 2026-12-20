@@ -8,7 +8,6 @@ import { sourceConfig } from "./sourceConfig";
 
 const SYNC_MODES = ["incremental", "full", "validate_only", "repair"];
 
-// Shown when the type catalog hasn't loaded yet, so the form is never empty.
 const FALLBACK_TYPES: SourceTypeInfo[] = [
   {
     id: "document_folder",
@@ -31,9 +30,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
   const [browsePath, setBrowsePath] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>((initial.path as string | undefined) ?? null);
   const [name, setName] = useState(String(initial.name ?? ""));
-  // Registering under a name that exists replaces that source and drops what it
-  // indexed, so a new source may not take one: the default is a free name, and
-  // a typed one that is taken is refused here rather than overwritten there.
   const known = useQuery({ queryKey: ["sources"], queryFn: api.sources });
   const knownNames = useMemo(() => new Set((known.data ?? []).map((s) => s.name)), [known.data]);
   const [type, setType] = useState(String(initial.type ?? "document_folder"));
@@ -53,8 +49,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
   const [chunkStrategy, setChunkStrategy] = useState(String(chunking.strategy ?? "semantic"));
   const [chunkMax, setChunkMax] = useState(String(chunking.max_chars ?? 4000));
   const [chunkOverlap, setChunkOverlap] = useState(String(chunking.overlap_chars ?? 400));
-  // Structural taxonomy: off by default, and per-source on purpose — it is a
-  // claim that this corpus really is structured documentation.
   const taxonomy = (initial.taxonomy ?? {}) as Record<string, unknown>;
   const [taxonomyEnabled, setTaxonomyEnabled] = useState(Boolean(taxonomy.enabled ?? false));
   const [taxonomySplit, setTaxonomySplit] = useState(Boolean(taxonomy.split_on_sections ?? true));
@@ -75,27 +69,17 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
   const [urlsText, setUrlsText] = useState(lines(initial.urls));
   const [crawl, setCrawl] = useState(Boolean(connector.crawl));
   const [connectorText, setConnectorText] = useState(JSON.stringify(connector, null, 2));
-  // The one connector setting nearly every service-backed source needs. It
-  // holds an environment variable *name*, never a token, so promoting it out
-  // of the raw JSON costs nothing in safety and saves hand-writing JSON.
   const [apiKeyEnv, setApiKeyEnv] = useState(String(connector.api_key_env ?? ""));
-  // A connected account (Sources > Connections) wins over the variable above.
   const [connection, setConnection] = useState(String(connector.connection ?? ""));
   const connectionCatalog = useConnections();
   const [syncNow, setSyncNow] = useState(!editing);
   const [syncMode, setSyncMode] = useState("incremental");
   const [error, setError] = useState<string | null>(null);
 
-  // The set of types is a property of the deployment, not of this bundle:
-  // an installed connector plugin adds one, and the form has to offer
-  // exactly what YAML would accept.
   const catalog = useQuery({ queryKey: ["source-types"], queryFn: api.sourceTypes });
   const sourceTypes = catalog.data?.types ?? FALLBACK_TYPES;
   const placeholderPath = catalog.data?.placeholder_path ?? "/unused";
   const typeInfo = sourceTypes.find((entry) => entry.id === type);
-  // Service-backed types (web, S3, connector plugins) still carry the
-  // schema's mandatory path; it is a placeholder nothing ever opens, so
-  // don't make anyone browse for a directory that has no meaning.
   const needsPath = (typeInfo?.path_role ?? "required") === "required";
   const effectivePath = needsPath ? chosen : (chosen ?? placeholderPath);
 
@@ -106,10 +90,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
         return api.registerSource(payload as SourceWritePayload & { name: string; path: string });
       }
       const result = await api.updateSource(source!.name, payload);
-      // Updating a source clears its indexed artifacts server-side, so kick
-      // off an incremental re-sync; otherwise the graph stays empty until the
-      // user remembers to sync manually. Failures surface on the sources page
-      // via last_status rather than blocking the save.
       api
         .syncSource(source!.name, "incremental")
         .catch(() => undefined)
@@ -145,8 +125,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
     } catch {
       throw new Error("Connector settings must be valid JSON.");
     }
-    // The dedicated field wins over whatever the JSON says, so editing the
-    // obvious control cannot be silently undone by a stale JSON blob.
     if (apiKeyEnv.trim()) connectorPayload.api_key_env = apiKeyEnv.trim();
     if (connection) connectorPayload.connection = connection;
     else delete connectorPayload.connection;
@@ -157,11 +135,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
       description: description || undefined,
       enabled,
       max_depth: maxDepth.trim() ? Number(maxDepth) : null,
-      // On create, omit empty pattern lists so the server's defaults apply
-      // (curated text-file includes, .git/node_modules excludes). Sending []
-      // would override those defaults and index everything. On edit the
-      // fields are prefilled from the existing config, so send them as-is —
-      // clearing them there is an explicit choice.
       include: editing ? patterns(includeText) : orUndefined(patterns(includeText)),
       exclude: editing ? patterns(excludeText) : orUndefined(patterns(excludeText)),
       chunking: {
@@ -176,9 +149,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
         graph_nodes: taxonomyGraphNodes,
       },
       repo: {
-        // URL quick-add persists its managed checkout recipe here. Editing
-        // ordinary repository knobs must not silently turn that source back
-        // into an unmanaged, stale local folder.
         ...repo,
         branch_policy: repoBranchPolicy,
         include_uncommitted: repoIncludeUncommitted,
@@ -197,10 +167,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
       payload.name = name;
       payload.sync_now = syncNow;
       payload.sync_mode = syncMode;
-      // The first sync of a freshly registered source is exactly the case
-      // that produced a 504 for a large repo (indexing minutes long, well
-      // past what a browser/reverse proxy holds a request open for) — never
-      // block registration on it; the Sources page shows live progress.
       payload.wait = false;
     }
     return payload;
@@ -302,9 +268,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                       {entry.builtin ? "" : " · plugin"}
                     </option>
                   ))}
-                  {/* An existing source may use a type whose plugin is no
-                      longer installed — keep it visible instead of silently
-                      rewriting the source to something else on save. */}
                   {sourceTypes.some((entry) => entry.id === type) ? null : (
                     <option value={type}>{type} (not installed)</option>
                   )}
@@ -573,7 +536,6 @@ function lines(value: unknown): string {
   return Array.isArray(value) ? value.join("\n") : "";
 }
 
-/** ``base``, or the first of ``base-2``, ``base-3`` … no source holds yet. */
 function freeName(base: string, taken: Set<string>): string {
   let name = base;
   for (let suffix = 2; taken.has(name); suffix += 1) name = `${base}-${suffix}`;

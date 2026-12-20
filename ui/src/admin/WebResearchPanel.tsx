@@ -9,16 +9,6 @@ const MODE_LABEL: Record<WebResearchMode, string> = {
   agentic: "Inside the answer: every search asks the web too",
 };
 
-/**
- * Web research for this knowledge base: whether an answer searches the web,
- * and whether the pages it cited are kept as a source. The same operation as
- * MCP `configure_web_research`, `PUT /research/settings` and the chat's
- * `@web on|off`; one person's question can still say `@web` or `@noweb`, or
- * pick in the composer, for that answer alone.
- *
- * `scope` picks whose setting this is: the workspace default (`knowledgeBase:
- * null`) or one pooled knowledge base's own, chosen on the Admin page.
- */
 export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
   const queryClient = useQueryClient();
   const key = ["web-research", scope?.knowledgeBase ?? null];
@@ -27,8 +17,6 @@ export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
     mutationFn: (body: Partial<WebResearchSettings["settings"]>) => api.configureWebResearch(body, scope),
     onSuccess: (data) => {
       queryClient.setQueryData(key, data);
-      // Another knowledge base may inherit what changed, and the scope bar
-      // names what this one sets for itself.
       void queryClient.invalidateQueries({ queryKey: ["web-research"] });
       void queryClient.invalidateQueries({ queryKey: ["setting-scopes"] });
     },

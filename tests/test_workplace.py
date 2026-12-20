@@ -1,10 +1,3 @@
-"""Pheasant in Slack and Teams: verified webhooks, linking, channel scope, notices.
-
-Nothing here reaches a chat platform: Slack's ``_post``, the Bot Framework's
-``_send`` and its signing keys are replaced, and the answer itself is a stub
-so the tests read what the chat path does with it.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -65,8 +58,6 @@ def region(tmp_path):
 
 @pytest.fixture()
 def slack_api(monkeypatch):
-    """Every Slack Web API call, recorded and answered."""
-
     monkeypatch.setenv(slack.SIGNING_SECRET_ENV, SECRET)
     monkeypatch.setenv(slack.BOT_TOKEN_ENV, "xoxb-test")
     calls: list[tuple[str, dict]] = []
@@ -96,8 +87,6 @@ def slack_api(monkeypatch):
 
 @pytest.fixture()
 def inline(monkeypatch):
-    """Run what a webhook hands to a thread before the webhook returns."""
-
     monkeypatch.setattr(workplace_http, "_in_background", lambda work: work())
 
 
@@ -161,9 +150,6 @@ def _posted(calls, method="chat.postMessage") -> list[str]:
     return [data.get("text", "") for name, data in calls if name == method]
 
 
-# --- the contract --------------------------------------------------------------
-
-
 def test_public_paths_are_the_two_webhooks_and_have_permissions():
     assert set(PUBLIC) <= {path for _method, path in HTTP}
     assert extension_public_paths() >= set(PUBLIC)
@@ -194,9 +180,6 @@ def test_slack_signature_is_checked_before_anything_is_read(region, slack_api, m
     assert off.status_code == 503
 
 
-# --- linking, then answering -------------------------------------------------
-
-
 def test_unlinked_person_gets_a_private_code_then_answers_after_claiming(
     region, slack_api, inline, answers
 ):
@@ -223,7 +206,6 @@ def test_unlinked_person_gets_a_private_code_then_answers_after_claiming(
     assert answers[0].channel == "slack"
     final = _posted(slack_api, "chat.update")[-1]
     assert "Refunds take 30 days" in final and "*Sources*" in final
-    # A claim turns notices on for the account it linked.
     assert mine.json()["destinations"][0]["user_id"] == "U1"
 
 
@@ -238,7 +220,6 @@ def test_in_a_channel_an_unlinked_person_is_asked_to_message_the_bot(
         await client.post("/workplace/slack/events", content=body, headers=headers)
 
     _drive(config, steps)
-    # Slack can whisper in a channel, so the code goes privately to the asker.
     assert _posted(slack_api, "chat.postEphemeral")
     assert not answers
 
@@ -260,7 +241,7 @@ def test_an_unbound_channel_is_refused_and_a_replay_is_answered_once(
         refused = list(_posted(slack_api))
         service.bind_channel(tools.services, "slack", "C1", sources=["policies"])
         body, headers = _signed(_event("refunds?", event_id="E4"))
-        for _ in range(3):  # Slack retries what it thinks went unanswered
+        for _ in range(3):
             await client.post("/workplace/slack/events", content=body, headers=headers)
         return refused
 
@@ -325,9 +306,6 @@ def test_save_needs_contributor_and_keeps_the_thread(region, slack_api, monkeypa
     assert saved and "Within 30 days" in saved[0].read_text(encoding="utf-8")
 
 
-# --- channel bindings over HTTP --------------------------------------------------
-
-
 def test_binding_routes_round_trip(region):
     config, _tools = region
 
@@ -356,9 +334,6 @@ def test_binding_routes_round_trip(region):
     assert gone.status_code == 200 and after.json()["bindings"] == []
 
 
-# --- notices as messages -----------------------------------------------------------
-
-
 def _notice(services, notice_id: str, principal: str = "pat") -> None:
     services.state.execute(
         "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, question, title, reason, "
@@ -379,7 +354,7 @@ def _notice(services, notice_id: str, principal: str = "pat") -> None:
 def test_a_notice_reaches_the_linked_account_once(region, slack_api):
     _config, tools = region
     services = tools.services
-    _notice(services, "wn-old")  # before delivery starts: never sent
+    _notice(services, "wn-old")
     delivery.run_once(services)
     store.put_delivery(services, "pat", "slack", "T1", "U1", ["watch_notice"])
     _notice(services, "wn-new")
@@ -436,9 +411,6 @@ def test_quiet_hours_span_midnight():
     assert delivery.quiet(window, datetime(2026, 12, 13, 23, 30, tzinfo=UTC))
     assert delivery.quiet(window, datetime(2026, 12, 13, 6, 59, tzinfo=UTC))
     assert not delivery.quiet(window, datetime(2026, 12, 13, 12, 0, tzinfo=UTC))
-
-
-# --- Teams: the Bot Framework's token ------------------------------------------------
 
 
 def _b64(data: bytes) -> str:

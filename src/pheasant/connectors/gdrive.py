@@ -1,19 +1,3 @@
-"""Google Drive connector (Product Framework Step 31.3) — SDK plugin.
-
-Indexes the text-bearing files a Drive OAuth token can see (Drive API v3):
-listing via ``GET /files`` with ``pageToken`` pagination, content via
-``files/{id}/export`` for Google-native docs (exported as plain text) or
-``files/{id}?alt=media`` for stored text files. Deterministic: content is
-returned byte-for-byte from the API; no transformation beyond a stable
-title header. Incremental: ``item.sha256`` is a ``(file_id, modifiedTime,
-md5Checksum)`` version proxy for the engine's pre-read skip, and the
-per-file cursor lets ``read_item`` raise :class:`ItemNotModified` for
-unchanged files. Token from the source's Drive connection (a sign-in,
-refreshed as it expires, or a service account), else ``connector.api_key_env``
-(default ``GDRIVE_TOKEN``). ACL capture (Phase 32 reserved): ``metadata["acl"]``
-carries owner emails + the ``shared`` flag.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -45,7 +29,6 @@ TEXT_MIMES = {"text/plain", "text/markdown", "text/csv", "text/html", "applicati
 
 
 def _gdrive_request(url: str, token: str, timeout: int, *, raw: bool = False) -> Any:
-    """One Drive API GET; module-level so tests monkeypatch it."""
     request = Request(url, headers={"Authorization": f"Bearer {token}"})
     try:
         with urlopen(request, timeout=timeout) as response:
@@ -62,16 +45,9 @@ def _slug(text: str) -> str:
 
 class GDriveConnector(SourceConnector):
     connector_type = "gdrive"
-    complete_listing = True  # pages through every non-trashed file
+    complete_listing = True
 
     def _token(self) -> str:
-        """The source's connection, else ``$api_key_env``, else the one Drive sign-in.
-
-        A connection (``connector.connection``) is a sign-in, a service account
-        or a pasted token, and a sign-in is refreshed here when it runs out --
-        which is what an access token in a variable could never do.
-        """
-
         import os
 
         from pheasant import connections
@@ -206,9 +182,7 @@ class GDriveConnector(SourceConnector):
                         "title": name,
                         "source_mime": mime,
                         "modified_time": modified,
-                        # Phase 32 ACL capture (reserved).
                         "acl": _drive_acl(file),
-                        # Who owns and last edited it in Drive (`sync/provenance.py`).
                         "origin": {
                             "owners": file.get("owners") or [],
                             "modified_by": file.get("lastModifyingUser"),
@@ -270,14 +244,6 @@ class GDriveConnector(SourceConnector):
 
 
 def _drive_acl(file: dict[str, Any]) -> dict[str, Any]:
-    """A Drive file's owners and sharing, as its ACL metadata.
-
-    ``permissions`` (Team ready) is who the file is shared with, which answers
-    follow under ``security.acl_enforced``. Drive returns it only to a caller
-    who may see sharing, so it is kept only when Drive sent it: absent means
-    unknown, never "shared with nobody".
-    """
-
     acl: dict[str, Any] = {
         "owners": [
             str(o.get("emailAddress")) for o in file.get("owners") or [] if o.get("emailAddress")

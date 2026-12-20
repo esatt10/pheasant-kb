@@ -1,12 +1,3 @@
-"""The tables behind watched questions and the change feed, as DDL.
-
-Kept beside the code that owns them (`services/watches.py`,
-`sync/change_feed.py`) the way `access_grants.py` and `usage_ledger.py` keep
-theirs, and appended to :data:`pheasant.persistence.schema.CORE_SCHEMA`, so
-they are core tables in every other sense: created with the rest, named in
-`StateStore`'s ``required`` map so an upgraded Postgres region gets them.
-"""
-
 from __future__ import annotations
 
 WATCH_SCHEMA = """\

@@ -1,17 +1,3 @@
-"""Live filesystem watching that triggers per-source incremental syncs.
-
-One watchdog observer is created per enabled filesystem-type source. File
-events are mapped back to the owning source (respecting the source's
-include/exclude/max_depth config where cheap), debounced per
-``sync.watcher.debounce_ms``, batched up to ``sync.watcher.batch_window_ms``,
-and dispatched as a single ``SyncEngine.sync_source(name, mode="incremental")``
-per affected source per batch window.
-
-Watcher- and scheduler-triggered syncs are serialized through a shared
-``sync_lock`` because ``SyncEngine`` is not safe for concurrent syncs within
-one process (full crash/concurrency safety lands in Step 21.2).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -39,8 +25,6 @@ FILESYSTEM_SOURCE_TYPES = frozenset(
 
 
 class _SourceEventHandler(FileSystemEventHandler):
-    """Maps raw watchdog events for one source onto the watcher's pending set."""
-
     def __init__(self, watcher: WatcherService, source: SourceConfig) -> None:
         self._watcher = watcher
         self._source = source
@@ -73,8 +57,6 @@ class _SourceEventHandler(FileSystemEventHandler):
 
 
 class WatcherService:
-    """Watches enabled filesystem sources and syncs them incrementally."""
-
     def __init__(
         self,
         engine: SyncEngine,
@@ -160,7 +142,6 @@ class WatcherService:
         logger.info("Watcher stopped")
 
     def record_event(self, source_name: str) -> None:
-        """Note a filesystem change for a source (called from observer threads)."""
         now = time.monotonic()
         with self._pending_lock:
             first, _ = self._pending.get(source_name, (now, now))

@@ -1,5 +1,3 @@
-"""MCP table tools backed by the same authorized table service."""
-
 from pheasant.services import table_pilot
 
 

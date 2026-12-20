@@ -1,20 +1,3 @@
-"""When each committed document crossed each stage of indexing.
-
-One row per document a sync committed: when the change was seen, when its
-task was queued, claimed by the indexer, started in a lane, when the document
-was prepared and committed, and when the sync ended. The stage
-durations are stored beside the timestamps, so a percentile is one
-``percentile_cont`` over a column rather than arithmetic over text.
-
-It answers the question the queue depth cannot: *where* a change spends its
-time between someone saving it and someone finding it -- waiting for a lane,
-preparing, committing, or finalizing. Rows are never indexed, cited or
-exported with a source, and are pruned after ``RETENTION_DAYS``.
-
-``REQUIRED_COLUMNS`` joins `_migrate_postgres`'s map, so an upgraded region
-gets the table (CLAUDE.md §6, the first trap).
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -56,7 +39,6 @@ REQUIRED_COLUMNS = {"document_timings": "total_ms"}
 
 RETENTION_DAYS = 14
 
-#: The stages a summary reports, in the order a document crosses them.
 STAGES = ("queue_ms", "lane_wait_ms", "prepare_ms", "commit_ms", "visible_ms", "total_ms")
 
 STAGE_LABELS = {
@@ -70,8 +52,6 @@ STAGE_LABELS = {
 
 
 def stamp() -> str:
-    """Now, to the millisecond, as every timestamp here is written."""
-
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
@@ -102,13 +82,6 @@ def build_row(
     committed_at: str,
     visible_at: str | None,
 ) -> dict[str, Any]:
-    """One row, durations derived from whichever timestamps are known.
-
-    A sync nobody queued (a standalone region, a CLI run) has no
-    ``enqueued_at`` or ``claimed_at``: those stages are ``None``, never zero,
-    and the total runs from the start of the sync.
-    """
-
     seen = timing.get("change_seen_at") or timing.get("enqueued_at") or timing.get("started_at")
     enqueued = timing.get("enqueued_at")
     claimed = timing.get("claimed_at")
@@ -159,8 +132,6 @@ _COLUMNS = (
 
 
 def record(state: Any, rows: Iterable[dict[str, Any]]) -> int:
-    """Write ``rows``; now and then prune what is past retention."""
-
     batch = [tuple(row.get(column) for column in _COLUMNS) for row in rows]
     if not batch:
         return 0
@@ -184,13 +155,6 @@ def summary(
     hours: float = 24.0,
     sources: Iterable[str] | None = None,
 ) -> dict[str, Any]:
-    """p50/p95/p99 per stage, for the knowledge base and per source.
-
-    Over the documents committed in the last ``hours``, in ``sources`` when
-    given (a pooled knowledge base sees only its own). A stage with no rows
-    (nothing queued in a standalone region) reports ``None``, not zero.
-    """
-
     since = (
         (datetime.now(UTC) - timedelta(hours=float(hours)))
         .isoformat(timespec="milliseconds")
@@ -272,8 +236,6 @@ def summary(
 def recent(
     state: Any, kb_id: str, *, limit: int = 50, sources: Iterable[str] | None = None
 ) -> list[dict[str, Any]]:
-    """The latest committed documents with their stage timings, newest first."""
-
     where = "kb_id = ?"
     params: tuple[Any, ...] = (kb_id,)
     if sources is not None:
@@ -293,8 +255,6 @@ def recent(
 def visible_at_for(
     state: Any, kb_id: str, pairs: Iterable[tuple[str, str]]
 ) -> dict[tuple[str, str], str]:
-    """The latest ``visible_at`` (else ``committed_at``) of each (source, path)."""
-
     wanted = sorted({(str(s), str(p)) for s, p in pairs if s and p})
     if not wanted:
         return {}

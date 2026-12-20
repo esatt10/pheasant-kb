@@ -1,12 +1,3 @@
-"""Full §6.1 read-only table SQL validation, schema inference, and execution engine.
-
-Validates single-statement read-only SQL (``SELECT`` / ``WITH ... SELECT`` over
-the projected ``data`` relation), blocks filesystem/network/pragma/DDL/DML
-functions, supports ``COUNT``, ``SUM``, ``AVG``, ``MIN``, ``MAX``, ``GROUP BY``,
-``ORDER BY``, ``LIMIT``, and rich ``WHERE`` predicates, and tracks exact
-contributing source row numbers and cell-level lineage.
-"""
-
 from __future__ import annotations
 
 import re
@@ -31,7 +22,6 @@ TIMESTAMP_RE = re.compile(
 
 
 def infer_column_type(values: list[str]) -> str:
-    """Deterministic type inference for a projected column."""
     non_empty = [v for v in values if v != ""]
     if not non_empty:
         return "text"
@@ -59,7 +49,6 @@ def infer_schema(header: list[str], rows: list[dict[str, Any]]) -> dict[str, Any
 
 
 def validate_readonly_sql(sql: str) -> str:
-    """Refuse anything that is not a single read-only SELECT/WITH query over ``data``."""
     text = (sql or "").strip()
     if text.endswith(";"):
         text = text[:-1].strip()
@@ -77,7 +66,6 @@ def validate_readonly_sql(sql: str) -> str:
 
 
 def list_xlsx_sheets(raw: bytes) -> list[str]:
-    """Return ordered sheet names from an XLSX workbook without reading values."""
     import io
     import zipfile
 
@@ -88,10 +76,7 @@ def list_xlsx_sheets(raw: bytes) -> list[str]:
 
 
 def nl_to_sql(columns: list[str], question: str) -> str | None:
-    """Translate structured natural-language table questions into verified read-only SQL."""
     text = (question or "").strip()
-    # Support "min COL", "max COL", "sum COL", "average/avg COL", "count rows"
-    # with optional "by GROUP_COL" and "where COL OP VAL [and ...]".
     parts = re.split(r"\s+where\s+", text, maxsplit=1, flags=re.IGNORECASE)
     head = parts[0].strip()
     where_clause = parts[1].strip() if len(parts) == 2 else ""
@@ -157,13 +142,6 @@ def evaluate_in_memory(
     rows: list[dict[str, Any]],
     sql: str,
 ) -> dict[str, Any]:
-    """Deterministic read-only SQL evaluator fallback (supports DuckDB if installed).
-
-    Always validates read-only SQL first; uses an isolated in-memory DuckDB
-    connection with external access disabled when the permissive MIT ``duckdb``
-    package is available, otherwise evaluates the validated aggregate/group-by
-    subset deterministically with exact ``Decimal`` arithmetic.
-    """
     clean_sql = validate_readonly_sql(sql)
     try:
         import duckdb  # type: ignore[import-not-found]

@@ -346,14 +346,6 @@ def validate_pr_selection(args: argparse.Namespace) -> int:
 
 
 def strongest_bump(selections: Iterable[str]) -> str | None:
-    """The largest increment among several PRs.
-
-    A release covers every commit since the last one, which is usually a
-    single PR but is more whenever a red CI left an earlier merge unpublished.
-    Those changes ship in this image too, so a PR that asked for `minor` must
-    not be reduced to `patch` because the PR that happened to merge last only
-    asked for that.
-    """
     ranked = [item for item in selections if item in BUMP_ORDER]
     return min(ranked, key=BUMP_ORDER.index) if ranked else None
 
@@ -364,11 +356,6 @@ def pr_release_selections(
     token: str,
     api_url: str,
 ) -> dict[int, str]:
-    """The release increment each unpublished PR asked for, by PR number.
-
-    Commits with no associated pull request — the `chore: release` commits the
-    publish workflow itself pushes — contribute nothing and are skipped.
-    """
     selections: dict[int, str] = {}
     for sha in shas:
         pr = merged_pr_for_commit(repo, sha, token, api_url)
@@ -395,13 +382,6 @@ def merged_pr_for_commit(repo: str, sha: str, token: str, api_url: str) -> dict[
 
 
 def print_merged_pr_bump(args: argparse.Namespace) -> int:
-    """Resolve the increment for everything this release makes newly live.
-
-    ``--sha`` is repeatable and carries every commit since the last recorded
-    release, newest first. That is one PR on a healthy main; it is more when a
-    red CI left an earlier merge unpublished, and the image about to be built
-    contains those commits whether or not they ever got a release of their own.
-    """
     shas = args.sha if isinstance(args.sha, list) else [args.sha]
     selections = pr_release_selections(args.repo, shas, args.token, args.api_url)
     if not selections:

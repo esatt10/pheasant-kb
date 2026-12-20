@@ -11,7 +11,6 @@ import { GtmTechnologySelection, selectionPayload, technologySelection } from ".
 import type { GtmEnrichmentSettings } from "./types";
 import "./registration.css";
 
-/** The catalog new companies are filed in unless the person names another. */
 export const DEFAULT_CATALOG = "gtm-research";
 const localSourceName = (value: string) => value.replace(/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]~/, "");
 
@@ -27,11 +26,9 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const queryClient = useQueryClient();
   const editing = Boolean(source);
   const initial = sourceConfig(source);
-  // A new registration files the company in the general catalog unless another is named.
   const [name, setName] = useState(localSourceName(String(initial.name ?? catalogName ?? (editing ? "" : DEFAULT_CATALOG))));
   const [urlsText, setUrlsText] = useState(lines(initial.urls));
   const [syncNow, setSyncNow] = useState(!editing);
-  // "" keeps what the source has (on demand for a new one); a number turns on automatic refresh.
   const [refresh, setRefresh] = useState("");
   const [error, setError] = useState<string | null>(null);
   const known = useQuery({ queryKey: ["sources"], queryFn: api.sources });
@@ -50,10 +47,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const [website, setWebsite] = useState(String(gtmTarget.website ?? ""));
   const [fallbackUrls, setFallbackUrls] = useState(lines(gtmAcquisition.identity_fallback_urls));
   const [inputSource, setInputSource] = useState(String(gtmSettings.input_source ?? ""));
-  // Web search is on for a new company, as the request's own default is; an
-  // edit keeps what it has.
   const [discover, setDiscover] = useState(Boolean(gtmTarget.search ?? !editing));
-  // Public registries and DNS records are on for a new company; an edit keeps what it has.
   const [registries, setRegistries] = useState(editing ? Boolean(gtmAcquisition.registries) : true);
   const [dnsSignals, setDnsSignals] = useState(editing ? Boolean(gtmTarget.dns_signals) : true);
   const [pack, setPack] = useState(String(gtmTarget.industry_pack ?? ""));

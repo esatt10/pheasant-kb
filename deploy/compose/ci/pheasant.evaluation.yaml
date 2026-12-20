@@ -1,10 +1,3 @@
-# The evaluation plane in a real fleet, on a real database.
-#
-# `api` and `all` are split for the same reason the log tier's config splits
-# them: what has to be proved is that a batch's progress and recovery live in
-# `/state` rather than in whichever process happened to start it. An `api`
-# replica that never runs an evaluation itself must still be able to *watch*
-# one, and must close out a run whose container stopped.
 pheasant:
   name: evaluation-ci
   defaults: standalone
@@ -32,18 +25,11 @@ assistant:
   enabled: false
 
 sync:
-  # No beat: this test drives every run explicitly, so a scheduled one firing
-  # underneath it would make a failure ambiguous.
   scheduler:
     enabled: false
   watcher:
     enabled: false
   queue:
-    # `validate_role` refuses `role: api` without this, and refuses it at
-    # *startup* rather than when a sync silently goes nowhere. Nothing in this
-    # topology syncs -- db-init indexes the corpus directly -- but the role's
-    # contract does not care, and it is right not to: an api replica publishes
-    # index work, so a queue is what makes that work reachable.
     enabled: true
     backend: nats
     nats_servers:
@@ -61,17 +47,10 @@ memory:
 
 evaluation:
   enabled: true
-  # Driven explicitly, never on a timer, for the reason above.
   on_material_snapshot: false
   max_results: 5
-  # 20s instead of the 90s default. A CI replay is fast, so a batch killed here
-  # is provably dead long before a production one would be -- and waiting out
-  # the production window would add a minute and a half to the job for nothing.
   run_stale_seconds: 20
   proof:
-    # A CI corpus has a handful of queries. The sufficiency floors exist to
-    # stop a *production* region publishing a number from four data points;
-    # here they would only stop the test measuring anything at all.
     minimum_eligible_queries: 1
     minimum_evidenced_queries: 1
     minimum_independent_interactions: 1

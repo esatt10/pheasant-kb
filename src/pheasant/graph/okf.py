@@ -1,48 +1,3 @@
-"""Open Knowledge Format bundles: which directories are bundles, and their graph.
-
-``ingestion.okf`` reads one file at a time and records what it says about
-itself on its artifact node. Whether a *directory* is an OKF bundle is a
-property of every file in it — a single ``type:`` frontmatter key is also how
-Hugo routes a page — so it is decided here, once a source's artifacts are all
-in the graph, and only then do the bundle's relationships become edges.
-
-Registration does not change. A folder, repository, Obsidian vault or
-connector source that happens to hold a bundle is detected; one that does not
-produces no node and no edge, so its graph is exactly what it was.
-
-**Detection** (all of it deterministic, OKF v0.2 §3, §8, §11, §12):
-
-1. ``explicit`` — a directory whose ``index.md`` declares ``okf_version``.
-2. ``index`` — a directory whose ``index.md`` is an OKF listing (no
-   frontmatter, §8) and whose subtree is conformant (below).
-3. ``conformant_tree`` — failing both, the shallowest directory whose subtree
-   is conformant *and* corroborated by a key only an OKF producer writes
-   (``sources``, ``generated``, ``verified``, …) or by an OKF ``log.md``.
-
-A subtree is *conformant* when it holds at least ``MIN_CONCEPTS`` concepts
-and at least ``MIN_CONCEPT_SHARE`` of its Markdown is concepts — not all of
-it, because a bundle shipped as a git repository usually carries a README
-the spec never asked for, and the spec tells consumers to treat everything
-past the required ``type`` as soft guidance. Repository boilerplate
-(``README.md``, ``CHANGELOG.md`` …) is not counted either way. The shallowest
-qualifying directory wins and nothing nested under a bundle is a second
-bundle, so a sub-``index.md`` is a listing inside its bundle rather than a
-bundle of its own.
-
-**Relationships.** The spec has one relationship — an untyped Markdown link —
-plus the path-valued frontmatter fields. Each becomes the edge type the graph
-already uses for that meaning where one exists (``links_to``, ``derived_from``,
-``tagged_with``, ``contains``, ``supersedes``) and a new one only where none
-does (``executed_by``, ``attested_by``, ``computed_by``). Everything this
-module emits carries ``enrichment_pass: "okf"``, which is how
-:func:`apply_source` finds its own previous output to retract.
-
-Staleness (``now >= stale_after``) is deliberately **not** stored: it is a
-function of the clock, and a stored boolean would move the content-addressed
-graph generation on the day it flipped with no byte of the corpus changed.
-``stale_after`` is stored; a reader compares.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -74,13 +29,10 @@ logger = logging.getLogger(__name__)
 
 ENRICHMENT_PASS = "okf"
 
-#: Node types only this pass creates. ``tag`` was documented in
-#: ``docs/graph_model.md`` from the initial build and never emitted.
 BUNDLE_NODE_TYPE = "okf_bundle"
 CONCEPT_TYPE_NODE_TYPE = "okf_type"
 TAG_NODE_TYPE = "tag"
 
-#: Edge types new with this pass. The rest are existing vocabulary.
 COMPUTATION_EDGE_TYPES = {
     "executor": "executed_by",
     "attester": "attested_by",
@@ -100,8 +52,6 @@ OKF_EDGE_TYPES = frozenset(
 
 @dataclass
 class OkfPlan:
-    """The whole OKF graph of one source: what should exist after this pass."""
-
     nodes: list[EnrichmentNode] = field(default_factory=list)
     edges: list[EnrichmentEdge] = field(default_factory=list)
     bundles: list[dict[str, Any]] = field(default_factory=list)
@@ -112,8 +62,6 @@ def plan_source(
     source_name: str,
     artifacts: list[SourceArtifact],
 ) -> OkfPlan:
-    """Detect a source's bundles and derive every node and edge they imply."""
-
     plan = OkfPlan()
     bundles = detect_bundles(artifacts)
     if not bundles:
@@ -137,16 +85,6 @@ def plan_source(
 
 
 def artifact_attrs(graph: Any, artifact: Any) -> dict[str, Any]:
-    """The ``okf`` attribute an artifact node should carry after this index of it.
-
-    A file that carries no OKF structure gets no key, so its node is
-    byte-identical to before. The reading is persisted because bundle
-    detection runs over the source's artifacts on later syncs, most of which
-    re-read nothing. And ``add_node`` merges over the existing attributes, so
-    a file that *stopped* being an OKF document would keep its old reading
-    forever: it is cleared to ``None`` instead -- a merge cannot delete.
-    """
-
     okf = getattr(artifact, "okf", None)
     if okf:
         return {"okf": okf}
@@ -155,41 +93,12 @@ def artifact_attrs(graph: Any, artifact: Any) -> dict[str, Any]:
 
 
 def apply_source(builder: Any, source_name: str) -> dict[str, Any]:
-    """Detect a source's OKF bundles and bring their graph up to date.
-
-    Per source, not global: a bundle is a directory tree, so everything
-    it implies lives inside the source that indexed it. The walk starts at
-    the source node's ``indexes`` edges and goes no further than those
-    artifacts' own out-edges and the bundle hubs, so it costs what the
-    source costs rather than what the region costs
-    (`tests/test_okf_bundles.py` bounds it the way
-    `tests/test_graph_working_set.py` bounds the other passes).
-
-    The plan is applied as a **diff**: wanted nodes and edges are upserted
-    — a no-op for any that already exist unchanged, so an untouched
-    bundle leaves the graph generation alone — and only what this pass
-    emitted before and no longer wants is retracted, edge by edge, so a
-    `references` edge sharing a pair with a retracted `links_to` stays.
-    With ``graph.okf_bundles`` off the plan is empty, which retracts
-    whatever an earlier run drew. A source holding no bundle costs one
-    walk and writes nothing.
-    """
-
     source_node = f"source:{builder.kb_id}:{source_name}"
     if source_node not in builder.graph:
         return _NOTHING.copy()
     state = _row_state(builder.graph)
     owned_scope = OWNED_SCOPE.format(kb=builder.kb_id, source=source_name)
     if state is not None and state.get_fingerprint(owned_scope) == OWNS_NOTHING:
-        # A row-backed writer reads each artifact's out-edges from Postgres to
-        # find what this pass drew before: two round trips per document, which
-        # was ~2 minutes of every 3,162-document GTM catalog sync on prod. A
-        # source the last pass left owning nothing has nothing to retract, so
-        # only its plan is needed, and that reads the artifacts in one batch.
-        # Every bundle needs a document carrying OKF frontmatter (a concept,
-        # or an index listing), so a source with none has no plan to make,
-        # and that is one indexed scan: reading its 3,162 nodes to find out
-        # was still ~10 s of each catalog sync on prod (pre.12).
         carries = getattr(builder.graph, "source_carries", None)
         if carries is not None and not carries(source_name, "okf"):
             return _NOTHING.copy()
@@ -230,7 +139,6 @@ def apply_source(builder: Any, source_name: str) -> dict[str, Any]:
             bundle["trust_counts"],
         )
     if state is not None:
-        # Everything this pass owned is now exactly what the plan wanted.
         owns = OWNS_SOMETHING if (plan.nodes or plan.edges) else OWNS_NOTHING
         state.set_fingerprint(owned_scope, owns, utc_now())
     return {
@@ -241,10 +149,6 @@ def apply_source(builder: Any, source_name: str) -> dict[str, Any]:
     }
 
 
-#: Per source, what the OKF pass left in a row-backed graph: ``none`` lets the
-#: next pass skip the walk for its own earlier output. A source never marked
-#: (every source before this existed) is walked once, which retracts anything
-#: an earlier pass drew and records the answer.
 OWNED_SCOPE = "okf-owned:{kb}:{source}"
 OWNS_NOTHING = "none"
 OWNS_SOMETHING = "some"
@@ -252,8 +156,6 @@ _NOTHING = {"bundles": [], "edges": 0, "removed_edges": 0, "removed_nodes": 0}
 
 
 def _row_state(graph: Any) -> Any:
-    """The state store behind a row-backed working set, else ``None``."""
-
     if not getattr(graph, "is_row_working_set", False):
         return None
     return getattr(getattr(graph, "rows", None), "state", None)
@@ -274,8 +176,6 @@ def _artifact_ids(graph: Any, source_node: str) -> list[str]:
 
 
 def _source_artifacts(graph: Any, source_node: str) -> list[SourceArtifact]:
-    """The source's artifacts with their paths and OKF frontmatter, in one read."""
-
     with graph.reading():
         artifact_ids = _artifact_ids(graph, source_node)
         prefetch = getattr(graph, "prefetch_nodes", None)
@@ -294,15 +194,6 @@ def _source_artifacts(graph: Any, source_node: str) -> list[SourceArtifact]:
 def _source_inputs(
     graph: Any, source_node: str
 ) -> tuple[list[SourceArtifact], set[tuple[str, str, str]], set[str]]:
-    """The source's artifacts, plus every edge and node the OKF pass owns.
-
-    Ownership is ``enrichment_pass == "okf"`` and nothing else, so the
-    retraction in :func:`apply_source` can never take an edge or node
-    another pass drew. Everything it owns is reachable from here: bundles
-    hang off the source node, type hubs off bundles, and every other OKF
-    edge starts at one of the source's artifacts.
-    """
-
     artifacts: list[SourceArtifact] = []
     owned_edges: set[tuple[str, str, str]] = set()
     owned_nodes: set[str] = set()
@@ -368,8 +259,6 @@ class _BundlePlanner:
         self.broken_links = 0
         self.report: dict[str, Any] = {}
 
-    # -- assembly -----------------------------------------------------------
-
     def plan(self, members: list[SourceArtifact]) -> None:
         concepts = [a for a in members if (a.okf or {}).get("role") == "concept"]
         reserved = [
@@ -434,8 +323,6 @@ class _BundlePlanner:
             "tag_count": len(tag_counts),
             "broken_links": self.broken_links,
         }
-        # The bundle node goes first so a reader of the plan sees it before
-        # the hubs that hang off it; the edge from the source closes the tree.
         self.nodes.insert(
             0,
             EnrichmentNode(
@@ -540,9 +427,6 @@ class _BundlePlanner:
                     {"date": entry.get("date"), "action": entry.get("action")}
                 )
         for node_id in sorted(history):
-            # One edge per log/target pair, carrying every dated mention: the
-            # graph keys an edge by (source, target, type), so a concept named
-            # on three dates is one relationship with a history, not three.
             entries = history[node_id]
             self._edge(
                 artifact.node_id,
@@ -558,24 +442,12 @@ class _BundlePlanner:
     def _nearest_index_edges(
         self, members: list[SourceArtifact], reserved: list[SourceArtifact]
     ) -> None:
-        """``document --indexed_by--> nearest index.md`` (``okf_index.plan_edges``)."""
-
         for source, target, attrs in okf_index.plan_edges(
             members, reserved, self._resolve, self.bundle.root
         ):
             self._edge(source, target, okf_index.EDGE_TYPE, attrs)
 
     def _supersedes(self, concepts: list[SourceArtifact]) -> None:
-        """``current --supersedes--> deprecated`` when the bundle says so in links.
-
-        OKF has no supersession field: a deprecated concept is "kept for links
-        and history" (§5.4) and, by convention, points at what replaced it.
-        The rule is narrow on purpose — a deprecated concept linking to
-        **exactly one** non-deprecated concept **of its own type** — because a
-        deprecated metric that links to two current metrics is naming related
-        work, not its successor, and a guessed edge is worse than none.
-        """
-
         by_node = {a.node_id: a for a in concepts}
         for artifact in concepts:
             okf = artifact.okf or {}
@@ -600,19 +472,7 @@ class _BundlePlanner:
                     {"rule": "deprecated_links_to_current_of_same_type"},
                 )
 
-    # -- resolution ---------------------------------------------------------
-
     def _resolve(self, target: str, document: str) -> SourceArtifact | None:
-        """An in-bundle link target, resolved to an artifact of this source.
-
-        Tried relative to the linking document first (standard Markdown), then
-        relative to the bundle root — the spec's own examples write
-        ``references/skills/run-on-bq.md`` from inside ``computations/``, and
-        a leading ``/`` is bundle-relative by definition (§6.1). A directory
-        target resolves to its ``index.md``. Nothing outside the bundle root
-        resolves: a link that escapes the bundle is not a bundle relationship.
-        """
-
         if _is_external(target):
             return None
         cleaned = unquote(target.split("#", 1)[0].split("?", 1)[0].strip())
@@ -649,15 +509,6 @@ class _BundlePlanner:
     def _source_target(
         self, resource: str, document: str, reference_type: str = "okf_source"
     ) -> str:
-        """A provenance target: the in-bundle artifact, or a stub that names it.
-
-        ``sources[].resource`` may be a URL, a bundle path, or a scope
-        descriptor nothing can follow ("all queries in project X", §5.1). The
-        last two still deserve a node: two concepts derived from one wiki page
-        meet at that page's node, which is the provenance a reader wants to
-        walk. Stubs are scoped to the source, as the enrichment pass's are.
-        """
-
         target = None if _is_external(resource) else self._resolve(resource, document)
         if target is not None:
             return target.node_id
@@ -684,8 +535,6 @@ class _BundlePlanner:
         )
         return stub_id
 
-    # -- primitives ---------------------------------------------------------
-
     def _type_id(self, slug: str) -> str:
         return f"okf_type:{self.source_name}:{self.bundle.root or '.'}:{slug}"
 
@@ -709,9 +558,6 @@ class _BundlePlanner:
         if source == target:
             return
         key = (source, target, edge_type)
-        # `None` values are kept: `upsert_edge` merges into an existing edge,
-        # so a key that vanished from the plan would otherwise keep its old
-        # value. A fixed key set per relation makes the merge a replacement.
         payload = {"source_id": self.source_name, "enrichment_pass": ENRICHMENT_PASS, **attrs}
         if key in self._edge_index:
             existing = self.edges[self._edge_index[key]]
@@ -724,7 +570,5 @@ class _BundlePlanner:
 
 
 def _concept_id(path: str, root: str) -> str:
-    """OKF §2: the concept's path within the bundle, ``.md`` removed."""
-
     relative = path[len(root) + 1 :] if root else path
     return relative[:-3] if relative.lower().endswith(".md") else relative

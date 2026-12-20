@@ -1,5 +1,3 @@
-"""Durable intent to publish or remove an artifact's file projection."""
-
 from __future__ import annotations
 
 import hashlib
@@ -11,7 +9,6 @@ from typing import Any
 
 def enqueue(state: Any, kb: str, folder: str, operation: str, payload: dict) -> str:
     revision = secrets.token_hex(16)
-    # The caller owns the transaction, together with the saved-artifact row.
     state.conn.execute(
         "INSERT INTO artifact_outbox(kb_id,folder,revision,operation,payload_json,created_at) "
         "VALUES(?,?,?,?,?,?) ON CONFLICT(kb_id,folder) DO UPDATE SET "
@@ -46,12 +43,6 @@ def pending(state: Any, kb: str, limit: int = 20) -> list[dict]:
 
 
 def pending_in_region(state: Any, configured: str, limit: int = 20) -> list[dict]:
-    """Pending intents of the configured knowledge base and of every pooled one.
-
-    A pooled knowledge base's artifacts are its own (``<kb>~artifacts``), and
-    the region's one writer projects them all.
-    """
-
     return [
         dict(r)
         for r in state.rows(

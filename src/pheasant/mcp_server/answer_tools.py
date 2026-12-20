@@ -1,12 +1,3 @@
-"""Conflicts between cited sources, and answer reuse, over MCP.
-
-A mixin plus a registration function, like ``web_research_tools.py``. Each
-tool is an adapter over the operation behind its HTTP route:
-``conflicts`` (one tool, an ``action``, like ``live_sources``:
-`services.conflicts`, ``GET /conflicts``, ``POST /conflicts/{id}/resolve``) and
-``configure_answer_reuse`` (`services.answer_reuse`, ``GET``/``PUT /assistant/reuse/settings``).
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -15,8 +6,6 @@ from pheasant.mcp_server.descriptions import TOOLS
 
 
 class AnswerTools:
-    """``services.conflicts`` and ``services.answer_reuse`` adapters."""
-
     services: Any
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:  # pragma: no cover
@@ -100,10 +89,6 @@ def register_answer_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         offset: int = 0,
         principal: str | None = None,
     ) -> dict:
-        """Pairs of documents answers found disagreeing (claim, both quotes and
-        dates, stance), and deciding one. action: list (status open, resolved
-        or all), or for conflict_id: prefer (side a or b ranks first for the
-        claim), archive (remove side a or b) or dismiss (not a disagreement)."""
         if action == "list":
             return tools.list_conflicts(
                 knowledge_base, status, source_name, None, limit, offset, principal
@@ -120,7 +105,4 @@ def register_answer_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         ttl_seconds: int | None = None,
         principal: str | None = None,
     ) -> dict:
-        """Read or set answer reuse (Admin to set). mode: off, or auto (serve a
-        repeated question's kept answer while its evidence is unchanged).
-        ttl_seconds: the longest a kept answer is served."""
         return tools.configure_answer_reuse(knowledge_base, mode, ttl_seconds, principal)

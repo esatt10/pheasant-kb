@@ -2,13 +2,6 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, request } from "../api/client";
 
-/**
- * One entity as the reader may see it (`GET /entities`, MCP `get_entity`):
- * the name it is best known by, the other spellings it goes by, and the
- * documents that mention it, all filtered by the caller. An entity whose every
- * mention is in a document the reader cannot open answers 404, the same as one
- * that does not exist, so the card says only that there is nothing to show.
- */
 export function EntityCard({
   id,
   onOpenFile,
@@ -235,7 +228,6 @@ function Body({
   );
 }
 
-/** The entities a node mentions, as chips that open their card. */
 export function EntityChips({
   entities,
   onPick,

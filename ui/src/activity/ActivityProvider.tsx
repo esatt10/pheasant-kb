@@ -23,35 +23,13 @@ import {
   type PendingRequest,
 } from "./model";
 
-/**
- * One connection for the whole app: the Activity page, the navigation badge,
- * the Sources rows and the command bar all read it.
- *
- * It is an event stream (`GET /activity/stream`) read with `fetch`, not
- * `EventSource`, because the API may want a bearer token and `EventSource`
- * cannot send one. Each event is the whole snapshot, so a reconnect only has
- * to send `Last-Event-ID`. With nothing running the page holds this one
- * stream and no timers: pages that used to poll `/jobs`, `/queue`, `/sources`
- * and `/overview` every few seconds to discover work started elsewhere are
- * told instead, here, when an item starts, changes state or finishes.
- *
- * A proxy that buffers event streams delivers nothing until the connection
- * closes. If no snapshot arrives within `FIRST_EVENT_MS`, or the stream fails
- * three times running, this falls back to polling `GET /activity`, the same
- * payload: once a second while work is active, every five otherwise. It tries
- * the stream again after a minute.
- */
-
 type Connection = "connecting" | "live" | "polling" | "offline";
 
 interface ActivityContextValue {
   listing: ActivityListing | null;
-  /** The listing's items, with presses not yet answered first (`requested`). */
   items: ActivityItem[];
   connection: Connection;
-  /** Show a press at once, before the server's item exists. */
   noteRequested: (source: string | null, label: string) => void;
-  /** Ask again now (after a write this tab made). */
   refresh: () => void;
   startSync: (source: string) => Promise<void>;
   syncReceipts: SyncReceipt[];
@@ -120,8 +98,6 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       setListing(next);
       setNow(Date.now());
       if (!previous || transitions(previous.items, next.items)) {
-        // What `/sources` and `/overview` show may have moved with it: a sync
-        // started elsewhere, or finished.
         void client.invalidateQueries({ queryKey: ["sources"] });
         void client.invalidateQueries({ queryKey: ["overview"] });
         void client.invalidateQueries({ queryKey: ["source-rail-summary"] });
@@ -206,7 +182,6 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         if (!response.ok || !response.body || !type.includes("text/event-stream")) {
           throw new Error(`stream answered ${response.status}`);
         }
-        // A reconnect that already has the current snapshot is sent none.
         if (last.current) gotSnapshot = true;
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -229,14 +204,12 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         }
         window.clearTimeout(watchdog);
         if (!gotSnapshot) throw new Error("stream closed before its first snapshot");
-        // The server closes a stream after a few minutes; carry straight on.
         if (!stopped) void stream();
       } catch {
         window.clearTimeout(watchdog);
         if (stopped) return;
         failures += gotSnapshot ? 0 : 1;
         if (!gotSnapshot && (failures >= 3 || own.signal.aborted)) {
-          // Buffered, refused or unreachable: the list answers the same thing.
           failures = 0;
           void poll(Date.now() + STREAM_AGAIN_MS);
         } else {
@@ -264,7 +237,6 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     };
   }, [accept, generation]);
 
-  // A pending press needs the clock only while one is shown.
   useEffect(() => {
     if (!pending.length) return;
     const tick = window.setTimeout(() => setNow(Date.now()), 1000);
@@ -301,14 +273,14 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         try {
           const exact = await request<ActivityListing>(`/activity?request_id=${encodeURIComponent(existing.requestId)}`);
           item = exact.items.find((entry) => entry.request_id === existing.requestId);
-        } catch { /* No confirmation means no new request. */ }
+        } catch { }
       }
       if (!item || item.active) { starts.current.delete(key); return; }
     }
     const at = Date.now();
     const save = (receipt: SyncReceipt) => setSyncReceipts((current) => {
       const next = [receipt, ...current.filter((entry) => entry.knowledgeBase !== knowledgeBase || entry.source !== source)].slice(0, 100);
-      try { localStorage.setItem(SYNC_RECEIPTS_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+      try { localStorage.setItem(SYNC_RECEIPTS_KEY, JSON.stringify(next)); } catch { }
       return next;
     });
     save({ knowledgeBase, source, requestId: null, at });
@@ -330,7 +302,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     const knowledgeBase = getActiveKnowledgeBase();
     setSyncReceipts((current) => {
       const next = current.filter((entry) => entry.knowledgeBase !== knowledgeBase || entry.source !== source);
-      try { localStorage.setItem(SYNC_RECEIPTS_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+      try { localStorage.setItem(SYNC_RECEIPTS_KEY, JSON.stringify(next)); } catch { }
       return next;
     });
   }, []);
@@ -345,13 +317,11 @@ export function useActivity(): ActivityContextValue {
   return useContext(ActivityContext);
 }
 
-/** The active item for one source, if any: what a Sources row shows. */
 export function useSourceActivity(source: string): ActivityItem | undefined {
   const { items } = useActivity();
   return items.find((item) => item.active && item.source === source);
 }
 
-/** Latest sync started in this browser for this source and knowledge base. */
 export function useSourceSyncReceipt(source: string) {
   const { syncReceipts, items } = useActivity();
   const receipt = syncReceipts.find((entry) => entry.knowledgeBase === getActiveKnowledgeBase() && entry.source === source);

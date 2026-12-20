@@ -1,5 +1,3 @@
-"""Versioned Builder layouts. Canvas membership never grants document access."""
-
 import json
 from typing import Annotated, Literal
 
@@ -84,7 +82,6 @@ class Layout(Strict):
 
 
 def _authorized(service, actor, layout):
-    # A later ACL change can withdraw a draft input without removing the layout.
     members = (
         layout["files"]
         + (layout["explicit"] or [])

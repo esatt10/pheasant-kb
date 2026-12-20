@@ -1,5 +1,3 @@
-"""Authorized, ephemeral file discovery for the builder."""
-
 from __future__ import annotations
 
 from pheasant.persistence import fluid as storage

@@ -21,7 +21,6 @@
 .private-canvas__list-row { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.4rem 0; }
 @media (max-width: 850px) { .private-canvas__layout { display: flex; flex-direction: column; } .private-canvas__viewport { min-height: 360px; } .private-canvas__side { overflow: visible; } }
 
-/* Keep the board, inspector and result text independently usable at narrow widths. */
 .private-canvas [hidden] { display: none; }
 .private-canvas { background: var(--bg-sunken); padding: 16px 22px; gap: 12px; }
 .private-canvas__header > div { margin-right: auto; }

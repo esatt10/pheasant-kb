@@ -2,14 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useActivity } from "../activity/ActivityProvider";
 
-/**
- * Whether the API answers.
- *
- * While the activity stream (or its polling fallback) is delivering, the API
- * plainly answers, so the badge asks nothing of its own: a tab with nothing
- * running holds the one stream and no timers. Only while that connection is
- * down does it ask `/health` itself, every 15 s, to say "offline" honestly.
- */
 export function HealthBadge() {
   const { connection } = useActivity();
   const delivering = connection === "live" || connection === "polling";

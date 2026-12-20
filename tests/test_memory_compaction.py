@@ -1,12 +1,3 @@
-"""Phase 3 — deterministic near-duplicate clustering and medoid promotion.
-
-Acceptance: bucketing never crosses scope, kind, or ACL partition; medoid
-selection is deterministic regardless of write/iteration order; a subsumed
-record's `valid_until` is never touched (distinct from `supersedes`) and
-stays reachable via an explicit tier filter or `current_only=False`; the
-compaction ledger is idempotent; and the whole pass is off by default.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -44,11 +35,6 @@ def _record(
     )
 
 
-# ---------------------------------------------------------------------------
-# find_clusters — the pure algorithm
-# ---------------------------------------------------------------------------
-
-
 def test_near_duplicates_cluster_and_pick_a_medoid():
     records = [
         _record("a", "The staging cluster runs in us-east-2, owned by platform."),
@@ -64,8 +50,6 @@ def test_near_duplicates_cluster_and_pick_a_medoid():
 
 
 def test_medoid_selection_is_order_independent():
-    """The same cluster, built from records in every permutation of write
-    order, must always pick the same canonical record."""
     base = [
         _record("a", "The staging cluster runs in us-east-2, owned by platform."),
         _record("b", "The staging cluster lives in us-east-2, owned by the platform team."),
@@ -87,14 +71,13 @@ def test_bucketing_never_crosses_scope_subject_kind_or_acl():
     text = "The rollout password is the same sentence, asserted many ways here."
     records = [
         _record("a", text, scope="org"),
-        _record("b", text, scope="user", written_by="alice"),  # different scope
-        _record("c", text, scope="org", subject="infra"),  # different subject
-        _record("d", text, scope="org", kind="alias"),  # steering kind
-        _record("e", text, scope="user", written_by="bob"),  # different writer
-        _record("f", text, scope="user", written_by="alice"),  # matches b
+        _record("b", text, scope="user", written_by="alice"),
+        _record("c", text, scope="org", subject="infra"),
+        _record("d", text, scope="org", kind="alias"),
+        _record("e", text, scope="user", written_by="bob"),
+        _record("f", text, scope="user", written_by="alice"),
     ]
     plans = find_clusters(records, {}, {}, similarity_threshold=0.1, min_cluster_size=2)
-    # Only (b, f) share scope=user + written_by=alice + subject=None + kind=fact.
     assert len(plans) == 1
     assert set(plans[0].member_ids) | {plans[0].canonical_id} == {"b", "f"}
 
@@ -114,9 +97,9 @@ def test_already_cold_records_are_never_reclustered():
         _record("a", text),
         _record("b", text + " (a slightly different restatement)"),
     ]
-    tiers = {"a": "cold"}  # already subsumed by something else
+    tiers = {"a": "cold"}
     plans = find_clusters(records, {}, tiers, similarity_threshold=0.3, min_cluster_size=2)
-    assert plans == []  # only one hot record left; nothing to cluster
+    assert plans == []
 
 
 def test_absorbed_observations_sum_plus_one_per_member():
@@ -129,7 +112,6 @@ def test_absorbed_observations_sum_plus_one_per_member():
     assert len(plans) == 1
     plan = plans[0]
     other = plan.member_ids[0]
-    # absorbed = other's own observations + 1 (for existing as a duplicate)
     assert plan.absorbed_observations == observations[other] + 1
 
 
@@ -139,33 +121,20 @@ def test_params_hash_changes_with_threshold():
     assert a != b
 
 
-# ---------------------------------------------------------------------------
-# subsumed_by is distinct from supersedes — the whole point
-# ---------------------------------------------------------------------------
-
-
 def test_subsumed_record_valid_until_is_never_touched():
-    """A subsumed record is redundant but still TRUE: unlike a superseded
-    one, its validity window must stay open. This is what tiers=("cold",)
-    exists to reach without pretending the record expired."""
     record = {
         "record_id": "b",
         "scope": "org",
         "subject": None,
         "kind": "fact",
         "valid_from": "2026-01-01T00:00:00Z",
-        "valid_until": None,  # never set by subsumption
+        "valid_until": None,
         "tier": "cold",
     }
-    now = "2030-01-01T00:00:00Z"  # arbitrarily far in the future
+    now = "2030-01-01T00:00:00Z"
     assert admits(MemoryPolicy(tiers=("cold",)), record, now=now) is True
-    assert admits(MemoryPolicy(), record, now=now) is False  # not in default results
+    assert admits(MemoryPolicy(), record, now=now) is False
     assert admits(MemoryPolicy(current_only=False), record, now=now) is True
-
-
-# ---------------------------------------------------------------------------
-# End to end, via PheasantTools
-# ---------------------------------------------------------------------------
 
 
 def _write_config(tmp_path: Path, *, compaction: bool = True, threshold: float = 0.4) -> Path:
@@ -231,7 +200,7 @@ def test_end_to_end_subsumed_records_hidden_by_default_reachable_via_tier(
             for item in default_hits.get("results") or []
             if item.get("memory")
         }
-        assert len(default_ids) == 1  # the duplicate is hidden
+        assert len(default_ids) == 1
 
         cold_hits = tools.search_context(
             "compaction-test",
@@ -248,7 +217,6 @@ def test_end_to_end_subsumed_records_hidden_by_default_reachable_via_tier(
         assert len(cold_ids) == 1
         assert cold_ids != default_ids
 
-        # The ledger explains the decision.
         ledger = tools.state.memory_compaction_ledger()
         assert len(ledger) == 1
         assert ledger[0]["op"] == "subsume"
@@ -305,9 +273,9 @@ def test_compaction_pass_is_idempotent(tmp_path: Path) -> None:
 
         second = run_memory_maintenance(tools.engine)
         assert second is not None
-        assert "compaction" not in second  # the pair is already cold; nothing new
+        assert "compaction" not in second
         ledger_after_second = tools.state.memory_compaction_ledger()
-        assert ledger_after_second == ledger_after_first  # no duplicate rows
+        assert ledger_after_second == ledger_after_first
     finally:
         tools.engine.close()
 
@@ -335,15 +303,12 @@ def test_subsumes_edge_is_drawn_and_distinct_from_supersedes(tmp_path: Path) -> 
             for _key, data in edge_map.items():
                 if data.get("type") in ("subsumes", "supersedes"):
                     edge_types.add(data["type"])
-        assert edge_types == {"subsumes"}  # no correction happened, only a subsumption
+        assert edge_types == {"subsumes"}
     finally:
         tools.engine.close()
 
 
 def test_compaction_never_crosses_principal_at_user_scope(tmp_path: Path) -> None:
-    """The same ACL constraint reinforcement (Phase 1) enforces at the write
-    path must hold for clustering too: alice and bob's identical assertions
-    at user scope must never merge into one record."""
     from pheasant.artifacts.maintenance import run_memory_maintenance
 
     config = load_config(_write_config(tmp_path, threshold=0.1))

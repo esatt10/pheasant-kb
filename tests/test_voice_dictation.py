@@ -1,26 +1,3 @@
-"""Dictation in the composer: the region mints a live transcription session.
-
-The browser streams its microphone to an OpenAI Realtime transcription session
-(``gpt-live-transcribe`` by default); the region's part is the credential. What
-this holds down, over real HTTP against a stand-in for the provider
-(``tests/fake_realtime.py``):
-
-* ``GET /assistant/voice`` offers dictation exactly when a session could be
-  minted now, by the same key rule ``POST /assistant/voice/session`` uses, and
-  says why not otherwise;
-* a minted session is a transcription session of the configured model with
-  24 kHz PCM in, signed with the region's key, and what comes back carries the
-  short-lived secret and never that key — with ``no-store``, so no cache keeps
-  a secret past its dictation;
-* the two refusals are split by what a caller should do:
-  ``VOICE_NOT_CONFIGURED`` (a setting) and ``VOICE_UNAVAILABLE`` (retryable);
-* the key is ``api_key_env`` when named, else a pasted OpenAI session key,
-  else ``OPENAI_API_KEY``.
-
-The browser half — the microphone, the caret, the one-minute limit — is
-``tests/test_dictation_browser.py``.
-"""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -107,7 +84,6 @@ def test_a_minted_session_is_live_transcription_and_never_the_key(
         "model": "gpt-live-transcribe",
         "max_seconds": 60,
         "sample_rate": 24000,
-        # An OpenAI-spec base_url on `auto`: the browser opens the provider itself.
         "transport": "direct",
     }
 
@@ -230,8 +206,6 @@ def test_websocket_address_follows_the_base_url() -> None:
 
 
 def test_a_beta_shaped_secret_is_read_too(tmp_path, monkeypatch) -> None:
-    """The beta endpoints nested the secret under ``client_secret``."""
-
     import io
     import json
 

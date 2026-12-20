@@ -1,5 +1,3 @@
-"""Publish MCP mutations to the fleet's durable writer queue."""
-
 from __future__ import annotations
 
 import hashlib
@@ -24,7 +22,6 @@ def publish(
     payload = {
         "max_depth": max_depth,
         "full_scan": bool(full_scan),
-        # Preserve existing partition keys; this is the explicit source owner.
         "origin_knowledge_base": owner_of(source_name, config.knowledge_base_id),
         "source_config": SourceRegistry(config, state).config_digest(source_name),
     }

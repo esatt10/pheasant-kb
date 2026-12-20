@@ -1,31 +1,10 @@
 #!/usr/bin/env bash
-# Prove an evaluation batch survives its container being stopped.
-#
-# "A run completes" is not the assertion -- an in-process test already shows
-# that, on both backends. What has to be proved here is the pair of properties
-# that only exist across a real process boundary:
-#
-#   1. **A different container can watch it.** The `api` replica never starts a
-#      batch in this test; it only reads `/evaluation/status`, which is exactly
-#      the browser's position. If progress lived in the runner's memory this
-#      would see nothing at all.
-#
-#   2. **A killed batch is reclaimed and resumed.** The runner is stopped
-#      mid-replay. The row must stop claiming to be `running` -- otherwise a UI
-#      shows a spinner nobody will ever stop -- and the next attempt must pick
-#      up from its checkpoints rather than replaying from zero.
-#
-# The kill is a real `docker compose stop`, not an exception: "the process went
-# away" is not a state a mock reproduces honestly, and this repository has been
-# bitten by container-only behaviour four separate times.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE=(docker compose -f "${HERE}/docker-compose.evaluation.yml")
 PSQL=("${COMPOSE[@]}" exec -T postgres psql -qtAX -U pheasant -d pheasant -c)
 API="http://127.0.0.1:8770"
-# Matches PHEASANT_API_TOKEN in docker-compose.evaluation.yml. The api replica
-# binds 0.0.0.0 and refuses to start unauthenticated, so every call carries it.
 API_TOKEN="ci-smoke-token"
 
 log() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -33,7 +12,6 @@ query() { "${PSQL[@]}" "$1" | tr -d '[:space:]'; }
 status_field() { curl -fsS -H "authorization: Bearer ${API_TOKEN}" "${API}/evaluation/status" | python3 -c "import json,sys;print(json.load(sys.stdin).get('$1',''))"; }
 
 await() {
-  # $1 label, $2 SQL, $3 seconds. Succeeds on the first non-zero value.
   local label="$1" sql="$2" seconds="$3" waited=0 value
   while [ "${waited}" -lt "${seconds}" ]; do
     value="$(query "${sql}" || true)"
@@ -49,7 +27,6 @@ await() {
 }
 
 await_status() {
-  # $1 expected status, $2 seconds
   local want="$1" seconds="$2" waited=0 got
   while [ "${waited}" -lt "${seconds}" ]; do
     got="$(status_field status || true)"
@@ -65,12 +42,6 @@ await_status() {
 }
 
 log "Bringing up postgres, the migrator and the api replica"
-# `--wait` reports only "container ... exited (1)" when a service refuses to
-# start, and the reason is in that container's own log — which is in the *next*
-# step, after this one has already gone red. Catching it here puts the reason
-# in the failing step, where somebody reading the job will actually see it.
-# (The first thing this caught: `--role api` with no `sync.queue.enabled`,
-# which `validate_role` refuses at startup by design.)
 if ! "${COMPOSE[@]}" up -d --wait --wait-timeout 240 api; then
   echo "FAILED: the api replica did not come up. Its log:" >&2
   "${COMPOSE[@]}" logs --no-color --tail 50 api >&2 || true
@@ -83,13 +54,9 @@ test "$(status_field status)" = "none"
 test "$(status_field enabled)" = "True"
 
 log "Phase 1: start a batch and stop its container mid-replay"
-# 3s per (cohort, variant) pair against a 36-pair matrix is ~108s of work, so
-# there is a comfortable window in which to stop it. The seed runs first and is
-# fast.
 "${COMPOSE[@]}" run -d --name pheasant-eval-runner \
   -e PHEASANT_EVAL_SEED=1 -e PHEASANT_EVAL_STALL=3 runner
 
-# The api must see the batch it did not start.
 await "run rows" "SELECT count(*) FROM evaluation_runs;" 120
 await_status running 120
 await "checkpointed replays" "SELECT count(*) FROM evaluation_replays;" 120
@@ -112,18 +79,11 @@ echo "    checkpoints kept across the kill: ${CHECKPOINTS}"
 test "${CHECKPOINTS}" != "0"
 
 log "Waiting out the heartbeat window (evaluation.run_stale_seconds: 20s)"
-# Reclamation is deliberately not instant: a slow-but-healthy batch must not be
-# declared dead out from under itself, so a run is only reclaimable once it has
-# missed its heartbeat window. Until then the row saying `running` is *correct*
-# -- the process might still be there.
 sleep 25
 test "$(query "SELECT count(*) FROM evaluation_runs WHERE status='running';")" = "1"
 echo "    still 'running' before anything reclaims it, which is correct"
 
 log "Restarting the api: it reclaims the dead run at boot"
-# `--role api` never runs the scheduler beat, and the API is exactly where
-# somebody is watching a bar that would otherwise spin forever. Reclamation at
-# startup is what closes that.
 "${COMPOSE[@]}" restart api
 "${COMPOSE[@]}" up -d --wait --wait-timeout 180 api
 await_status interrupted 120
@@ -194,8 +154,6 @@ print(f"    {len(gates)} gates passed; {len(vector)} health-vector entries; "
 PY
 
 log "Evaluation state is never retrievable as knowledge"
-# The boundary, checked where it matters: a region must not answer a question
-# with its own report.
 RUN_ID="$(query 'SELECT run_id FROM evaluation_runs LIMIT 1;')"
 curl -fsS -X POST "${API}/search" \
   -H "authorization: Bearer ${API_TOKEN}" -H 'content-type: application/json' \

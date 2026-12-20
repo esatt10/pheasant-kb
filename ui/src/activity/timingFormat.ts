@@ -1,4 +1,3 @@
-/** "850 ms", "4.2 s", "3.1 min", "1.5 h"; an em dash for no measurement. */
 export function duration(ms: number | null | undefined): string {
   if (ms == null || Number.isNaN(ms)) return "—";
   if (ms < 1000) return `${Math.round(ms)} ms`;

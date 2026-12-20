@@ -1,39 +1,3 @@
-"""Where each document came from, who brought it in, and who should answer for it.
-
-Three records, all written after a sync commits (a `post_sync` hook), never on
-the commit path:
-
-* ``document_stewardship``: one row a document. Who added it and how (set
-  once), who last synced it, and what its system of origin says about it:
-  owners, creator, last editor, address, commit. Ownership in the origin
-  system is *attribution*; it grants nothing here.
-* ``document_contributions``: append-only. One row for each thing a person or
-  the region did to a document (added it, synced a new version, kept it from
-  an answer, confirmed its steward). Its id is a digest of what it says, so
-  recording one fact twice is one row, whichever process or retry writes it.
-* ``steward_suggestions``: who the origin metadata says looks after a source,
-  a suggestion until the source's owner or an Admin confirms it
-  (`services/stewardship.py`).
-
-Bounded, so one sync cannot hold an indexer: the capture buffer keeps at most
-``MAX_PENDING`` documents a source (more are counted and healed later), a
-flush writes ``BATCH`` rows per transaction and stops after ``FLUSH_SECONDS``,
-and each pass heals at most ``HEAL_LIMIT`` documents that have no stewardship
-row (a dropped note, a failed batch, a document indexed before this existed).
-Nothing here can fail a sync: every failure is logged and left to the next
-pass, which heals it.
-
-Who a sync acted for. A sync on a fleet runs in an indexer's child process,
-minutes after the request that asked for it, with no identity bound. So the
-person who asked rides with the work: ``stamp`` puts their principal in a
-queued task's payload (``SyncEngine.apply_index_task`` binds it back with
-``acting_for``), and a supervised child inherits it through ``ACTOR_ENV``. A
-sync nobody asked for (a schedule, a startup pass, a watcher) is the region's
-own, and says so: ``REGION_ACTOR``. Every row is written under the knowledge
-base that *owns* the source (``registry/kb_names``), not the region's
-configured one, or a pooled knowledge base's upload receipts are never found.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -59,17 +23,11 @@ SUGGEST_MIN_DOCUMENTS = 3
 SUGGEST_MIN_SHARE = 0.5
 MAX_OWNERS = 20
 REFILL_LIMIT = 2_000
-#: How an adder is known from evidence about the document itself. Only these
-#: replace an adder that was a fallback (the source's owner, the region); a
-#: later sync's requester is who synced it, not who added it.
 _EVIDENCE = ("upload", "web_research", "live_source", "origin")
 EVIDENCE = ", ".join(f"'{via}'" for via in _EVIDENCE)
 
-#: The principal a queued sync was requested by, in its task payload.
 PAYLOAD_KEY = "requested_by"
-#: The same, handed to a supervised sync child.
 ACTOR_ENV = "PHEASANT_SYNC_ACTOR"
-#: Who a sync nobody asked for ran as: the region itself.
 REGION_ACTOR = "pheasant"
 
 _REQUESTER: ContextVar[str | None] = ContextVar("pheasant_sync_requester", default=None)
@@ -88,8 +46,6 @@ def digest(*parts: Any) -> str:
 
 
 def person(value: Any) -> str | None:
-    """An email (lower-cased) or a display name from any of the shapes origins use."""
-
     if isinstance(value, dict):
         inner = value.get("user")
         found = inner if isinstance(inner, dict) else value
@@ -105,13 +61,6 @@ def person(value: Any) -> str | None:
 
 
 def origin_of(metadata: Any) -> dict[str, Any]:
-    """What a connector's item metadata says about the document's origin.
-
-    Reads an explicit ``origin`` block (SharePoint, Drive) and the shapes the
-    other connectors already carry: Drive's ``acl.owners``, a list item's
-    ``created``/``modified``, a web page's ``url`` and ``Last-Modified``.
-    """
-
     meta = metadata if isinstance(metadata, dict) else {}
     found = meta.get("origin") if isinstance(meta.get("origin"), dict) else {}
     acl = meta.get("acl") if isinstance(meta.get("acl"), dict) else {}
@@ -145,15 +94,11 @@ def origin_of(metadata: Any) -> dict[str, Any]:
 
 
 def owner_of(origin: dict[str, Any]) -> str | None:
-    """The one person the origin names as answering for the document."""
-
     owners = origin.get("owners") or []
     return owners[0] if owners else origin.get("created_by")
 
 
 def _actor() -> str | None:
-    """The person this work is for: the bound caller, else whoever requested the sync."""
-
     from pheasant.security.identity import current_identity
 
     identity = current_identity()
@@ -167,8 +112,6 @@ current_actor = _actor
 
 @contextmanager
 def acting_for(principal: Any) -> Iterator[None]:
-    """Run a sync on behalf of ``principal`` (a queued task's requester)."""
-
     who = str(principal).strip()[:320] if principal else None
     token = _REQUESTER.set(who or _REQUESTER.get())
     try:
@@ -178,23 +121,17 @@ def acting_for(principal: Any) -> Iterator[None]:
 
 
 def stamp(payload: dict[str, Any]) -> dict[str, Any]:
-    """Put the requester in a task payload, once. After the task's id is digested."""
-
     if not payload.get(PAYLOAD_KEY) and (who := _actor()):
         payload[PAYLOAD_KEY] = who
     return payload
 
 
 def child_env() -> dict[str, str]:
-    """What a supervised sync child needs to know who it syncs for."""
-
     who = _actor()
     return {ACTOR_ENV: who} if who else {}
 
 
 def owner_kb(engine_or_config: Any, source_name: str) -> str:
-    """The knowledge base that owns ``source_name``: a pooled one, or the configured one."""
-
     from pheasant.registry.kb_names import owner_of
 
     config = getattr(engine_or_config, "config", engine_or_config)
@@ -202,8 +139,6 @@ def owner_kb(engine_or_config: Any, source_name: str) -> str:
 
 
 def note(engine: Any, source_name: str, parsed: Any, metadata: Any) -> None:
-    """Remember one document the commit loop is writing. In memory, O(1)."""
-
     key = (owner_kb(engine, source_name), source_name)
     meta = metadata if isinstance(metadata, dict) else {}
     entry = {
@@ -213,8 +148,6 @@ def note(engine: Any, source_name: str, parsed: Any, metadata: Any) -> None:
         "git_commit": parsed.git_commit,
         "origin": origin_of(metadata),
         "actor": _actor(),
-        # Who kept a live source's item (`federation/connector.py`), or whom a
-        # connector names as having added the document.
         "kept_by": person(meta.get("kept_by")),
         "added_by": person(meta.get("added_by")),
         "at": _now(),
@@ -235,8 +168,6 @@ def _ready(state: Any) -> bool:
 
 
 def after_sync(engine: Any, source_name: str, mode: str, result: Any) -> None:
-    """The post-sync hook: write what was noted, heal what is missing, suggest."""
-
     kb = owner_kb(engine, source_name)
     with _LOCK:
         notes = list(_PENDING.pop((kb, source_name), OrderedDict()).values())
@@ -249,8 +180,6 @@ def after_sync(engine: Any, source_name: str, mode: str, result: Any) -> None:
     role = os.environ.get("PHEASANT_ROLE")
     if role:
         via = f"{via}@{role}"
-    # The commit loop may note from a thread the requester's context never
-    # reached; the sync's own thread has it.
     requester = _actor()
     for entry in notes:
         entry["actor"] = entry.get("actor") or requester
@@ -279,8 +208,6 @@ def flush(
     via: str,
     deadline: float,
 ) -> tuple[int, int]:
-    """Write notes in batches, each its own transaction. Returns (written, left)."""
-
     written = 0
     for start in range(0, len(notes), BATCH):
         if time.monotonic() > deadline:
@@ -302,12 +229,6 @@ def _existing(state: Any, ids: list[str]) -> set[str]:
 
 
 def _submitters(state: Any, kb: str, ids: list[str]) -> dict[str, str]:
-    """Who submitted each uploaded document, from its ingest receipt.
-
-    ``kb`` is the knowledge base that owns the source: a pooled one writes
-    its receipts under its own name, so reading the region's found none.
-    """
-
     if not ids:
         return {}
     clause, params = state.dialect.in_clause("artifact_id", ids)
@@ -328,8 +249,6 @@ def _submitters(state: Any, kb: str, ids: list[str]) -> dict[str, str]:
 
 
 def _keepers(state: Any, source_name: str, paths: list[str]) -> dict[str, str]:
-    """Whose question kept each web page, from its ``kept`` contribution."""
-
     if not paths:
         return {}
     clause, params = state.dialect.in_clause("relative_path", paths)
@@ -344,15 +263,6 @@ def _keepers(state: Any, source_name: str, paths: list[str]) -> dict[str, str]:
 
 
 def kept(state: Any, kb: str, source_name: str, pages: dict[str, str], actor: str | None) -> int:
-    """Attribute pages an answer cited and kept to the person who asked.
-
-    ``pages`` maps each URL to the path its sync writes. The pages are kept as
-    the region (the operator's switch is the consent), so without this every
-    one reads as added by the collection's owner. Works in either order with
-    the sync: a row already written by it is re-attributed, and a sync after
-    this reads the ``kept`` contribution (``_keepers``).
-    """
-
     if not actor:
         return 0
     from pheasant.registry.kb_names import owner_of
@@ -494,14 +404,6 @@ def attribution(
     actor: str | None,
     source_owner: str | None,
 ) -> tuple[str, str]:
-    """Who added a document and how, most specific evidence first. Never empty.
-
-    An upload's receipt names its submitter; a page an answer kept, the person
-    who asked; a live source's item, who kept it; a connector may name the
-    adder; then whoever requested the sync, the source's owner, and last the
-    region itself, for content its configuration brought in.
-    """
-
     for who, via in (
         (submitted, "upload"),
         (keeper, "web_research"),
@@ -516,14 +418,6 @@ def attribution(
 
 
 def refill(state: Any, kb: str, source_name: str, *, deadline: float) -> int:
-    """Fill rows written before attribution was complete. Bounded, idempotent.
-
-    A row with no ``added_by`` gets one from the same evidence a sync reads;
-    one synced by the region with nobody named gets ``REGION_ACTOR``; one
-    filed under the wrong knowledge base is moved to the source's owner.
-    Touches only rows that need it, so a second pass changes nothing.
-    """
-
     from pheasant.registry import source_owners
 
     if time.monotonic() > deadline:
@@ -573,12 +467,6 @@ def refill(state: Any, kb: str, source_name: str, *, deadline: float) -> int:
 
 
 def heal(state: Any, kb: str, source_name: str, *, deadline: float) -> int:
-    """Give documents with no stewardship row one, from what the index holds.
-
-    Their origin is what the artifact row says (commit, path); a later sync of
-    the document fills the rest. At most ``HEAL_LIMIT`` a pass.
-    """
-
     if time.monotonic() > deadline:
         return 0
     rows = state.rows(
@@ -608,12 +496,6 @@ def heal(state: Any, kb: str, source_name: str, *, deadline: float) -> int:
 
 
 def suggest(state: Any, kb: str, source_name: str) -> dict[str, Any] | None:
-    """Suggest the source's steward when one origin owner holds most of it.
-
-    One aggregate over the source's stewardship rows. A suggestion already
-    confirmed or dismissed is never re-opened.
-    """
-
     rows = state.rows(
         """SELECT origin_owner, COUNT(*) AS n FROM document_stewardship
            WHERE source_name = ? GROUP BY origin_owner""",
@@ -672,13 +554,6 @@ def record(
     details: dict[str, Any] | None = None,
     key: str | None = None,
 ) -> str | None:
-    """One contribution outside a sync (a page kept from an answer, a steward confirmed).
-
-    Idempotent by content (plus ``key``, for an act that may honestly repeat,
-    such as a decision taken back and made again); best-effort, so a failure
-    never fails the act it records.
-    """
-
     row_id = digest(kb, source_name, relative_path, action, content_sha256, actor, key)
     try:
         state.execute(

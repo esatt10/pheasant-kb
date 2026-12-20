@@ -1,21 +1,3 @@
-"""Answering a question: everything around the workflow that answers it.
-
-``chat`` holds the prompts and the evidence helpers every workflow shares;
-``workflows`` hold the strategies. This module is the part in between that
-applies to *every* workflow, a plugin included, so none of them can forget it:
-
-* resolve the model and the retrieval toolbelt;
-* read the route (``assistant.routing``) and rewrite a follow-up into a
-  standalone search question (``assistant.conversation``);
-* after the workflow: verify ``[fig:n]`` markers against the figures the cited
-  documents actually show, and build the visual the route asked for
-  (``assistant.visuals``) — or leave it ``pending`` for a streaming caller.
-
-Split out of ``chat.py`` when these arrived, which put that file over its
-size ceiling; the seam is real — prompts and evidence on one side, the
-per-request orchestration on the other.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -40,7 +22,6 @@ logger = logging.getLogger(__name__)
 
 
 def resolve_llm(config: Any, credential: Any = None, env: dict[str, str] | None = None) -> Any:
-    """The model to call for this request, or ``None`` (the extractive path)."""
     from pheasant.assistant.llm import llm_from_selection
 
     settings = getattr(config, "assistant", None)
@@ -61,26 +42,9 @@ def visual_for(
     kind: str | None = None,
     documents: dict | None = None,
 ) -> dict | None:
-    """The visual a route asked for, built from the answer's own evidence.
-
-    ``image`` shows the figures the cited documents hold; ``diagram`` draws
-    from the same passages the answer read (a model spec, validated) or, with
-    no model, from the graph edges between the cited sources. ``None`` when no
-    visual was asked for.
-
-    ``documents`` are the whole files behind the citations
-    (:func:`visual_documents`). Without them the model sees each passage's
-    search preview, which is 500 characters — a five-step process whose
-    steps start past that is drawn as three steps, or as five with two
-    invented.
-    """
-
     if visual == "image":
         if figures:
             return {"type": "images", "status": "ok", "figures": figures}
-        # Asked to be shown a picture the corpus does not hold. Drawing one
-        # from the same passages is more useful than nothing, and it is still
-        # grounded — but the payload says it was drawn, not found.
         drawn = _diagram(
             question, citations, facts, llm, kind if kind != "image" else None, documents
         )
@@ -133,10 +97,6 @@ def _diagram(
     )
     if drawn.get("status") == "ok":
         return drawn
-    # The model could not draw it — no reply, nothing readable after a repair,
-    # or a picture mostly of guesses. The index's own links between the same
-    # cited sources are grounded by construction and need no model, so a
-    # reader who asked for a visual gets one, told which it is and why.
     fallback = visuals.graph_diagram(citations, facts)
     if fallback.get("status") != "ok":
         return drawn
@@ -161,14 +121,6 @@ def visual_documents(
     options: dict | None = None,
     question: str | None = None,
 ) -> dict:
-    """The whole files behind ``citations``, as the answer's prompt read them.
-
-    The same reassembly the workflows do (``chat.hydrate_citations``), so a
-    visual and the answer it rides with read identical evidence. Needs only
-    the state store — a deferred or on-demand visual has no retriever of its
-    own. Best-effort: ``{}`` falls back to the passages' previews.
-    """
-
     if state is None or not citations:
         return {}
     from pheasant.assistant.chat import hydrate_citations
@@ -221,21 +173,6 @@ def answer_question(
     attachments: Any = None,
     live: Any = None,
 ) -> dict:
-    """Answer ``question`` from the knowledge base, with citations and facts.
-
-    This is the single entry point behind the UI chat panel, ``POST
-    /assistant/chat`` and the MCP ``ask_knowledge_base`` tool (both through
-    ``services.assistant.answer``). It resolves a credential, builds the
-    retrieval toolbelt, and hands both to the selected
-    :mod:`~pheasant.assistant.workflows` workflow — so which workflow runs is
-    a configuration choice, not a code path.
-
-    Around the workflow, and therefore for every workflow including plugins:
-    a follow-up is rewritten into a standalone search question
-    (``assistant.conversation``), figure markers are verified, and the visual
-    the route asked for is built — unless ``defer_visual``, which the
-    streaming route uses to send the answer first and the picture after.
-    """
     from pheasant.assistant import (
         conversation,
         inventory,
@@ -256,9 +193,6 @@ def answer_question(
 
     settings = getattr(config, "assistant", None)
     env = env if env is not None else connection_environment()
-    # First-word keywords (`@table`, `@detailed`, `@doc`, `@search` …) say
-    # what kind of answer is wanted. They are read off the words and then
-    # removed, so what is searched and written about is the question itself.
     asked_as = question
     directives = (
         first_words.read(question)
@@ -274,11 +208,7 @@ def answer_question(
     )
     if directives.used:
         question = directives.text
-    # Several sources at once is a post-filter every search applies; one name
-    # is the ordinary single-source scope (`search.criteria.scoped_sources`).
     source_name, source_names = scoped_sources(source_name, source_names)
-    # Where to look (`services.scope`): `@current` / `@dir` read against what
-    # the caller has open, `@exclude` and `exclude_documents` resolved within.
     scope = None
     if directives.scope or directives.exclude or exclude_documents or path_prefix:
         from pheasant.services import ServiceContext
@@ -337,17 +267,8 @@ def answer_question(
     name = resolve_workflow_name(
         workflow or getattr(settings, "workflow", "auto"), has_llm=llm is not None
     )
-    # `workflow_options` is documented as "keyed by workflow name" and every
-    # example nests it that way — but this splatted it flat, so a config of
-    # `workflow_options: {agentic: {max_rounds: 3}}` produced an option
-    # literally named "agentic" and every key inside it was silently ignored.
-    # Accept both shapes: keys matching the selected workflow are merged in,
-    # any other workflow's block is skipped, and flat keys still work.
     configured_options = dict(getattr(settings, "workflow_options", None) or {})
     merged_options = {"max_facts": int(getattr(settings, "max_facts", 12) or 12)}
-    # Typed retrieval criteria (`assistant.retrieval`) sit UNDER
-    # `workflow_options`, so a config that already tuned the untyped dict is
-    # unchanged by their arrival — the block only fills in keys nobody set.
     retrieval = getattr(settings, "retrieval", None)
     if retrieval is not None and hasattr(retrieval, "as_options"):
         merged_options.update(retrieval.as_options())
@@ -356,22 +277,18 @@ def answer_question(
         if isinstance(value, dict) and (key in _known_workflow_names() or key == name):
             if key == name:
                 nested_for_workflow = value
-            continue  # another workflow's block — not ours
+            continue
         merged_options[key] = value
     merged_options.update(nested_for_workflow)
     merged_options.update(options or {})
     if directives.form:
         merged_options["form"] = directives.form
-    # An answer shape pinned by `@compose` or the request's `intent` wins over
-    # the configured one, the same order `depth` follows.
     pinned_intent = directives.intent or str(intent or "").strip().lower()
     if pinned_intent in INTENTS:
         merged_options["intent"] = pinned_intent
         merged_options["intent_pinned_by"] = (
             f"asked with @{pinned_intent}" if directives.intent else "pinned by the request"
         )
-    # A depth named on the request pins it, exactly like a pinned intent;
-    # "auto" (or nothing) leaves it to the router.
     if depth and str(depth).lower() in routing.DEPTHS:
         merged_options["depth"] = str(depth).lower()
     visual_pin = visual or merged_options.get("visual")
@@ -382,12 +299,8 @@ def answer_question(
     )
 
     turns = conversation.normalize_history(history)
-    # A question about the knowledge base itself ("list the sources") is read
-    # off the user's own words *before* the rewrite, so it costs no model call;
-    # a follow-up the model rewrote is read again below.
     inventory_settings = getattr(settings, "inventory", None)
     inventory_mode = str(getattr(inventory_settings, "mode", "auto") or "auto")
-    # @search wins even when its words resemble an inventory question.
     asked = (
         None
         if directives.search
@@ -395,8 +308,6 @@ def answer_question(
             routed_question, mode=inventory_mode, state=state, visual=visual_route, history=turns
         )
     )
-    # `@remove`, `@unwatch` and an extension's keyword are answered by
-    # `keyword_answers`. None searches, rewrites or calls a model.
     if removing := keyword_answers.handles(directives):
         asked = None
     if (
@@ -412,8 +323,6 @@ def answer_question(
             notes=(f"add a question after {directives.used[-1]}",),
         )
     if scope is not None and scope.missing and not removing:
-        # `@current` with nothing open is said, never answered from everywhere;
-        # `inventory_scope.apply` carries the scope's note onto it.
         asked = inventory.InventoryQuestion(
             action="help", trigger="keyword", why=f"{scope.missing} with nothing open"
         )
@@ -424,7 +333,6 @@ def answer_question(
 
         asked = inventory_scope.apply(asked, scope, directives.inventory)
     if asked is not None and asked.action == "taxonomy" and source_name and not asked.source_name:
-        # `@taxonomy` with no source browses the one the request is scoped to.
         asked = replace(asked, source_name=source_name)
     deterministic = asked is not None or directives.search or removing
     rewrite_started = time.perf_counter()
@@ -436,16 +344,12 @@ def answer_question(
         else:
             search_question, how = question, None
     rewrite_seconds = time.perf_counter() - rewrite_started
-    # `options.search_question` words the first search apart from the question
-    # (GTM: one embedding serves every company); a history rewrite wins.
     worded = merged_options.get("search_question")
     worded = worded.strip() if isinstance(worded, str) else ""
     caller_worded = bool(worded) and not how and not deterministic
     if caller_worded:
         search_question = worded
     if asked is None and how and turns and search_question != f"{turns[-1].question} {question}":
-        # The model resolved a follow-up ("and which of those are PDFs?") into
-        # a standalone question, which may be one about the index.
         asked = inventory.route(
             search_question, mode=inventory_mode, state=state, visual=visual_route
         )
@@ -482,8 +386,6 @@ def answer_question(
             except Exception:  # pragma: no cover - progress is never load-bearing
                 logger.debug("progress callback failed", exc_info=True)
 
-    # The loop's judgements through the Decisions API (`assistant.decisions`):
-    # `None` — no key, or `mode: off` — is the workflow exactly as before.
     from pheasant.assistant.decisions import resolve_decider
 
     decider = (
@@ -499,8 +401,6 @@ def answer_question(
         principal=principal,
         principal_groups=principal_groups or [],
         options=merged_options,
-        # Live progress for callers that want it (the streaming chat route).
-        # None keeps the workflow byte-identical to before.
         on_step=on_step,
         on_draft=on_draft,
         history=turns,
@@ -571,7 +471,6 @@ def answer_question(
 
         if isinstance(exc, DeadlineExceeded):
             raise
-        # a custom workflow must not take down the API
         logger.exception("assistant workflow %r failed; falling back to simple", name)
         from pheasant.assistant.workflows.simple import SimpleWorkflow
 
@@ -685,10 +584,9 @@ def answer_question(
         ),
     }
     if withheld := getattr(retriever, "_withheld", 0):
-        payload["withheld"] = withheld  # sharing kept documents back (never their names)
+        payload["withheld"] = withheld
     if judged := getattr(result, "decisions", None):
         payload["decisions"] = judged
-        # An answer the acceptance gate rejected is returned, and said to be.
         payload["degraded"] = payload["degraded"] or judged.get("accepted") is False
     if search_question and (how or caller_worded):
         payload["search_question"] = search_question
@@ -702,7 +600,6 @@ def answer_question(
     if inventory_data is not None:
         payload["inventory"] = inventory_data
     elif inventory_mode != "off" and not directives.used and inventory.looks_close(question):
-        # Not routed, but close: say how to ask it, without touching the answer.
         payload["inventory_hint"] = inventory.HINT
     if visual_route != "none":
         if defer_visual:
@@ -745,7 +642,6 @@ def attach_visual(
     documents: dict | None = None,
     knowledge_base: str | None = None,
 ) -> dict | None:
-    """Build the visual a payload's route asked for, record the step, return it."""
     import time
 
     route = payload.get("route") or {}

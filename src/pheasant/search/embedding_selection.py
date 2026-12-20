@@ -1,25 +1,3 @@
-"""Which embedding model a region indexes and searches with, for every process.
-
-``models.embeddings`` lists what an operator provisioned; exactly one is in
-force at a time, because a query vector is only comparable with passage
-vectors from the same model. The choice is one ``region_settings`` row
-(section ``models``), laid over ``models.default_embedding``:
-
-* a process applies it to ``config.search.embeddings`` when its engine is
-  built (:func:`apply_active`), so everything downstream -- the embedder, the
-  source fingerprint, the reconcile on startup -- reads one answer;
-* a long-lived process re-reads the row at most every :data:`FOLLOW_SECONDS`
-  (:func:`follow`) and rebuilds its vector stack when it moved;
-* before a sync writes a vector, the indexer checks that the store is in the
-  space the config now names (:func:`ensure_space`) and, when it is not,
-  re-embeds every stored chunk under a lease so two sync children cannot both
-  do it. Chunks are already in the state store: no source is re-read.
-
-With no catalog (``models.embeddings`` empty) every function here returns at
-once and ``search.embeddings`` is used as written: the standalone path, and
-every region that predates this, are unchanged.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -33,12 +11,8 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 SECTION = "models"
-#: The lease the re-embed is held under (`sync/locks.SourceLease`).
 EMBEDDING_LEASE = "__embeddings__"
-#: How often a running process re-reads the selection.
 FOLLOW_SECONDS = 30.0
-#: How long a sync waits for another process's re-embed before going ahead
-#: without vectors being reconciled by it (the holder is still doing it).
 LEASE_WAIT_SECONDS = 6 * 3600.0
 
 _FIELDS = ("provider", "model", "base_url", "api_key_env", "dimensions")
@@ -51,8 +25,6 @@ def catalog(config: Any) -> list[Any]:
 
 
 def stored_id(state: Any, kb_id: str) -> str | None:
-    """The embedding an admin selected, or ``None`` (the configured default)."""
-
     try:
         rows = state.rows(
             "SELECT data_json FROM region_settings WHERE kb_id=? AND section=?", (kb_id, SECTION)
@@ -66,8 +38,6 @@ def stored_id(state: Any, kb_id: str) -> str | None:
 
 
 def active_id(config: Any, state: Any) -> str | None:
-    """The catalog entry in force: the stored selection, else the default."""
-
     ids = [str(entry.id) for entry in catalog(config)]
     if not ids:
         return None
@@ -98,8 +68,6 @@ def _point(settings: Any, entry: Any) -> None:
 
 
 def apply_active(config: Any, state: Any) -> str | None:
-    """Point ``config.search.embeddings`` at the entry in force; its id."""
-
     chosen = active_id(config, state)
     if chosen is None:
         return None
@@ -108,8 +76,6 @@ def apply_active(config: Any, state: Any) -> str | None:
 
 
 def space_of(config: Any, entry_id: str | None) -> str | None:
-    """The fingerprint of the space one catalog entry embeds in."""
-
     from pheasant.sync.fingerprint import embedding_fingerprint
 
     entry = next((e for e in catalog(config) if str(e.id) == entry_id), None)
@@ -123,22 +89,10 @@ def space_of(config: Any, entry_id: str | None) -> str | None:
 
 
 def default_space(config: Any) -> str | None:
-    """The fingerprint of the space ``models.default_embedding`` names."""
-
     return space_of(config, getattr(getattr(config, "models", None), "default_embedding", None))
 
 
 def previous_space(config: Any, recorded: str | None, current: str) -> str | None:
-    """The space the stored vectors are in, when no fingerprint says.
-
-    A region records its space when it reconciles at startup, and one that
-    never syncs at startup (a fleet that scales to zero) never recorded one.
-    Read as "never embedded", a switch away from the default would then be an
-    *introduction*: the old vectors kept, and new ones of another width
-    written beside them. An unrecorded store was built by the default entry,
-    so once another entry is in force that is the space it is leaving.
-    """
-
     if recorded is not None:
         return recorded
     default = default_space(config)
@@ -146,8 +100,6 @@ def previous_space(config: Any, recorded: str | None, current: str) -> str | Non
 
 
 def stored_width(vectors: Any) -> int | None:
-    """The width of the vectors on disk, read from the store (``None``: unknown)."""
-
     store = getattr(vectors, "store", None)
     if store is None:
         return None
@@ -166,21 +118,6 @@ def stored_space(
     width: int | None,
     expected: int | None,
 ) -> str | None:
-    """The space the stored vectors are in: :func:`previous_space`, overruled by
-    what is on disk when the two cannot both be true.
-
-    A fingerprint is a claim about the vectors; their width is a fact about
-    them. A store built while one model was the default, and left by a change
-    of *default* rather than an Admin's switch, never recorded which model
-    built it, so :func:`previous_space` reads the new default as the space it
-    was built in, and a startup reconcile then records that claim over a table
-    of the old width. Every query vector was refused by the store from then on
-    while ``GET /models`` said ``ready``. Found on a hosted region's second
-    knowledge base: a 3,072-wide table under a 1,536-wide model for six days.
-    A width other than the one ``expected`` means another space, whatever was
-    recorded. With either width unknown this is :func:`previous_space`.
-    """
-
     previous = previous_space(config, recorded, current)
     if current == "disabled" or not width or not expected or int(width) == int(expected):
         return previous
@@ -190,8 +127,6 @@ def stored_space(
 
 
 def in_force(config: Any, embedder: Any) -> bool:
-    """Whether a live embedder is the one ``config.search.embeddings`` now names."""
-
     settings = config.search.embeddings
     if embedder is None:
         return not settings.enabled
@@ -202,14 +137,6 @@ def in_force(config: Any, embedder: Any) -> bool:
 
 
 def follow(config: Any, state: Any, embedder: Any, reload: Any, *, key: str = "") -> bool:
-    """Re-read the selection (rate-limited per ``key``); ``reload()`` when the
-    stack ``embedder()`` belongs to is not on it.
-
-    Stateless on purpose: it compares what is *running* with what is
-    selected, so it does not matter which part of a process noticed first --
-    the indexer and the searcher of one process each ask for themselves.
-    """
-
     if not catalog(config):
         return False
     now = time.monotonic()
@@ -227,22 +154,12 @@ def follow(config: Any, state: Any, embedder: Any, reload: Any, *, key: str = ""
 
 
 def forget(config: Any) -> None:
-    """Make every :func:`follow` on this config read at once (after a switch here)."""
-
     with _LOCK:
         for slot in [slot for slot in _FOLLOWED if slot[0] == id(config)]:
             del _FOLLOWED[slot]
 
 
 def ensure_space(engine: Any) -> dict | None:
-    """Before a sync embeds: bring the vector store into the configured space.
-
-    A no-op read of one fingerprint row when nothing changed. When the store
-    was built with another model, every stored chunk is re-embedded here,
-    under :data:`EMBEDDING_LEASE`; a second process that arrives meanwhile
-    waits for the first rather than repeating it.
-    """
-
     config = engine.config
     if not catalog(config):
         return None
@@ -281,7 +198,7 @@ def ensure_space(engine: Any) -> dict | None:
         return None
     try:
         if settled():
-            return None  # the holder we waited for did it
+            return None
         return engine.reconcile_embeddings()
     finally:
         lease.release()
@@ -294,24 +211,14 @@ def _rebuild_indexer(engine: Any) -> None:
 
 
 def status(config: Any, state: Any, *, width: int | None = None) -> dict[str, Any]:
-    """Whether the vectors on disk are in the selected model's space.
-
-    ``width`` is the stored vectors' width when the caller can read it
-    (:func:`stored_width`); a width the selected model does not produce is
-    ``reindex_pending`` whatever the fingerprint says (:func:`stored_space`).
-    """
-
     from pheasant.sync.fingerprint import EMBEDDING_SCOPE, embedding_fingerprint
 
-    # The selection, not this process's config: a process that has not followed
-    # a switch yet would otherwise compare the store with the model it left.
     chosen = active_id(config, state)
     current = space_of(config, chosen) or embedding_fingerprint(config)
     entry = next((e for e in catalog(config) if str(e.id) == chosen), None)
     expected = getattr(entry, "dimensions", None) or config.search.embeddings.dimensions
     recorded = state.get_fingerprint(EMBEDDING_SCOPE)
     if recorded is None and default_space(config) == current:
-        # Never recorded, and still on the default: the space it was built in.
         recorded = current
     recorded = stored_space(config, recorded, current, width=width, expected=expected)
     if recorded == current:

@@ -1,19 +1,3 @@
-"""One field, anything in it: a path, a repository URL, a page, ``gdrive:``.
-
-The registration half of ``POST /sources/quick-add`` and MCP ``add_source``,
-and of ``pheasant up <target>``'s detection: the target is classified
-(``targets.resolve_targets``), placed beside the sources that exist
-(``registry.placement``: a page joins its host's collection, a taken name moves
-a checkout), cloned when this process materializes sources, and registered.
-Syncing is the caller's: HTTP can wait for it, MCP publishes it through the
-context's ``indexing``.
-
-``connection`` names a connected account (``services/connections.py``) the new
-sources read with -- a private repository's token, a Drive sign-in -- and rides
-on each source as ``connector.connection``, so every later sync, on whichever
-tier runs it, reads with the same account.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -34,8 +18,6 @@ class AddTargetRequest:
     connection: str | None = None
     actor: str = "ui"
     transport: str = "http"
-    #: The knowledge base the sources join; ``None`` is the request's (or the
-    #: configured one). A pooled one's sources are named ``<kb>~<name>``.
     knowledge_base: str | None = None
 
 
@@ -44,7 +26,7 @@ def _live_source(context: ServiceContext, name: str) -> Any:
 
     if context.state.source_removed(name):
         return None
-    SourceRegistry(context.config, context.state).adopt(name)  # another replica may have changed it
+    SourceRegistry(context.config, context.state).adopt(name)
     return next((source for source in context.config.sources if source.name == name), None)
 
 
@@ -63,8 +45,6 @@ def _audit(context: ServiceContext, request: AddTargetRequest, source: str, kind
 
 
 def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str, Any]:
-    """Classify, place, (clone,) and register ``request.target``'s sources."""
-
     from pheasant.security.authorization import require_permission
 
     require_permission("sources.manage")
@@ -96,9 +76,6 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
         if row is None or row.status != "connected":
             raise ConnectionNotFound(connection)
     config = context.config
-    # In a role-split fleet the api owns registration, not materialization:
-    # its /state and /workspace are read-only, and the indexer clones a
-    # managed repository under the source's write lease.
     materialize_here = context.indexing is None or bool(context.indexing.local)
     if materialize_here:
         base = Path(config.pheasant.state_path)
@@ -123,7 +100,6 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
         if connection:
             for target in targets:
                 target.connector = {**(target.connector or {}), "connection": connection}
-        # Before fetching: a name taken by another source moves a checkout.
         placed = place_all(targets, lambda name: _live_source(context, name))
         if materialize_here:
             for _, target, _ in placed:
@@ -151,9 +127,6 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
         if target.local:
             try:
                 if target.clone_url and not materialize_here:
-                    # The managed checkout does not exist yet: hold it to the
-                    # allowlist without the existence check; the indexer
-                    # creates it while processing the queued sync.
                     payload["path"] = str(resolve_under(payload["path"], allowed_roots(config)))
                 else:
                     payload["path"] = str(resolve_source_path(payload["path"], config))
@@ -164,7 +137,6 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
         except (ValueError, TypeError) as exc:
             raise InvalidRequest(f"Invalid source: {exc}") from exc
         registry.register_source(source)
-        # The engine resolves sources off the live config object.
         config.sources = [s for s in config.sources if s.name != source.name]
         config.sources.append(source)
         _audit(context, request, source.name, target.type)

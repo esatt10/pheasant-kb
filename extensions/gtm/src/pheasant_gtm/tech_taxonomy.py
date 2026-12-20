@@ -1,5 +1,3 @@
-"""Versioned technology concepts, with a W3C SKOS representation."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,10 +15,6 @@ class Concept:
     label: str
     broader: tuple[str, ...] = ()
     aliases: tuple[str, ...] = ()
-    # "product": systems a company runs. "practice": methods and architectures
-    # (data mesh, gradient boosting, RAG, LLM evaluation) that say how mature its
-    # data, software and AI work is. A practice is never a product of the
-    # category it relates to, so it is related rather than narrower.
     kind: str = "product"
     related: tuple[str, ...] = ()
 
@@ -351,7 +345,6 @@ def _members(category: str) -> frozenset[str]:
 
 
 def members(category: str) -> frozenset[str]:
-    """Every catalogued technology in ``category`` or a narrower concept."""
     return _members(category)
 
 

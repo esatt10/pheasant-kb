@@ -17,19 +17,6 @@ const SyncsPage = lazy(() => import("./SyncsPage").then((module) => ({ default: 
 
 type Filter = "all" | "active" | "attention";
 
-/**
- * Everything the knowledge base is doing or did, in one list.
- *
- * Every action follows one lifecycle here, whoever started it (this page, an
- * agent over MCP, the API, a schedule or an extension): requested, waiting
- * for an indexer, claimed, running, stalled, done. It replaces three things
- * that each showed part of that: the jobs tray at the foot of every page (jobs
- * only, once claimed), the region banner (waiting work, as a sentence) and the
- * Syncs page (pipelines, now the History view here).
- *
- * The list comes from the one activity stream the app holds open, so this
- * page asks nothing of its own while it is open.
- */
 export function ActivityPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get("view");
@@ -352,7 +339,6 @@ function when(item: ActivityItem): string | null {
   return new Date(at).toLocaleDateString();
 }
 
-/** An upload still leaving this tab: its bytes, before the server has a job. */
 function TransferRow({ transfer }: { transfer: Transfer }) {
   const fraction = transfer.total ? transfer.loaded / transfer.total : null;
   const what = transfer.names.length === 1 ? transfer.names[0] : `${transfer.names.length} files`;

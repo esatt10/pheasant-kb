@@ -116,8 +116,6 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         viewport.scrollLeft+=(geometry.originX-previous.x)*view.scale;
         viewport.scrollTop+=(geometry.originY-previous.y)*view.scale;
       }else{
-        // The DOM plane has a leading margin so negative coordinates can be
-        // reached. Start at its logical origin rather than showing that margin.
         viewport.scrollLeft=Math.max(0,geometry.originX*view.scale-20);
         viewport.scrollTop=Math.max(0,geometry.originY*view.scale-20);
       }
@@ -485,8 +483,6 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     catch(e){setExportError(message(e));}
     finally{setExportBusy("");}
   }
-  // Draw from the deepest visible selected branches to the draft. Collapsing
-  // a branch rolls its connections up without changing file membership.
   useLayoutEffect(() => {
     const surface = board.current, target = destination.current, viewport = catalog.current;
     if (!surface || !target || !viewport) return;

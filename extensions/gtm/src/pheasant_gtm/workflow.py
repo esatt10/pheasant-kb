@@ -1,5 +1,3 @@
-"""Deterministic collection stages and bounded model review."""
-
 from __future__ import annotations
 
 import contextlib
@@ -97,37 +95,17 @@ from pheasant_gtm.technology import watch_index, watch_matches
 logger = logging.getLogger(__name__)
 CHECKPOINT_VERSION = 3
 MAX_STEP_DELAY = 120
-#: Seconds before a transiently failed page is asked again, per attempt made,
-#: when neither the publisher (Retry-After) nor the request names a delay. An
-#: immediate second request meets the same overload or edge limit; other pages
-#: are read meanwhile, so a crawl with work left loses no time to the wait.
 TRANSIENT_RETRY_SECONDS = 5
 IDENTITY_ROLES = {"anchor", "candidate", "identity_fallback"}
 _INVENTORY_LIMIT = 48
 _INVENTORY_HOST_LIMIT = 12
 _ROBOTS_TTL = 24 * 60 * 60
 
-#: A host that refuses a page (HTTP 403) robots.txt admits is read carefully
-#: from then on, the way a person reads a site: one page at a time, seconds
-#: apart, each arriving from the page that linked it. The refused page is asked
-#: again once, after COOLDOWN seconds per refusal; a host that refuses
-#: REFUSALS careful requests in a row is left alone for the rest of the run.
-#: Chevron, Caterpillar and Mayo Clinic answered every request 403 (prod,
-#: 2026-12-09); the run used to give each page up at its first refusal and
-#: read the next one at once, and never slowed down.
 CAREFUL_COOLDOWN_SECONDS = 60
 CAREFUL_GAP_SECONDS = (8, 20)
 CAREFUL_REFUSALS = 2
 _CAREFUL_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 _REFERRER_LIMIT = 4000
-#: A page a host serves with HTTP 200 in place of the one asked for: an error
-#: or block page. Prod pre.18: every 53.com address, robots.txt and the home
-#: page included, answered this crawler with one "Oops, Something went wrong.
-#: The page you're trying to access doesn't appear to exist" page carrying a
-#: reference number and the caller's IP, while a browser got the site. It was
-#: indexed twice as Fifth Third's own pages. Short and worded as an error, it
-#: is read as the status it stands for (`_served_shell`), so a site that
-#: serves it for everything is a refused host (`_after_read`).
 SHELL_CHARS = 1500
 _SHELL = re.compile(
     r"page (?:you(?:'|’)re|you are) (?:trying to (?:access|reach)|looking for)"
@@ -138,7 +116,6 @@ _SHELL = re.compile(
 )
 _BLOCK_WORDING = re.compile(r"denied|blocked", re.IGNORECASE)
 _SHELL_MARKUP = re.compile(r"(?is)<(script|style|noscript|template)\b.*?</\1\s*>|<!--.*?-->")
-#: The instant `advance` is working at, for the reads its helpers make.
 _CLOCK: contextvars.ContextVar[float | None] = contextvars.ContextVar("gtm_clock", default=None)
 
 
@@ -148,18 +125,11 @@ def _now() -> float:
 
 
 def _gap(target: str) -> int:
-    """Seconds between careful requests: CAREFUL_GAP_SECONDS, varied per page
-    (not by a clock, so a checkpointed run replays the same wait)."""
-
     low, high = CAREFUL_GAP_SECONDS
     return low + int(hashlib.sha256(target.encode()).hexdigest()[:4], 16) % (high - low + 1)
 
 
 def _careful_headers(run: dict, target: str) -> dict[str, str] | None:
-    """What a careful request sends beyond the crawler's own identity: the
-    page that linked it as Referer (the site's home for a page reached from a
-    sitemap), and the Accept headers a reader asking for a page sends."""
-
     if host(target) not in run.get("careful_hosts", {}):
         return None
     headers = {"Accept": _CAREFUL_ACCEPT, "Accept-Language": "en-US,en;q=0.8"}
@@ -170,9 +140,6 @@ def _careful_headers(run: dict, target: str) -> dict[str, str] | None:
 
 
 def _after_read(run: dict, target: str, error: Exception | None) -> None:
-    """Space the next request to ``target``'s host: its robots.txt Crawl-delay,
-    and a careful host's gap or, after a refusal, its cooldown."""
-
     name = host(target)
     careful = run.setdefault("careful_hosts", {}) if name else {}
     status = getattr(error, "status", None)
@@ -200,14 +167,6 @@ def _page_text(body: str) -> str:
 
 
 def _served_shell(run: dict, target: str, final: str, content_type: str, body: str) -> int | None:
-    """The status an error page served with HTTP 200 stands for, or None for
-    a page (:data:`SHELL_CHARS`). Worded as a block, or served as the site's
-    home page, or the same page its home page was, it is a refusal (403):
-    a site whose home page is an error serves that error for everything.
-    Otherwise it is one missing page (404), the soft 404 many sites answer a
-    guessed address with. Tokens carrying digits (a reference number, the
-    caller's IP) differ per response, so they are left out of the comparison."""
-
     if "html" not in (content_type or "text/html"):
         return None
     text = _page_text(body)
@@ -461,8 +420,6 @@ def _rate_limited(run: dict, address: str, error: Exception) -> bool:
 
 
 def _search(run: dict, query: dict, searcher: Any) -> None:
-    """Run one queued search with the region's web search
-    (``web_search.RegionSearch``, or a test's stand-in)."""
     if run.get("web_search", {}).get("circuit_open"):
         query.update(done=True, outcome="provider circuit open")
         return
@@ -481,7 +438,7 @@ def _search(run: dict, query: dict, searcher: Any) -> None:
             since = until - timedelta(days=run["request"]["signal_days"])
         provider_attempted = True
         results = searcher.search(query["query"], since=since, until=until)
-    except Exception as exc:  # provider adapters can surface varied network failures
+    except Exception as exc:
         web_search.record(run, searcher, query, None, str(exc))
         if provider_attempted:
             run["consecutive_search_failures"] = run.get("consecutive_search_failures", 0) + 1
@@ -544,13 +501,6 @@ def _search(run: dict, query: dict, searcher: Any) -> None:
 
 
 def _brand_consistent(name: str, labels: list, address: str) -> bool:
-    """Whether an operator-supplied site's own label is the same brand as ``name``.
-
-    Brand and legal names differ routinely ("Dell" on dell.com for "Dell
-    Technologies"), and some sites put their page title in Organization
-    markup. The supplied website keeps its veto for a different organization
-    ("Republic Services" for "Republic Airways") but not for those.
-    """
     wanted = name_key(name).split()
     if not wanted:
         return False
@@ -630,15 +580,6 @@ def _identity(run: dict, doc: Document, task: dict) -> None:
 
 
 def _registry_identity(run: dict, request: Request) -> bool:
-    """The supplied website could not be read: ask Wikidata whose official
-    website it is (`registries.identity_step`). True while that takes a step.
-
-    A company that answers a crawler with 403 or a robots.txt disallow (prod
-    pre.10: Caterpillar, Chevron, Mayo Clinic, C.H. Robinson) was left
-    unresolved and described from nothing. Its registry record and its
-    Wikipedia article stand in for the homepage; the site itself is still
-    never read against its wishes."""
-
     if run["identity"]["candidates"] or not request.website or not request.acquisition.registries:
         return False
     address = root(url(request.website))
@@ -728,21 +669,10 @@ def _discover_origin(run: dict, address: str) -> None:
     _queue(run, "/sitemap.xml", "sitemap", 93, base=origin)
 
 
-#: A site the company's Wikidata item names as an official website (P856) is
-#: read ahead of an ordinary page: it is the company saying where it is.
 LISTED_SITE_PRIORITY = 88
 
 
 def _listed_sites(run: dict) -> None:
-    """Queue the home page of each official website the company's Wikidata
-    item lists on another host of its own domain, once. Prod pre.18: 53.com
-    served this crawler an error page for every address, while the item named
-    mortgageadvisors.53.com, securitiesadvisors.53.com and
-    privatebankadvisors.53.com, which read and say what Fifth Third offers.
-    A listed site on another domain is not read: a domain is how a site is
-    verified as the company's, and an item can be wrong. The host's name is
-    never evidence of anything; only what its pages say is."""
-
     if run.get("listed_sites_queued"):
         return
     run["listed_sites_queued"] = True
@@ -777,7 +707,6 @@ def _discover_page(run: dict, link: str, label: str = "", *, job_sitemap: bool =
 
 
 def seed_discovery(run: dict, request: Request, pages: dict[str, int]) -> None:
-    """Carry a bounded set of native crawl leads until the company is verified."""
     if not request.acquisition.follow_links or not pages:
         return
     site = url(request.website) if request.website else None
@@ -866,7 +795,6 @@ def _read(
 
 
 def _inventory(run: dict, task: dict, reader: Callable, scoped_reader: Callable | None) -> None:
-    """Read one sitemap per checkpoint, with its own bounded inventory allowance."""
     address = task["url"]
     origin = root(address)
     level = task.get("sitemap_depth", 0)
@@ -934,8 +862,6 @@ def _attribution(run: dict, doc: Document, role: str) -> None:
                     for key in ("name", "legalName", "alternateName")
                     if isinstance(value := organization.get(key), str)
                 )
-        # A verified jobs sitemap and its own attributed landing page can
-        # establish the employer's recruiting brand separately from its legal name.
         if doc.url in run.get("job_inventory", {}) and same_site(doc.url, run["website"]):
             landing = run["documents"].get(root(doc.url))
             if landing and landing["attributed"] and not landing["quarantined"]:
@@ -959,9 +885,6 @@ def _attribution(run: dict, doc: Document, role: str) -> None:
                 doc.attributed, doc.origin = True, host(run["website"])
                 return
             return
-    # Independent pages need entity corroboration beyond a short name mention,
-    # and a host the company is described from: a page off a site nobody vouches
-    # for stays a lead (credibility.py), however well it names the company.
     doc.origin = host(doc.url)
     doc.standing = standing(
         doc.url,
@@ -991,8 +914,6 @@ def _attribution(run: dict, doc: Document, role: str) -> None:
 
 
 def _profiles(run: dict) -> list[str]:
-    """The company's own profile links, as its home page names them."""
-
     official = run["documents"].get(run["website"])
     if not official or not official.get("attributed"):
         return []
@@ -1195,8 +1116,6 @@ def _page(
                 and same
                 and ((policy.embedded_data and doc.data_links) or detail)
             ):
-                # Deterministic first: the shell names its own data. Read that,
-                # and render the shell only if it recovered nothing (_deferred_shell).
                 if renderer is not None:
                     task["render_after"] = {"links": list(doc.data_links), "kind": kind}
             else:
@@ -1226,8 +1145,6 @@ def _page(
             _error(run, "fetch", target, str(exc), retrying=False, status=exc.status)
             return
         if getattr(exc, "status", None) == 403:
-            # `_read` has made the host careful and set its cooldown. The page
-            # is asked once more, carefully; a refused host is not asked again.
             again = not _refused(run, target) and not task.get("refused")
             task["refused"] = task.get("refused", 0) + 1
             task["done"] = not again
@@ -1260,9 +1177,7 @@ def _settle(
     content_type: str,
     same: bool,
 ) -> None:
-    """What a parsed page contributes: identity, attribution, jobs, links."""
     role, policy = task["role"], request.acquisition
-    # Keep identity candidates available independently of successful attribution.
     if role in IDENTITY_ROLES:
         _put(run, doc)
         _identity(run, doc, task)
@@ -1313,7 +1228,6 @@ def _settle(
         _put(run, doc)
     if doc.attributed:
         if crawl.organic(task):
-            # Count new fields or distinct structured values once across the run.
             seen = run.setdefault("crawl_evidence", {})
             novel = set()
             for item in extract(doc, run["website"], run["company"], run["as_of"]):
@@ -1329,9 +1243,6 @@ def _settle(
 
 
 def _deferred_shell(run: dict) -> dict | None:
-    """A shell whose own data links recovered nothing, asked when a phase has no
-    page left to read: a link still unread then (the page budget ran out, or
-    the phase does not read that role) has failed as surely as one that 404'd."""
     for task in run["tasks"]:
         deferred = task.get("render_after")
         if not deferred:
@@ -1368,7 +1279,6 @@ def _structured_posting(
     outcome = _put_job(run, doc, "jobs", request.job_limit)
     if outcome == "excluded":
         return None
-    # A verified duplicate requires no further reads and does not count as new evidence.
     summary = "posting data" if outcome == "added" else "duplicate posting"
     parent = next((task for task in run["tasks"] if task["url"] == posting), None)
     if parent is not None:
@@ -1388,7 +1298,6 @@ def _read_confirmed_posting_data(
     scoped_reader: Callable | None,
     data_url: str,
 ) -> None:
-    """Reuse a verified public asset layout on the same careers origin."""
     task["checked_posting_data"] = True
     try:
         final, media, body = _read(
@@ -1410,8 +1319,6 @@ def _read_confirmed_posting_data(
     except (FetchError, ValueError, RecursionError) as error:
         _rate_limited(run, data_url, error)
         _error(run, "posting data", data_url, str(error), status=getattr(error, "status", None))
-    # A missing or refused data view leaves the already-discovered detail URL
-    # available in a later checkpoint, charged as its own collection attempt.
     task.update(done=False, outcome="posting data unavailable")
 
 
@@ -1449,7 +1356,6 @@ def _posting_json_step(
 
 
 def _render_deferred(run: dict, task: dict, request: Request, renderer: Callable) -> None:
-    """Render a shell the deterministic path could not recover, then settle it."""
     deferred = task.pop("render_after")
     target = task["url"]
     rendered = _render(run, target, deferred["kind"], request.acquisition, renderer)
@@ -1469,15 +1375,6 @@ def _render_deferred(run: dict, task: dict, request: Request, renderer: Callable
 def _render(
     run: dict, target: str, kind: str, policy: Any, renderer: Callable | None
 ) -> Document | None:
-    """Read a script-built page through the renderer, within the run's budget.
-
-    The rendered HTML goes through the same isolated parser and quarantine as a
-    fetched page. Any failure leaves the fetched shell standing and is recorded
-    as a ``render`` issue; a missing sandbox still stops the step, as it does
-    for a fetched page.
-    """
-    # The renderer reaches https only (renderer.egress); a plain-http shell
-    # stays a coverage gap without spending the budget.
     if renderer is None or urlsplit(target).scheme != "https":
         return None
     if host(target) in run.get("rate_limited_hosts", {}) or _refused(run, target):
@@ -1889,9 +1786,6 @@ def _deep_research(run: dict, request: Request, fields: list[FieldSpec], search_
                     "first_party": True,
                 }
             )
-            # Search beyond the company's own domain as well. These results
-            # remain leads: collection and attribution apply the normal source
-            # credibility checks before anything can support a field.
             run["queries"].append(
                 {
                     "query": f'"{run["company"]}" ({query})',
@@ -2046,9 +1940,6 @@ def _extract_fields(run: dict, fields: list[FieldSpec], *, deep: bool) -> list[d
         if playbook
         else None,
     }
-    # A registry that identified the company, or found it ambiguous, decides
-    # the legal name. One whose every read failed has said nothing about it,
-    # so the company's own statement stands, as it does with registries off.
     registry = run.get("registry") or {}
     unverified_legal_name = bool(
         registry.get("records") or registry.get("identity_conflicts")
@@ -2127,7 +2018,6 @@ def _extract_fields(run: dict, fields: list[FieldSpec], *, deep: bool) -> list[d
         return (
             registry_values + anchored + [item for doc in documents for item in observations(doc)]
         )[:5000]
-    # A prolific page or an early crawl section should not crowd out other fields.
     buckets = defaultdict(list)
     for item in registry_values + anchored:
         buckets[item["field"]].append(item)
@@ -2155,7 +2045,6 @@ def _review_naics(run: dict, fields: list[FieldSpec], decider: Decider | None) -
     if "naics_review" in run or run["request"].get("naics_code"):
         return
     if registry_classification(run):
-        # The SEC's own industry code answers it; no call is spent.
         return
     result = resolve(fields, run["candidates"], run["as_of"])
     if result.get("naics_code", {}).get("status") == "observed":
@@ -2172,8 +2061,6 @@ def _review_naics(run: dict, fields: list[FieldSpec], decider: Decider | None) -
     urls = {row["url"] for row in evidence} | {address for _, address in reference}
     options = naics_shortlist(" ".join(passages))
     if not options:
-        # No observed field states the activity: what the company's own
-        # pages say it does, the lines the activity rules read.
         lines = [
             (text, address)
             for text, address in activity_passages(run, {})
@@ -2198,8 +2085,6 @@ def _review_naics(run: dict, fields: list[FieldSpec], decider: Decider | None) -
 
 
 def _lineage(code: str, other: str) -> bool:
-    """Whether two codes are one classification at two depths (2211, 221121)."""
-
     return code.startswith(other) or other.startswith(code)
 
 
@@ -2210,14 +2095,6 @@ def decide_naics(
     *,
     company: str = "",
 ) -> dict:
-    """Ask the judge which of ``options`` the evidence describes.
-
-    Returns ``status`` (``proposed``, ``abstained`` or ``decision_unavailable``)
-    and, when proposed, ``code`` and ``probability``. A code is proposed at
-    0.9 or more and 0.15 clear of every option outside its own lineage: a
-    sector and an industry within it are one answer at two depths, not two
-    answers splitting the vote."""
-
     question = choice(
         "naics",
         "Which NAICS code best describes the target company's own primary operating activity "
@@ -2256,30 +2133,6 @@ def decide_naics(
 
 
 def descend_naics(decider: Decider, passages: list[str], *, company: str = "") -> dict:
-    """Walk the NAICS tree from the sectors down, one judgement a level.
-
-    Prod pre.16: offered codes whose titles share words with a company's
-    activity, the judge chose rightly among poor options: MISO's grid
-    operation as 2211 with no 221121 offered, Tyson's beef, pork and chicken
-    with nothing but grocery wholesalers and business schools offered, so it
-    abstained. Each level here offers every child of the last choice, so the
-    right code is always among the options, and the walk stops at the first
-    level the judge cannot settle (Caterpillar's construction and mining
-    machinery are both 3331): as deep as the evidence goes, no deeper.
-    A level with one child is taken without asking, and each option carries
-    the Census definition, not only its title (:func:`naics.described`).
-
-    The sector must be chosen at 0.9 and 0.15 clear, the bar for replacing
-    research's code at all. Below it a choice is among the children of a
-    settled parent, so a wrong one is a sibling, and 0.7 and 0.3 clear goes
-    deeper (prod pre.17 stopped CBRE at 53 with 531 at 0.85, Tyson at 311
-    with 3116 at 0.87); each level's probability is published.
-
-    Returns ``status`` (``proposed``, ``abstained``, ``decision_unavailable``
-    or ``shortlisted``) and, when proposed, ``code``, ``probability`` (the
-    deepest level's), ``levels`` (each choice and its probability) and
-    ``split`` (the options the judge weighed where it stopped)."""
-
     levels: list[dict] = []
     node: str | None = None
     split: list[dict] = []
@@ -2569,7 +2422,7 @@ def _available(run: dict, tasks: list[dict], now: float) -> list[dict]:
     return ready
 
 
-_CONFIGURED = object()  # advance(): the renderer this region runs, if any
+_CONFIGURED = object()
 
 
 def advance(
@@ -2585,13 +2438,6 @@ def advance(
     classifier: Decider | None = None,
     searcher: Any = None,
 ) -> dict:
-    """Advance one bounded checkpoint. Side effects are public reads and optional inference.
-
-    ``classifier`` asks the NAICS question alone, for a caller (a catalog sync)
-    that asks no other: a guessed industry code is the error it prevents.
-    ``searcher`` is the web search the run may use
-    (``web_search.for_knowledge_base``); ``env`` overrides it in tests.
-    """
     if run.get("paused"):
         return run
     now = time.time() if now is None else now
@@ -2626,8 +2472,6 @@ def _advance(
     run.pop("next_step_at", None)
     request = Request.model_validate(run["request"])
     fields = [FieldSpec.model_validate(data) for data in run["catalog"]]
-    # The region's web search, scoped to this run's knowledge base by the caller
-    # (``web_search.for_knowledge_base``), or why there is none.
     search_key = web_search.resolve(env, searcher)
     phase = run["phase"]
     if phase == "identity":
@@ -2805,8 +2649,6 @@ def _advance(
 
 
 def stated_classification(code: str, source: str) -> dict:
-    """An operator's or a registry's code: certain at every level."""
-
     certain = {"sector": 1.0, "industry_group": 1.0, "industry": 1.0}
     return {
         **classification(code, source),
@@ -2821,11 +2663,6 @@ _ACTIVITY_PAGES = frozenset({"home", "about", "products", "investors"})
 
 
 def activity_passages(run: dict, description_slots: dict) -> list[tuple[str, str]]:
-    """What the company says it does: its own home, about, product and
-    service pages and filings, line by line, and the activity statements the
-    description slots already selected. Customer-story and industry pages are
-    left out because they name the customers' industries, not the company's."""
-
     passages: list[tuple[str, str]] = []
     for doc in docs(run):
         if not doc.attributed or doc.quarantined or doc.kind not in {"official", "filing"}:
@@ -2846,22 +2683,12 @@ def activity_passages(run: dict, description_slots: dict) -> list[tuple[str, str
     return passages
 
 
-#: How much of a Wikipedia article's opening is read as what the company is.
 WIKIPEDIA_LEAD_LINES = 2
-#: Confidence in an EDGAR SIC code mapped to NAICS: the SIC is the SEC's
-#: own assignment, the mapping one industry where the concordance has several.
 REGISTRY_CONFIDENCE = {"industry": 0.85, "sector": 0.95}
-#: The most a reference summary's activity phrases can carry.
 REFERENCE_CONFIDENCE = 0.8
 
 
 def reference_passages(run: dict) -> list[tuple[str, str]]:
-    """What reference works say the company is: Wikidata's description of
-    the item that names the company's website as its own, and the opening of
-    the company's Wikipedia article. Each is a sentence or two written to say
-    what the whole company does, where its own pages each say what one
-    product, campaign or audience is about."""
-
     passages: list[tuple[str, str]] = []
     for record in (run.get("registry") or {}).get("records", []):
         if record.get("source") != "wikidata":
@@ -2878,8 +2705,6 @@ def reference_passages(run: dict) -> list[tuple[str, str]]:
 
 
 def registry_classification(run: dict) -> dict | None:
-    """The NAICS industry the SEC's SIC code for this filer points to."""
-
     for record in (run.get("registry") or {}).get("records", []):
         if record.get("source") != "edgar" or not (mapped := sic_naics(record.get("sic"))):
             continue
@@ -2918,10 +2743,6 @@ def registry_classification(run: dict) -> dict | None:
 
 
 def reference_classification(run: dict) -> dict | None:
-    """The activity rules over the reference summaries alone, when their
-    phrases put most of the weight in one sector: as deep as the summaries
-    agree, never above ``REFERENCE_CONFIDENCE``."""
-
     passages = reference_passages(run)
     inferred = naics_infer(passages) if passages else None
     if not inferred:
@@ -2937,7 +2758,6 @@ def reference_classification(run: dict) -> dict | None:
         return None
     total = sum(phrased.values())
     best = max(in_sector.items(), key=lambda item: (item[1], len(item[0])))[0]
-    # Wikidata and Wikipedia agreeing is two statements; one alone is medium.
     ceiling = REFERENCE_CONFIDENCE * (1.0 if in_sector[best] >= 2 else 0.85)
     industry = round(ceiling * in_sector[best] / total, 2)
     confidence = {
@@ -2963,27 +2783,12 @@ def naics_sector(code: str) -> str:
     return classification(code, "reference")["sector_code"]
 
 
-#: The sector confidence an activity-rule classification needs to be published
-#: (`naics.infer`'s "medium" band).
 MIN_INFERRED_CONFIDENCE = 0.55
-#: What the NAICS review reads when no observed field states the activity.
 NAICS_REVIEW_LINES = 40
 NAICS_LINE_CHARS = 40
 
 
 def inferred_classification(run: dict, description_slots: dict) -> dict | None:
-    """Sector and industry from a decision call's proposal when one was
-    confident, otherwise from the activity rules: as deep as their confidence
-    reaches when it reaches ``MIN_INFERRED_CONFIDENCE``, otherwise the sector
-    alone labelled low confidence when an activity phrase matched; none when
-    only the vocabulary shortlist scored or nothing did. The confidence and its
-    basis are published with either. Before either: the SEC's industry code
-    for a filer; between them, what Wikidata and Wikipedia say the company is.
-
-    This is the classification a company is published with until its pages
-    are indexed; then one answered from the index replaces it
-    (`native_description.classify`)."""
-
     if registered := registry_classification(run):
         return registered
     review = run.get("naics_review", {})
@@ -3011,28 +2816,16 @@ def inferred_classification(run: dict, description_slots: dict) -> dict | None:
                 option for option in review.get("options", []) if option.get("code") != code
             ][:5],
         }
-    # Reference works supplement the company's own evidence: what Wikidata and
-    # Wikipedia say is used when the judge could not settle it, ahead of the
-    # rules over the pages, and never over a judgement or a filing.
     if referenced := reference_classification(run):
         return referenced
     inferred = naics_infer(activity_passages(run, description_slots))
     if not inferred:
         return None
-    # A sector is better than a 6-digit guess within it (2026-12-09: three
-    # companies as 541512 at 0.29-0.44 within sectors read at 0.58-0.73).
     published = _confident_depth(inferred)
     if inferred["confidence"]["sector"] >= MIN_INFERRED_CONFIDENCE:
         return published
     if not any(entry.get("phrases") for entry in inferred.get("basis") or []):
-        # Only the vocabulary shortlist scored: word overlap with NAICS titles,
-        # no activity phrase. Published low, that guess called a bank a
-        # transportation company (prod pre.10, Fifth Third, 0.54).
         return None
-    # Below it the sector itself is a guess (prod, 2026-12-08: a pharma company
-    # and a SaaS company as colleges, a bank as the postal service, 0.36 and
-    # below). It used to be withheld; it is published as the sector alone,
-    # labelled low confidence, so a reader sees the guess and how weak it is.
     return {
         **published,
         "confidence_label": "low",
@@ -3044,9 +2837,6 @@ def inferred_classification(run: dict, description_slots: dict) -> dict | None:
 
 
 def _confident_depth(inferred: dict) -> dict:
-    """The inferred code cut to the deepest level its confidence reaches:
-    the 6-digit industry, its 4-digit group, or the sector."""
-
     confidence = inferred["confidence"]
     code = inferred["code"]
     if confidence["industry"] >= MIN_INFERRED_CONFIDENCE:
@@ -3063,7 +2853,6 @@ def _confident_depth(inferred: dict) -> dict:
         **inferred,
         **classification(shorter, "inferred"),
         "industry_group": naics_titles().get(shorter[:4]) if len(shorter) >= 4 else None,
-        # What is published is only as specific as its confidence reaches.
         "confidence": {
             "sector": confidence["sector"],
             "industry_group": score if level == "sector" else confidence["industry_group"],

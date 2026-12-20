@@ -1,15 +1,3 @@
-"""The storage backend behind :class:`~pheasant.persistence.state_store.StateStore`.
-
-The state store is PostgreSQL (17, with pg_textsearch preloaded:
-``deploy/postgres``). :class:`StateBackend` is the interface the store and
-its tests program against; :class:`PostgresBackend` is the implementation.
-
-Rows support ``row["col"]`` *and* ``row[0]``, because pheasant's call sites
-use both and quietly breaking the positional ones is exactly the kind of
-failure that reaches production. A row is a mapping, so iterating one gives
-its column names: ``row.values()`` is its values.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -25,73 +13,32 @@ from pheasant.telemetry.spans import instrument
 
 logger = logging.getLogger(__name__)
 
-#: How long a statement waits for a lock before giving up. Raised from 5s to
-#: 60s during the 2026-08-12 scale run: real sync/API/scheduler contention at
-#: corpus size hit "database is locked" well inside the old budget.
 BUSY_TIMEOUT_MS = 60_000
 
-#: Postgres equivalent, applied per session.
-STATEMENT_TIMEOUT_MS = 0  # 0 = no limit; indexing commits can be long.
+STATEMENT_TIMEOUT_MS = 0
 
-# Stable, process-independent Postgres advisory-lock key for schema DDL
-# (``PHEASANT`` in ASCII, below Postgres's signed BIGINT ceiling).
 SCHEMA_LOCK_KEY = 0x5048454153414E54
 
 
 def _result_rows(columns: list[str], rows: list[list[Any]]) -> list[Row]:
-    """Every row of a result, with one column order shared by all of them.
-
-    ``dict.fromkeys`` because a statement may name a column twice
-    (``SELECT a.id, b.id``): the dict keeps the first position and the last
-    value, and positional access has always followed the dict.
-    """
-
     order = list(dict.fromkeys(columns))
     return [Row(zip(columns, values, strict=True), order) for values in rows]
 
 
 class StateBackend(ABC):
-    """The database operations :class:`StateStore` needs.
-
-    Deliberately narrow and statement-oriented rather than an ORM: the store
-    above it is already a typed facade, and the value here is swapping the
-    engine, not re-expressing the schema.
-    """
-
     dialect: Dialect
 
     @abstractmethod
-    def rows(self, sql: str, params: tuple[Any, ...] = ()) -> list[Row]:
-        """Run a query and return every row."""
-
+    def rows(self, sql: str, params: tuple[Any, ...] = ()) -> list[Row]: ...
     @abstractmethod
-    def execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
-        """Run one statement."""
-
+    def execute(self, sql: str, params: tuple[Any, ...] = ()) -> None: ...
     def statement(self, sql: str, params: tuple[Any, ...] = ()) -> tuple[list[Row], int]:
-        """Run a statement that may write, returning ``(rows, rowcount)``.
-
-        Separate from :meth:`rows` because a backend may release a pooled
-        connection after a pure read but must not after a write — see
-        :meth:`PostgresBackend.statement`. ``rowcount`` is how many rows a
-        bare ``UPDATE``/``DELETE`` touched, for callers that need to know
-        (`StateStore.subsume_records`, `delete_artifacts`); ``rows`` covers
-        `RETURNING`. Defaults to :meth:`rows` with ``rowcount=0``, which is
-        correct for a backend holding one connection per thread — nothing
-        calls this default in practice, since only :class:`PostgresBackend`
-        is reached through :class:`_PgConnection`.
-        """
-
         return self.rows(sql, params), 0
 
     @abstractmethod
-    def executemany(self, sql: str, seq: list[tuple[Any, ...]]) -> None:
-        """Run one statement over many parameter tuples."""
-
+    def executemany(self, sql: str, seq: list[tuple[Any, ...]]) -> None: ...
     @abstractmethod
-    def executescript(self, script: str) -> None:
-        """Run a multi-statement DDL script. Used only by ``migrate``."""
-
+    def executescript(self, script: str) -> None: ...
     @abstractmethod
     def commit(self) -> None: ...
 
@@ -99,54 +46,20 @@ class StateBackend(ABC):
     def close(self) -> None: ...
 
     @abstractmethod
-    def table_columns(self, table: str) -> set[str]:
-        """Column names of ``table``, or an empty set when it does not exist.
-
-        Its own method because the two dialects answer it completely
-        differently (``PRAGMA table_info`` vs ``information_schema``), and the
-        one-shot additive migrations in the store need the answer.
-        """
-
+    def table_columns(self, table: str) -> set[str]: ...
     def reads_from_any_thread(self) -> bool:
-        """Whether another thread's read sees what this thread's read would.
-
-        False by default, which is always safe: a caller that would hand a
-        read to a helper thread does it on this one instead.
-        """
-
         return False
 
     @contextmanager
     def schema_lock(self):
-        """Serialize schema/cache DDL across processes where necessary."""
-
         yield
 
     @property
     def description(self) -> str:
-        """Something safe to log. Never includes a password."""
-
         return self.dialect.name
 
 
 class _PgResult:
-    """What ``conn.execute(...)`` hands back, shaped like a sqlite3 cursor.
-
-    ``StateStore`` iterates the result of ``execute`` in places and calls
-    ``fetchone()`` in others, so the adapter has to be both. Rows are
-    materialized eagerly because the cursor is closed as soon as the statement
-    finishes — a lazy cursor handed back to a caller that iterates it later is
-    how you get "cursor already closed" at a random call site.
-
-    ``rowcount`` is captured for the same reason: `StateStore` reads
-    ``cursor.rowcount`` after a bare ``UPDATE``/``DELETE`` (no ``RETURNING``,
-    so ``rows`` is empty) to learn how many rows a statement actually
-    touched — `subsume_records`'s demoted-member count, `delete_artifacts`'s
-    return value. Found missing (an `AttributeError`, not a silent wrong
-    answer) by running a real memory consolidation pass against a real
-    Postgres server, per CLAUDE.md rule 10.
-    """
-
     __slots__ = ("_rows", "rowcount")
 
     def __init__(self, rows: list[Row], rowcount: int = 0):
@@ -164,26 +77,12 @@ class _PgResult:
 
 
 class _PgConnection:
-    """A ``sqlite3.Connection``-shaped view over a pooled Postgres connection.
-
-    ``StateStore`` reaches for ``self.conn`` in **76 places**, including ten
-    ``with self.conn:`` transaction blocks. Rewriting every one of them was the
-    alternative; this is one class instead, and — decisively — it leaves the
-    SQLite path executing literally unchanged code rather than 76 freshly
-    edited lines on the default path.
-
-    ``with conn:`` matches sqlite3's semantics: commit on clean exit, roll back
-    on exception. Getting that backwards would turn a failed sync into a
-    half-applied one.
-    """
-
     __slots__ = ("_backend",)
 
     def __init__(self, backend: PostgresBackend):
         self._backend = backend
 
     def execute(self, sql: str, params: tuple[Any, ...] = ()) -> _PgResult:
-        # `statement`, not `rows`: this is the write path.
         rows, rowcount = self._backend.statement(sql, params)
         return _PgResult(rows, rowcount)
 
@@ -200,9 +99,6 @@ class _PgConnection:
         self._backend._abort()
 
     def __enter__(self) -> _PgConnection:
-        # Pin the connection for the block: a read inside it must not hand the
-        # connection back mid-transaction, which is what `_finish` would
-        # otherwise do the moment a `with` block starts with a SELECT.
         self._backend.enter_transaction()
         return self
 
@@ -216,20 +112,6 @@ class _PgConnection:
 
 
 class PostgresBackend(StateBackend):
-    """A pooled Postgres connection, one checked out per thread in use.
-
-    Uses :mod:`pheasant.persistence.pg_driver` (pg8000 underneath) with a
-    connection pool rather than a connection per thread: unlike a SQLite file
-    handle, a Postgres connection is a server-side process, so one per thread
-    across an API server's threadpool plus the search fan-out would open
-    dozens for a workload that needs a handful.
-
-    Autocommit is **off**: the indexing path relies on transactional commits
-    (``replace_artifact_chunks`` deletes then re-inserts, and a crash between
-    the two must not leave an artifact with no chunks). ``commit()`` is
-    explicit, exactly as with SQLite.
-    """
-
     dialect = POSTGRES
 
     def __init__(self, dsn: str, *, pool_size: int = 10, application_name: str = "pheasant"):
@@ -245,8 +127,6 @@ class PostgresBackend(StateBackend):
 
         self.dsn = dsn
         self._local = threading.local()
-        # Lazy: a container that never queries holds no server process, and
-        # the pool grows on demand up to pool_size (and never past it).
         self._pool = ConnectionPool(
             dsn,
             max_size=max(1, int(pool_size)),
@@ -256,8 +136,6 @@ class PostgresBackend(StateBackend):
 
     @property
     def conn(self) -> _PgConnection:
-        """A sqlite3-shaped view, so ``StateStore.conn`` works unchanged."""
-
         adapter = getattr(self._local, "adapter", None)
         if adapter is None:
             adapter = _PgConnection(self)
@@ -265,23 +143,6 @@ class PostgresBackend(StateBackend):
         return adapter
 
     def _conn(self):
-        """The connection this thread is currently using.
-
-        Checked out for the life of the thread's unit of work rather than per
-        statement: ``StateStore`` calls ``execute`` several times and then
-        ``commit``, and a per-statement checkout would put those in different
-        transactions — turning one atomic artifact replacement into several.
-
-        "Unit of work", not "life of the thread". The first version checked out
-        here and only ever returned the connection from ``close()``, so a pool
-        of ``pool_size`` (default 10) was exhausted by the eleventh *thread*
-        that touched the store — and Starlette runs sync endpoints on a 40-slot
-        threadpool, so ordinary traffic hit ``PoolTimeout``. The leases,
-        drainer, refresher and file workers each held one more, and all of them
-        sat idle-in-transaction pinning an MVCC snapshot. :meth:`_finish` now
-        returns the connection at every boundary where no work is pending.
-        """
-
         conn = getattr(self._local, "conn", None)
         if conn is None:
             from pheasant.request_budget import DeadlineExceeded, remaining_seconds
@@ -309,45 +170,18 @@ class PostgresBackend(StateBackend):
 
     @property
     def _pending(self) -> bool:
-        """Whether this thread has uncommitted writes or an open ``with`` block."""
-
         return bool(getattr(self._local, "dirty", False)) or int(
             getattr(self._local, "depth", 0) or 0
         )
 
     def reads_from_any_thread(self) -> bool:
-        """True outside a transaction: every thread then reads committed state.
-
-        Inside one, this thread's reads see its own uncommitted writes and a
-        pooled connection on another thread would not.
-        """
-
         return not self._pending
 
     def _finish(self) -> None:
-        """Return the connection if nothing is pending. Cheap and idempotent.
-
-        Called after every read and every commit. A read outside a transaction
-        owes the server nothing, so holding its connection is pure waste; a
-        write holds until ``commit`` because that is what makes
-        ``replace_artifact_chunks`` atomic.
-        """
-
         if not self._pending:
             self.release()
 
     def _abort(self) -> None:
-        """Roll back and return the connection after a failed statement.
-
-        Without this, one failed statement leaves the connection in
-        ``INFAILEDTRANSACTION`` and **every subsequent statement on that
-        thread** raises until the process ends. That is not hypothetical:
-        ``SearchStore.search`` catches the FTS error and immediately runs its
-        LIKE fallback on the same connection, so the degraded path was dead on
-        Postgres — and the queue's own expected duplicate-key error poisoned
-        the connection before ``drain`` could claim anything.
-        """
-
         conn = getattr(self._local, "conn", None)
         if conn is not None:
             try:
@@ -359,9 +193,6 @@ class PostgresBackend(StateBackend):
         self.release()
 
     def rows(self, sql: str, params: tuple[Any, ...] = ()) -> list[Row]:
-        """Run a read, once more if its connection dropped and nothing was pending:
-        that read was autocommit, and `_abort` already discarded the connection."""
-
         if self._pending:
             return self._rows_once(sql, params)
         try:
@@ -370,7 +201,6 @@ class PostgresBackend(StateBackend):
             if not is_disconnect(exc):
                 raise
             logger.warning("PostgreSQL connection dropped during a read; retrying once: %s", exc)
-            # A restart drops every idle connection; replace them before retrying.
             try:
                 self._pool.check()
             except Exception:  # pragma: no cover - the retry reports what is wrong
@@ -382,18 +212,6 @@ class PostgresBackend(StateBackend):
         conn = self._conn()
         from pheasant.request_budget import DeadlineExceeded, remaining_seconds
 
-        # A read with nothing pending on this thread was always its own
-        # transaction: `_finish` hands the connection back straight after it.
-        # With autocommit off that transaction cost two extra round trips the
-        # read never needed -- the driver sends `BEGIN` before the statement
-        # and `release()` sends `ROLLBACK` after it, so every serving-path read
-        # was three trips to the server. Measured with pg_stat_statements: 200
-        # reads, 200 BEGIN + 200 ROLLBACK. Autocommit for exactly that read
-        # sends the statement alone, and `rollback()` on an idle connection
-        # sends nothing. Toggling the flag on an idle connection is local.
-        #
-        # A read *inside* pending work stays in its transaction, because it
-        # has to see that transaction's own uncommitted writes.
         standalone = not self._pending
         if standalone:
             conn.autocommit = True
@@ -468,8 +286,6 @@ class PostgresBackend(StateBackend):
         return result
 
     def _run(self, conn: Any, sql: str, params: Any) -> list[Row]:
-        """One statement through the driver; its rows (none without a result set)."""
-
         compiled = self.dialect.compile(sql)
         result = conn.execute(compiled.text, compiled.bind(params))
         self._local.rowcount = result.rowcount
@@ -478,12 +294,6 @@ class PostgresBackend(StateBackend):
         return _result_rows(result.columns, result.rows)
 
     def _discard(self, conn: Any) -> None:
-        """Close this thread's connection and hand it back; the pool replaces it.
-
-        A dropped connection under a deadline has to reach the retry in
-        :meth:`rows`, not fail again on its way back to the pool.
-        """
-
         try:
             conn.close()
         except Exception:  # pragma: no cover - already broken
@@ -496,30 +306,13 @@ class PostgresBackend(StateBackend):
 
     @staticmethod
     def _restore_transactional(conn: Any) -> None:
-        """Put a connection back in the mode every writer relies on.
-
-        Before it can reach the pool or the next statement: the write path is
-        transactional (``replace_artifact_chunks`` deletes then re-inserts),
-        and a pooled connection left in autocommit would commit each half.
-        """
-
         try:
             conn.autocommit = False
         except Exception:  # pragma: no cover - a broken connection
-            # The pool discards a connection it cannot reset, which is the
-            # right outcome for one that refused this.
             logger.debug("Could not restore transactional mode", exc_info=True)
 
     @instrument("postgresql.statement", attributes={"db.system": "postgresql"}, require_parent=True)
     def statement(self, sql: str, params: tuple[Any, ...] = ()) -> tuple[list[Row], int]:
-        """Run a statement that may write, returning ``(rows, rowcount)``.
-
-        Unlike :meth:`rows`, this keeps pending work until commit. StateStore
-        writes and UPDATE RETURNING must not auto-release the connection.
-        ``rowcount`` arrives with the result; a bare UPDATE/DELETE has no
-        returned rows to tell us how much it changed.
-        """
-
         conn = self._conn()
         try:
             result = self._run(conn, sql, params)
@@ -579,8 +372,6 @@ class PostgresBackend(StateBackend):
         self._finish()
 
     def enter_transaction(self) -> None:
-        """A ``with conn:`` block opened — hold the connection until it exits."""
-
         self._local.depth = int(getattr(self._local, "depth", 0) or 0) + 1
 
     def exit_transaction(self) -> None:
@@ -594,16 +385,6 @@ class PostgresBackend(StateBackend):
             pass
 
     def release(self) -> None:
-        """Return this thread's connection to the pool without closing it.
-
-        Rolls back first. Returning a connection still ``INTRANS`` makes the
-        pool log a warning and, worse, leaves whatever the caller did *after*
-        its last ``commit()`` pending on a connection someone else is about to
-        use — the pool would roll it back for us, but at a moment we no longer
-        control. Discarding uncommitted work explicitly is the honest close:
-        anything that mattered was committed.
-        """
-
         conn = getattr(self._local, "conn", None)
         if conn is None:
             return
@@ -628,13 +409,6 @@ class PostgresBackend(StateBackend):
 
     @contextmanager
     def schema_lock(self):
-        """Hold a session advisory lock while migration/cache DDL runs.
-
-        ``executescript`` commits internally, so a transaction advisory lock
-        would disappear halfway through the schema. Pinning the pooled
-        connection keeps this session lock on the connection that acquired it.
-        """
-
         self.enter_transaction()
         conn = self._conn()
         acquired = False
@@ -661,13 +435,10 @@ class PostgresBackend(StateBackend):
 
     @property
     def description(self) -> str:
-        # Never log the DSN: it carries the password.
         return "postgres"
 
 
 def open_backend(dsn: str, *, pool_size: int = 10) -> StateBackend:
-    """The state database: PostgreSQL at ``dsn``."""
-
     if not dsn:
         raise ValueError(
             "no DSN was resolved for the state database. Set storage.dsn_env to the "

@@ -1,19 +1,3 @@
-"""What happens around an answer: reuse, the conflict check, and the receipt.
-
-Kept out of ``services/assistant.py`` so that file stays one readable path:
-:func:`begin` before the workflow runs (is this a repeat whose evidence is
-unchanged? `services/answer_reuse.py`), :func:`after` once the answer exists
-(do the sources it cited disagree? `services/conflicts.py`), and
-:func:`finish` once it is complete (what it cost, and keep it for the next
-identical question).
-
-Every answer carries a ``receipt``: seconds, model calls, tokens in (and the
-share a provider served from cache), tokens out, and each step's time, read
-from the steps the workflow already reports. Its cost is shown only to an
-operator admin, as the Usage tab's is (`services.usage.is_operator`). A reused
-answer's receipt says so and counts no calls, because none were made.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -31,11 +15,9 @@ def begin(
     live: Any,
     model: Any,
 ) -> Probe:
-    """Look for a reusable answer; never fails the question it was asked for."""
-
     try:
         return answer_reuse.lookup(context, request, kb_id, asked, scope, live, model)
-    except Exception:  # reuse is an optimization, never a dependency
+    except Exception:
         import logging
 
         logging.getLogger(__name__).warning("answer reuse lookup failed", exc_info=True)
@@ -53,8 +35,6 @@ def after(
     routed: bool,
     on_step: Any = None,
 ) -> None:
-    """Check the cited sources for disagreement (a reused answer kept its check)."""
-
     if probe.hit is not None:
         return
     from pheasant.services import conflicts
@@ -63,8 +43,6 @@ def after(
 
 
 def receipt(config: Any, payload: dict[str, Any], cost: Any = None) -> dict[str, Any]:
-    """What one answer took: time, calls, tokens, and (for an operator) cost."""
-
     steps = payload.get("steps") or []
     calls = sum(int(s.get("provider_calls") or 0) for s in steps)
     tokens_in = sum(int(s.get("input_tokens") or 0) for s in steps)
@@ -111,14 +89,9 @@ def finish(
     *,
     retain: bool = True,
 ) -> None:
-    """Attach the receipt and keep a fresh answer for reuse."""
-
-    # When the newest cited document became searchable: the trust line's
-    # freshness chip (`services/indexing_timings.py`).
     from pheasant.services.indexing_timings import freshness
 
     payload["freshness"] = freshness(context, payload.get("citations") or [])
-    # The entities it names, as chips that open their card (`answer_entities`).
     from pheasant.services.answer_entities import named
 
     payload["entities"] = named(context, payload) if retain else []

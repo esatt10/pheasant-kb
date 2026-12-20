@@ -1,5 +1,3 @@
-"""Bounded, read-only previews for a single source sync."""
-
 from __future__ import annotations
 
 import hashlib
@@ -20,7 +18,6 @@ class SyncPreviewRequest:
 
 
 def preview(context: ServiceContext, request: SyncPreviewRequest) -> dict[str, Any]:
-    """Describe a sync without starting it or contacting its source."""
     require_permission("sources.manage")
     kb = context.knowledge_base(request.knowledge_base)
     name = str(request.source_name or "").strip()
@@ -73,7 +70,6 @@ def preview(context: ServiceContext, request: SyncPreviewRequest) -> dict[str, A
 
 
 def run(context: ServiceContext, request: SyncPreviewRequest, preview_token: str, start) -> dict:
-    """Recheck the preview before calling the existing sync starter."""
     current = preview(context, request)
     if not preview_token or current["preview_token"] != preview_token:
         raise InvalidRequest("preview changed; preview the sync again")

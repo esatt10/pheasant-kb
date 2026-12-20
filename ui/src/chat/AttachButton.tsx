@@ -1,12 +1,5 @@
 import { useRef } from "react";
 
-/**
- * The composer's "+": choose files (or a folder) to add. What happens to them
- * is the caller's: the chat sends them to the `uploads` source in the
- * background (the drop zone's path). The
- * input accepts every type, because the server decides what it can read --
- * the same rule as the Sources page's drop zone.
- */
 export function AttachButton({
   onFiles,
   label = "Add files",
@@ -17,7 +10,6 @@ export function AttachButton({
   onFiles: (files: File[]) => void;
   label?: string;
   disabled?: boolean;
-  /** The permission the server will ask for; the UI greys the button without it. */
   permission?: string;
   busy?: boolean;
 }) {

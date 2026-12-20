@@ -1,16 +1,8 @@
-"""Robots exclusion rules shared by the static fetcher and browser renderer."""
-
 from urllib.parse import urlsplit
 
 AGENT = "PheasantResearch"
-#: What every request says it is: the product token robots.txt groups match,
-#: in the form crawlers conventionally identify themselves. It names no
-#: browser and is the same on every request, refused or not.
 USER_AGENT = f"Mozilla/5.0 (compatible; {AGENT}/1.0)"
 ROBOTS_LIMIT = 192_000
-#: The longest Crawl-delay honoured as written; a longer one is read as this.
-#: A research run waits at most two minutes for a host (workflow.MAX_STEP_DELAY),
-#: so a host asking for more is read at this pace until that budget ends it.
 MAX_CRAWL_DELAY = 120.0
 
 
@@ -33,20 +25,12 @@ def _groups(robots: str) -> list[tuple[list[str], list[tuple[str, str]]]]:
 
 
 def _matching(robots: str) -> list[list[tuple[str, str]]]:
-    """The rules of the groups naming this crawler, else of the ``*`` groups."""
-
     groups = _groups(robots)
     matching = [r for a, r in groups if AGENT.lower() in a]
     return matching or [r for a, r in groups if "*" in a]
 
 
 def crawl_delay(robots: str) -> float | None:
-    """Seconds this crawler is asked to leave between requests, or ``None``.
-
-    ``Crawl-delay`` is not in RFC 9309, but sites that write it mean it; the
-    largest value in the matching groups is honoured, up to MAX_CRAWL_DELAY.
-    """
-
     delays = []
     for group in _matching(robots):
         for key, value in group:
@@ -56,7 +40,7 @@ def crawl_delay(robots: str) -> float | None:
                 seconds = float(value)
             except ValueError:
                 continue
-            if seconds == seconds and seconds > 0:  # not NaN
+            if seconds == seconds and seconds > 0:
                 delays.append(min(seconds, MAX_CRAWL_DELAY))
     return max(delays) if delays else None
 
@@ -72,13 +56,10 @@ def allowed(robots: str, target: str) -> bool:
                 continue
             end = pattern.endswith("$")
             pieces = pattern.removesuffix("$").split("*")
-            # Bound wildcard matching independently of the publisher's file size.
             if len(pieces) > 12 or len(pattern) > 2048:
                 if key == "disallow":
                     return False
                 continue
-            # Match star-separated literals in order. Earliest matches leave the
-            # most room for later literals and avoid regex backtracking.
             if not path.startswith(pieces[0]):
                 continue
             offset = len(pieces[0])

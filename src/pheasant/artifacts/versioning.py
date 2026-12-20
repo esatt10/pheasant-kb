@@ -1,5 +1,3 @@
-"""Capture legacy/formed records as immutable artifact versions on projection."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime

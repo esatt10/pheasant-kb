@@ -1,12 +1,3 @@
-"""The tables behind conflicting sources and answer reuse, as DDL.
-
-Kept beside the code that owns them (`assistant/conflicts.py`,
-`services/conflicts.py`, `services/answer_reuse.py`) the way `live_schema.py`
-keeps live sources', appended to :data:`pheasant.persistence.schema.CORE_SCHEMA`,
-and named in `StateStore`'s ``required`` map through ``REQUIRED_COLUMNS`` so an
-upgraded Postgres region gets them (CLAUDE.md §6, the first trap).
-"""
-
 from __future__ import annotations
 
 ANSWER_SCHEMA = """

@@ -2,9 +2,7 @@ import { useCallback, useRef } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 
 interface PaneResizerProps {
-  /** Which CSS variable on the container this handle drives. */
   variable: "--rail" | "--panel";
-  /** Which edge the width is measured from. */
   edge: "left" | "right";
   containerRef: RefObject<HTMLElement>;
   min: number;
@@ -14,15 +12,6 @@ interface PaneResizerProps {
   onCommit: (width: number) => void;
 }
 
-/**
- * Drag handle between two panes.
- *
- * While dragging it writes the CSS variable straight onto the container and
- * dispatches nothing: a re-render per pointermove would re-run the graph
- * canvas's layout on every frame, which on a large graph turns a drag into a
- * slideshow. React state is updated once, on release. Double-click restores
- * the default width.
- */
 export function PaneResizer({
   variable,
   edge,
@@ -70,9 +59,6 @@ export function PaneResizer({
 
   return (
     <div
-      // The variable names the grid area this handle occupies (`--rail` ->
-      // `resizer--rail`), so the layout places it by name rather than by its
-      // position among whichever siblings happen to be rendered.
       className={`resizer resizer${variable}`}
       role="separator"
       aria-orientation="vertical"
@@ -85,8 +71,6 @@ export function PaneResizer({
         onCommit(defaultWidth);
       }}
       onKeyDown={(event) => {
-        // Keyboard resizing, because a drag handle that only takes a mouse is
-        // not usable by everyone.
         const step = event.shiftKey ? 48 : 16;
         const measured = parseInt(
           getComputedStyle(containerRef.current ?? document.body).getPropertyValue(variable),

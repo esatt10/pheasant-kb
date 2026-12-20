@@ -1,8 +1,3 @@
-"""Explicit permission inventory. New HTTP routes and MCP operations fail closed.
-
-Update this inventory alongside a new public operation; coverage tests enforce it.
-"""
-
 HTTP_PERMISSIONS = {
     ("POST", "/builder/canvas"): "knowledge.use",
     ("POST", "/builder/summary"): "knowledge.use",
@@ -347,18 +342,12 @@ HTTP_PERMISSIONS = {
     ("POST", "/watches/{watch_id}/verify"): "sources.manage",
     ("DELETE", "/watches/{watch_id}/verify"): "sources.manage",
     ("GET", "/verifications"): "knowledge.use",
-    # Who added a document and who looks after it: anyone may read it; deciding
-    # a suggested steward is the source owner's or an Admin's, which the
-    # service checks.
     ("GET", "/sources/{name}/stewardship"): "knowledge.use",
     ("GET", "/documents/stewardship"): "knowledge.use",
     ("GET", "/stewardship/suggestions"): "knowledge.use",
     ("POST", "/stewardship/suggestions/{suggestion_id}"): "sources.manage",
     ("GET", "/audit"): "security.manage",
     ("GET", "/audit/export"): "security.manage",
-    # The sensitive content guard. Reading the policy is anyone's; findings,
-    # changes and scans are an Admin's. Erasing through resolve also needs
-    # sources.manage, which the service checks.
     ("GET", "/guard/policy"): "knowledge.use",
     ("PUT", "/guard/policy"): "settings.manage",
     ("GET", "/guard/findings"): "settings.manage",
@@ -436,8 +425,6 @@ MCP_PERMISSIONS = {
     "connect_service": "security.manage",
     "consolidate_artifacts": "artifacts.manage",
     "contract_resource": "knowledge.use",
-    # A pooled knowledge base needs sources.manage; a fleet slot is checked
-    # again inside services.fleet (security.manage).
     "create_knowledge_base": "sources.manage",
     "manage_knowledge_base": "sources.manage",
     "create_visual": "knowledge.use",
@@ -457,7 +444,6 @@ MCP_PERMISSIONS = {
     "disable_source": "sources.manage",
     "disconnect_organization": "security.manage",
     "edit_source_urls": "sources.manage",
-    # Each changing action asks again inside services.live_sources.
     "live_sources": "knowledge.use",
     "evaluation_taxonomy_resource": "knowledge.use",
     "explain_node": "knowledge.use",
@@ -525,7 +511,6 @@ MCP_PERMISSIONS = {
     "list_document_links": "knowledge.use",
     "list_documents": "knowledge.use",
     "list_gaps": "knowledge.use",
-    # The service checks artifacts.manage before it resolves one.
     "conflicts": "knowledge.use",
     "configure_answer_reuse": "settings.manage",
     "set_guard_policy": "settings.manage",
@@ -602,6 +587,5 @@ MCP_PERMISSIONS = {
     "verify_answer": "sources.manage",
     "list_verifications": "knowledge.use",
     "list_audit_events": "security.manage",
-    # Reading is anyone's; confirm and dismiss require sources.manage in the service.
     "stewardship": "knowledge.use",
 }

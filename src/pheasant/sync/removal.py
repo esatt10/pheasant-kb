@@ -1,5 +1,3 @@
-"""Targeted row-backed removals, without materializing unrelated knowledge."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -17,7 +15,6 @@ def source(engine: Any, name: str) -> None:
         )
     ]
     _drop(engine, ids)
-    # Source-type hubs have no owner; remove one only after its last source.
     structural = engine.state.rows(
         "SELECT * FROM graph_nodes WHERE kb_id=? AND type IN ('source','source_type')", (kb,)
     )
@@ -36,7 +33,6 @@ def source(engine: Any, name: str) -> None:
 
 
 def documents(engine: Any, name: str, gone: list[tuple[str, str, str | None]]) -> None:
-    """Retract owned nodes, empty directory ancestors and unshared enrichment."""
     rows = engine.graph_store.rows
     kb = engine.config.knowledge_base_id
     ids = [a for a, _, _ in gone]
@@ -84,8 +80,6 @@ def _drop(engine: Any, ids: list[str]) -> None:
     if engine._graph_loaded:
         graph = engine.graph_builder.graph
         graph.remove_nodes_from(ids)
-        # The row deletion above is already durable. Clear only that delta,
-        # never let a cached writer fold the same removals out a second time.
         graph.clear_graph_delta(graph.graph_delta())
         graph.take_index_delta()
 
@@ -128,11 +122,9 @@ def apply_source(engine: Any, source_name: str, on_progress: Any = None) -> Any:
                     engine.config.knowledge_base_id,
                     engine.graph_builder.graph,
                 )
-            # Prune vectors after graph publication so retries finish cleanup.
             if engine.vectors is not None:
                 engine.vectors.prune_source(source_name, set())
                 engine.vectors.flush()
-            # Delete only upload-owned bytes; leave ordinary source files.
             if uploaded_files is not None and uploaded_files.exists():
                 shutil.rmtree(uploaded_files)
             engine.manifests.delete(source_name)

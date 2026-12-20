@@ -1,5 +1,3 @@
-// One request per isolated process. Only the validated aggregate grammar is
-// accepted here. Never evaluate user SQL or convert decimal values to floats.
 if (process.send) process.send({ready: true});
 let input = '';
 process.stdin.setEncoding('utf8');
@@ -21,8 +19,6 @@ process.stdin.on('end', () => {
           row.cells.length !== data.width ||
           row.cells.some(c => c !== null && (typeof c !== 'string' || c.length > 4096))) throw Error();
       const cell = data.op === 'count' ? null : row.cells[data.column];
-      // Same input domain as DECIMAL(38,9). At most 10,000 terms, each
-      // with at most 20 integer digits, so the sum fits the receipt precision.
       if (cell && !/^-?(?:0|[1-9]\d{0,19})(?:\.\d{1,9})?$/.test(cell)) throw Error();
       if (!filters.every(f => row.cells[f.column] === f.value)) continue;
       rows.push(row.number);

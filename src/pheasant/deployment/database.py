@@ -1,24 +1,3 @@
-"""What a deployment asks of its database before pheasant starts.
-
-    python -m pheasant.deployment.database wait   [--dsn-env NAME] [--timeout S]
-    python -m pheasant.deployment.database ensure [--dsn-env NAME] DATABASE...
-
-Deployments used to ask with a one-line ``python -c 'import psycopg; ...'``,
-so the startup command of every tier depended on which driver the image
-happened to carry. When psycopg left the image, that line could never succeed:
-the Container Apps tiers looped in ``wait`` until their startup probe killed
-them, and a slot's database would never have been created, silently, since
-that loop runs in the background with its output discarded. A deployment calls
-pheasant now, and pheasant uses its own driver (:mod:`pheasant.persistence.pg_driver`).
-
-``wait`` returns 0 once a login succeeds (each attempt bounded by
-``--connect-timeout``) and 1 if ``--timeout`` runs out first; 0 waits forever.
-``ensure`` creates each named database that does not exist, and returns 0 when
-all of them do -- a racing ``CREATE`` that loses is success, because the
-database is there. A name is an identifier, never SQL: anything but letters,
-digits and ``_`` (63 at most, not starting with a digit) is refused.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -41,8 +20,6 @@ def _dsn(name: str) -> str:
 def wait(
     dsn: str, *, timeout: float = 0.0, interval: float = 2.0, connect_timeout: float = 5.0
 ) -> bool:
-    """Block until a login to ``dsn`` succeeds; ``False`` if ``timeout`` ran out."""
-
     from pheasant.persistence.pg_driver import connect
 
     started = time.monotonic()
@@ -58,8 +35,6 @@ def wait(
 
 
 def ensure(dsn: str, names: list[str]) -> list[str]:
-    """Create each database in ``names`` that is missing; the ones created."""
-
     from pheasant.persistence import pg_driver
 
     bad = [name for name in names if not _NAME.fullmatch(name)]
@@ -74,7 +49,7 @@ def ensure(dsn: str, names: list[str]) -> list[str]:
                 conn.execute_script(f'CREATE DATABASE "{name}"')
                 created.append(name)
             except pg_driver.Error as exc:
-                if exc.sqlstate != "42P04":  # duplicate_database: another process won
+                if exc.sqlstate != "42P04":
                     raise
     return created
 

@@ -1,12 +1,3 @@
-"""Crash-safety acceptance tests.
-
-Covers: kill -9 mid-sync recovery without repair mode (the state store is
-PostgreSQL, read from outside the killed process), the single-writer engine lease (fail-fast,
-heartbeat, stale takeover), the one-shot legacy-manifest migration, and
-durable graph saves. Everything is offline and bounded — lease timings are
-constructor-injected, never slept out.
-"""
-
 from __future__ import annotations
 
 import json
@@ -56,8 +47,6 @@ print("SYNC_COMPLETE", flush=True)
 
 
 def _render_config(tmp_path: Path, name: str, workspace: Path, dsn_env: str | None = None) -> Path:
-    """Render the test config; ``dsn_env`` gives the region a database of its own."""
-
     base = tmp_path / name
     for sub in ("state", "vault", "exports"):
         (base / sub).mkdir(parents=True)
@@ -78,8 +67,6 @@ def _state_dir(config_file: Path) -> Path:
 
 
 def _artifact_count(dsn: str) -> int:
-    """Rows the driver has committed so far, read from outside its process."""
-
     from pheasant.persistence import pg_driver
 
     connection = pg_driver.connect(dsn, autocommit=True)
@@ -95,7 +82,6 @@ def _manifest_sha_map(engine: SyncEngine, source: str = "pheasant-repo") -> dict
 
 
 def _dead_pid() -> int:
-    """Spawn and reap a short-lived process so its PID is provably dead."""
     proc = subprocess.run(
         [sys.executable, "-c", "import os; print(os.getpid())"],
         capture_output=True,
@@ -106,7 +92,6 @@ def _dead_pid() -> int:
     return int(proc.stdout.strip())
 
 
-# Needs SIGKILL and a POSIX process tree to simulate an unclean mid-sync kill.
 @pytest.mark.skipif(os.name == "nt", reason="POSIX-only; see comment above.")
 def test_kill9_mid_sync_then_restart_recovers_without_repair(
     tmp_path: Path,
@@ -115,7 +100,6 @@ def test_kill9_mid_sync_then_restart_recovers_without_repair(
     database_variable,
 ) -> None:
     crashed_cfg = _render_config(tmp_path, "crashed", workspace_copy)
-    # The uninterrupted run needs a state store of its own to compare against.
     control_cfg = _render_config(tmp_path, "control", workspace_copy, database_variable())
 
     env = {**os.environ, "PHEASANT_TEST_SLOW_SYNC_MS": "500"}
@@ -132,7 +116,7 @@ def test_kill9_mid_sync_then_restart_recovers_without_repair(
         if proc.poll() is not None:
             break
         if _artifact_count(_state_database) >= 1:
-            proc.kill()  # SIGKILL mid-sync, between per-artifact writes
+            proc.kill()
             killed = True
             break
         time.sleep(0.02)
@@ -141,9 +125,6 @@ def test_kill9_mid_sync_then_restart_recovers_without_repair(
     assert proc.returncode == -signal.SIGKILL
     assert "SYNC_COMPLETE" not in stdout, "driver finished before it was killed"
 
-    # Restart on the same database: starts cleanly, the killed run's committed
-    # rows are readable, and an incremental resync converges to the
-    # uninterrupted-run state.
     engine = SyncEngine(load_config(crashed_cfg))
     try:
         assert _artifact_count(_state_database) >= 1
@@ -161,24 +142,14 @@ def test_kill9_mid_sync_then_restart_recovers_without_repair(
         engine.close()
 
 
-# Lease takeover probes PID liveness with POSIX signal 0. Windows has no
-# equivalent that distinguishes "dead" from "not permitted".
 def test_source_lock_from_a_dead_container_is_not_honoured(tmp_path: Path, caplog) -> None:
-    """A lock left by a killed container must not brick the next container.
-
-    The old container recorded ``pid: 1``; in the replacement container PID 1
-    is the server itself, so a PID-only liveness check kept every restart
-    failing with "Source is already locked". The recorded hostname (the
-    container id) is what makes the PID meaningful.
-    """
-
     locks = tmp_path / "locks"
     locks.mkdir()
     (locks / "pheasant-repo.lock").write_text(
         json.dumps(
             {
                 "source_id": "pheasant-repo",
-                "pid": 1,  # alive in this namespace, but not the same namespace
+                "pid": 1,
                 "hostname": "a1b2c3d4e5f6",
                 "created_at": "2026-05-29T02:41:08+00:00",
             }
@@ -196,8 +167,6 @@ def test_source_lock_from_a_dead_container_is_not_honoured(tmp_path: Path, caplo
 
 
 def test_legacy_source_lock_without_hostname_is_cleared(tmp_path: Path) -> None:
-    """Pre-fix locks carry no hostname, so their PID cannot be trusted."""
-
     locks = tmp_path / "locks"
     locks.mkdir()
     (locks / "notes.lock").write_text(
@@ -210,8 +179,6 @@ def test_legacy_source_lock_without_hostname_is_cleared(tmp_path: Path) -> None:
 
 
 def test_live_source_lock_on_this_host_is_still_honoured(tmp_path: Path) -> None:
-    """The lock must keep doing its job for a real concurrent sync."""
-
     locks = tmp_path / "locks"
     with source_lock(locks, "pheasant-repo"):
         with pytest.raises(RuntimeError, match="already locked"):
@@ -246,7 +213,6 @@ def test_legacy_manifests_migrate_exactly_once(
 
     first = SyncEngine(config)
     try:
-        # Row present with equivalent content; original renamed, never deleted.
         assert first.manifests.load("pheasant-repo") == legacy_payload
         assert not legacy_file.exists()
         migrated_file = manifests_dir / "pheasant-repo.manifest.json.migrated"
@@ -266,7 +232,7 @@ def test_legacy_manifests_migrate_exactly_once(
     ]
     snapshot_store.close()
 
-    second = SyncEngine(config)  # second startup must be a byte-stable no-op
+    second = SyncEngine(config)
     try:
         assert sorted(path.name for path in manifests_dir.iterdir()) == listing
         assert {path.name: path.stat().st_mtime_ns for path in manifests_dir.iterdir()} == mtimes

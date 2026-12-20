@@ -1,5 +1,3 @@
-"""Apply installed extensions' independent storage revisions under the schema lock."""
-
 from datetime import UTC, datetime
 
 from pheasant.extensions import installed_extensions

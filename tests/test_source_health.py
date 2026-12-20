@@ -1,12 +1,3 @@
-"""A source's health is the share of it the index can read, and dropping an item moves it.
-
-``degraded`` used to mean "any item could not be read": 4 dead links among
-17,059 pages read exactly like 77 refusals among 80. The score is a
-percentage, the status follows the majority, and a removed URL or an archived
-document stops counting against the source at once, before the sync that
-removes it has run.
-"""
-
 from __future__ import annotations
 
 import os
@@ -135,9 +126,6 @@ def test_removing_a_failing_url_raises_the_score_before_any_sync(
 def test_archiving_a_page_that_now_fails_takes_it_out(
     tmp_path: Path, site: _FlakySite, backend: str
 ) -> None:
-    """A page that read once and fails now keeps its old text: held, not
-    readable. Archiving it is the other way to drop it."""
-
     engine = _web_engine(tmp_path, site.base, ["one", "two", "three"], backend)
     context = _context(engine)
     try:
@@ -156,8 +144,6 @@ def test_archiving_a_page_that_now_fails_takes_it_out(
 
 
 def test_a_failed_sync_is_not_scored(tmp_path: Path, site: _FlakySite, backend: str) -> None:
-    """Nothing read, so the pass fails; the score says nothing rather than 0%."""
-
     engine = _web_engine(tmp_path, site.base, ["one"], backend)
     try:
         site.broken = {"one"}
@@ -174,10 +160,6 @@ def test_a_failed_sync_is_not_scored(tmp_path: Path, site: _FlakySite, backend: 
 def test_the_source_listing_does_not_carry_every_page_of_a_checkpoint(
     tmp_path: Path, site: _FlakySite
 ) -> None:
-    """GET /sources answered 8.9 MB for a 17,000-page collection, 6.9 MB of it
-    one validator per page, and the UI polls it every second while a sync
-    runs. A collection past the limit is its length in the listing."""
-
     from pheasant.registry.source_registry import CHECKPOINT_LIST_LIMIT
 
     pages = [f"p{n}" for n in range(CHECKPOINT_LIST_LIMIT + 5)]
@@ -195,10 +177,6 @@ def test_the_source_listing_does_not_carry_every_page_of_a_checkpoint(
 
 
 def test_the_source_listing_reads_the_job_snapshots_once(tmp_path: Path) -> None:
-    """Each source's syncing/job/progress lookup read every shared job
-    snapshot afresh -- three per source, on /state, which on the Azure fleet
-    is an NFS share -- and GET /sources took 5.8 s with eight sources."""
-
     from fastapi.testclient import TestClient
 
     from pheasant.api.app import create_app

@@ -1,25 +1,3 @@
-"""Access granted while the region runs, as rows.
-
-Free functions over a state store, the shape ``auth_tokens.py`` uses. A row
-is one of two kinds:
-
-``user``  one person in one Entra tenant gets a role. Granted by sign-in name
-          (``email``); the first sign-in binds the immutable object id
-          (``subject``), after which a renamed account keeps its grant.
-``org``   a customer's Entra tenant is *connected*: its members may sign in.
-          ``role`` is what every member gets (``NULL``: nobody by default,
-          members are granted one at a time). ``domains_json`` are the names a
-          person may type at sign-in instead of the tenant id.
-
-The id is a digest of what makes a grant the same grant, so granting twice is
-an update and two replicas granting at once write one row.
-
-Reads on the request path go through :func:`snapshot`: every row of one
-knowledge base, held per process for :data:`SNAPSHOT_SECONDS`. A grant or a
-revocation made in this process is seen at once (:func:`_bump`); another
-replica sees it within the window, the same contract a revoked key has.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -32,12 +10,7 @@ from typing import Any
 
 USER = "user"
 ORG = "org"
-#: A person whose access is withdrawn (``security/offboarding.py``): disabled
-#: in the identity provider, or by an Admin. ``email`` or ``subject`` names
-#: them; ``tenant_id`` is ``""`` because a disabled person is disabled in
-#: every tenant this region admits them from.
 DISABLED = "disabled"
-#: How long a process trusts its copy of the grants before reading them again.
 SNAPSHOT_SECONDS = 15.0
 
 ACCESS_GRANTS_SCHEMA = """\
@@ -122,8 +95,6 @@ def upsert(
     display_name: str | None = None,
     domains: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Write one grant; an existing one keeps who first granted it and when."""
-
     identifier = grant_id(kb_id, kind, tenant_id, key)
     now = _now()
     state.execute(
@@ -153,8 +124,6 @@ def upsert(
 
 
 def bind_subject(state: Any, kb_id: str, identifier: str, subject: str, name: str) -> None:
-    """Record the object id behind a grant made by sign-in name."""
-
     state.execute(
         "UPDATE access_grants SET subject=?, display_name=COALESCE(display_name, ?) "
         "WHERE kb_id=? AND id=? AND subject IS NULL",
@@ -182,8 +151,6 @@ def delete_tenant_users(state: Any, kb_id: str, tenant_id: str) -> int:
 
 @dataclass(frozen=True)
 class Snapshot:
-    """Every grant of one knowledge base, indexed for the request path."""
-
     by_subject: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     by_email: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     orgs: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -192,24 +159,11 @@ class Snapshot:
     disabled_emails: frozenset[str] = frozenset()
 
     def is_disabled(self, subject: str, names: tuple[str, ...] | list[str]) -> bool:
-        """Whether this person's access has been withdrawn.
-
-        By object id, else by any sign-in name they carry: a disable entered
-        by address must hold before their first sign-in binds an object id.
-        """
-
         if subject and subject in self.disabled_subjects:
             return True
         return any(str(name).lower() in self.disabled_emails for name in names if name)
 
     def user(self, tenant_id: str, subject: str, email: str) -> dict[str, Any] | None:
-        """The grant naming this person: by object id first, else by sign-in name.
-
-        A grant already bound to an object id never matches a *different*
-        person by name: a recycled address must not inherit a predecessor's
-        access.
-        """
-
         if subject:
             found = self.by_subject.get((tenant_id, subject))
             if found is not None:
@@ -235,9 +189,9 @@ def snapshot(state: Any, kb_id: str) -> Snapshot:
     disabled_subjects: set[str] = set()
     disabled_emails: set[str] = set()
     for row in rows(state, kb_id):
-        if row["kind"] == "member":  # a team space's member: visibility, never a role
+        if row["kind"] == "member":
             continue
-        if row["kind"] == DISABLED:  # withdrawn access: never a grant
+        if row["kind"] == DISABLED:
             if row.get("subject"):
                 disabled_subjects.add(str(row["subject"]))
             if row.get("email"):

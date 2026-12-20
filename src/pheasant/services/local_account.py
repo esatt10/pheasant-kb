@@ -1,5 +1,3 @@
-"""Opt-in local account bootstrap and password verification."""
-
 from __future__ import annotations
 
 import hashlib
@@ -41,7 +39,6 @@ def _validated_kbs(state: Any, allow_kbs: list[str] | None) -> list[str]:
 
 
 def bootstrap(state: Any, allow_kbs: list[str] | None = None) -> str:
-    """Issue a short-lived setup credential; the CLI prints it only to a TTY."""
     if not enabled() or enrolled(state):
         raise ValueError("local enrollment unavailable")
     allowed = _validated_kbs(state, allow_kbs)
@@ -111,7 +108,6 @@ def allowed_kbs(state: Any) -> set[str]:
 
 
 def replace_allowed_kbs(state: Any, allow_kbs: list[str]) -> None:
-    """Replace the local operator's ceiling and revoke all local credentials."""
     if not enabled():
         raise ValueError("local account unavailable")
     allowed = _validated_kbs(state, allow_kbs)

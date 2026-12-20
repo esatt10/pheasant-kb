@@ -1,5 +1,3 @@
-"""Opt-in composition search for MCP workspace and pinned endpoints."""
-
 from pheasant.mcp_server import kb_endpoints
 from pheasant.mcp_server.descriptions import TOOLS
 from pheasant.services import builder_concepts, builder_questions, fluid, fluid_search, kb_scope
@@ -26,7 +24,6 @@ def register_fluid_search_tools(mcp, tools, anticipated):
         limit: int = 25,
         cursor: str | None = None,
     ):
-        """List authorized companions in a saved or draft Builder selection."""
         return question_call(
             builder_questions.list_question_companions,
             composition_id=composition_id,
@@ -44,7 +41,6 @@ def register_fluid_search_tools(mcp, tools, anticipated):
         question_id: str | None = None,
         target: dict | None = None,
     ):
-        """Get one authorized document companion or inspect a current question."""
         if bool(artifact_id) == bool(question_id):
             raise ValueError("provide exactly one of artifact_id or question_id")
         if question_id:
@@ -72,7 +68,6 @@ def register_fluid_search_tools(mcp, tools, anticipated):
         query: str | None = None,
         target: dict | None = None,
     ):
-        """List questions backed by currently authorized Builder documents."""
         return question_call(
             builder_questions.list_builder_questions,
             composition_id=composition_id,
@@ -92,7 +87,6 @@ def register_fluid_search_tools(mcp, tools, anticipated):
         composition_id: str | None = None,
         expression: dict | None = None,
     ):
-        """Request bounded regeneration for authorized current documents."""
         return question_call(
             builder_questions.start_job,
             artifact_ids=artifact_ids,
@@ -111,7 +105,6 @@ def register_fluid_search_tools(mcp, tools, anticipated):
         files: list[dict[str, str]],
         limit: int = 10,
     ):
-        """Find authorized files by metadata or indexed full text."""
         endpoint = kb_endpoints.current()
         if endpoint is None or endpoint.kind != "workspace":
             raise ValueError("builder search requires the workspace MCP endpoint")
@@ -132,7 +125,6 @@ def register_fluid_search_tools(mcp, tools, anticipated):
         expression: dict | None = None,
         target: dict | None = None,
     ):
-        """Search an authorized composition or draft expression using indexed retrieval."""
         if composition_v1 is not True:
             raise ValueError("composition_v1 must be true")
         endpoint = kb_endpoints.current()

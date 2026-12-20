@@ -1,16 +1,3 @@
-"""One call to a live source, within a deadline.
-
-Two wires. ``mcp``: a streamable-HTTP MCP session opened for the call, the
-server's tools listed once per ``TOOLS_TTL_SECONDS`` and a tool called with
-JSON arguments. ``api_search``: one HTTP GET whose URL holds ``{query}``.
-
-A test (or an operator's in-region server) registers an ``MCPServer`` under an
-``inproc://<name>`` endpoint with :func:`register_in_process`, and the same
-code reaches it without a socket. The source's credential travels as request
-headers from its connection (``sync.connectors.source_request_headers``), so a
-live source is signed in exactly as an ``api`` source is.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +8,6 @@ from typing import Any
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
-#: How long a server's tool list is reused before it is listed again.
 TOOLS_TTL_SECONDS = 300.0
 
 _IN_PROCESS: dict[str, Any] = {}
@@ -30,16 +16,12 @@ _LOCK = threading.Lock()
 
 
 class LiveCallFailed(RuntimeError):
-    """The source could not be reached, refused, or answered with an error."""
-
     def __init__(self, message: str, *, outcome: str = "error"):
         super().__init__(message)
         self.outcome = outcome
 
 
 def register_in_process(endpoint: str, server: Any) -> None:
-    """Serve ``endpoint`` (``inproc://name``) from ``server`` in this process."""
-
     with _LOCK:
         _IN_PROCESS[endpoint] = server
         _TOOLS.pop(endpoint, None)
@@ -52,8 +34,6 @@ def unregister_in_process(endpoint: str) -> None:
 
 
 def forget_tools(endpoint: str | None = None) -> None:
-    """Drop cached tool lists (one endpoint's, or every one)."""
-
     with _LOCK:
         if endpoint is None:
             _TOOLS.clear()
@@ -62,16 +42,12 @@ def forget_tools(endpoint: str | None = None) -> None:
 
 
 def settings_of(source: Any) -> Any:
-    """``sources[].live``, or its defaults for a source the config declares bare."""
-
     from pheasant.config.live_sources import LiveSourceSettings
 
     return getattr(source, "live", None) or LiveSourceSettings()
 
 
 def adapter_of(source: Any) -> str:
-    """``mcp`` or ``api_search``, resolving ``auto`` from the endpoint."""
-
     settings = getattr(source, "live", None)
     adapter = getattr(settings, "adapter", "auto") or "auto"
     if adapter != "auto":
@@ -93,20 +69,13 @@ def headers_of(source: Any) -> dict[str, str]:
 
 
 def check_endpoint(endpoint: str) -> str:
-    """Refuse an endpoint pheasant must not call: only http(s) and ``inproc://``."""
-
     scheme = urlparse(endpoint).scheme.lower()
     if scheme == "inproc" or scheme in {"http", "https"}:
         return endpoint
     raise ValueError(f"a live source's address must be an http(s) URL (got {endpoint!r})")
 
 
-# --- MCP ----------------------------------------------------------------------
-
-
 def list_tools(source: Any, timeout: float) -> list[dict[str, Any]]:
-    """The server's tools (name, description, input_schema, annotations), cached."""
-
     endpoint = endpoint_of(source)
     with _LOCK:
         cached = _TOOLS.get(endpoint)
@@ -119,9 +88,6 @@ def list_tools(source: Any, timeout: float) -> list[dict[str, Any]]:
 
 
 def call_tool(source: Any, tool: str, arguments: dict[str, Any], timeout: float) -> Any:
-    """Call ``tool`` and return its structured result, else its text parsed as JSON,
-    else the text."""
-
     return _run(_call_tool(source, tool, arguments), timeout)
 
 
@@ -172,7 +138,6 @@ async def _call_tool(source: Any, tool: str, arguments: dict[str, Any]) -> Any:
         raise LiveCallFailed(text[:300] or f"{tool} returned an error", outcome="refused")
     if result.structured_content is not None:
         structured = result.structured_content
-        # A tool returning a list is wrapped by the SDK as {"result": [...]}.
         if isinstance(structured, dict) and set(structured) == {"result"}:
             return structured["result"]
         return structured
@@ -183,8 +148,6 @@ async def _call_tool(source: Any, tool: str, arguments: dict[str, Any]) -> Any:
 
 
 def _run(coroutine: Any, timeout: float) -> Any:
-    """Run one call to completion on this thread's own loop, or give up at ``timeout``."""
-
     async def bounded() -> Any:
         return await asyncio.wait_for(coroutine, timeout=max(0.05, timeout))
 
@@ -194,7 +157,7 @@ def _run(coroutine: Any, timeout: float) -> Any:
         raise LiveCallFailed(f"no answer within {timeout:g}s", outcome="timeout") from exc
     except LiveCallFailed:
         raise
-    except BaseExceptionGroup as group:  # anyio task groups wrap the cause
+    except BaseExceptionGroup as group:
         first = group.exceptions[0] if group.exceptions else group
         if isinstance(first, LiveCallFailed):
             raise first from group
@@ -208,12 +171,7 @@ def _reason(exc: BaseException) -> str:
     return text.splitlines()[0][:300]
 
 
-# --- api_search -----------------------------------------------------------------
-
-
 def api_search(source: Any, query: str, timeout: float) -> Any:
-    """GET the endpoint with ``{query}`` filled in and return its JSON."""
-
     from pheasant.federation import acl as live_acl
 
     endpoint = check_endpoint(endpoint_of(source))

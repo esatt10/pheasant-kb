@@ -1,10 +1,3 @@
-"""Answer reuse and receipts: `services/answer_reuse.py`, `services/answer_extras.py`.
-
-A repeated question is served from the kept answer only while its own search,
-run now, finds the same documents unchanged. The workflow and the evidence
-search are fixtures here, so the tests count model work by counting calls.
-"""
-
 from __future__ import annotations
 
 from types import SimpleNamespace

@@ -1,24 +1,4 @@
 #!/bin/sh
-# First-boot secrets for the pheasant-kb stack (compose.yaml, `secrets-init`).
-#
-# The stack has four boundaries and needs four distinct tokens (see the
-# comment above `x-kb-env` in compose.yaml), plus the key that seals the
-# accounts people connect (`credential-key`, read by the api and indexer only). Asking a person to generate them
-# by hand is the step that kept the fleet from being a one-line start, so this
-# writes them into volumes once and every tier reads its own as a file through
-# the image's `*_FILE` convention.
-#
-# For each token, in order:
-#   1. a value set in the environment (`.env`) wins and is written, so an
-#      operator can still choose, rotate or pin one;
-#   2. otherwise a token already on the volume is kept -- a restart must never
-#      rotate a credential agents and browsers are already holding;
-#   3. otherwise a new 32-byte random token is generated.
-#
-# The worker token is also copied to a second volume by itself, because the
-# worker tier is the least trusted and must hold nothing else; mounting the
-# shared secrets volume there would hand every worker the API and graph
-# credentials, which `pheasant worker` refuses to start with.
 set -eu
 
 SECRETS_DIR="${SECRETS_DIR:-/secrets}"
@@ -64,9 +44,6 @@ done
 
 write_secret "$WORKER_SECRET_DIR/worker-token" "$(cat "$SECRETS_DIR/worker-token")"
 
-# GTM's page renderer (deploy/compose/docker-compose.gtm.yml sets
-# GTM_RENDERER_SECRET_DIR): the api and indexer sign requests with this token,
-# and the renderer holds a copy of it and nothing else, like the worker.
 RENDERER_DIRS=""
 if [ -n "${GTM_RENDERER_SECRET_DIR:-}" ]; then
     mkdir -p "$GTM_RENDERER_SECRET_DIR"
@@ -84,8 +61,6 @@ if [ -n "${GTM_RENDERER_SECRET_DIR:-}" ]; then
     RENDERER_DIRS="$GTM_RENDERER_SECRET_DIR"
 fi
 
-# The tiers run as the image's unprivileged user; this container runs as root
-# only because Docker creates named-volume roots root-owned.
 if [ "$(id -u)" = 0 ]; then
     chown -R "$OWNER" "$SECRETS_DIR" "$WORKER_SECRET_DIR" $RENDERER_DIRS
 fi

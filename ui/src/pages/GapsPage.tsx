@@ -5,16 +5,6 @@ import type { GapStatus, KnowledgeGap, KnowledgeGapDetail } from "../api/types";
 import { usePermissions } from "../state/permissions";
 import "./gaps.css";
 
-/**
- * The knowledge gaps queue: questions people keep asking that the knowledge
- * base does not answer, grouped, counted and given a likely cause.
- *
- * Everything here is the same service an agent reaches over MCP
- * (`list_gaps`, `describe_gap`, `update_gap`, `recheck_gap`), so what a
- * person sees and what an agent sees cannot drift. A gap closes only when a
- * re-ask finds a document that answers it, never because someone said so.
- */
-
 const STATUS_LABEL: Record<GapStatus | "working", string> = {
   working: "Open work",
   open: "Open",

@@ -1,41 +1,8 @@
-/**
- * Dictation: the microphone streamed to a live transcription session, its
- * text written into the composer at the caret as it arrives.
- *
- * The region hands out one session (`POST /assistant/voice/session`,
- * `gpt-live-transcribe` by default) and the browser does the rest: it records
- * the microphone, turns it into 16-bit PCM at the session's rate, appends it to
- * the session over a WebSocket, and hands every transcript delta to `onText`.
- * The region's own key never reaches the browser. The session is one of two
- * transports:
- *
- * - `direct`: a short-lived provider secret and the provider's socket; no
- *   audio passes through the region (OpenAI's design).
- * - `relay`: a one-use ticket and the region's own socket, which the api joins
- *   to the provider with a credential in a header. Azure AI Foundry needs
- *   this, because its socket takes a credential only as a header and a
- *   browser cannot set one on a WebSocket.
- *
- * Stopping is immediate for the person — the microphone is released and the
- * button is off at once, so a new dictation can start without waiting — while
- * the closing session commits what it heard and keeps delivering its last
- * words for a moment before it closes.
- */
-
 import { API_BASE, api } from "../api/client";
 import type { VoiceSession } from "../api/types";
 
-/** The subprotocol a relay ticket rides in (`services.voice.RELAY_TICKET_PROTOCOL`). */
 const RELAY_TICKET_PROTOCOL = "pheasant-voice-ticket.";
 
-/**
- * The absolute WebSocket address for a session's `websocket_url`.
- *
- * A provider's socket arrives absolute and is used as it is. The region's
- * relay arrives as a path, resolved against the API base this page talks to
- * (same origin, `/api` behind the dev proxy, or a separately hosted API), with
- * the page's `https:` becoming `wss:`.
- */
 export function socketUrl(url: string, base: string = API_BASE, page: string = window.location.href): string {
   if (/^wss?:\/\//i.test(url)) return url;
   const resolved = new URL(`${base.replace(/\/$/, "")}${url}`, page);
@@ -43,27 +10,17 @@ export function socketUrl(url: string, base: string = API_BASE, page: string = w
   return resolved.toString();
 }
 
-/** What the socket is opened with: the secret or ticket, beside `realtime`. */
 export function socketProtocols(session: VoiceSession): string[] {
   return session.transport === "relay"
     ? ["realtime", `${RELAY_TICKET_PROTOCOL}${session.client_secret}`]
     : ["realtime", `openai-insecure-api-key.${session.client_secret}`];
 }
 
-/** Where `text` lands, and where the caret goes afterwards. */
 export interface Splice {
   value: string;
   caret: number;
 }
 
-/**
- * Put `text` in place of `value[start:end]` and return the caret after it.
- *
- * `separate` marks the first words of a new utterance: they are spaced from a
- * word already touching the caret, because a transcript's first delta carries
- * no leading space and "dictated" text glued to the previous word is a typo
- * the person then has to fix by hand. Later deltas carry their own spacing.
- */
 export function spliceAtCaret(value: string, start: number, end: number, text: string, separate: boolean): Splice {
   const from = Math.max(0, Math.min(start, value.length));
   const to = Math.max(from, Math.min(end, value.length));
@@ -76,10 +33,6 @@ export function spliceAtCaret(value: string, start: number, end: number, text: s
   return { value: before + insert + value.slice(to), caret: from + insert.length };
 }
 
-/**
- * Linear-interpolation resampler, stateful across buffers so a stream of
- * 128-frame worklet blocks resamples as one signal rather than as many.
- */
 export class Resampler {
   private position = 0;
   private last = 0;
@@ -93,9 +46,6 @@ export class Resampler {
     if (input.length === 0) return new Float32Array(0);
     if (this.ratio === 1) return input.slice();
     const out: number[] = [];
-    // `position` is where the next output sample sits, in this buffer's
-    // index space; -1 < position < 0 is between the previous buffer's last
-    // sample and this one's first.
     while (this.position < input.length - 1) {
       const index = Math.floor(this.position);
       const fraction = this.position - index;
@@ -110,7 +60,6 @@ export class Resampler {
   }
 }
 
-/** Float samples in [-1, 1] as base64 16-bit little-endian PCM. */
 export function pcm16Base64(samples: Float32Array): string {
   const bytes = new Uint8Array(samples.length * 2);
   const view = new DataView(bytes.buffer);
@@ -126,7 +75,6 @@ export function pcm16Base64(samples: Float32Array): string {
   return btoa(binary);
 }
 
-/** Why dictation cannot run in this browser, or null when it can. */
 export function dictationUnsupported(): string | null {
   if (typeof window === "undefined") return "no browser";
   if (!window.isSecureContext) return "Dictation needs HTTPS (or localhost) for microphone access";
@@ -138,11 +86,8 @@ export function dictationUnsupported(): string | null {
 }
 
 export interface DictationHandlers {
-  /** Transcript text, in order. `separate` marks the first words of an utterance. */
   onText: (text: string, separate: boolean) => void;
-  /** The session is open and the microphone is streaming. */
   onLive: (session: VoiceSession) => void;
-  /** It ended without being asked to (a refusal, a dropped socket). */
   onError: (message: string) => void;
 }
 
@@ -157,11 +102,8 @@ class PheasantPcmTap extends AudioWorkletProcessor {
 registerProcessor("pheasant-pcm-tap", PheasantPcmTap);
 `;
 
-/** Audio is sent in ~100 ms appends: small enough to stream, few enough to be cheap. */
 const SEND_INTERVAL_MS = 100;
-/** How long a stopped session may keep delivering its last words. */
 const DRAIN_MS = 4000;
-/** The Realtime API refuses to commit less than 100 ms of audio. */
 const MIN_COMMIT_MS = 100;
 
 function isDelta(type: string): boolean {
@@ -172,10 +114,6 @@ function isCompleted(type: string): boolean {
   return type.endsWith("input_audio_transcription.completed") || type === "transcription.completed";
 }
 
-/**
- * One dictation, from `start()` to `stop()`. Single use: the button makes a
- * new one per press, which is what lets the next start while this one drains.
- */
 export class Dictation {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
@@ -188,9 +126,7 @@ export class Dictation {
   private stopped = false;
   private cancelled = false;
   private draining: (() => void) | null = null;
-  /** The item the stop's commit created; its transcript is the last one. */
   private finalItem: string | null = null;
-  /** Items that have had a delta, so their `completed` is not written twice. */
   private readonly seen = new Set<string>();
   private readonly handlers: DictationHandlers;
   private readonly sessionId: string | null;
@@ -203,10 +139,7 @@ export class Dictation {
   async start(): Promise<void> {
     const unsupported = dictationUnsupported();
     if (unsupported) throw new Error(unsupported);
-    // Made now, inside the click: a context created after the awaits below
-    // may have outlived the gesture and start suspended under autoplay rules.
     this.context = new AudioContext();
-    // The microphone first: a refused permission costs no session.
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -238,7 +171,6 @@ export class Dictation {
       await this.capture(stream);
       this.handlers.onLive(session);
     } catch (error) {
-      // Whatever failed, the microphone does not stay on.
       this.release();
       if (this.socket && this.socket.readyState <= WebSocket.OPEN) this.socket.close();
       throw error;
@@ -279,7 +211,6 @@ export class Dictation {
     if (!context) throw new Error("The audio context was closed");
     this.resampler = new Resampler(context.sampleRate, this.sampleRate);
     const source = context.createMediaStreamSource(stream);
-    // Pulled by the graph only when it reaches the destination; silent there.
     const sink = context.createGain();
     sink.gain.value = 0;
     sink.connect(context.destination);
@@ -298,7 +229,6 @@ export class Dictation {
       source.connect(tap);
       tap.connect(sink);
     } else {
-      // Older engines: deprecated, but it is the same samples.
       const processor = context.createScriptProcessor(2048, 1, 1);
       processor.onaudioprocess = (event) => take(event.inputBuffer.getChannelData(0).slice(0));
       source.connect(processor);
@@ -344,21 +274,18 @@ export class Dictation {
       this.seen.add(item);
       this.handlers.onText(event.delta, first);
     } else if (isCompleted(type)) {
-      // A model that sends only the finished transcript still writes it.
       if (!this.seen.has(item) && event.transcript) this.handlers.onText(event.transcript, true);
       this.seen.add(item);
       if (this.draining && this.finalItem !== null && this.finalItem === item) this.draining();
     } else if (type === "input_audio_buffer.committed" && this.draining && this.finalItem === null) {
       this.finalItem = item || null;
     } else if (type === "error") {
-      // After a stop, a refused commit of a near-empty buffer is not news.
       if (this.stopped) return;
       this.handlers.onError(event.error?.message || "The transcription service reported an error");
       this.halt();
     }
   }
 
-  /** Release the microphone and audio graph; the socket is the caller's. */
   private release(): void {
     if (this.sendTimer !== null) window.clearInterval(this.sendTimer);
     this.sendTimer = null;
@@ -368,27 +295,18 @@ export class Dictation {
     this.context = null;
   }
 
-  /**
-   * Abandon: release everything and deliver nothing more. For a question
-   * that was just sent — its last words must not land in the next one.
-   */
   cancel(): void {
     this.cancelled = true;
     this.draining = null;
     this.halt();
   }
 
-  /** End at once, with nothing more to send (an error, or the socket closed). */
   private halt(): void {
     this.stopped = true;
     this.release();
     if (this.socket && this.socket.readyState <= WebSocket.OPEN) this.socket.close();
   }
 
-  /**
-   * Stop: the microphone is released now; what was heard is committed and
-   * its last words are delivered as they arrive, for up to `DRAIN_MS`.
-   */
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;

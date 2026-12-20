@@ -1,5 +1,3 @@
-"""MCP adapters for first-class GTM sync sources and research runs."""
-
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
@@ -46,8 +44,6 @@ class _Acquisition(Acquisition):
 
 
 class _ResearchRequest(Request):
-    # Keeps optional operator inputs discoverable without repeating their full schemas.
-
     fields: Annotated[
         list[FieldSpec],
         WithJsonSchema(
@@ -105,7 +101,6 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=TOOLS["register_gtm_collection"])
     @anticipated
     def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
-        """Upsert a company. Reuse the catalog (default gtm-research) for more companies."""
         return gtm_collections.register(tools.services, request, knowledge_base)
 
     @mcp.tool(description=TOOLS["query_gtm_catalog"])
@@ -113,7 +108,6 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def query_gtm_catalog(
         knowledge_base: str, source_name: str, criteria: gtm_catalog.CatalogQuery | None = None
     ) -> dict:
-        """Search and sort companies by name, domain, industry, technology or field."""
         return gtm_catalog.query(
             tools.services, source_name, criteria or gtm_catalog.CatalogQuery(), knowledge_base
         )
@@ -121,7 +115,6 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=TOOLS["list_gtm_playbooks"])
     @anticipated
     def list_gtm_playbooks(knowledge_base: str) -> dict:
-        """List NAICS playbooks. Set target.industry_pack or let industry select it."""
         tools.services.knowledge_base(knowledge_base)
         return research_inputs.listing()
 
@@ -130,7 +123,6 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def get_gtm_technology_taxonomy(
         knowledge_base: str, format: Literal["json", "skos"] = "json"
     ) -> dict:
-        """List stable category IDs, aliases and broader concepts, or export SKOS JSON-LD."""
         tools.services.knowledge_base(knowledge_base)
         return taxonomy(skos=format == "skos")
 
@@ -145,7 +137,6 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         limit: int = 100,
         offset: int = 0,
     ) -> dict:
-        """List family counts or page through a family. Use IDs in technologies."""
         tools.services.knowledge_base(knowledge_base)
         return technology_listing(
             family=family, tier=tier, kind=kind, query=query, limit=limit, offset=offset
@@ -156,7 +147,6 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def get_gtm_company(
         knowledge_base: str, source_name: str, company_id: str, field: str | None = None
     ) -> dict:
-        """Read indexed Markdown, typed fields, classification confidence and evidence IDs."""
         return gtm_catalog.company(
             tools.services, source_name, company_id, field=field, knowledge_base=knowledge_base
         )
@@ -164,19 +154,16 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=TOOLS["get_gtm_catalog_activity"])
     @anticipated
     def get_gtm_catalog_activity(knowledge_base: str, source_name: str) -> dict:
-        """Whether a catalog's research is running, its progress and each company's stage."""
         return gtm_catalog.activity(tools.services, source_name, knowledge_base)
 
     @mcp.tool(description=TOOLS["stop_gtm_catalog_research"])
     @anticipated
     def stop_gtm_catalog_research(knowledge_base: str, source_name: str) -> dict:
-        """Stop a catalog's research; stopped companies resume on a later refresh."""
         return gtm_catalog.stop(tools.services, source_name, knowledge_base)
 
     @mcp.tool(description=TOOLS["remove_gtm_company"])
     @anticipated
     def remove_gtm_company(knowledge_base: str, source_name: str, company_id: str) -> dict:
-        """Remove a company from its catalog and queue removal of its indexed documents."""
         return gtm_catalog.remove(tools.services, source_name, company_id, knowledge_base)
 
     @mcp.tool(description=TOOLS["sync_gtm_company"])
@@ -192,11 +179,6 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         excerpt_limit: ExcerptLimit | None = None,
         overrides: dict[str, Any] | None = None,
     ) -> dict:
-        """Refresh a company; page and excerpt limits go up to 250 (excerpts alone reuse pages).
-
-        enrichment alone reprocesses descriptions.
-        overrides: {field: value | {value, note, keep} | {revert: true} | null}; keep=always pins.
-        """
         options = (product_page_limit, enrichment, page_limit, excerpt_limit)
         if overrides is not None:
             manual = gtm_catalog.set_field_overrides(
@@ -219,19 +201,16 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=TOOLS["describe_gtm_collection"])
     @anticipated
     def describe_gtm_collection(knowledge_base: str, source_name: str) -> dict:
-        """Read progress, coverage, revisions, and each catalog company's status or failure."""
         return gtm_collections.describe(tools.services, source_name, knowledge_base)
 
     @mcp.tool(description=TOOLS["sync_gtm_collection"])
     @anticipated
     def sync_gtm_collection(knowledge_base: str, source_name: str) -> dict:
-        """Start an incremental sync of a GTM source; for a catalog, every company due."""
         return gtm_collections.refresh(tools.services, source_name, knowledge_base)
 
     @mcp.tool(description=TOOLS["start_gtm_run"])
     @anticipated
     def start_gtm_run(knowledge_base: str, request: _ResearchRequest) -> dict:
-        """Create a checkpoint for an individual company research run."""
         return gtm.operation(
             tools.services, knowledge_base, gtm.start, request, config=tools.services.config
         )
@@ -239,7 +218,6 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=TOOLS["step_gtm_run"])
     @anticipated
     def step_gtm_run(knowledge_base: str, run_id: str) -> dict:
-        """Advance one checkpoint. Honor next_step_at (Unix seconds) when a retry is delayed."""
         return gtm.operation(
             tools.services, knowledge_base, gtm.step, run_id, config=tools.services.config
         )
@@ -247,31 +225,24 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=TOOLS["control_gtm_run"])
     @anticipated
     def control_gtm_run(knowledge_base: str, run_id: str, update: RunControl) -> dict:
-        """Pause or resume a run and change its acquisition or pending URLs during collection."""
         return gtm.operation(tools.services, knowledge_base, gtm.control, run_id, update)
 
     @mcp.tool(description=TOOLS["inspect_gtm_persistence"])
     @anticipated
     def inspect_gtm_persistence(knowledge_base: str, run_id: str) -> dict:
-        """Inspect checkpoint size, record counts, acquisition methods and model token usage."""
         return gtm.operation(tools.services, knowledge_base, gtm.persistence, run_id)
 
     @mcp.tool(description=TOOLS["get_gtm_run"])
     @anticipated
     def get_gtm_run(knowledge_base: str, run_id: str) -> dict:
-        """Read progress for an individual research run."""
         return gtm.operation(tools.services, knowledge_base, gtm.status, run_id)
 
     @mcp.tool(description=TOOLS["get_gtm_report"])
     @anticipated
     def get_gtm_report(knowledge_base: str, run_id: str) -> dict:
-        """Read the structured report with opaque evidence references."""
         return gtm.operation(tools.services, knowledge_base, gtm.report, run_id)
 
     @mcp.tool(description=TOOLS["gtm_telemetry"])
     @anticipated
     def gtm_telemetry(knowledge_base: str, window_hours: float = 168) -> dict:
-        """GTM telemetry for an operator (Admin only): runs, issues, page requests, model
-        calls, catalogs and ``cost`` (money only when ``cost_visible``). Same as GET
-        /gtm/telemetry."""
         return gtm_telemetry_service.describe(tools.services, window_hours, knowledge_base)

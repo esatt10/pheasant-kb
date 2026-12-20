@@ -1,5 +1,3 @@
-"""A paused link consumer must never hold the broker acknowledgement open."""
-
 from __future__ import annotations
 
 import subprocess
@@ -87,8 +85,6 @@ def test_broker_drains_while_link_consumers_are_paused(
         assert all(before)
         assert set(reconcile_outbox.lag(state, kb)["sources"]) == set(SOURCES)
         assert len(_snapshot(engine)["artifacts"]) == len(SOURCES) * 5
-        # Keep both link consumers paused while a later edit overtakes the
-        # backlog. Confirm the actual replacement from a separate reader.
         ctx = ServiceContext(config=config, state=state, searcher=None, engine=engine)
         token = visibility.issue(state, "alpha")
         assert not visibility.status(ctx, token)["visible"]

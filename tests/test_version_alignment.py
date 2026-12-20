@@ -1,12 +1,3 @@
-"""The released version, and the container references that must follow it.
-
-Two failure modes live here. One is a generated file drifting off
-`pyproject.toml`. The other is subtler and is what these tests were extended
-for: a published *reference* — a compose `image:`, a manifest, a `docker run`
-line in the README — naming a tag the publish workflow never pushes. Both
-surface only as a pull failure on someone else's machine.
-"""
-
 from __future__ import annotations
 
 import re
@@ -54,16 +45,8 @@ def test_image_version_check_accepts_next_higher_version() -> None:
     check_image_version_increment("1.3.0", {"v1.2.4", "latest", "sha-deadbeef"})
 
 
-# --------------------------------------------------------------------------
-# Published image references
-# --------------------------------------------------------------------------
-
-#: Any `ghcr.io/esatt10/pheasant[-ui]:<tag>` reference, tag captured.
 IMAGE_REFERENCE_RE = re.compile(r"ghcr\.io/esatt10/(pheasant(?:-ui)?):([0-9A-Za-z._+-]+)")
 
-#: Files that are applied, run or copied verbatim — as opposed to prose, which
-#: is allowed to spell a tag as `<version>`. A wrong tag in one of these starts
-#: the wrong image; there is no reader to notice.
 MACHINE_CONSUMED = (
     "compose.yaml",
     ".env.example",
@@ -91,15 +74,6 @@ def _machine_consumed_files() -> list[Path]:
 
 
 def test_every_runnable_file_names_the_current_image_version() -> None:
-    """A pinned tag in a file someone runs must be the version they installed.
-
-    The fresh Compose manifest sat on 0.9.0 for three releases because nothing
-    rewrote it and nothing checked it: `--check` only inspected the handful of
-    files `replacements()` happened to list, so a new compose file or manifest
-    joined the repo already outside the net. This closes that by scanning the
-    files themselves rather than the script's own list.
-    """
-
     stale: list[str] = []
     scanned = 0
     for path in _machine_consumed_files():
@@ -116,12 +90,6 @@ def test_every_runnable_file_names_the_current_image_version() -> None:
 
 
 def test_sync_version_rewrites_every_reference_the_scan_finds() -> None:
-    """The checker and the writer must cover the same files.
-
-    Without this the scan above would fail on a file `--write` cannot fix, and
-    the only remedy would be hand-editing the tag — which is the drift.
-    """
-
     managed = set(managed_paths())
     referencing = {
         str(path.relative_to(REPO_ROOT))
@@ -136,11 +104,6 @@ def test_sync_version_rewrites_every_reference_the_scan_finds() -> None:
     )
 
 
-# --------------------------------------------------------------------------
-# The publish workflow
-# --------------------------------------------------------------------------
-
-
 def _publish_job() -> dict:
     workflow = yaml.safe_load((WORKFLOWS / "container.yml").read_text(encoding="utf-8"))
     return workflow["jobs"]["publish"]
@@ -151,15 +114,6 @@ def _step(job: dict, name: str) -> dict:
 
 
 def test_the_release_commit_stages_every_file_the_release_rewrites() -> None:
-    """A rewritten-but-unstaged file is left stale on main.
-
-    The workflow used to name the files itself, in a list that had to be kept
-    in step with `replacements()` by hand. It was not, and the next `--check`
-    on main is where that surfaces — after the release has already been cut.
-    Deriving the list from the script is the fix; this asserts it stays
-    derived rather than being pasted back.
-    """
-
     commit = _step(_publish_job(), "Commit release version to main")["run"]
     assert "sync_version.py --list-paths" in commit
     assert "git add" in commit
@@ -172,13 +126,6 @@ def test_the_release_commit_stages_every_file_the_release_rewrites() -> None:
 
 
 def test_every_image_tag_the_repository_references_is_actually_published() -> None:
-    """`docker run ghcr.io/esatt10/pheasant` means `:latest`, and it must exist.
-
-    An untagged reference means `latest`. Only the old UI image had ever
-    pushed one, so the untagged install command failed with `manifest unknown`
-    against a registry that otherwise held every release.
-    """
-
     job = _publish_job()
     pushed: set[str] = set()
     for step in job["steps"]:
@@ -192,7 +139,6 @@ def test_every_image_tag_the_repository_references_is_actually_published() -> No
 
     assert "latest" in pushed, "nothing pushes a latest tag"
 
-    # The pheasant image itself (the UI is baked into it; there is no sidecar).
     ref_lines = [
         line.strip()
         for step in job["steps"]
@@ -204,21 +150,11 @@ def test_every_image_tag_the_repository_references_is_actually_published() -> No
 
 
 def test_the_container_ci_job_installs_the_cli_it_runs() -> None:
-    """`python -m pheasant` in CI needs pheasant installed.
-
-    It ran without one only because a root `sitecustomize.py` put `src/` on
-    `sys.path` for anything started from the checkout. Deleting that shim —
-    correctly — broke this job, and the failure was a plain
-    "No module named pheasant" in a job whose name says "container".
-    """
-
     workflow = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
     steps = workflow["jobs"]["container-build"]["steps"]
     scripts = [str(step.get("run", "")) for step in steps]
 
     def on_the_runner(run: str) -> bool:
-        # A command inside `docker run <image> ...` uses the image's own
-        # install; only one started on the runner itself needs the package.
         return any(
             "python -m pheasant" in line and "docker run" not in line for line in run.splitlines()
         )
@@ -235,11 +171,6 @@ def test_the_container_ci_job_installs_the_cli_it_runs() -> None:
     assert min(installs) < runs_cli, "the package is installed after the step that needs it"
 
 
-# --------------------------------------------------------------------------
-# The release records only what the registry actually holds
-# --------------------------------------------------------------------------
-
-
 def test_published_check_accepts_a_version_that_is_live() -> None:
     check_image_version_published("1.2.3", {"1.2.3", "latest", "sha-deadbeef"})
 
@@ -250,22 +181,11 @@ def test_published_check_rejects_a_version_the_push_never_landed() -> None:
 
 
 def test_published_check_rejects_a_missing_latest() -> None:
-    """`latest` is the tag the README's untagged `docker run` resolves to."""
-
     with pytest.raises(SystemExit, match="missing published tag"):
         check_image_version_published("1.2.3", {"1.2.3"})
 
 
 def test_the_release_commit_runs_only_after_the_images_are_live() -> None:
-    """main pins the new version into files people apply directly.
-
-    Recording it before the push has landed is what leaves every compose file
-    and manifest on main naming an image that does not exist. Publishing
-    without the commit is the recoverable direction: the next release
-    increments from max(pyproject, highest published tag), so an unrecorded
-    image is skipped rather than dangling.
-    """
-
     names = [step.get("name") for step in _publish_job()["steps"]]
     commit = names.index("Commit release version to main")
     verify = names.index("Verify the published tags are live")
@@ -275,30 +195,12 @@ def test_the_release_commit_runs_only_after_the_images_are_live() -> None:
 
 
 def test_the_release_commit_survives_main_moving_under_it() -> None:
-    """The images are already live by then, so giving up is not an option.
-
-    A dropped release commit leaves main naming the *previous* version while
-    the registry holds a newer one that nothing references.
-    """
-
     commit = _step(_publish_job(), "Commit release version to main")["run"]
     assert "git rebase origin/main" in commit
     assert "git fetch origin main" in commit
 
 
-# --------------------------------------------------------------------------
-# A merge always resolves to a container, or says why it did not
-# --------------------------------------------------------------------------
-
-
 def test_the_release_range_covers_every_commit_since_the_last_release() -> None:
-    """One `--sha` means one PR, and that is the bug.
-
-    A merge left unpublished by a red CI still ships in the next image, so the
-    increment has to be resolved from every commit since the last recorded
-    release — not from whichever PR merged most recently.
-    """
-
     job = _publish_job()
     resolve = _step(job, "Resolve release increment")["run"]
 
@@ -312,12 +214,6 @@ def test_the_release_range_covers_every_commit_since_the_last_release() -> None:
 
 
 def test_a_merge_that_publishes_nothing_is_not_a_silent_skip() -> None:
-    """The job's `if:` used to swallow a red CI on main.
-
-    A skipped workflow reads the same as one that had nothing to do, which is
-    how a merge sat on main for days with no image anyone had published.
-    """
-
     workflow = yaml.safe_load((WORKFLOWS / "container.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"]["publish"]
 
@@ -333,14 +229,6 @@ def test_a_merge_that_publishes_nothing_is_not_a_silent_skip() -> None:
 
 
 def test_a_merge_is_tested_once() -> None:
-    """CI does not run again on main for a tree its pull request already passed.
-
-    `ci.yml` has no `push` trigger; the publish workflow runs on the push and
-    re-runs CI only when no green pull-request run recorded this exact tree.
-    Both halves matter: dropping the trigger alone would publish untested
-    merges, and keeping it re-ran the whole suite on every merge.
-    """
-
     def _triggers(name: str) -> dict:
         document = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
         return document.get("on", document.get(True)) or {}

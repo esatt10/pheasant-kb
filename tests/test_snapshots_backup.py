@@ -1,10 +1,3 @@
-"""Acceptance tests for Synapse step 21.6 session A.
-
-Compressed timestamped graph snapshots + retention honoring
-``max_state_size_gb`` + ``pheasant backup`` / ``restore`` round-trip safety.
-Everything here is offline and deterministic.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -28,9 +21,6 @@ def _build_state(config_path: Path) -> PheasantConfig:
     finally:
         engine.close()
     return cfg
-
-
-# --- GraphStore snapshot unit behavior ---------------------------------------
 
 
 def _graph(n_nodes: int) -> SimpleMultiDiGraph:
@@ -71,14 +61,11 @@ def test_retention_evicts_oldest_first_and_respects_cap(tmp_path: Path) -> None:
     for hour in range(1, 6):
         snaps.append(store.write_snapshot("kb", _graph(50), f"2026-06-18T0{hour}:00:00Z"))
     one_snapshot = snaps[0].stat().st_size
-    # All snapshots have identical content -> identical size. Cap at 2.5x one
-    # snapshot: retention keeps the newest 2 and evicts the oldest 3.
     cap = int(one_snapshot * 2.5)
     evicted = store.enforce_retention("kb", max_bytes=cap)
     remaining = [p.name for p in store.list_snapshots("kb")]
     total = sum(p.stat().st_size for p in store.list_snapshots("kb"))
     assert total <= cap
-    # Oldest three evicted, in oldest-first order; newest two retained.
     assert [p.name for p in evicted] == [
         "graph.2026-06-18T01-00-00Z.json.zst",
         "graph.2026-06-18T02-00-00Z.json.zst",
@@ -93,7 +80,6 @@ def test_retention_evicts_oldest_first_and_respects_cap(tmp_path: Path) -> None:
 def test_retention_keeps_at_least_one_snapshot(tmp_path: Path) -> None:
     store = GraphStore(tmp_path / "graphs")
     store.write_snapshot("kb", _graph(100), "2026-06-18T01:00:00Z")
-    # Cap below a single snapshot — newest is still kept.
     store.enforce_retention("kb", max_bytes=1)
     assert len(store.list_snapshots("kb")) == 1
 
@@ -104,10 +90,8 @@ def test_snapshot_interval_respected(config_path: Path, monkeypatch: pytest.Monk
     engine = SyncEngine(cfg)
     kb = cfg.knowledge_base_id
 
-    # Drive snapshot timestamps deterministically.
     clock = {"now": "2026-06-18T01:00:00Z"}
     monkeypatch.setattr("pheasant.sync.engine.utc_now", lambda: clock["now"])
-    # The snapshot names and gates itself by its own clock read.
     monkeypatch.setattr("pheasant.sync.graph_history.utc_now", lambda: clock["now"])
 
     try:
@@ -115,18 +99,14 @@ def test_snapshot_interval_respected(config_path: Path, monkeypatch: pytest.Monk
         first = engine.graph_store.list_snapshots(kb)
         assert len(first) == 1
 
-        # Second sync within the interval -> no new snapshot.
         clock["now"] = "2026-06-18T01:30:00Z"
         run_sync(engine, source_name="architecture-notes", mode="incremental")
         assert len(engine.graph_store.list_snapshots(kb)) == 1
 
-        # An unchanged generation is not snapshotted just because the clock
-        # moved; immutable-generation history stores changes, not duplicates.
         clock["now"] = "2026-06-18T03:00:00Z"
         run_sync(engine, source_name="architecture-notes", mode="incremental")
         assert len(engine.graph_store.list_snapshots(kb)) == 1
 
-        # A changed generation after the interval does publish new history.
         source = next(item for item in cfg.sources if item.name == "architecture-notes")
         (source.path / "generation.md").write_text("# New generation\n", encoding="utf-8")
         run_sync(engine, source_name="architecture-notes", mode="incremental")
@@ -144,9 +124,6 @@ def test_snapshots_disabled_writes_none(config_path: Path) -> None:
         assert engine.graph_store.list_snapshots(cfg.knowledge_base_id) == []
     finally:
         engine.close()
-
-
-# --- backup / restore round-trip ---------------------------------------------
 
 
 def _engine_counts(cfg: PheasantConfig) -> tuple[int, int]:

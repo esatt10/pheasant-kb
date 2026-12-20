@@ -1,14 +1,3 @@
-"""Compiling pheasant's portable SQL for PostgreSQL.
-
-The state store's raw ``rows(sql, params)`` escape hatch is used directly by
-dozens of call sites, written with ``?`` (or ``:name``) placeholders. They are
-compiled once per statement text, at the boundary: placeholders to ``$n``,
-``GROUP_CONCAT`` to ``string_agg``, ``INSERT OR REPLACE`` to ``INSERT``. The
-schema's portable type spellings are rewritten by :data:`POSTGRES.types`.
-Full-text search is not translated here at all: it is written for Postgres
-where it is used (``search/text_store.py``, ``search/pg_textsearch.py``).
-"""
-
 from __future__ import annotations
 
 import functools
@@ -17,38 +6,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-#: ``GROUP_CONCAT(x, sep)`` → ``string_agg(x, sep)``. Postgres has no
-#: ``GROUP_CONCAT`` at all, so an untranslated one is a hard error rather than
-#: a silent difference — which is the failure mode we want.
 _GROUP_CONCAT = re.compile(r"\bGROUP_CONCAT\s*\(", re.IGNORECASE)
 
-#: ``INSERT OR REPLACE INTO t`` → ``INSERT INTO t``; the caller must supply the
-#: conflict target, so this is only rewritten where the store knows the key.
 _INSERT_OR_REPLACE = re.compile(r"\bINSERT\s+OR\s+REPLACE\s+INTO\b", re.IGNORECASE)
 
 
 class Row(dict):
-    """A result row supporting both ``row["col"]`` and ``row[0]``.
-
-    pheasant's call sites use both — the typed accessors mostly use names,
-    while ``assistant/retrieval.py`` and three places in the state store index
-    positionally. A row is a mapping, so iterating one yields its column
-    names: ``row.values()`` is its values.
-
-    Subclasses ``dict`` so ``dict(row)``, ``.keys()``, ``.get()`` and
-    ``**row`` all keep working unchanged.
-
-    Positions go through ``__missing__`` rather than an overridden
-    ``__getitem__``, so a lookup by name is the C dict lookup with no Python
-    frame. Names are almost every access, and a whole-graph load makes 5.4M of
-    them: ~20 s of a 157 s profile went to the override's two ``isinstance``
-    tests. ``order`` lets a backend share one column list across a result set
-    instead of building one per row.
-
-    No slices: nothing slices a row, and before Python 3.12 a slice is not
-    hashable, so the dict lookup refuses it before ``__missing__`` is asked.
-    """
-
     __slots__ = ("_order",)
 
     def __init__(self, mapping: Any, order: list[str] | None = None):
@@ -66,15 +29,9 @@ class Row(dict):
 
 @dataclass(frozen=True)
 class Dialect:
-    """How to speak to one database. Instances are module-level singletons."""
-
     name: str
-    #: DB-API paramstyle. Drives placeholder translation.
     paramstyle: str
-    #: The full-text mechanism: ``tsvector``.
     fulltext: str
-    #: Type substitutions applied to the portable DDL, longest key first so
-    #: ``INTEGER PRIMARY KEY`` is never half-replaced by ``INTEGER``.
     types: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -82,47 +39,17 @@ class Dialect:
         return self.name == "postgres"
 
     def in_clause(self, column: str, values: Sequence[Any]) -> tuple[str, list[Any]]:
-        """A key-set predicate, spelled so the driver can reuse the plan.
-
-        ``column IN (?,?,?)`` makes the *statement text* a function of how
-        many keys were passed, so a batched read issues a differently-spelled
-        statement on nearly every call. `pg_driver` prepares a statement after
-        its fifth execution, so a text that never repeats is a statement that
-        is never prepared and a plan built from scratch every time. Measured on a
-        500-key node fetch — the graph search arm's block size — **8.93ms
-        against 6.15ms**.
-
-        So it is ``column = ANY(?)`` with the whole list as one array
-        parameter: one text, one plan, one prepared statement for every batch
-        size.
-
-        Returns the fragment and the parameters to splice in at its position,
-        so a caller composes it into a larger ``WHERE`` rather than being
-        handed a whole statement.
-        """
-
         return f"{column} = ANY(?)", [list(values)]
 
     def translate(self, sql: str) -> str:
-        """Rewrite portable SQL for Postgres."""
-
         return _compile_postgres(sql).text
 
     def compile(self, sql: str) -> Compiled:
-        """:meth:`translate`, plus how to bind ``params`` to the result."""
-
         return _compile_postgres(sql)
 
 
 @dataclass(frozen=True)
 class Compiled:
-    """A statement in a driver's own placeholder syntax.
-
-    ``names`` is the parameter name behind each ``$n`` when the portable SQL
-    used ``:name`` placeholders, so a mapping of parameters can be bound by
-    position; ``None`` when it used ``?``.
-    """
-
     text: str
     names: tuple[str, ...] | None
 
@@ -140,29 +67,12 @@ class Compiled:
 
 @functools.lru_cache(maxsize=2048)
 def _compile_postgres(sql: str) -> Compiled:
-    """The Postgres rewrite, memoized: a pure function of the text.
-
-    The scan and the two regex passes ran on every statement before they
-    were cached -- 11-28us each, measured -- and the statement texts a
-    process issues are a small fixed set. Bounded, because a text carrying an
-    ``IN (?,?,...)`` list varies with the list's length (`Dialect.in_clause`
-    avoids that on the hot paths, and a cache miss is only the old cost).
-    """
-
     sql = _GROUP_CONCAT.sub("string_agg(", sql)
     sql = _INSERT_OR_REPLACE.sub("INSERT INTO", sql)
     return _rewrite_placeholders(sql)
 
 
 def _rewrite_placeholders(sql: str) -> Compiled:
-    """``?`` and ``:name`` to ``$n``, outside literals, identifiers and comments.
-
-    A ``LIKE '%?%'`` keeps its ``?``, ``search_vector::text`` keeps its cast
-    (``::`` is never a name), and a repeated ``:name`` reuses its number. No
-    other character is touched: the server sees ``%`` exactly as written,
-    which a driver interpolating ``%s`` could not promise.
-    """
-
     out: list[str] = []
     names: list[str] = []
     positional = 0
@@ -216,8 +126,6 @@ POSTGRES = Dialect(
     paramstyle="numeric",
     fulltext="tsvector",
     types={
-        # The schema's portable spellings. Column names and semantics stay as
-        # written, so every stable ID built from these rows is unchanged.
         "INTEGER PRIMARY KEY": "BIGINT PRIMARY KEY",
         "INTEGER": "BIGINT",
         "REAL": "DOUBLE PRECISION",

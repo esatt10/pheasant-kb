@@ -1,13 +1,3 @@
-"""Each file's health and data quality, with a reason, over both surfaces.
-
-A source's score says how much of it reads; a cleanup needs to know which
-files, and why. Every file is ``ok``, ``warning`` or ``error``, and each flag
-carries a code and a reason: a read that failed (``unreadable`` / ``stale``),
-a JavaScript shell, no text or almost none. ``describe_document`` carries one
-file's answer and ``list_quality_issues`` / ``GET /quality`` lists the flagged
-ones; dropping an item takes it off the list before any sync.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -38,8 +28,6 @@ SHELL = (
 
 
 class _Site:
-    """A local site: each page's body and type, and which pages answer 500."""
-
     def __init__(self) -> None:
         site = self
         self.pages: dict[str, tuple[str, str]] = {}
@@ -160,8 +148,8 @@ def test_every_flagged_file_is_listed_with_its_reason(
     engine = _engine(tmp_path, site, ["good", "thin", "shell", "once", "gone"], backend)
     context = _context(engine)
     try:
-        engine.sync_source("site", "incremental")  # "gone" never answers
-        site.broken = {"once"}  # read before, fails now
+        engine.sync_source("site", "incremental")
+        site.broken = {"once"}
         engine.sync_source("site", "incremental")
         report = quality_issues(context, QualityRequest(source_name="site"))
         errors_only = quality_issues(context, QualityRequest(severity="error"))
@@ -189,7 +177,6 @@ def test_every_flagged_file_is_listed_with_its_reason(
         "matching": 4,
     }
     assert [i["path"] for i in errors_only["issues"]] == [issues["gone"]["path"]]
-    # The file's own metadata says the same, reason included.
     assert described["document"]["quality"] == {"status": "ok", "flags": []}
     assert flagged["document"]["quality"]["flags"][0]["code"] == "stale"
     assert "HTTP Error 500" in flagged["document"]["quality"]["flags"][0]["reason"]
@@ -245,9 +232,6 @@ def test_both_transports_list_the_same_issues(tmp_path: Path, site: _Site) -> No
 def test_access_control_hides_held_files_and_lists_never_read_ones(
     tmp_path: Path, site: _Site
 ) -> None:
-    """A failing file the index holds is judged by its own ACL; one it holds
-    nothing for is the source's own URL and error, listed for any caller."""
-
     site.pages = {"good": (LONG, "text/plain"), "once": (LONG, "text/plain")}
     private = {"acl_enforced": True, "default_visibility": "private"}
     engine = _engine(tmp_path, site, ["good", "once", "gone"], security=private)
@@ -264,10 +248,6 @@ def test_access_control_hides_held_files_and_lists_never_read_ones(
 
 
 def test_the_taxonomy_shows_each_folder_and_files_health(tmp_path: Path, site: _Site) -> None:
-    """The tree carries what the cleanup list does: each file's state and
-    flags, each folder's health counted over everything beneath it, and a
-    file never read in the folder its path names."""
-
     from pheasant.services.source_browser import BrowseRequest, browse
 
     site.pages = {"good": (LONG, "text/plain"), "thin": ("Contact us.", "text/plain")}
@@ -306,11 +286,6 @@ def test_the_taxonomy_shows_each_folder_and_files_health(tmp_path: Path, site: _
 def test_the_taxonomy_reads_a_source_once_per_version(
     tmp_path: Path, site: _Site, monkeypatch
 ) -> None:
-    """Every level used to aggregate the chunk table over its whole folder:
-    1.5-2.1 s a level on a 25,000-page source. The source's files and their
-    quality are computed once per version of the source; a level is a filter
-    over that, and anything that changes the answer changes the version."""
-
     from pheasant.services import quality as quality_service
     from pheasant.services.source_browser import BrowseRequest, browse
 
@@ -351,9 +326,6 @@ def test_the_taxonomy_reads_a_source_once_per_version(
 def test_a_file_committed_after_the_snapshot_does_not_fail_the_listing(
     tmp_path: Path, site: _Site, monkeypatch
 ) -> None:
-    """The snapshot is a version; the rows are now. A sync that commits in
-    between used to make every poll of the Syncs page that hit it a 500."""
-
     from pheasant.services import quality as quality_service
 
     site.pages = {n: (LONG, "text/plain") for n in ("good", "late")}

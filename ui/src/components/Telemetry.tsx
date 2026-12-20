@@ -14,8 +14,6 @@ export function Telemetry() {
       configureBrowserTelemetry(config.telemetry?.ui_enabled ?? false, config.telemetry?.sample_ratio);
       recordUI("navigate", window.location.pathname);
     }).catch(() => undefined);
-    // Events go in batches five seconds after the first one queued, and a
-    // tab doing nothing keeps no timer at all.
     let timer: number | undefined;
     const flush = () => {
       timer = undefined;

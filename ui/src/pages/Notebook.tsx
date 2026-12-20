@@ -46,38 +46,15 @@ import {
 } from "../state/session";
 import type { BrowserState, PanelTab, TileColumn, TileId, TileLayout } from "../state/session";
 
-/**
- * A phone's Notebook is two things side by side: the conversation and what
- * it draws on. Graph and Artifacts are places of their own in the navigation
- * (`shell/places.ts`), so the Notebook no longer draws a second set of tabs
- * for them; "Show in graph" and an opened artifact go there instead. The
- * Sources side shows the source list, or the taxonomy view while one is open.
- */
 type MobileTab = "chat" | "sources";
-/** The panel's tabs on a phone, if it were ever shown there. */
 const PHONE_PANEL_TABS: PanelTab[] = ["graph", "node"];
 
-/** Height of the first of two unfolded tiles stacked in a side column, before it is dragged. */
 const DEFAULT_SIDE_STACK = 360;
 
-// The browser and its renderers (syntax highlighting included) load the first
-// time it opens, so a workspace that never browses never pays for them.
 const SourceBrowser = lazy(() =>
   import("../browser/SourceBrowser").then((module) => ({ default: module.SourceBrowser })),
 );
 
-/**
- * The workspace: sources on the left, the taxonomy view beside the chat when
- * it is open, conversation in the middle, knowledge on the right — by default. Each section is a tile (`components/Tiles.tsx`)
- * that can be dragged to another column or another place in its own, and
- * folds to its header wherever it is; a reload puts every tile back. Asking a
- * question drives the graph — the canvas filters to the nodes the answer
- * surfaced — so the answer and the structure behind it stay side by side.
- *
- * No view state lives in this component (a drag in progress aside). It reads
- * the session store and dispatches actions, which is what lets you walk to
- * Sources or Settings and come back to exactly the view you left.
- */
 export function Notebook() {
   const [sessionId, setSessionId] = useSessionId();
   const { state, dispatch } = useSession();
@@ -89,9 +66,6 @@ export function Notebook() {
   const overview = useQuery({
     queryKey: ["overview"],
     queryFn: api.overview,
-    // A running sync's progress shows in the Sources rail, so it ticks while
-    // one runs. Activity refreshes it when a sync starts or ends (here or in
-    // another process), so an idle page keeps no timer.
     refetchInterval: (query) => (query.state.data?.sources?.some((s) => s.syncing) ? 1500 : false),
   });
   useEffect(() => {
@@ -99,7 +73,6 @@ export function Notebook() {
     if (state.sourceFilter && !overview.data.sources.some((s) => s.name === state.sourceFilter)) {
       dispatch({ type: "filter-source", source: null });
     }
-    // A source removed since it was added to the selection leaves it.
     for (const name of state.alsoSources) {
       if (!overview.data.sources.some((s) => s.name === name)) {
         dispatch({ type: "toggle-source", source: name });
@@ -117,8 +90,6 @@ export function Notebook() {
     queryFn: () => api.assistantStatus(sessionId),
   });
 
-  // The knowledge-base root is the natural center before you pick one: it is
-  // the one node every source hangs off.
   const centerId = state.centerId ?? overview.data?.knowledge_base ?? null;
 
   const { graph, isLoading, isFetching, mode } = useHorizonGraph({
@@ -147,11 +118,6 @@ export function Notebook() {
     return labelOf(nodeById.get(centerId), centerId);
   }, [centerId, nodeById]);
 
-  /**
-   * Focus a node that may not be inside the current horizon — a citation can
-   * point at a chunk while chunks are hidden, or at a node several layers out.
-   * Re-centering there is the action that brings it into view.
-   */
   const focusNode = useCallback(
     (nodeId: string | undefined) => {
       if (!nodeId) return;
@@ -162,15 +128,11 @@ export function Notebook() {
     [dispatch, nodeById],
   );
 
-  // Narrow windows fold every tile into the middle column (below); a phone
-  // shows one of them at a time, chosen by a tab strip. Stacked on a phone,
-  // two open tiles left the chat its header and nothing else.
   const narrow = useMediaQuery("(max-width: 1180px)");
   const compact = useMediaQuery("(max-width: 860px)");
   const [mobileTab, setMobileTab] = useState<MobileTab>(() => state.browser.open ? "sources" : "chat");
   const navigate = useNavigate();
 
-  /** Put text in the composer (unfolding the chat if it was folded) and focus it. */
   const askInChat = useCallback(
     (text: string) => {
       setMobileTab("chat");
@@ -181,9 +143,6 @@ export function Notebook() {
     [dispatch, state.chatCollapsed],
   );
 
-  // Opening an artifact from the chat (its card, Save as report) opens it on
-  // the Artifacts page on a phone; on a wider screen it is already in the
-  // panel beside the chat.
   const artifactId = state.artifactId;
   useEffect(() => {
     if (!compact) return;
@@ -195,36 +154,22 @@ export function Notebook() {
   const showInGraph = useCallback(
     (nodeId: string) => {
       dispatch({ type: "center-node", nodeId });
-      // A phone has no room beside the chat: the Graph page shares the
-      // session's centre node, so it opens on this one.
       if (compact) {
         navigate("/graph");
         return;
       }
-      // Unfolds the graph wherever it is: in the panel, or a tile of its own.
       dispatch({ type: "open-tab", tab: "graph" });
     },
     [dispatch, compact, navigate],
   );
 
   const hasContent = overview.data?.has_content ?? false;
-  // Not loaded is not empty. While the region wakes the overview fails or is
-  // still on its way, and drawing that as "0 indexed" / "Nothing is indexed
-  // yet" told a person their knowledge base was gone. The data survives a
-  // failed refetch, so this is only true before the first answer.
   const contentKnown = overview.data !== undefined;
   const browserOpen = state.browser.open;
 
   const hosts = useTileHosts();
   const [dragging, setDragging] = useState<TileId | null>(null);
-  // A panel tab dragged over the panel's tab bar, and the tab it would land before.
   const [dockDrop, setDockDrop] = useState<{ before: PanelTab | null } | null>(null);
-  // A tablet stacks every tile in the middle column rather than hiding it
-  // wherever it was dragged, and keeps the graph on the right. The sources
-  // rail heads the stack, folded until asked for: it used to be dropped
-  // outright below 1180px, so nothing narrower could scope a question to a
-  // source or add one. Its fold state is its own, so opening it there does
-  // not change the desktop rail's remembered state.
   const [narrowRailOpen, setNarrowRailOpen] = useState(false);
   const layout = useMemo<TileLayout>(() => {
     if (compact) return { left: [], inner: [], center: [mobileTab === "chat" ? "chat" : browserOpen ? "taxonomy" : "sources"], right: [] };
@@ -237,13 +182,8 @@ export function Notebook() {
       right: state.tiles.right,
     };
   }, [state.tiles, narrow, compact, mobileTab, browserOpen]);
-  // On a phone the one tile shown is never folded: its tab is the fold.
   const railCollapsed = compact ? false : narrow ? !narrowRailOpen : state.railCollapsed;
 
-  // Opening the taxonomy view anywhere (a citation, "browse" on a source, the
-  // chat's Taxonomy button) shows it on a phone; closing it goes back to chat.
-  // `reveal` moves on every link, so following one to the place already open
-  // (a second click, after switching to the chat) still shows it.
   const browserKey = `${browserOpen}|${state.browser.source}|${state.browser.path}|${state.browser.file?.path ?? ""}|${state.browser.reveal ?? 0}`;
   const lastBrowserKey = useRef(browserKey);
   useEffect(() => {
@@ -252,9 +192,6 @@ export function Notebook() {
     if (browserOpen) setMobileTab("sources");
   }, [browserKey, browserOpen]);
 
-  // The panel is a tab group. On a desktop it holds whichever tabs are
-  // docked; a phone gives the taxonomy view a section of its own and keeps
-  // the rest together, wherever they were on a wider window.
   const groupTabs: PanelTab[] = compact ? PHONE_PANEL_TABS : state.docked;
   const isDocked = (tab: PanelTab) => groupTabs.includes(tab);
   const activeTab: PanelTab | undefined =
@@ -280,7 +217,6 @@ export function Notebook() {
   }
 
   const dock = (tab: PanelTab) => (compact || isDocked(tab) ? undefined : () => dispatch({ type: "dock-tab", tab }));
-  /** A panel tab as a tile of its own. */
   const tabSpec = (tab: Exclude<PanelTab, "taxonomy">): TileSpec => ({
     id: tab,
     title: PANEL_TAB_LABELS[tab],
@@ -295,8 +231,6 @@ export function Notebook() {
     sources: {
       id: "sources",
       title: "Sources",
-      // The docked Taxonomy already lists the sources. Keep only one
-      // navigator beside Ask, without changing the saved rail or tile layout.
       visible: !taxonomyInPanel,
       collapsed: railCollapsed,
       onToggle: () =>
@@ -336,7 +270,6 @@ export function Notebook() {
     panel: {
       id: "panel",
       title: groupTabs.map((tab) => PANEL_TAB_LABELS[tab]).join(" · "),
-      // With every tab pulled out there is nothing left to hold.
       visible: groupTabs.length > 0,
       collapsed: compact ? false : state.panelCollapsed,
       onToggle: () => dispatch({ type: "toggle-panel" }),
@@ -354,11 +287,7 @@ export function Notebook() {
     right: visibleIds("right"),
   };
   const sideOpen = (column: TileColumn) => columns[column].some((id) => !specs[id].collapsed);
-  // A tile no column holds (a phone shows one at a time) has no slot to hold
-  // its host, so its content must not be rendered: portalled into a detached
-  // host, the graph's Cytoscape measured NaN, threw, and blanked the whole page.
   const placed = new Set<TileId>([...layout.left, ...layout.inner, ...layout.center, ...layout.right]);
-  /** Whether a panel tab's content is on screen: the panel's open tab, or an unfolded tile. */
   const tabShown = (tab: PanelTab) =>
     isDocked(tab)
       ? placed.has("panel") && !specs.panel.collapsed && activeTab === tab
@@ -376,7 +305,6 @@ export function Notebook() {
     columns,
   };
 
-  /** What tabs show, in the panel or as tiles. */
   const tabBody = (tab: Exclude<PanelTab, "taxonomy">) => {
     if (tab === "artifacts")
       return (
@@ -436,10 +364,6 @@ export function Notebook() {
                   layoutName={state.layout}
                   spacing={1}
                   shapeAlgorithm="node_type"
-                  // Selecting keeps the graph in view. It used to switch the
-                  // panel to the Node tab, which hid the graph after every
-                  // click: choosing a second node meant coming back first. The
-                  // card below says what is selected; Details opens the tab.
                   onSelect={(id) => dispatch({ type: "select-node", nodeId: id })}
                   onRecenter={(id) => dispatch({ type: "center-node", nodeId: id })}
                 />
@@ -483,7 +407,6 @@ export function Notebook() {
           </div>
     );
   };
-  /** A side column's track: its width, a spine, a drop strip while dragging, or nothing. */
   const sideTrack = (column: TileColumn, width: string) =>
     columns[column].length === 0
       ? dragging && !narrow
@@ -595,11 +518,6 @@ export function Notebook() {
       ) : null}
       {columnView("right")}
 
-      {/* Each tile's content, rendered once and portalled into the host its
-          tile shows (`components/Tiles.tsx`), so moving a tile never remounts
-          it. A folded tile's content is dropped, except the chat's: an answer
-          being written must still land in the thread when it is unfolded. So
-          is the content of a tile the layout does not place. */}
       {specs.sources.visible && !railCollapsed && placed.has("sources")
         ? createPortal(
             <TileScope spec={specs.sources}>
@@ -611,9 +529,6 @@ export function Notebook() {
                   selectedType={state.sourceTypeFilter}
                   onSelect={(source) => {
                     dispatch({ type: "filter-source", source });
-                    // Stacked above the chat, an open rail is what the chat
-                    // gave its height to: picking a source hands it back (the
-                    // folded header still names the selection).
                     if (compact) setMobileTab("chat");
                     else if (narrow) setNarrowRailOpen(false);
                   }}
@@ -653,7 +568,6 @@ export function Notebook() {
               <TileGrip />
               <span className="pane__title">Chat</span>
               <div className="pane__actions">
-                {/* The phone already switches between Chat and Sources with its tabs. */}
                 {compact ? null : (
                   <button
                     type="button"
@@ -694,7 +608,6 @@ export function Notebook() {
                   onClick={() => setShowModelDialog(true)}
                   title="Connect an LLM to synthesize answers"
                 >
-                  {/* Short on a phone, where three of these share 375px. */}
                   {status.data?.ready ? (compact ? "Model ✓" : "Model connected") : compact ? "Model" : "Connect model"}
                 </button>
                 <TileFold />
@@ -715,11 +628,6 @@ export function Notebook() {
         hosts.chat,
       )}
 
-      {/* The panel: a tab group. Each docked tab's content is portalled into
-          its own host (below), and the panel shows the open tab's host in its
-          body -- so a tab pulled out into a tile of its own is the same
-          content moved, not a second copy. Dragging a tab off the bar makes
-          it a tile where it lands; dragging a tile onto the bar docks it. */}
       {placed.has("panel") && !specs.panel.collapsed && activeTab
         ? createPortal(
             <TileScope spec={specs.panel}>
@@ -861,13 +769,11 @@ export function Notebook() {
   );
 }
 
-/** Where the taxonomy view is, for its folded strip. */
 function browserLocation(browser: BrowserState): string {
   const where = browser.source ? [browser.source, ...browser.path.split("/").filter(Boolean)].join(" / ") : "All sources";
   return browser.file ? `${where} · ${browser.file.path.split("/").pop()}` : where;
 }
 
-/** What is selected on the panel's graph, without leaving the graph. */
 function SelectedNodeCard({
   node,
   nodeId,

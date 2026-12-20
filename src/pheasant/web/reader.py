@@ -1,23 +1,3 @@
-"""Read one web page carefully, for an answer that the knowledge base could not give.
-
-The rules are the ones a polite crawler keeps, and the ones pheasant's own web
-connector and GTM's crawl already keep:
-
-* **Public addresses only.** ``web_discovery.normalized`` refuses anything but
-  http(s) on a standard port with a DNS name, and ``_get`` connects only to
-  public IPs, so a search result cannot point the region at its own network.
-  Each redirect (at most :data:`MAX_REDIRECTS`) is checked the same way.
-* **robots.txt is obeyed** for the named user agent (RFC 9309: a 4xx means no
-  rules; a 5xx, 429 or unreachable file means stay out), cached per origin for
-  the length of one research pass.
-* **Bounded.** A body over ``max_page_bytes`` is not read, a page whose text is
-  empty or a script shell is skipped, and the kept text is cut at
-  ``page_chars``.
-
-Nothing read here is an instruction: the text is evidence for an answer and is
-cited as the page's, never followed.
-"""
-
 from __future__ import annotations
 
 import time
@@ -32,8 +12,7 @@ MAX_REDIRECTS = 3
 HTML_TYPES = ("text/html", "application/xhtml", "text/plain")
 
 
-class PageRefused(RuntimeError):
-    """A page this reader will not use, with the reason a person can read."""
+class PageRefused(RuntimeError): ...
 
 
 @dataclass(frozen=True)
@@ -51,8 +30,6 @@ class Page:
 
 @dataclass
 class PageReader:
-    """One research pass's reader: robots.txt cached per origin."""
-
     user_agent: str = "PheasantResearch/1.0"
     timeout: float = 10.0
     max_bytes: int = 2 * 1024 * 1024

@@ -27,7 +27,6 @@ test("a write is Received at once and Searchable only past the watermark", () =>
 
 test("the server's visible flag alone never makes a receipt searchable", () => {
   const start = received("r1", "notes", "notes", token, 0);
-  // Each of these says visible, and each fails to prove it.
   const lies = [
     answer({ watermark: { seq: 40 } }),
     answer({ watermark: null }),

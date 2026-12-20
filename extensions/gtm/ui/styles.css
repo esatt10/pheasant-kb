@@ -141,7 +141,6 @@
   .gtm-scroll-area.table-scroll :is(td, th) { padding-inline: calc(8px * var(--sp)); }
 }
 
-/* Admin: GTM telemetry. */
 .gtm-telemetry .section { margin-bottom: calc(22px * var(--sp)); }
 .gtm-telemetry .stat-row { flex-wrap: wrap; }
 .gtm-telemetry__chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }

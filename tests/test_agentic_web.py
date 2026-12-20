@@ -1,17 +1,3 @@
-"""Agentic web search, and the limits that keep one request from swamping a region.
-
-``assistant.web.mode: agentic`` puts the web inside the answer's search loop:
-:class:`pheasant.web.arm.WebArm` is asked by every search the loop makes,
-beside the live sources (:class:`pheasant.federation.outside.OutsideQuery`).
-Every outside call goes through :mod:`pheasant.outbound` (a breaker per
-destination, a per-answer budget, a per-destination and per-process cap) and
-:mod:`pheasant.security.egress` (what may leave the region, in what words).
-
-These are offline chaos tests: the search service, the page reader and the
-failures are fixtures, so nothing reaches the network, and every bound is
-asserted by what was *called*, never by a stopwatch alone.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -85,9 +71,6 @@ def _arm(**kwargs: Any) -> WebArm:
     return WebArm(**defaults)
 
 
-# -------------------------------------------------------------- the breaker
-
-
 def test_a_failing_destination_opens_its_breaker_and_stops_being_called() -> None:
     calls = []
 
@@ -102,7 +85,7 @@ def test_a_failing_destination_opens_its_breaker_and_stops_being_called() -> Non
     with pytest.raises(outbound.OutboundRefused) as refused:
         gate.call("example", down, timeout=1.0, retries=0)
     assert refused.value.reason == "circuit_open"
-    assert len(calls) == outbound.FAILURES_TO_OPEN  # the refused call never ran
+    assert len(calls) == outbound.FAILURES_TO_OPEN
     assert gate.open_destinations() == ["example"]
 
 
@@ -111,9 +94,9 @@ def test_a_cooled_breaker_lets_one_probe_through_and_a_failed_probe_waits_longer
     breaker = gate.breaker("example")
     for _ in range(outbound.FAILURES_TO_OPEN):
         breaker.failed()
-    breaker.opened_at -= outbound.COOL_OFF_SECONDS  # cooled off
-    assert breaker.admit() is True  # the probe
-    assert breaker.admit() is False  # only one at a time
+    breaker.opened_at -= outbound.COOL_OFF_SECONDS
+    assert breaker.admit() is True
+    assert breaker.admit() is False
     breaker.failed()
     assert breaker.state() == "open"
     assert breaker.cool_off == outbound.COOL_OFF_SECONDS * 2
@@ -185,9 +168,6 @@ def test_one_destination_cannot_take_every_slot() -> None:
         worker.join(5)
 
 
-# ------------------------------------------------------------------ egress
-
-
 def test_a_secret_never_leaves_the_region_and_a_private_question_sends_nothing() -> None:
     decision = egress.check(
         "rotate AKIAIOSFODNN7EXAMPLE for the billing service", destination="web.search"
@@ -207,12 +187,8 @@ def test_words_the_asker_never_wrote_are_held_back_from_a_public_search() -> Non
     )
     assert decision.query == "pheasant client 2026"
     assert decision.held == {"unrelated": 3}
-    # A live source is the region's own: only secrets are cut, nothing else.
     live = egress.check("Project Kestrel acquisition", destination="live:x", public=False)
     assert live.query == "Project Kestrel acquisition" and not live.held
-
-
-# ---------------------------------------------------------------- the web arm
 
 
 def test_the_web_arm_returns_cited_passages_from_pages_it_read() -> None:
@@ -246,8 +222,6 @@ def test_a_search_service_that_is_down_degrades_the_answer_and_then_is_left_alon
         hits, _ = arm.run(question, 5)
         assert hits == []
         assert arm.report()["degraded"]
-    # Three failed answers (each retried once) opened the breaker; the fourth
-    # answer asked nothing.
     assert len(search.queries) <= outbound.FAILURES_TO_OPEN * 2
     assert "web.search" in outbound.GATE.open_destinations()
 
@@ -280,9 +254,6 @@ def test_the_best_passage_is_the_part_of_the_page_the_question_is_about() -> Non
     assert "streaming replies" in passage
 
 
-# ------------------------------------------------------------ one outside arm
-
-
 class FakeLive:
     local = True
     names = ["tickets"]
@@ -301,11 +272,8 @@ def test_live_sources_and_the_web_are_asked_together_and_merged_by_rank() -> Non
     assert [h.get("origin") for h in hits[:2]] == ["live", "web"]
     assert [h["rank"] for h in hits] == list(range(1, len(hits) + 1))
     assert report == [{"name": "x"}]
-    assert OutsideQuery(None, _arm()).summary() is None  # web alone: no live block
+    assert OutsideQuery(None, _arm()).summary() is None
     assert interleave([], []) == []
-
-
-# ------------------------------------------------------------- the operation
 
 
 @pytest.fixture()
@@ -350,7 +318,7 @@ def _request(**fields: Any) -> SimpleNamespace:
 def test_only_an_agentic_answer_gets_a_web_arm(wired: dict[str, Any]) -> None:
     context = wired["context"]
     live = FakeLive()
-    assert agentic_web.attach(context, _request(), "q", live) is live  # region: off
+    assert agentic_web.attach(context, _request(), "q", live) is live
     assert agentic_web.attach(context, _request(web="fallback"), "q", None) is None
     outside = agentic_web.attach(context, _request(web="agentic"), "q", live)
     assert isinstance(outside, OutsideQuery) and outside.live is live
@@ -361,7 +329,6 @@ def test_only_an_agentic_answer_gets_a_web_arm(wired: dict[str, Any]) -> None:
         None,
     )
     assert tuned.web.effort == "high" and tuned.web.recency == "week"
-    # A private question sends nothing outside: no web, and no live source either.
     private = _request(web="agentic", options={"outbound": "off"})
     assert agentic_web.attach(context, private, "q", live) is None
 
@@ -384,7 +351,7 @@ def test_an_agentic_answer_reports_its_research_and_keeps_only_cited_pages(
     block = web_research.augment(context, request, payload, None, outside=outside)
     assert block["mode"] == "agentic" and block["ran"] is True
     assert block["queries"] == ["version 4.2 pheasant client"]
-    assert wired["kept"] == [[hits[0]["url"]]]  # cited and used, nothing else
+    assert wired["kept"] == [[hits[0]["url"]]]
     plan = payload["research_plan"]
     assert plan["web"]["searches"] == 1 and plan["web"]["pages_read"] == 3
     assert plan["steps"][0]["seconds"] == 0.2

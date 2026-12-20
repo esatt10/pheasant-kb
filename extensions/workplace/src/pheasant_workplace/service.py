@@ -1,5 +1,3 @@
-"""The workplace operations, once, for the HTTP routes and the MCP tools alike."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -34,9 +32,6 @@ def _platform(value: str) -> str:
 
 def _names(values: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(str(v).strip() for v in values or () if str(v).strip()))
-
-
-# --- status and settings ----------------------------------------------------
 
 
 def status(services: Any, base_url: str = "") -> dict[str, Any]:
@@ -83,9 +78,6 @@ def update_settings(services: Any, changes: dict[str, Any]) -> dict[str, Any]:
     return store.settings(services)
 
 
-# --- channel bindings -------------------------------------------------------
-
-
 def list_bindings(services: Any) -> dict[str, Any]:
     return {"bindings": [b.as_dict() for b in store.bindings(services)]}
 
@@ -100,13 +92,10 @@ def bind_channel(
     sources: list[str] | None = None,
     save_source: str | None = None,
 ) -> dict[str, Any]:
-    """Connect a chat channel to a knowledge base, optionally limited to some of its sources."""
-
     channel_id = str(channel_id or "").strip()
     if not channel_id:
         raise InvalidRequest("channel_id is required")
     if knowledge_base:
-        # Refuses a knowledge base this region does not hold.
         services.knowledge_base(knowledge_base)
     binding = store.Binding(
         platform=_platform(platform),
@@ -124,9 +113,6 @@ def bind_channel(
 
 def unbind_channel(services: Any, platform: str, channel_id: str) -> dict[str, Any]:
     return {"removed": store.delete_binding(services, _platform(platform), channel_id)}
-
-
-# --- linking a chat account to a person -------------------------------------
 
 
 def describe_code(services: Any, code: str) -> dict[str, Any]:
@@ -147,7 +133,6 @@ def describe_code(services: Any, code: str) -> dict[str, Any]:
 def _snapshot() -> tuple[str, dict[str, Any]]:
     identity = current_identity()
     if identity is None:
-        # An open region: everyone who reaches it is its admin, so is a link.
         return "local", {"method": WORKPLACE_LINK, "display_name": "local", "roles": ["Admin"]}
     method = WORKPLACE_LINK if identity.is_person else identity.method
     return identity.principal, {
@@ -161,13 +146,6 @@ def _snapshot() -> tuple[str, dict[str, Any]]:
 
 
 def claim_code(services: Any, code: str) -> dict[str, Any]:
-    """Link the chat account a code was issued to with the person claiming it.
-
-    The code arrived privately in that chat account, and the claimer is signed
-    in here: together they say that the two are one person. Spending the code
-    is the claim, so it works once.
-    """
-
     found = store.take_code(services, code)
     if found is None:
         raise LinkCodeInvalid(
@@ -210,9 +188,6 @@ def unlink(services: Any, platform: str, team_id: str, user_id: str) -> dict[str
     return {"removed": True}
 
 
-# --- where notices go -------------------------------------------------------
-
-
 def get_delivery(services: Any) -> dict[str, Any]:
     who = actor()
     return {
@@ -233,8 +208,6 @@ def set_delivery(
     quiet_end: str | None = None,
     tz: str | None = None,
 ) -> dict[str, Any]:
-    """Choose which notices reach one of your linked chat accounts (empty ``kinds``: none)."""
-
     from datetime import time as clock
     from zoneinfo import ZoneInfo
 

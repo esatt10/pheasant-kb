@@ -1,5 +1,3 @@
-"""Independent PostgreSQL sessions must never optimize one table together."""
-
 from threading import Event
 from types import SimpleNamespace
 

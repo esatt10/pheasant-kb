@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { latency, stageLabel, type Receipt } from "../activity/receipt";
 import { dismissReceipt, useReceipts } from "../state/receipts";
 
-/** A searchable receipt stays on screen this long, then leaves the stack. */
 const SHOW_SEARCHABLE_MS = 45_000;
 
 function tone(receipt: Receipt): string {
@@ -13,12 +12,6 @@ function tone(receipt: Receipt): string {
   return "busy";
 }
 
-/**
- * The receipts of this tab's writes, wherever the person is: "Received" the
- * moment the server answered, "Searchable now" once a search will find it
- * (`activity/receipt.ts` holds the rule). Fixed at the corner of the page so
- * a write made from a dialog that closed still says where it stands.
- */
 export function WriteReceipts() {
   const { receipts } = useReceipts();
   const [now, setNow] = useState(() => Date.now());

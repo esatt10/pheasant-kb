@@ -1,12 +1,3 @@
-"""Whether the region is awake: `services.region_status` and the api's wake gate.
-
-A region that scales to zero wakes on its first request. Until these, the
-minute that took was a page that never loaded and an agent's call that hung
--- and once the api was up, a graph service still starting read as "region
-not ready". Each part now says it is waking, warming or unavailable, over
-HTTP, MCP and the web UI, and says nothing once everything is ready.
-"""
-
 from __future__ import annotations
 
 import json
@@ -49,8 +40,6 @@ def _config(tmp_path: Path) -> PheasantConfig:
 
 
 def _settled(status: dict[str, Any]) -> dict[str, Any]:
-    """The status without the clock, which moves between two calls."""
-
     settled = {key: value for key, value in status.items() if key != "elapsed_seconds"}
     settled["components"] = [
         {key: value for key, value in part.items() if key != "up_seconds"}
@@ -70,8 +59,6 @@ def test_an_awake_region_has_nothing_to_show_on_either_surface(tmp_path: Path) -
 
 
 class _Silent:
-    """A store or graph service that is not answering yet."""
-
     dialect = SimpleNamespace(is_postgres=False)
     is_remote_graph = True
 
@@ -105,8 +92,6 @@ def test_a_part_not_answering_is_waking_soon_after_start_and_unavailable_later(
 
 
 def test_a_database_reloading_its_cache_is_warming_not_waking() -> None:
-    """Postgres answers, and its autoprewarm worker is still loading pages."""
-
     class Warming:
         dialect = SimpleNamespace(is_postgres=True)
 
@@ -126,8 +111,6 @@ def test_a_database_reloading_its_cache_is_warming_not_waking() -> None:
     reason="set PHEASANT_TEST_POSTGRES_DSN to a throwaway database",
 )
 def test_the_cache_check_reads_a_real_postgres(tmp_path: Path) -> None:
-    """`pg_stat_activity.backend_type` and `pg_postmaster_start_time()` exist there."""
-
     from pheasant.sync.engine import SyncEngine
 
     config = _config(tmp_path)
@@ -143,9 +126,6 @@ def test_the_cache_check_reads_a_real_postgres(tmp_path: Path) -> None:
     database = status["components"][0]
     assert database["state"] in {"ready", "warming"}
     assert database["up_seconds"] > 0, "the uptime query did not run"
-
-
-# -- the wake gate ------------------------------------------------------------
 
 
 def _get(url: str, *, method: str = "GET", accept: str = "application/json") -> tuple:
@@ -167,7 +147,6 @@ def test_the_wake_gate_holds_the_port_until_the_database_answers() -> None:
     runner = threading.Thread(target=lambda: took.append(gate.run()), daemon=True)
     runner.start()
     try:
-        # The platform's probe: answered at once, so traffic reaches the gate.
         status, _headers, body = _get(base + "/health")
         assert status == 200 and json.loads(body)["waking"] is True
 
@@ -177,12 +156,10 @@ def test_the_wake_gate_holds_the_port_until_the_database_answers() -> None:
         assert report["served_by"] == "wake_gate"
         assert {part["name"] for part in report["components"]} == {"database", "api"}
 
-        # A person: a page that says so, and opens the app by itself.
         status, headers, body = _get(base + "/", accept="text/html,application/xhtml+xml")
         assert status == 503 and "waking up" in body
         assert headers["Content-Type"].startswith("text/html")
 
-        # An agent, over the API or MCP: a refusal it can act on.
         status, headers, body = _get(base + "/mcp", method="POST")
         refusal = json.loads(body)
         assert status == 503 and headers["Retry-After"] == "5"

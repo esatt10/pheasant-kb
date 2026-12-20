@@ -1,27 +1,3 @@
-"""Turn a document's own units into chunks of a planned size.
-
-`chunk_text` cuts fixed windows: every chunk is ``max_chars`` long whatever
-the document looks like, and a window routinely starts mid-section and ends
-mid-sentence. `_section_aligned_chunks` fixed the boundaries for structured
-sources and over-corrected: one chunk per section, never merged, so a document
-of short clauses became thousands of tiny chunks. On this repository's own
-Markdown it produced 627 chunks against 203 fixed windows, 14% of them under
-300 characters, and every one of those is an embedding request, an FTS row and
-a graph node.
-
-This packs instead. A *unit* is the smallest span the document itself
-declares -- a section, a paragraph, a top-level code block, a chat message, a
-spreadsheet row -- and units are merged in order until the next one would pass
-``target_chars``, then flushed. So small units share a chunk, a chunk never
-spans two top-level sections once it is big enough to stand alone, and only a
-unit larger than ``max_chars`` is ever split, at a paragraph, line or sentence
-break. Overlap is applied only inside such a split: two neighbouring sections
-share no text, so overlapping across them would only duplicate embedding work.
-
-Every function here is pure and deterministic, and every non-blank line of the
-input lands in at least one chunk (asserted by `tests/test_chunk_packing.py`).
-"""
-
 from __future__ import annotations
 
 import re
@@ -36,22 +12,19 @@ if TYPE_CHECKING:
     from pheasant.ingestion.chunk_plan import ChunkPlan
     from pheasant.ingestion.taxonomy import SectionHeading
 
-#: A Slack line as `connectors/slack.py` writes it: ``**user** (ts): text``.
 MESSAGE_LINE = re.compile(r"^\*\*[^*\n]+\*\* \(\d")
 
 
 @dataclass(frozen=True)
 class _Unit:
-    start: int  # first line, 1-based
-    stop: int  # one past the last line
+    start: int
+    stop: int
     path: str | None
 
 
 def pack(
     text: str, plan: ChunkPlan, headings: list[SectionHeading] | None = None
 ) -> list[TextChunk]:
-    """Chunk ``text`` by ``plan``. ``headings`` are used when it splits on them."""
-
     if not text.strip():
         return []
     lines = text.splitlines()
@@ -70,9 +43,6 @@ def pack(
     return _number(_pack_units(lines, units, plan))
 
 
-# -- units ------------------------------------------------------------------
-
-
 def _heading_units(lines: list[str], headings: list[SectionHeading]) -> list[_Unit]:
     units: list[_Unit] = []
     first = headings[0].line
@@ -86,8 +56,6 @@ def _heading_units(lines: list[str], headings: list[SectionHeading]) -> list[_Un
 
 
 def _paragraph_units(lines: list[str]) -> list[_Unit]:
-    """Maximal runs of non-blank lines."""
-
     units: list[_Unit] = []
     start: int | None = None
     for number, line in enumerate(lines, start=1):
@@ -103,13 +71,6 @@ def _paragraph_units(lines: list[str]) -> list[_Unit]:
 
 
 def _code_units(lines: list[str]) -> list[_Unit]:
-    """Top-level blocks: a unit starts at an unindented line after a blank one.
-
-    Language-agnostic on purpose. A definition, its decorators and its leading
-    comment form one block because the blank line comes before all of them,
-    and an indented blank line inside a function body never starts a unit.
-    """
-
     starts = [1]
     previous_blank = False
     for number, line in enumerate(lines, start=1):
@@ -132,9 +93,6 @@ def _message_units(lines: list[str]) -> list[_Unit]:
     return [_Unit(a, b, None) for a, b in zip(bounds, bounds[1:], strict=False)]
 
 
-# -- packing ----------------------------------------------------------------
-
-
 def _segment(lines: list[str], start: int, stop: int) -> str:
     return "\n".join(lines[start - 1 : stop - 1])
 
@@ -144,17 +102,6 @@ def _top(path: str | None) -> str | None:
 
 
 def _label(paths: list[str]) -> str | None:
-    """Every merged section, under the heading they share.
-
-    A chunk holding sections 4.1 and 4.2 is labelled
-    ``Article 4 > 4.1 Scope; 4.2 Term``. Labelling it ``4.1`` would be true of
-    half of it, and labelling it ``Article 4`` alone would hide both sections
-    from the ``section`` criterion -- a substring match on this label -- and
-    from the label column's double BM25 weight, which is how "what does 4.2
-    say" finds 4.2. Measured on this repository's docs, the parent-only label
-    cost a quarter of the section lookups that one-chunk-per-section answered.
-    """
-
     distinct = list(dict.fromkeys(paths))
     if not distinct:
         return None
@@ -195,9 +142,6 @@ def _pack_units(lines: list[str], units: list[_Unit], plan: ChunkPlan) -> list[T
                 grown > plan.max_chars
                 or (grown > plan.target_chars and size >= plan.min_chars)
                 or (size >= plan.min_chars and _top(unit.path) != _top(group[0].path))
-                # A section is a unit somebody asks for by name, so a chunk
-                # that can stand alone ends where the next section begins:
-                # only sections under `min_chars` are folded into a neighbour.
                 or (size >= plan.min_chars and unit.path is not None)
             ):
                 flush()
@@ -230,15 +174,6 @@ def _content_lines(lines: list[str], start: int, stop: int) -> tuple[int, int]:
 
 
 def split_text(text: str, target: int, overlap: int) -> list[tuple[str, int, int]]:
-    """Cut ``text`` into ``(piece, first_line, last_line)`` of at most ``target``.
-
-    Prefers, in order, a paragraph break, a line break, then a sentence end in
-    the second half of the window; only a run with none of them is cut hard.
-    Consecutive pieces share up to ``overlap`` characters, restarted at a line
-    or word boundary so no piece begins mid-word. Lines are 1-based and relative
-    to ``text``.
-    """
-
     offsets: list[int] = []
     position = 0
     for line in text.splitlines():
@@ -278,15 +213,6 @@ def split_text(text: str, target: int, overlap: int) -> list[tuple[str, int, int
 
 
 def _pack_rows(lines: list[str], plan: ChunkPlan) -> list[TextChunk]:
-    """Spreadsheet text: a sheet's header row is repeated in each of its chunks.
-
-    `ingestion/office.py` writes each sheet as its name, then one
-    tab-separated line per row, sheets separated by a blank line. A row read
-    without its header is a list of bare values, so every chunk after a
-    sheet's first carries the sheet name and the header again; the chunk's
-    line span is still the rows it adds.
-    """
-
     out: list[TextChunk] = []
     for block in _paragraph_units(lines):
         rows = list(range(block.start, block.stop))
@@ -314,8 +240,6 @@ def _pack_rows(lines: list[str], plan: ChunkPlan) -> list[TextChunk]:
             if len(text) <= plan.max_chars:
                 out.append(TextChunk(0, text, first, group[-1], name))
                 continue
-            # One row longer than a whole chunk: cut it like prose rather
-            # than emit a chunk past the ceiling every other profile keeps.
             for piece, _first, _last in split_text(text, plan.target_chars, 0):
                 out.append(TextChunk(0, piece, first, group[-1], name))
     return _number(out)

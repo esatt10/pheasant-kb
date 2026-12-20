@@ -1,43 +1,7 @@
-"""What every number on the tuning surface means, and what it does not.
-
-This exists because of a specific failure mode: a dashboard full of rates that
-people read confidently and wrongly. "Truncation 42%" looks like a problem and
-usually is not. "Empty rate 3%" looks fine and may be the whole story. A
-`generalization_gap` sounds bad and is *supposed* to be non-zero. Someone
-reading those without their meaning will act on the ones that sound alarming
-rather than the ones that are, and the plane will have made retrieval worse
-while reporting numbers.
-
-So every entry carries four fields, and the last two are the ones that are
-usually missing from software like this:
-
-``means``
-    What the number is, in a sentence, with its denominator named.
-``impact``
-    What it tells you about *retrieval* — what a person should do differently
-    if it moves. A metric with no action attached is decoration.
-``does_not_mean``
-    The misreading this number invites. Written as the wrong conclusion, not
-    as a hedge, because "may not reflect quality" teaches nobody anything and
-    "a high truncation rate is normal and not a fault" teaches them the thing.
-``direction``
-    ``higher``, ``lower``, or ``neutral`` — and ``neutral`` is common here on
-    purpose. Several of these are diagnostics with no good direction, and
-    presenting them with an arrow would imply an optimization target that does
-    not exist.
-
-Served over HTTP and MCP and rendered inline in the UI, rather than living in
-the docs. Documentation a reader has to go and find is documentation that
-arrives after the mistake.
-"""
-
 from __future__ import annotations
 
 from typing import Any
 
-#: How to read a movement. `neutral` is not a cop-out: a fused depth of 40 is
-#: neither good nor bad, and drawing it with an arrow would invite somebody to
-#: optimize it.
 HIGHER = "higher"
 LOWER = "lower"
 NEUTRAL = "neutral"
@@ -63,7 +27,6 @@ def _entry(
     }
 
 
-#: Metrics a batch computes over a cohort with known positives.
 METRICS: list[dict[str, Any]] = [
     _entry(
         "known_positive_reciprocal_rank",
@@ -117,8 +80,6 @@ METRICS: list[dict[str, Any]] = [
     ),
 ]
 
-#: Live pipeline health, computed from sampled stage digests on real traffic.
-#: These need no proof, and consequently can say nothing about correctness.
 HEALTH: list[dict[str, Any]] = [
     _entry(
         "empty_rate",
@@ -205,7 +166,6 @@ HEALTH: list[dict[str, Any]] = [
     ),
 ]
 
-#: The pipeline stages a miss is attributed to.
 STAGES: list[dict[str, Any]] = [
     _entry(
         "absent_from_corpus",
@@ -326,7 +286,6 @@ STAGES: list[dict[str, Any]] = [
     ),
 ]
 
-#: The gates that stand between a winning trial and the live configuration.
 GATES: list[dict[str, Any]] = [
     _entry(
         "holdout_confirms",
@@ -390,8 +349,6 @@ GATES: list[dict[str, Any]] = [
 
 
 def catalog() -> dict[str, Any]:
-    """Everything, grouped, for a surface that wants to explain itself."""
-
     from pheasant.search.ranking import BOUNDS, PARAMETER_STAGES
     from pheasant.tuning.space import DEFAULT_PARAMETERS
 
@@ -404,9 +361,6 @@ def catalog() -> dict[str, Any]:
             "cost_class": parameter.cost_class,
             "bounds": list(BOUNDS.get(parameter.name, ())),
             "candidates": list(parameter.candidates),
-            # The parameter's own rationale is already written where it is
-            # defined; repeating it here would create two homes for one
-            # explanation and they would drift.
             "means": parameter.rationale,
             "impact": (
                 f"Acts on the {parameter.stage} stage. "
@@ -431,8 +385,6 @@ def catalog() -> dict[str, Any]:
         "stages": STAGES,
         "gates": GATES,
         "parameters": parameters,
-        # Named rather than hidden: a tunable parameter with no explanation is
-        # a gap somebody should close, and the catalog is where it shows.
         "parameters_without_explanation": unexplained,
         "reading_notes": [
             "Every rate here carries its denominator. A rate without one is not a measurement.",
@@ -446,8 +398,6 @@ def catalog() -> dict[str, Any]:
 
 
 def lookup(term: str) -> dict[str, Any] | None:
-    """One entry by name, across every group."""
-
     for group in (METRICS, HEALTH, STAGES, GATES):
         for entry in group:
             if entry["term"] == term:

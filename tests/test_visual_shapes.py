@@ -1,26 +1,3 @@
-"""Visual shapes: one grounded spec, fourteen ways to draw it.
-
-A request names a shape ("a timeline of", "compare … as a table", "an org
-chart of") or leaves it to the model, and the spec grammar in
-``assistant.visual_specs`` checks every shape the same way: each element a
-reader could take as a claim cites a passage or is marked ``inferred``. What
-is asserted here:
-
-* every kind survives validation (UML's notation rules are in
-  ``tests/test_visual_uml.py``) with the fields it needs, and a kind or an
-  everyday name for one ("org chart", "2x2", "venn") lands on the vocabulary;
-* a shape the caller pinned beats the one the model answered in;
-* a chart number no cited passage states is not a cited number;
-* tables and lanes count toward grounding like nodes and edges do;
-* the Mermaid (and Markdown) exports cannot be broken out of by a label;
-* routing reads the shape off the question and does not mistake SQL for art;
-* the model draws from the whole documents the answer read, not 500-character
-  previews — the defect that turned a five-step process into three steps;
-* a visual carries what it needs to be redrawn from the same passages, and a
-  redraw over either surface is the same evidence in another shape;
-* captions end where a reader expects, and an ``embeds`` fact reads forward.
-"""
-
 from __future__ import annotations
 
 import json
@@ -51,7 +28,6 @@ def _chain(ids: list[str]) -> list[dict]:
     return [{"from": a, "to": b, "cites": [1]} for a, b in zip(ids, ids[1:], strict=False)]
 
 
-#: One representative spec per kind, each using the fields its shape reads.
 SPECS: dict[str, dict] = {
     "flow": {
         "nodes": [_node("a", "Build", [1], shape="box"), _node("b", "Ok?", [2], shape="diamond")],
@@ -133,7 +109,6 @@ SPECS: dict[str, dict] = {
         ],
         "edges": _chain(["a", "b"]),
     },
-    # UML (tests/test_visual_uml.py has the notation's own rules).
     "class": {
         "nodes": [
             _node("rel", "Release", [1], attributes=["version: string"], operations=["promote()"]),
@@ -197,9 +172,7 @@ def test_every_kind_validates_with_the_fields_its_shape_reads(kind: str) -> None
     if kind == "chart":
         assert [n["value"] for n in diagram["nodes"]] == [0.5, 1200.0]
     if kind == "groups":
-        # A node may name its category by label as well as by id.
         assert {n["group"] for n in diagram["nodes"]} == {"g"}
-    # Where Mermaid has the shape, the export exists; a table exports Markdown.
     assert (result["mermaid"] is None) == (kind == "table")
     assert ("markdown" in result) == (kind == "table")
 
@@ -229,8 +202,6 @@ def test_an_unknown_kind_is_drawn_as_a_flow_rather_than_refused() -> None:
 
 
 class _Drawer(LLM):
-    """Answers every drawing request with ``reply`` and remembers what it was asked."""
-
     def __init__(self, reply: dict) -> None:
         super().__init__(provider="openai", api_key="k")
         self.reply = reply
@@ -279,7 +250,6 @@ def test_a_chart_value_no_cited_passage_states_is_not_a_cited_value() -> None:
     assert "d" not in nodes, "a point with no number is not a point on a chart"
     assert nodes["a"]["cites"] == [1] and nodes["b"]["cites"] == [2]
     assert nodes["c"]["inferred"] and nodes["c"]["unverified_value"]
-    # Without the passages' text there is nothing to check against.
     unchecked = visuals.validate_spec(spec, CITATIONS)
     assert {n["id"]: n["cites"] for n in unchecked["diagram"]["nodes"]}["c"] == [3]
 
@@ -301,7 +271,6 @@ def test_table_cells_are_claims_and_count_toward_grounding() -> None:
     cells = result["diagram"]["cells"]
     assert len(cells) == 4, "unknown rows, unknown columns and a second value per cell are dropped"
     assert cells[-1]["inferred"] is True
-    # 2 rows + 4 cells, one of them uncited.
     assert result["grounding"] == {"cited": 5, "inferred": 1, "ratio": 5 / 6}
 
 
@@ -327,8 +296,6 @@ def test_labels_cannot_escape_any_export(kind: str) -> None:
     text = result["mermaid"]
 
     assert "<script>" not in text and "alert(1)" not in text and "|<" not in text
-    # The label reaches the export only in its sanitized spelling, whatever
-    # the grammar around it.
     sanitized = visual_export.mermaid_text(hostile)
     plain = visual_export._plain(hostile)
     assert sanitized in text or plain in text, text
@@ -362,11 +329,6 @@ def test_a_table_exports_as_markdown_with_its_citations() -> None:
     assert "| SQLite [1] | one host [1] |  |" in table
 
 
-# ---------------------------------------------------------------------------
-# routing: the shape a question names
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("question", "visual", "shape"),
     [
@@ -386,7 +348,6 @@ def test_a_table_exports_as_markdown_with_its_citations() -> None:
         ("draw a freeform picture of how the parts fit", "diagram", "canvas"),
         ("draw a concept map of retrieval", "diagram", "concept"),
         ("visualize how retrieval works", "diagram", None),
-        # Shape words that are not requests for a picture.
         ("how do I create a table in postgres", "none", None),
         ("what is the history of the router", "none", None),
         ("which layers does the cache sit between", "none", None),
@@ -411,10 +372,6 @@ def test_a_shape_named_in_the_visual_pin_is_a_diagram_in_that_shape() -> None:
     )
     assert route.as_dict()["shape"] == "hierarchy"
 
-
-# ---------------------------------------------------------------------------
-# the drawing reads whole documents, and a visual can be redrawn
-# ---------------------------------------------------------------------------
 
 STEPS = "\n".join(
     f"{n}. **{name}** — " + "the release pipeline does this carefully and records it. " * 7
@@ -495,8 +452,6 @@ def test_the_drawing_reads_the_whole_document_not_a_preview(
 
     assert result["visual"]["status"] == "ok"
     prompt = drawer.seen[0][1]
-    # Step 5 starts well past the 500-character search preview (and past the
-    # 1,500-character snippet a named passage carries).
     assert STEPS.index("5. **Promote**") > 1500
     assert "**Promote**" in prompt, "the model was shown a preview, not the document"
 
@@ -562,8 +517,5 @@ def test_an_embeds_fact_reads_forward_both_ways() -> None:
 
 
 def test_every_visual_path_can_be_given_the_documents(tmp_path: Path) -> None:
-    """``visual_documents`` needs only a state store, so a deferred visual and
-    an on-demand one read what the answer read without a retriever of their own."""
-
     assert answering.visual_documents([], state=object(), knowledge_base="kb") == {}
     assert answering.visual_documents(CITATIONS, state=None, knowledge_base="kb") == {}

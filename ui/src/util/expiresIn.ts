@@ -1,4 +1,3 @@
-/** "in 3 days", "in 5 hours", "today": when a short-lived one is archived. */
 export function expiresIn(at: string | null, now = Date.now()): string | null {
   if (!at) return null;
   const ms = Date.parse(at) - now;

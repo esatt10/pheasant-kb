@@ -1,5 +1,3 @@
-"""Typed artifact knowledge, learning, policies and immutable output lifecycles."""
-
 from pheasant.artifacts.store import (
     MEMORY_RECORD_VERSION,
     VALID_SCOPES,

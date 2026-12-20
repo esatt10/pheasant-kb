@@ -4,8 +4,6 @@ from pheasant.persistence.state_store import StateStore
 
 
 def test_artifact_term_index_migration_removes_the_unbounded_node_id_key(tmp_path) -> None:
-    """Existing state must drop only the unsafe derived index, never term rows."""
-
     store = StateStore()
     try:
         store.migrate()

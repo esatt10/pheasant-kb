@@ -1,5 +1,3 @@
-"""Opt-in extractive composition Ask for workspace MCP endpoints."""
-
 from pheasant.mcp_server import kb_endpoints
 from pheasant.mcp_server.descriptions import TOOLS
 from pheasant.services import fluid, fluid_ask, kb_scope
@@ -17,7 +15,6 @@ def register_fluid_ask_tools(mcp, tools, anticipated):
         expression: dict | None = None,
         target: dict | None = None,
     ):
-        """Return indexed excerpts and verified companions from a composition or draft."""
         if composition_v1 is not True:
             raise ValueError("composition_v1 must be true")
         endpoint = kb_endpoints.current()

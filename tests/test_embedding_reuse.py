@@ -1,11 +1,3 @@
-"""Embedding reuse: a chunk whose exact text is already embedded costs no model call.
-
-Chunk ids carry source and path, so the same text under a second source (a
-copied folder, a pooled knowledge base holding the same repository) used to be
-embedded again. `search.embedding_reuse` copies the stored vector instead,
-which is exact because the embedder only ever sees the chunk's text.
-"""
-
 from __future__ import annotations
 
 import shutil
@@ -65,8 +57,6 @@ def test_the_same_text_under_another_source_is_not_embedded_again(tmp_path: Path
     for ids in pairs:
         vectors = store.vectors_for([ids["notes"], ids["copy"]])
         assert vectors[ids["notes"]] == vectors[ids["copy"]]
-    # The reused vector carries the copy's own payload, so scoping and pruning
-    # treat it as the copy's.
     copy_hits = engine.vector_searcher().search(
         "automobile inspection", source_name="copy", max_results=5
     )

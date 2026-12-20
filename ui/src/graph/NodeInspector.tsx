@@ -9,7 +9,6 @@ import { colorForNode } from "./graphStyles";
 import { EntityCard, EntityChips } from "./EntityCard";
 import { PilotEntityDetail } from "./PilotEntityDetail";
 
-/** Node types the entity card answers for: a mention, or the canonical entity. */
 const ENTITY_TYPES = new Set(["entity", "canonical_entity"]);
 
 interface NodeInspectorProps {
@@ -19,25 +18,14 @@ interface NodeInspectorProps {
   onExpand: (nodeId: string, depth?: number) => void;
   onShowChunks: (nodeId: string) => void;
   onPivot: (nodeId: string) => void;
-  /** Open a document node's file in the viewer beside the chat. */
   onOpenFile?: (source: string, path: string) => void;
 }
 
 type Tab = "overview" | "relationships" | "content";
 type View = "rich" | "raw";
 
-/** Node types whose indexed text is Markdown worth rendering. */
 const MARKDOWN_TYPES = new Set(["markdown_note", "document", "memory_record", "artifact_record"]);
 
-/**
- * Render Markdown to sanitized HTML.
- *
- * Indexed content is whatever was in the user's files, so it is untrusted
- * input as far as the browser is concerned — a note containing a <script> tag
- * or an onerror attribute must not execute just because someone previewed it.
- * `marked` is deliberately run with no HTML passthrough of its own and the
- * result is sanitized before it reaches dangerouslySetInnerHTML.
- */
 const markdown = new Marked(mathExtension, { gfm: true, breaks: false });
 
 function renderMarkdown(text: string): string {
@@ -47,10 +35,8 @@ function renderMarkdown(text: string): string {
 
 const CONTENT_TYPES = new Set(["file", "document", "markdown_note", "memory_record", "artifact_record", "chunk"]);
 const ARTIFACT_TYPES = new Set(["file", "document", "markdown_note", "memory_record", "artifact_record"]);
-/** Nodes that are a whole file the viewer can open. Memory records are listed by the memory page. */
 const OPENABLE_TYPES = new Set(["file", "document", "markdown_note", "image", "audio"]);
 
-// Internal bookkeeping the user never needs to see.
 const HIDDEN_KEYS = new Set(["label", "type", "id", "knowledge_base_id"]);
 
 export function NodeInspector({
@@ -92,7 +78,6 @@ export function NodeInspector({
     return { outgoing, incoming };
   }, [links, selectedId]);
 
-  // The entities this node mentions that the canvas holds, as chips.
   const mentioned = useMemo(
     () =>
       relationships.outgoing
@@ -102,7 +87,6 @@ export function NodeInspector({
   );
 
   const body = contentQuery.data?.content || (node?.summary ? String(node.summary) : "");
-  // Markdown by node type, or by extension for plain `file` artifacts.
   const isMarkdown =
     MARKDOWN_TYPES.has(node?.type ?? "") ||
     /\.(md|markdown)$/i.test(String(node?.relative_path ?? ""));
@@ -235,8 +219,6 @@ export function NodeInspector({
               {isMarkdown && view === "rich" ? (
                 <div
                   className="content-block content-block--rich"
-                  // Sanitized in renderMarkdown; indexed file content is
-                  // untrusted input.
                   dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }}
                 />
               ) : (
@@ -291,14 +273,6 @@ function RelGroup({
   );
 }
 
-/**
- * Node attributes as flat, readable rows.
- *
- * Enrichment attaches nested objects (`provenance`) and arrays (`concept
- * terms`); dumping raw JSON into the panel makes the useful fields — path,
- * hash, branch — hard to find. Nested objects are flattened one level and
- * arrays are joined, with keys that duplicate an already-shown row dropped.
- */
 function flattenAttributes(node: GraphNode): [string, string][] {
   const rows: [string, string][] = [];
   const emitted = new Set<string>();
@@ -312,7 +286,7 @@ function flattenAttributes(node: GraphNode): [string, string][] {
       rows.push([key, value.map((item) => String(item)).join(", ")]);
       return;
     }
-    if (typeof value === "object") return; // handled by the nested pass below
+    if (typeof value === "object") return;
     emitted.add(key);
     rows.push([key, String(value)]);
   };
@@ -321,7 +295,6 @@ function flattenAttributes(node: GraphNode): [string, string][] {
   for (const [key, value] of Object.entries(node)) {
     if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
     for (const [subKey, subValue] of Object.entries(value as Record<string, unknown>)) {
-      // `provenance.path` and `path` are the same string — show it once.
       if (emitted.has(subKey)) continue;
       push(subKey, subValue);
     }

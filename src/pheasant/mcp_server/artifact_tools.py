@@ -1,21 +1,3 @@
-"""Kept artifacts over MCP, and the view that shows one in an MCP host.
-
-A mixin plus a registration function, like ``region_tools.py``: adapters
-over `services.artifacts`, the operations behind ``/artifacts`` too. Keeping
-is opt-in (``save_artifact``, or ``save`` on a question) unless the region's
-``auto_save`` is on (``configure_artifacts``); a whole conversation can be
-kept as a ``thread``. Every MCP call is recorded as channel ``mcp``.
-
-``get_artifact`` declares ``ui://pheasant/artifact-view.html``, an MCP App
-view that shows the artifact as pheasant shows it -- file tabs, each file's
-source in pheasant's colours or drawn as what it is (an HTML report runs,
-Markdown renders, an SVG is a picture), the whole artifact as one report --
-by asking ``view_artifact`` for the rendered document
-(`services/artifact_render.py`, the same renderer the web UI and the
-downloads use). It shows each document in a nested sandboxed frame, so
-nothing an artifact holds runs in the view itself.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -37,8 +19,6 @@ def artifact_app_html() -> str:
 
 
 class ArtifactTools:
-    """``services.artifacts`` adapters. Parse, call, return."""
-
     services: Any
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:  # pragma: no cover
@@ -168,8 +148,6 @@ class ArtifactTools:
     def artifacts_lifecycle(
         self, knowledge_base: str, action: str, *, dry_run: bool = False, **selection: Any
     ) -> dict:
-        """``delete`` / ``archive`` / ``restore`` the artifacts a selection names."""
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import artifact_lifecycle as lifecycle
 
@@ -203,7 +181,6 @@ def register_artifact_tools(
     )
     @anticipated_resource
     def artifact_records_resource(kb_id: str) -> str:
-        """The region's current typed artifact knowledge, visible to this caller."""
         from pheasant.services.artifact_records import list_records
 
         tools._require_knowledge_base(kb_id)
@@ -212,11 +189,6 @@ def register_artifact_tools(
     @mcp.tool(description=TOOLS["save_retrieval_baseline"])
     @anticipated
     def save_retrieval_baseline(knowledge_base: str, name: str) -> dict:
-        """Keep the complete configured base as a named, immutable tuning bundle.
-
-        Re-enable it later with apply_tuning_bundle even after the mounted
-        configuration changes or the originating job history is deleted.
-        """
         from pheasant.services.retrieval_configurations import save_base
 
         tools._require_knowledge_base(knowledge_base)
@@ -225,7 +197,6 @@ def register_artifact_tools(
     @mcp.tool(description=TOOLS["delete_evaluation_run"])
     @anticipated
     def delete_evaluation_run(knowledge_base: str, run_id: str) -> dict:
-        """Delete a terminal evaluation job and its replay/metric history; outputs survive."""
         from pheasant.services.job_history import delete_evaluation
 
         tools._require_knowledge_base(knowledge_base)
@@ -234,7 +205,6 @@ def register_artifact_tools(
     @mcp.tool(description=TOOLS["delete_tuning_experiment"])
     @anticipated
     def delete_tuning_experiment(knowledge_base: str, experiment_id: str) -> dict:
-        """Delete terminal tuning history and cold trials; promoted configurations survive."""
         from pheasant.services.job_history import delete_tuning
 
         tools._require_knowledge_base(knowledge_base)
@@ -254,12 +224,6 @@ def register_artifact_tools(
         principal: str | None = None,
         valid_until: str | None = None,
     ) -> dict:
-        """Persist a typed artifact with scope, validity and replacement history.
-
-        Facts are searchable knowledge. Alias, preference and exclusion artifacts
-        steer retrieval. Repeated content reinforces an existing artifact; a
-        correction names supersedes. Uses ordinary deterministic indexing.
-        """
         from pheasant.services.artifact_records import WriteRequest, write
 
         tools._require_knowledge_base(knowledge_base)
@@ -287,7 +251,6 @@ def register_artifact_tools(
         current_only: bool = True,
         principal: str | None = None,
     ) -> dict:
-        """List typed artifacts visible to this principal, optionally including history."""
         from pheasant.services.artifact_records import list_records
 
         tools._require_knowledge_base(knowledge_base)
@@ -302,7 +265,6 @@ def register_artifact_tools(
         principal: str | None = None,
         max_results: int = 50,
     ) -> dict:
-        """Review unadmitted artifact proposals and their observation evidence."""
         return tools.list_memory_candidates(knowledge_base, status, rule_id, principal, max_results)
 
     @mcp.tool(description=TOOLS["promote_artifact_candidate"])
@@ -310,7 +272,6 @@ def register_artifact_tools(
     def promote_artifact_candidate(
         knowledge_base: str, candidate_id: str, principal: str | None = None
     ) -> dict:
-        """Admit a reviewed proposal through the typed artifact write path."""
         return tools.promote_memory_candidate(knowledge_base, candidate_id, principal)
 
     @mcp.tool(description=TOOLS["reject_artifact_candidate"])
@@ -318,19 +279,16 @@ def register_artifact_tools(
     def reject_artifact_candidate(
         knowledge_base: str, candidate_id: str, principal: str | None = None
     ) -> dict:
-        """Reject an artifact proposal permanently; formation will not suggest it again."""
         return tools.reject_memory_candidate(knowledge_base, candidate_id, principal)
 
     @mcp.tool(description=TOOLS["consolidate_artifacts"])
     @anticipated
     def consolidate_artifacts(knowledge_base: str) -> dict:
-        """Apply scope TTLs, supersession retention, reinforcement and compaction."""
         return tools.memory_consolidate(knowledge_base)
 
     @mcp.tool(description=TOOLS["synthesize_artifacts"])
     @anticipated
     def synthesize_artifacts(knowledge_base: str) -> dict:
-        """Explicitly synthesize a redundant artifact cluster when configured."""
         return tools.memory_synthesize(knowledge_base)
 
     @mcp.resource(
@@ -342,8 +300,6 @@ def register_artifact_tools(
     )
     @anticipated_resource
     def artifact_view() -> str:
-        """pheasant's artifact viewer (text/html;profile=mcp-app)."""
-
         return artifact_app_html()
 
     @mcp.tool(description=TOOLS["list_artifacts"])
@@ -357,20 +313,6 @@ def register_artifact_tools(
         kind: str | None = None,
         archived: bool = False,
     ) -> dict:
-        """List kept artifacts: newest day first, then person, then time.
-
-        owner, conversation_id and kind narrow it; archived=true lists what
-        retention archived instead. Kept artifacts are knowledge: each lands in
-        the "artifacts" source at <yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/
-        (its files, a README.md whose Sources link the documents it cites, and
-        report.html for a report with a diagram), indexed on a schedule rather
-        than at save time -- index_status is "pending" until it is, then
-        "indexed". Each entry is {id, kind ("files", "report" or "thread"),
-        title, created_at, owner, conversation_id, channel, folder, files,
-        has_visual, index_status, trace: {intent, keywords, accepted,
-        degraded, trace_id}}, without contents: get_artifact has those.
-        """
-
         return tools.list_artifacts(
             knowledge_base,
             limit=limit,
@@ -387,16 +329,6 @@ def register_artifact_tools(
     )
     @anticipated
     def get_artifact(knowledge_base: str, artifact_id: str, principal: str | None = None) -> dict:
-        """One kept artifact with its contents, shown in pheasant's artifact view.
-
-        Returns its listing entry plus payload: {question, summary, files:
-        [{name, language, content}], not_covered, citations, answer (a
-        report's text)}. A host that renders MCP Apps shows it with file tabs,
-        each file as pheasant-coloured source or drawn (HTML runs sandboxed,
-        Markdown renders, SVG is a picture), and the whole artifact as one
-        report. Write the files out yourself from payload.files.
-        """
-
         return tools.get_artifact(knowledge_base, artifact_id, principal=principal)
 
     @mcp.tool(description=TOOLS["save_artifact"])
@@ -417,20 +349,6 @@ def register_artifact_tools(
         replaces: str | None = None,
         scope: str = "org",
     ) -> dict:
-        """Keep a report, a set of files or a whole conversation as an artifact.
-
-        markdown is the report's text (raw HTML in it is not rendered); files
-        are [{name, language, content}] -- an .html file is shown running, in
-        a sandbox that cannot reach the network. kind is "report", "files" or
-        "thread"; for a thread pass turns: [{question, answer: <the
-        ask_knowledge_base result>}], oldest first, and every turn keeps its
-        trace and citations. session files it under that conversation.
-        Composed answers are kept only if you save them, or ask with
-        save=true, unless the region auto-saves (get_artifact_settings).
-        visual keeps a diagram create_visual returned (pass its citations too),
-        drawn in the artifact's report.html; the artifact view's "Save" does this.
-        """
-
         return tools.save_artifact(
             knowledge_base,
             title=title,
@@ -458,15 +376,6 @@ def register_artifact_tools(
         theme: str | None = None,
         principal: str | None = None,
     ) -> dict:
-        """The artifact (or one file) as a self-contained, pheasant-styled HTML page.
-
-        Without file: the whole artifact as one report. With file: that file,
-        mode "code" (its source, highlighted) or "preview" (an .html file
-        running, .md rendered, .svg as a picture). theme is "light" or "dark",
-        or omitted to follow the reader's system. Returns {html, filename}.
-        The page fetches nothing and may run only its own inline scripts.
-        """
-
         return tools.view_artifact(
             knowledge_base, artifact_id, file=file, mode=mode, theme=theme, principal=principal
         )
@@ -480,13 +389,6 @@ def register_artifact_tools(
         file: str | None = None,
         principal: str | None = None,
     ) -> dict:
-        """The artifact as a file to save: format "markdown", "html" or "zip".
-
-        markdown and html come back as {filename, media_type, content}; zip
-        (every file at its path, a README and the HTML report) as {filename,
-        media_type, base64}. With file, that one file exactly as written.
-        """
-
         return tools.export_artifact(
             knowledge_base, artifact_id, format=format, file=file, principal=principal
         )
@@ -496,8 +398,6 @@ def register_artifact_tools(
     def delete_artifact(
         knowledge_base: str, artifact_id: str, principal: str | None = None
     ) -> dict:
-        """Retire an artifact from search; immutable published versions remain."""
-
         return tools.delete_artifact(knowledge_base, artifact_id, principal=principal)
 
     @mcp.tool(description=TOOLS["delete_artifacts"])
@@ -512,13 +412,6 @@ def register_artifact_tools(
         dry_run: bool = True,
         principal: str | None = None,
     ) -> dict:
-        """Delete many artifacts at once: by ids, or by owner / session / kind / before.
-
-        dry_run defaults to true and lists what would go; call again with
-        dry_run=false to delete. At most 500 per call. A selection naming
-        nothing is refused. This removes active content; published versions remain in history.
-        """
-
         return tools.artifacts_lifecycle(
             knowledge_base,
             "delete",
@@ -543,12 +436,6 @@ def register_artifact_tools(
         restore: bool = False,
         principal: str | None = None,
     ) -> dict:
-        """Archive artifacts (out of search, kept, restorable), or restore=true to bring them back.
-
-        The selection works as on delete_artifacts. Retention archives the same
-        way on its own (get_artifact_settings: retention_days).
-        """
-
         return tools.artifacts_lifecycle(
             knowledge_base,
             "restore" if restore else "archive",
@@ -563,12 +450,6 @@ def register_artifact_tools(
     @mcp.tool(description=TOOLS["get_artifact_settings"])
     @anticipated
     def get_artifact_settings(knowledge_base: str) -> dict:
-        """How this region keeps artifacts: auto_save, indexing schedule, retention.
-
-        settings is what is in force, defaults what the config says, changed
-        the keys somebody changed (and updated_by, updated_at).
-        """
-
         return tools.artifact_settings(knowledge_base)
 
     @mcp.tool(description=TOOLS["configure_artifacts"])
@@ -576,12 +457,4 @@ def register_artifact_tools(
     def configure_artifacts(
         knowledge_base: str, changes: dict, principal: str | None = None
     ) -> dict:
-        """Change how this region keeps artifacts, for every replica at once.
-
-        changes is any of: enabled (bool), auto_save (bool: keep every composed
-        answer), index_interval_seconds (int: the artifacts source is indexed on
-        the beat at most this often), yield_to_content (bool), retention_days
-        (int, 0 keeps), retention_kinds (list of files/report/thread).
-        """
-
         return tools.artifact_settings(knowledge_base, changes, principal=principal)

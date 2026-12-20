@@ -1,13 +1,3 @@
-"""Dynamic chunking: ``chunking.strategy``, the planner and the packer.
-
-Three promises are held here. ``fixed`` (and the legacy ``semantic``) is
-byte-identical to what every source produced before, so no region re-indexes
-on upgrade. ``sections``/``auto`` never lose a line, never exceed their
-ceiling and are deterministic, so pillar 1 holds per planner version. And the
-planner picks the profile a file's type and structure call for, including the
-refusals -- a numbered *list* is not a numbered outline.
-"""
-
 from __future__ import annotations
 
 import random
@@ -96,9 +86,6 @@ TARIFF = "\n".join(
 )
 
 
-# -- fixed is the old behaviour ----------------------------------------------
-
-
 @pytest.mark.parametrize("strategy", [None, "semantic", "fixed", "FIXED"])
 @pytest.mark.parametrize("taxonomy", [False, True])
 def test_fixed_is_byte_identical_to_the_old_pipeline(strategy: str | None, taxonomy: bool) -> None:
@@ -113,10 +100,9 @@ def test_fixed_is_byte_identical_to_the_old_pipeline(strategy: str | None, taxon
 
 
 def test_fixed_keeps_every_stored_fingerprint() -> None:
-    baseline = source_fingerprint(_source())  # the default, `semantic`
+    baseline = source_fingerprint(_source())
     assert source_fingerprint(_source("semantic")) == baseline
     assert source_fingerprint(_source("fixed")) == baseline
-    # A value nothing ever read is still fingerprinted as written.
     assert source_fingerprint(_source("paragraphs")) != baseline
     assert strategy_of(_source("paragraphs")) == "fixed"
 
@@ -149,9 +135,6 @@ def test_the_region_override_moves_every_source() -> None:
         }
     )
     assert strategy_of(config.effective_source(config.sources[0])) == "auto"
-
-
-# -- the packer's invariants -------------------------------------------------
 
 
 def _random_document(rng: random.Random) -> str:
@@ -203,11 +186,8 @@ def test_small_sections_are_merged_under_their_common_heading() -> None:
     assert plan is not None and plan["profile"] == "structured"
     assert {"keyword", "numbered"} <= set(plan["rules"])
     assert len(headings) == 15
-    # Eight short definitions do not become eight chunks...
     definitions = [chunk for chunk in chunks if "Defined Term" in chunk.text]
     assert len(definitions) < 8
-    # ...and a chunk holding several names every one of them under the heading
-    # they share, so the `section` criterion still finds each by number.
     from pheasant.search.text_store import section_matches
 
     merged = [chunk for chunk in definitions if chunk.text.count("Defined Term") > 1]
@@ -218,7 +198,6 @@ def test_small_sections_are_merged_under_their_common_heading() -> None:
         for number in range(1, 9):
             if f"1.{number} Defined Term {number}\n" in chunk.text + "\n":
                 assert section_matches(label, f"1.{number}"), (number, label)
-    # A long clause is split, and its pieces keep the clause's own label.
     clause = [
         chunk for chunk in chunks if (chunk.heading_path or "").endswith("2.1 Service Clause 1")
     ]
@@ -244,9 +223,6 @@ def test_split_text_prefers_paragraphs_then_lines_then_sentences() -> None:
     pieces = split_text(text, 200, 0)
     assert pieces[0][0].endswith("word") and pieces[1][0].startswith("next")
     assert [(a, b) for _, a, b in pieces] == [(1, 1), (3, 3)]
-
-
-# -- the planner's choices ---------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -336,7 +312,6 @@ def test_the_scan_reads_a_bounded_sample_of_any_length() -> None:
 def test_the_heading_cap_scales_only_for_the_planner() -> None:
     assert heading_allowance("x" * 1000) == MAX_HEADINGS_PER_DOCUMENT
     assert heading_allowance("x" * 41_000_000) == 20_500
-    # `fixed` keeps the historical cap, so its output does not move.
     many = "\n\n".join(f"{n}.1 Clause {n}\n\nbody" for n in range(1, 2600))
     from pheasant.ingestion.taxonomy import headings_for_source
 
@@ -344,9 +319,6 @@ def test_the_heading_cap_scales_only_for_the_planner() -> None:
 
 
 def test_heading_nesting_work_per_heading_is_bounded() -> None:
-    """The prefix match scanned every earlier heading: quadratic in a document
-    whose numbers rarely have their parent present (9.4 s at 10,720 headings)."""
-
     text = "\n\n".join(f"Section {n}.{n % 7 + 1}.2 Clause\n\nbody" for n in range(1, 3001))
     executed = 0
 

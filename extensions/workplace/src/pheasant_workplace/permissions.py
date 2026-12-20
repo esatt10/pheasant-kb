@@ -1,15 +1,3 @@
-"""Workplace privileges on the shared HTTP and MCP surfaces.
-
-The two webhooks are ``public_paths``: the front door asks them no bearer
-token, because Slack and the Bot Framework prove themselves with a signature
-the route checks before reading anything. Each message is then answered as
-the linked person, with that person's own grants. Binding a channel to a
-knowledge base and its sources, and the region's chat settings, are
-``settings.manage``. Linking one's own chat account and choosing where one's
-own notices go are ``knowledge.use``; seeing everyone's links is checked in
-the service (``security.manage``).
-"""
-
 SLACK_EVENTS = "/workplace/slack/events"
 TEAMS_MESSAGES = "/workplace/teams/messages"
 PUBLIC = (SLACK_EVENTS, TEAMS_MESSAGES)

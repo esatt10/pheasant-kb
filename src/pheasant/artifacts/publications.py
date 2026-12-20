@@ -1,5 +1,3 @@
-"""Immutable publication domain facade; persistence is shared with migrations."""
-
 from pheasant.persistence.artifact_publications import (
     deprecate,
     keep_version,

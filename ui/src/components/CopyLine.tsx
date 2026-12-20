@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-/** A shell command with a copy button. */
 export function CopyLine({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -14,7 +13,6 @@ export function CopyLine({ command }: { command: string }) {
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1600);
           } catch {
-            /* clipboard blocked (insecure origin) — the text is selectable */
           }
         }}
       >

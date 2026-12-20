@@ -3,29 +3,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { ConnectionProvider, ConnectionRecord } from "../api/types";
 
-/**
- * Connected accounts: a row of toggles, one per service, each expanding the
- * entry that service needs.
- *
- * The catalog (`GET /connections`) says which fields each method takes, so a
- * provider added to the region appears here without a UI change, and the form
- * an agent fills over MCP (`connect_service`) is the form a person fills here.
- * A secret is sent once and never comes back: a saved connection shows the
- * account its service named and the last four characters.
- */
-
 export function useConnections() {
   return useQuery({ queryKey: ["connections"], queryFn: api.connections, staleTime: 10_000 });
 }
 
-/** The provider whose hosts serve `target`, when it is a repository URL. */
 const MICROSOFT_365_LINK =
   /^https?:\/\/([^/?#]+\.)?(sharepoint\.com|sharepoint\.us|1drv\.ms|onedrive\.live\.com)([/?#]|$)/i;
 
 export function providerForTarget(target: string, providers: ConnectionProvider[]): string | null {
   const trimmed = target.trim();
   if (/^gdrive:/i.test(trimmed)) return "google_drive";
-  // OneDrive and SharePoint by host: a site, a library, a list, a sharing link.
   if (MICROSOFT_365_LINK.test(trimmed)) return "microsoft_365";
   let host = "";
   try {
@@ -78,7 +65,6 @@ export function ProviderToggles({ providers, connections, active, onToggle, labe
 interface FormProps {
   provider: ConnectionProvider;
   onConnected: (record: ConnectionRecord) => void;
-  /** Where a browser sign-in returns to. */
   returnTo?: string;
   vaultReason?: string | null;
 }
@@ -127,8 +113,6 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
     onError: (err) => setError((err as Error).message),
   });
 
-  // A sign-in the region holds a client for is one button; without one, the
-  // form says what to register and takes the client for this sign-in.
   const signIn = method.browser ? method.oauth : null;
   const ready = Boolean(signIn?.client_configured);
   const fields = signIn && ready ? [] : method.fields;
@@ -287,11 +271,6 @@ export function ConnectionLine({ record }: { record: ConnectionRecord }) {
   );
 }
 
-/**
- * The QuickAdd half: "does this need a sign-in?" Toggling a service expands
- * either the account already connected (used as it is) or the form to connect
- * one. `onChange` reports the connection the new source will read with.
- */
 export function SourceSignIn({
   target,
   value,
@@ -313,9 +292,6 @@ export function SourceSignIn({
   const [replacing, setReplacing] = useState(false);
   const detected = providerForTarget(target, providers);
 
-  // A pasted URL on a host whose account is connected reads with it: say so
-  // by opening that toggle, rather than leaving the choice invisible. A
-  // SharePoint or OneDrive link is never public, so its toggle opens either way.
   useEffect(() => {
     if (
       detected &&
@@ -389,14 +365,12 @@ export function SourceSignIn({
   );
 }
 
-/** How a connection arrived, as the card says it. */
 const ADDED_VIA: Record<string, string> = {
   http: "in the UI or over the API",
   mcp: "by an agent over MCP",
   "sign-in": "by signing in",
 };
 
-/** The Sources page's list of connected accounts, and every service to connect. */
 export function ConnectionsPanel() {
   const queryClient = useQueryClient();
   const catalog = useConnections();

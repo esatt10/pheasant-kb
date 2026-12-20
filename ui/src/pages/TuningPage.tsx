@@ -6,7 +6,6 @@ import { Explain, MechanismTable, ObjectiveBanner } from "../tuning/explain";
 import type { GlossaryEntry, TuningGate, TuningHealth, TuningTrial } from "../api/types";
 import { PreviewNotice } from "../components/PreviewNotice";
 
-/** Stages a ranking parameter can actually move. Mirrors `tuning.stages`. */
 const ACTIONABLE = new Set([
   "lexical_candidates",
   "vector_candidates",
@@ -15,7 +14,6 @@ const ACTIONABLE = new Set([
   "truncation",
 ]);
 
-/** What each stage means, in the words a reader needs rather than the code's. */
 const STAGE_HELP: Record<string, string> = {
   absent_from_corpus: "Not indexed. No ranking parameter can reach this.",
   candidates_missing: "No arm returned it, and the corpus was not checked.",
@@ -30,22 +28,6 @@ const STAGE_HELP: Record<string, string> = {
 
 const TERMINAL = new Set(["completed", "failed", "interrupted", "none"]);
 
-/**
- * Which step of retrieval is failing, and what to do about it.
- *
- * The page is organised around one claim: an absent result has six possible
- * causes, they look identical after the merge, and they call for different
- * responses. So the histogram is the headline — not a score — and every stage
- * on it is labelled with whether a parameter can reach it at all. A region
- * whose misses are mostly `absent_from_corpus` should leave this page and go
- * look at indexing, and the page says so rather than offering a tuning button
- * that cannot help.
- *
- * Progress comes from `/tuning/status`, which reads `/state` rather than the
- * process running the batch — so this works when the browser is talking to a
- * replica that did not start it, and after the container that did was
- * restarted.
- */
 export function TuningPage() {
   const queryClient = useQueryClient();
   const [baselineName, setBaselineName] = useState("original-base");
@@ -61,8 +43,6 @@ export function TuningPage() {
   const status = useQuery({
     queryKey: ["tuning", "status"],
     queryFn: () => api.tuningStatus(),
-    // Polled only while something is actually running: a page left open on a
-    // finished batch should not keep a database read going forever.
     refetchInterval: (query) =>
       TERMINAL.has(query.state.data?.status ?? "none") ? false : 2000,
   });
@@ -71,8 +51,6 @@ export function TuningPage() {
   const report = useQuery({
     queryKey: ["tuning", "report", status.data?.experiment_id, status.data?.status],
     queryFn: () => api.tuningReport(),
-    // 404 until a batch has finished, which is a normal state and not an error
-    // worth retrying at.
     retry: false,
     enabled: !running,
   });
@@ -84,26 +62,16 @@ export function TuningPage() {
     queryKey: ["tuning", "bundles"],
     queryFn: () => api.tuningBundles(),
   });
-  // Experiment observability, served from /state. There is deliberately no
-  // link out to a tracking server here: the parameter point, the score, the
-  // motivating stage and the rationale are all rows this API already
-  // publishes, so the sweep belongs on this page rather than behind a second
-  // system somebody has to be running.
   const trials = useQuery({
     queryKey: ["tuning", "trials", status.data?.experiment_id],
     queryFn: () => api.tuningTrials(),
     enabled: !running,
   });
-  // Live pipeline behaviour, which needs no batch at all. This is what makes
-  // the page useful *between* runs and is the only thing here that can notice
-  // a regression the moment a bundle starts serving.
   const health = useQuery({
     queryKey: ["tuning", "health"],
     queryFn: () => api.tuningHealth(),
     refetchInterval: 15000,
   });
-  // The explanation catalog. Fetched once and threaded into every panel, so a
-  // number and its meaning are never more than a click apart.
   const glossary = useQuery({
     queryKey: ["tuning", "glossary"],
     queryFn: () => api.tuningGlossary(),
@@ -258,10 +226,6 @@ export function TuningPage() {
         <h2>What this region ranks with</h2>
         {active ? (
           <>
-            {/* Base and overlay reported separately, never collapsed. "What is
-                it ranking with" and "what would it rank with if I rolled back"
-                are different questions, and the second is asked at exactly the
-                moment somebody is least able to go and look it up. */}
             <div className="layers">
               <div className="layer">
                 <div className="layer__name">Base configuration</div>
@@ -358,9 +322,6 @@ export function TuningPage() {
                         </span>
                       </td>
                       <td>
-                        {/* Pinning is how an operator says "I have measured
-                            this one, stop re-litigating it". Persisted, so the
-                            next scheduled batch honours it too. */}
                         <input
                           type="checkbox"
                           checked={isPinned}
@@ -591,18 +552,6 @@ export function TuningPage() {
   );
 }
 
-/**
- * Pipeline behaviour on live traffic, between batches.
- *
- * Placed above the diagnosis on purpose. The diagnosis is a batch result and
- * can be days old; this is what the region is doing right now, and it is the
- * only thing on the page that can catch a regression the moment an applied
- * bundle starts serving.
- *
- * Every rate carries its denominator, and `insufficient_evidence` renders as
- * an absence rather than as zeroes: a 0% empty rate over four searches is not
- * good news, it is no news.
- */
 function LiveHealth({
   health,
   explain,
@@ -676,7 +625,6 @@ function LiveHealth({
   );
 }
 
-/** A gate that failed but does not block is a warning, not a failure. */
 function GateRow({ gate, entry }: { gate: TuningGate; entry?: GlossaryEntry }) {
   const state = gate.passed ? "pass" : gate.blocking ? "fail" : "warn";
   return (

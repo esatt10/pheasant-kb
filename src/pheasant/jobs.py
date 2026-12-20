@@ -1,37 +1,3 @@
-"""Background work you can watch: one registry for every long-running job.
-
-A first index of a real repository takes minutes; of a large collection, hours.
-Before this, the only thing the UI could say about that was a boolean —
-``syncing: true`` on a source row, flipping to nothing when the sync finished —
-which is indistinguishable from a hang for as long as it runs. That is the gap
-this module closes: every background job gets an id, a phase, counters, a tail
-of what it last did, and a terminal outcome that survives the job itself.
-
-**Per source, not per job (Phase 35.1).** A ``sync_all`` over eight sources used
-to be one job with one counter, so the one source that was stuck was invisible
-behind the seven that were fine — and the counter's denominator changed under
-your feet as each source discovered its own file list. Each source now gets its
-own :class:`SourceProgress` record; the job-level :class:`JobProgress` is an
-aggregate derived from them, kept so existing callers and the UI keep working.
-
-**Throughput and ETA are observed, not reported.** The indexing child process
-sends phase/counter updates over the existing progress wire; this module stamps
-its own clock on arrival and derives files-per-second over a sliding window and
-an ETA from that. Deriving them here rather than sending them keeps the wire
-unchanged and means a caller that never emits a rate still gets one.
-
-**"Slow" and "stuck" are different answers.** ``seconds_since_progress`` is
-always reported, so a UI can say "last update 4s ago" during healthy work.
-``stalled`` only trips after :data:`STALL_AFTER_SECONDS`, which is deliberately
-generous: a single large PDF, or an embedding provider serving a retry with
-backoff, is slow but fine, and a progress bar that cries wolf gets ignored.
-
-The registry remains in memory for single-process use, and can also publish
-atomic JSON snapshots to a shared state directory. API replicas and indexer
-processes therefore observe the same job state without adding another service
-or making the progress path depend on the queue transport.
-"""
-
 from __future__ import annotations
 
 import json
@@ -55,44 +21,27 @@ from pheasant.job_snapshots import (
 )
 from pheasant.telemetry.interactions import current_modality, inject_traceparent
 
-#: Terminal states. A job in any of these will never change again.
 TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
 
-#: How many completed jobs to keep. Running jobs are never evicted.
 DEFAULT_MAX_RECORDS = 200
 
-#: Lines of a job's output kept for the UI. The full output goes to the log.
 LOG_TAIL = 40
 
-#: Per-source failures retained for display. Enough to see a pattern ("every
-#: .docx in this folder"), bounded so a source that fails on all 50,000 files
-#: cannot turn a progress record into a memory leak.
 FAILURE_TAIL = 25
 
-#: Progress samples kept per source for the rate calculation. At roughly one
-#: update per second (the CLI emitter's throttle) this is a ~30s window: long
-#: enough not to swing wildly on one slow file, short enough that the ETA
-#: reacts when a sync genuinely slows down. A whole-run average would keep
-#: quoting the fast early minutes of a pass that has since crawled.
 RATE_SAMPLES = 30
 
 
 logger = logging.getLogger(__name__)
 
 
-# The state-writing indexer owns the shared job snapshots in a fleet.  Keep
-# this route private and separate from the browser-facing ``/jobs`` surface:
-# an API replica has no write permission on the state volume by design.
 JOBS_CLEAR_PATH = "/internal/jobs/clear"
 
 
-class JobClearServiceError(RuntimeError):
-    """The indexer could not clear its persisted job notifications."""
+class JobClearServiceError(RuntimeError): ...
 
 
 class JobClearServiceClient:
-    """Authenticated client for the indexer's finished-job clear endpoint."""
-
     def __init__(
         self,
         base_url: str,
@@ -105,7 +54,6 @@ class JobClearServiceClient:
         self.token_env = token_env
         self.identity = identity
         self.timeout = max(0.1, float(timeout_seconds))
-        # Internal traffic must not be sent through an ambient HTTP proxy.
         self._opener = build_opener(ProxyHandler({}))
 
     def clear(self, job_id: str | None = None) -> int:
@@ -153,13 +101,6 @@ def _fraction(current: int, total: int | None) -> float | None:
 
 @dataclass
 class SourceProgress:
-    """Where one source has got to, and how fast it is getting there.
-
-    ``total`` is ``None`` until it is known — a sync does not know how many
-    files it will index until the connector has finished listing them, and
-    inventing a denominator so the bar looks nicer would make it lie.
-    """
-
     source: str
     phase: str = "queued"
     current: int = 0
@@ -173,13 +114,9 @@ class SourceProgress:
     started_at: str = field(default_factory=utc_now)
     last_progress_at: str = field(default_factory=utc_now)
     finished_at: str | None = None
-    #: Cumulative wall time per phase, so "where did the hour go" is answerable.
     phase_seconds: dict[str, float] = field(default_factory=dict)
     failures: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=FAILURE_TAIL))
 
-    # Monotonic bookkeeping. Kept off the wire and out of ``as_dict``: these
-    # are for arithmetic, and ``time.monotonic`` values are meaningless to a
-    # reader (and incomparable across processes).
     _samples: deque[tuple[float, int]] = field(
         default_factory=lambda: deque(maxlen=RATE_SAMPLES), repr=False
     )
@@ -196,20 +133,12 @@ class SourceProgress:
         stats: dict[str, Any] | None,
         now: float,
     ) -> None:
-        """Fold one update in. Caller holds the registry lock."""
-
         if phase is not None and phase != self.phase:
-            # Bank the time the outgoing phase took before switching, so a
-            # phase that ran twice accumulates rather than overwrites.
             self.phase_seconds[self.phase] = self.phase_seconds.get(self.phase, 0.0) + (
                 now - self._phase_started
             )
             self._phase_started = now
             self.phase = phase
-            # Counters are phase-local (files while preparing, chunks while
-            # embedding). Carrying the old denominator into a new phase whose
-            # total is not yet known produces a plausible but false bar, and
-            # the rate samples would be comparing different units.
             if total is None:
                 self.total = None
             self._samples.clear()
@@ -240,8 +169,6 @@ class SourceProgress:
         self.status = status
         self.finished_at = utc_now()
         if self.total and status == "succeeded":
-            # At 812/1000 (the last files skipped) a success reads as "stopped
-            # early"; a cancel or failure did stop early, and keeps its counter.
             self.current = self.total
 
     @property
@@ -249,8 +176,6 @@ class SourceProgress:
         return self.status not in TERMINAL
 
     def files_per_second(self, now: float) -> float | None:
-        """Throughput over the sample window, or None with too little data."""
-
         if len(self._samples) < 2:
             return None
         (first_at, first_count), (last_at, last_count) = self._samples[0], self._samples[-1]
@@ -308,13 +233,6 @@ class SourceProgress:
 
 @dataclass
 class JobProgress:
-    """Job-level rollup. Derived from the per-source records, never authored.
-
-    Kept because it is what the pre-35.1 API and UI read. ``total`` stays
-    ``None`` until *every* running source knows its own — a partial sum would
-    shrink the denominator as sources report in and run the bar backwards.
-    """
-
     phase: str = "starting"
     current: int = 0
     total: int | None = None
@@ -339,7 +257,6 @@ class Job:
     result: dict[str, Any] | None = None
     log: deque[str] = field(default_factory=lambda: deque(maxlen=LOG_TAIL))
     sources: dict[str, SourceProgress] = field(default_factory=dict)
-    #: The surface that started it, for Activity; ``None`` for a scheduled sync.
     origin: str | None = None
 
     def source_record(self, name: str) -> SourceProgress:
@@ -350,8 +267,6 @@ class Job:
         return record
 
     def recompute(self, now: float) -> None:
-        """Refresh the rollup from the per-source records."""
-
         records = list(self.sources.values())
         if not records:
             return
@@ -359,8 +274,6 @@ class Job:
         self.progress.current = sum(r.current for r in records)
         totals = [r.total for r in records]
         self.progress.total = sum(t for t in totals if t) if all(t for t in totals) else None
-        # The least-advanced running phase is the honest headline: a job is not
-        # "saving" because one of its eight sources is.
         newest = max(active, key=lambda r: r._last_monotonic)
         self.progress.phase = newest.phase
         self.progress.detail = (
@@ -385,13 +298,6 @@ class Job:
 
 
 class JobRegistry:
-    """Thread-safe registry of background jobs, with a subscription stream.
-
-    Every mutation is under one lock and every reader gets a snapshot: jobs are
-    written from worker threads and read from request threads, and handing out
-    a live object would let a response serialize a half-updated record.
-    """
-
     def __init__(
         self,
         max_records: int = DEFAULT_MAX_RECORDS,
@@ -425,8 +331,6 @@ class JobRegistry:
         if self._publisher is not None:
             self._publisher.close()
 
-    # -- lifecycle --------------------------------------------------------
-
     def create(
         self,
         kind: str,
@@ -446,9 +350,6 @@ class JobRegistry:
             started_at=utc_now(),
             origin=origin or current_modality(),
         )
-        # Seed a record per target so a source that has not reported yet still
-        # shows as queued rather than being missing from the UI entirely —
-        # "nothing here" and "waiting its turn" are different answers.
         for target in targets:
             job.source_record(target)
         with self._lock:
@@ -469,16 +370,6 @@ class JobRegistry:
         source: str | None = None,
         stats: dict[str, Any] | None = None,
     ) -> None:
-        """Record forward movement. Unknown job ids are ignored, not raised.
-
-        A progress callback fires from deep inside the indexing loop; making it
-        capable of failing a sync — because a job was evicted, or the registry
-        was swapped in a test — would be a poor trade for a cosmetic feature.
-
-        ``source`` names which source the update is about. When it is absent
-        (an older caller, or a job with a single target) the update is applied
-        to the job's only source record, so nothing regresses.
-        """
         now = time.monotonic()
         with self._lock:
             job = self._jobs.get(job_id)
@@ -489,12 +380,6 @@ class JobRegistry:
                 names = list(job.sources)
                 name = names[0] if len(names) == 1 else "*"
             elif name != "*":
-                # A source-less bootstrap update on a multi-source job is
-                # represented by a synthetic ``*`` record.  Once the worker
-                # reports a real source, that placeholder must disappear;
-                # otherwise the UI keeps showing "waiting_for_indexer" next
-                # to sources that are visibly indexing, and the placeholder
-                # also prevents a complete job total from being calculated.
                 job.sources.pop("*", None)
             record = job.source_record(name)
             record.observe(
@@ -540,12 +425,6 @@ class JobRegistry:
         self._publish(snapshot)
 
     def finish_source(self, job_id: str, source: str, status: str = "succeeded") -> None:
-        """Mark one source terminal while the job carries on.
-
-        Without this a `sync_all` shows all eight sources running until the
-        slowest finishes, which hides exactly the information the per-source
-        breakdown exists to give.
-        """
         now = time.monotonic()
         with self._lock:
             job = self._jobs.get(job_id)
@@ -559,24 +438,12 @@ class JobRegistry:
             snapshot = job
         self._publish(snapshot)
 
-    # -- reading ----------------------------------------------------------
-
     def get(self, job_id: str) -> dict[str, Any] | None:
         from pheasant.job_publication import lookup
 
         return lookup(self, job_id)
 
     def list(self, *, active_only: bool = False, limit: int = 50) -> list[dict[str, Any]]:
-        """Newest first. Running jobs always sort ahead of finished ones.
-
-        Serialization happens **inside** the lock, like :meth:`get`. Releasing
-        it first handed out live `Job` objects and rendered them afterwards, so
-        `as_dict` walked `job.sources` while an indexing thread was adding
-        entries — `RuntimeError: dictionary changed size during iteration`, on
-        a route the UI polls once a second during exactly the multi-source sync
-        that makes it happen. Found by the concurrency test written for the
-        identical defect in `_publish`; the two shared a cause, not a line.
-        """
         with self._lock:
             local = {
                 job_id: self._jobs[job_id].as_dict()
@@ -611,12 +478,6 @@ class JobRegistry:
         return None
 
     def last_outcome_for(self, target: str) -> Job | None:
-        """The most recent *finished* job that touched ``target``.
-
-        The UI needs this because ``active`` alone flickers to nothing the
-        instant a job completes — which is precisely when a caller most wants
-        to know whether it succeeded.
-        """
         with self._lock:
             for job_id in reversed(self._order):
                 job = self._jobs.get(job_id)
@@ -625,14 +486,9 @@ class JobRegistry:
         return None
 
     def snapshot(self) -> list[dict[str, Any]]:
-        """Every job, read once, for the ``*_for`` lookups over many targets: alone,
-        each re-reads the shared snapshots (~30 reads per ``GET /sources``, 5.8 s)."""
-
         return self.list(limit=self._max_records)
 
     def active_snapshot_for(self, target: str, records: list | None = None) -> dict | None:
-        """Newest active local or shared job touching ``target``."""
-
         records = self.snapshot() if records is None else records
         return next(
             (r for r in records if r.get("active") and target in (r.get("targets") or [])), None
@@ -646,8 +502,6 @@ class JobRegistry:
         )
 
     def source_progress(self, target: str, records: list | None = None) -> dict[str, Any] | None:
-        """The live per-source record for ``target``, if one is running."""
-
         now = time.monotonic()
         with self._lock:
             for job_id in reversed(self._order):
@@ -670,13 +524,6 @@ class JobRegistry:
         )
 
     def metrics_sample(self) -> dict[str, Any]:
-        """Gauge values for the metrics endpoint, sampled at scrape time.
-
-        Returns plain numbers and ``{source: value}`` maps, which is the shape
-        :func:`pheasant.telemetry.metrics.render_with` consumes — this module
-        stays free of any dependency on the telemetry package.
-        """
-
         ratio: dict[str, float] = {}
         rate: dict[str, float] = {}
         eta: dict[str, float] = {}
@@ -717,7 +564,6 @@ class JobRegistry:
         }
 
     def clear(self, job_id: str | None = None) -> int:
-        """Remove finished notifications; active work is never cancelled."""
         removed_ids: set[str] = set()
         with self._lock:
             selected = [job_id] if job_id is not None else list(self._order)
@@ -734,8 +580,6 @@ class JobRegistry:
             removed_ids.update(self._shared.clear_finished(job_id))
         return len(removed_ids)
 
-    # -- streaming --------------------------------------------------------
-
     def subscribe(self) -> Queue:
         queue: Queue = Queue(maxsize=256)
         with self._lock:
@@ -748,15 +592,6 @@ class JobRegistry:
                 self._subscribers.remove(queue)
 
     def drain(self, queue: Queue) -> list[dict[str, Any]]:
-        """Everything waiting on a subscriber's queue, without blocking.
-
-        Deliberately non-blocking. A ``queue.get(timeout=…)`` helper used to
-        live here and it was a trap: Starlette runs a sync generator in a
-        threadpool it cannot interrupt, so an SSE client that disconnected
-        left a thread blocked on a queue nobody would ever write to again —
-        one leaked thread per dropped connection. Consumers poll this from an
-        async loop instead, which cancels cleanly.
-        """
         items: list[dict[str, Any]] = []
         while True:
             try:
@@ -765,34 +600,25 @@ class JobRegistry:
                 return items
 
     def _publish(self, job: Job) -> None:
-        # Freeze the live job under the registry lock. Queueing persistence
-        # here also preserves the order of progress and terminal snapshots.
         with self._lock:
             if job.id not in self._jobs:
                 return
             payload = job.as_dict()
             subscribers = list(self._subscribers)
             if self._publisher is not None:
-                # Enqueue under the registry lock so a delayed progress thread
-                # cannot overwrite a newer terminal snapshot out of order.
                 self._publisher.submit(payload)
         if self._shared is not None and self._publisher is None:
             try:
                 self._shared.write(payload)
-            except Exception:  # Observability must not fail a job on database errors either.
-                # Progress is observability, never a reason to fail indexing.
+            except Exception:
                 logger.debug("could not persist shared job snapshot", exc_info=True)
         for queue in subscribers:
             try:
                 queue.put_nowait(payload)
             except Exception:
-                # A subscriber that cannot keep up loses updates rather than
-                # blocking the job that is producing them. The next update, and
-                # the terminal one, still arrive.
                 pass
 
     def _evict(self) -> None:
-        """Drop the oldest finished jobs past the cap. Lock held."""
         if len(self._order) <= self._max_records:
             return
         keep: list[str] = []

@@ -1,11 +1,3 @@
-"""Kept artifacts: `services.artifacts` and the one renderer every surface uses.
-
-A composed SuiteScript lived only in the tab that asked for it: a refresh
-took it away. Every composed answer is kept now, any answer or content can be
-saved as a report, and the HTTP routes, the MCP tools and the downloads show
-it through one renderer (`services/artifact_render.py`) in pheasant's style.
-"""
-
 from __future__ import annotations
 
 import io
@@ -61,8 +53,6 @@ def _composed(question: str) -> dict[str, Any]:
 
 @pytest.fixture()
 def composing(monkeypatch: pytest.MonkeyPatch, loaded_config) -> None:
-    """The answering workflow returns a composed answer, and the region auto-saves it."""
-
     from pheasant.assistant import chat
 
     loaded_config.artifacts.auto_save = True
@@ -96,8 +86,6 @@ def test_a_composed_answer_is_kept_and_both_surfaces_read_the_same_artifact(
 
 
 def test_an_artifact_outlives_the_process_that_kept_it(loaded_config, composing: None) -> None:
-    """The point of keeping it: a refresh, a restart, another replica."""
-
     first = TestClient(create_app(config=loaded_config))
     kept = first.post("/assistant/chat", json={"question": "@compose a script"}).json()["artifact"]
     later = TestClient(create_app(config=loaded_config))
@@ -144,12 +132,11 @@ def test_the_rendered_artifact_is_pheasant_styled_and_cannot_reach_out(
     assert page.headers["content-type"].startswith("text/html")
     assert page.headers["content-security-policy"].startswith("sandbox allow-scripts;")
     document = page.text
-    # The policy is the first thing the document says, before anything it holds.
     assert document.index("Content-Security-Policy") < document.index("<style>")
     assert "default-src 'none'" in document and "connect-src" not in document
     assert "--accent:#5f6b45" in document, "not in pheasant's palette"
-    assert '<pre class="hl"><code>' in document and 'class="k"' in document  # highlighted
-    assert 'href="#source-1"' in document and 'id="source-1"' in document  # [1] is linked
+    assert '<pre class="hl"><code>' in document and 'class="k"' in document
+    assert 'href="#source-1"' in document and 'id="source-1"' in document
     assert "unused.html" not in document
 
     code = client.get(f"/artifacts/{kept['id']}/view", params={"file": "report.html"}).text
@@ -157,7 +144,6 @@ def test_the_rendered_artifact_is_pheasant_styled_and_cannot_reach_out(
     preview = client.get(
         f"/artifacts/{kept['id']}/view", params={"file": "report.html", "mode": "preview"}
     ).text
-    # The file runs as its author wrote it, but under the policy, placed first.
     assert preview.index("Content-Security-Policy") < preview.index("<script>")
     assert "document.body.dataset.ran" in preview
 
@@ -230,7 +216,6 @@ def test_an_answer_the_stream_kept_is_saved_as_a_report_with_its_diagram(
     assert report["kind"] == "report" and report["title"] == "How are accounts closed?"
     assert report["has_visual"] is True
     document = client.get(f"/artifacts/{report['id']}/view").text
-    # The diagram is drawn by pheasant's own view, hosted inside the report.
     frame = re.search(
         r'<iframe id="visual"[^>]*sandbox="allow-scripts"[^>]*srcdoc="([^"]*)"', document
     )
@@ -243,8 +228,6 @@ def test_an_answer_the_stream_kept_is_saved_as_a_report_with_its_diagram(
 
 
 def test_every_session_sees_an_artifact_filed_under_whoever_kept_it(loaded_config) -> None:
-    """Kept is knowledge: visible to everyone the region serves, organized by owner, then time."""
-
     app = create_app(config=loaded_config)
     context = _context(app)
     saved = artifacts.save(
@@ -254,7 +237,6 @@ def test_every_session_sees_an_artifact_filed_under_whoever_kept_it(loaded_confi
         r"\d{4}/\d{2}/\d{2}/ada@example\.com/no-session/mine--[0-9a-f]{24}", saved["folder"]
     )
     assert saved["owner"] == "ada@example.com" and saved["source"] == "artifacts"
-    # Another person, another session: the same artifact.
     assert artifacts.get(context, saved["id"], "grace@example.com")["title"] == "Mine"
     listed = artifacts.list_artifacts(context, "grace@example.com")["artifacts"]
     assert [item["id"] for item in listed] == [saved["id"]]
@@ -269,8 +251,6 @@ def test_every_session_sees_an_artifact_filed_under_whoever_kept_it(loaded_confi
 def test_a_kept_artifact_is_knowledge_searchable_linked_to_its_evidence_and_removable(
     loaded_config,
 ) -> None:
-    """The source, the index, the graph and removal: what makes it knowledge."""
-
     from pheasant.sync.engine import SyncEngine
 
     engine = SyncEngine(loaded_config)
@@ -288,7 +268,6 @@ def test_a_kept_artifact_is_knowledge_searchable_linked_to_its_evidence_and_remo
         folder = kept["folder"]
         assert "/shared/no-session/" in folder and kept["source"] == "artifacts"
 
-        # A landing-zone source, registered like the drop zone's.
         source = next(s for s in loaded_config.sources if s.name == "artifacts")
         assert source.type.value == "document_folder"
         assert engine.sync_source("artifacts", "incremental").indexed_artifacts == 3
@@ -302,12 +281,10 @@ def test_a_kept_artifact_is_knowledge_searchable_linked_to_its_evidence_and_remo
             f"{folder}/{name}" for name in ("README.md", "account_counts.js", "report.html")
         }
 
-        # Searchable from the overall index, with no source named.
         client = TestClient(create_app(config=loaded_config))
         hits = client.post("/search", json={"query": "zephyrine", "max_results": 5}).json()
         assert any(":artifacts:" in str(hit.get("node_id")) for hit in hits["results"]), hits
 
-        # The evidence is an edge: README -> the document it cites.
         graph = engine.serving_graph()
         readme = f"file:artifacts:{folder}/README.md:branch=none"
         targets = {target for _s, target, _e in graph.out_edges(readme)}
@@ -318,7 +295,6 @@ def test_a_kept_artifact_is_knowledge_searchable_linked_to_its_evidence_and_remo
         ).json()
         assert any(n.get("node_id", n.get("id")) == cited for n in walked["neighbors"]), walked
 
-        # Removable like any other document: deleting takes its files out of the index.
         assert artifacts.delete(context, kept["id"])["removed_files"]
         left = engine.state.rows("SELECT id FROM artifacts WHERE source_id='artifacts'")
         assert left == []
@@ -327,8 +303,6 @@ def test_a_kept_artifact_is_knowledge_searchable_linked_to_its_evidence_and_remo
 
 
 def test_removing_an_artifacts_index_page_retires_the_artifact(loaded_config) -> None:
-    """The taxonomy view's Remove, @remove and archive_documents act on artifacts too."""
-
     from pheasant.services import archive
     from pheasant.sync.engine import SyncEngine
 
@@ -406,8 +380,6 @@ def _context(app: Any) -> ServiceContext:
     reason="set PHEASANT_TEST_POSTGRES_DSN to a throwaway database",
 )
 def test_both_kept_tables_round_trip_on_a_real_postgres(loaded_config) -> None:
-    """`saved_artifacts` and `answer_streams` through the fleet's backend."""
-
     from pheasant.services import answer_resume
     from pheasant.sync.engine import SyncEngine
 
@@ -423,7 +395,6 @@ def test_both_kept_tables_round_trip_on_a_real_postgres(loaded_config) -> None:
         listed = artifacts.list_artifacts(context, "ada@example.com")["artifacts"]
         assert kept["id"] in [item["id"] for item in listed]
         assert artifacts.get(context, kept["id"], "ada@example.com")["payload"]["files"]
-        # Everyone sees it; filtering by owner narrows to one person's.
         assert kept["id"] in [i["id"] for i in artifacts.list_artifacts(context)["artifacts"]]
         assert kept["id"] not in [
             i["id"] for i in artifacts.list_artifacts(context, owner_name="nobody")["artifacts"]
@@ -440,8 +411,6 @@ def test_both_kept_tables_round_trip_on_a_real_postgres(loaded_config) -> None:
 
 
 def test_citations_in_a_run_are_each_linked() -> None:
-    """Answers cite in runs ("[11][7]"); the first of a pair was left as text."""
-
     rendered = artifact_render.markdown_html(
         "Deployments run on a schedule [11][7] [3].", {3, 7, 11}
     )
@@ -451,8 +420,6 @@ def test_citations_in_a_run_are_each_linked() -> None:
 
 
 def test_an_artifact_kept_before_artifacts_were_knowledge_is_filed_once(loaded_config) -> None:
-    """A row with no folder (kept by an earlier build) lands in the source when listed."""
-
     from pheasant.sync.engine import SyncEngine
 
     engine = SyncEngine(loaded_config)
@@ -482,15 +449,12 @@ def test_an_artifact_kept_before_artifacts_were_knowledge_is_filed_once(loaded_c
             "SELECT relative_path FROM artifacts WHERE source_id='artifacts'"
         )
         assert [row["relative_path"] for row in indexed] == [f"{listed['folder']}/README.md"]
-        # Once: the row now holds its folder.
         assert artifacts.get(context, "a" * 24)["folder"] == listed["folder"]
     finally:
         engine.close()
 
 
 def test_an_unnamed_html_block_is_drawn_not_shown_as_code() -> None:
-    """A compose that writes its report as an unnamed html block gets a page, not source."""
-
     from pheasant.assistant.artifact_files import artifact_payload
 
     page = "<html><body><h1>Advantage</h1><script>document.title='x'</script></body></html>"
@@ -499,7 +463,6 @@ def test_an_unnamed_html_block_is_drawn_not_shown_as_code() -> None:
     assert [f["name"] for f in parsed["files"]] == ["block-1.html"]
     assert artifact_render.previewable("block-1.html")
 
-    # One kept before this, named with no extension, draws by its language.
     legacy = {"name": "block-1", "language": "html", "content": page}
     record = {"title": "t", "kind": "files", "payload": {"files": [legacy]}}
     assert artifact_render.previewable("block-1", "html")
@@ -511,8 +474,6 @@ def test_an_unnamed_html_block_is_drawn_not_shown_as_code() -> None:
 def test_search_and_answers_take_artifacts_in_out_or_alone_on_both_surfaces(
     loaded_config,
 ) -> None:
-    """The `artifacts` toggle, like `memory`: include (default), exclude, only."""
-
     from pheasant.sync.engine import SyncEngine
 
     engine = SyncEngine(loaded_config)
@@ -564,7 +525,6 @@ def test_search_and_answers_take_artifacts_in_out_or_alone_on_both_surfaces(
         tools.search_context_batch(kb, ["zephyrine", "sync engine"], artifacts="exclude")
     )
 
-    # One refusal, spelled once, on both surfaces.
     for bad in (
         {"artifacts": "sometimes"},
         {"artifacts": "only", "source_name": "architecture-notes"},
@@ -575,7 +535,6 @@ def test_search_and_answers_take_artifacts_in_out_or_alone_on_both_surfaces(
             tools.search_context(kb, "sync", **bad)
         assert str(raised.value) in refused.text
 
-    # Every retrieval an answer runs honours it, the extractive one included.
     def cited(**criteria: Any) -> set[str]:
         answer = client.post(
             "/assistant/chat", json={"question": "zephyrine sync engine", **criteria}
@@ -592,8 +551,6 @@ def test_search_and_answers_take_artifacts_in_out_or_alone_on_both_surfaces(
 def test_a_file_kept_with_no_extension_is_renamed_once_and_keeps_its_evidence(
     loaded_config,
 ) -> None:
-    """``block-1`` kept before blocks were named becomes ``block-1.html``, in the index too."""
-
     from pheasant.sync.engine import SyncEngine
 
     engine = SyncEngine(loaded_config)
@@ -608,7 +565,6 @@ def test_a_file_kept_with_no_extension_is_renamed_once_and_keeps_its_evidence(
         ]
         result["answer"] = "A report [1].\n\n```html\n<html><body>Advantage</body></html>\n```"
         kept = artifacts.keep_composed(context, "@compose an html report", None, result, save=True)
-        # As one was kept before: the block's file has no extension.
         record = artifacts._load(context, kept["id"])
         record["payload"]["files"][0]["name"] = "block-1"
         artifacts._save_payload(context, kept["id"], record["payload"])
@@ -625,7 +581,6 @@ def test_a_file_kept_with_no_extension_is_renamed_once_and_keeps_its_evidence(
                 )
             }
 
-        # A file with no extension is not indexed at all: the folder showed no report.
         assert indexed() == {"README.md"}
 
         listed = artifacts.list_artifacts(context)["artifacts"]
@@ -633,7 +588,6 @@ def test_a_file_kept_with_no_extension_is_renamed_once_and_keeps_its_evidence(
         assert listed[0]["files"][0]["previewable"]
         engine.sync_source("artifacts", "incremental")
         assert indexed() == {"README.md", "block-1.html"}
-        # Its evidence is the artifact's own, untouched.
         again = artifacts._load(context, kept["id"])
         assert again["payload"]["citations"] == record["payload"]["citations"]
         assert artifacts.list_artifacts(context)["artifacts"][0]["files"][0]["name"] == (

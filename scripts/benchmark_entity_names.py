@@ -1,13 +1,3 @@
-"""Measure entity merges on an offline snapshot of GLEIF legal entities.
-
-Run with one or more JSON pages. Each page is an array of {id, name,
-alternates: [{name, type}]}, projected from lei-records data.id and
-attributes.entity.{legalName.name,otherNames}. Use distinct active GENERAL
-entities. Never supply identifiers or alternate names to the name resolver
-as features. The second arm supplies a directory of current legal names only.
-Only aggregate results and a snapshot digest leave this script.
-"""
-
 from __future__ import annotations
 
 import argparse

@@ -31,7 +31,6 @@ const COVERAGE_LABELS: Record<string, string> = {
   not_available_from_public_sources: "Unavailable from public sources",
 };
 
-/** How a classification was reached, and how far to trust it. */
 export function classificationLabel(industry: GtmIndustry): string {
   if (industry.source === "operator") return "Catalog assignment";
   if (industry.source === "reported") return "Reported";
@@ -54,7 +53,6 @@ export function classificationTitle(industry: GtmIndustry): string {
   ].filter(Boolean).join(". ");
 }
 
-/** A field's value as a reader should take it: an estimate or a manual value says so. */
 export function fieldValueText(field?: GtmCompanyProfile["fields"][string]): string | null {
   if (field?.value == null) return null;
   const text = formatGtmValue(field.value);
@@ -77,7 +75,6 @@ function values(profile: GtmCompanyProfile, field: string): string[] {
 
 export function GtmAccountBrief({ profile, openDocument }: {
   profile: GtmCompanyProfile;
-  /** Open an indexed document of this source in the taxonomy view. */
   openDocument: (path: string) => void;
 }) {
   const [relationship, setRelationship] = useState("");

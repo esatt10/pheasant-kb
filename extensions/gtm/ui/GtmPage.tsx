@@ -28,7 +28,6 @@ export function GtmPage() {
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: api.sources,
-    // Activity refreshes ["sources"] when a sync starts or ends; only a running one ticks.
     refetchInterval: (query) => query.state.data?.some((source) => source.syncing) ? 1000 : false,
   });
   const catalogs = (sources.data ?? []).filter(isGtmCatalog).sort((a, b) => a.name.localeCompare(b.name));

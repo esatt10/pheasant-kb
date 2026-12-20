@@ -1,11 +1,3 @@
-"""The `assistant:` config block must actually reach the config object.
-
-Adding a dataclass field is not enough — ``PheasantConfig.model_validate``
-builds each section explicitly, so a section missing from that list is
-silently ignored and every setting falls back to its default. This test is
-the guard: it round-trips a full non-default block through YAML and back.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -28,8 +20,6 @@ def test_defaults_are_offline_and_permissive(tmp_path: Path) -> None:
     assert config.assistant.enabled is True
     assert config.assistant.provider == "auto"
     assert config.assistant.allow_session_keys is True
-    # No provider pinned and no key baked in — the default deployment is the
-    # offline extractive path.
     assert config.assistant.model is None
     assert config.assistant.api_key_env is None
 
@@ -78,6 +68,5 @@ def test_assistant_block_round_trips_through_model_dump(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("value", ["3", 3])
 def test_scalar_fields_are_coerced(tmp_path: Path, value) -> None:
-    """YAML shims can hand back strings where ints are declared."""
     config = PheasantConfig.model_validate({"assistant": {"max_context_chunks": value}})
     assert config.assistant.max_context_chunks == 3

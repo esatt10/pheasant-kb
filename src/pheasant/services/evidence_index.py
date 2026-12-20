@@ -1,5 +1,3 @@
-"""Compact dictionary-encoded receipt store, reverse posting index, and strict mode (§7)."""
-
 from __future__ import annotations
 
 import json
@@ -39,7 +37,6 @@ def record_compact(
     occurrences: list[dict[str, Any]],
     strict: bool = False,
 ) -> dict[str, Any]:
-    """Write a dictionary-encoded compressed receipt + reverse posting index rows."""
     store.initialize(state)
     now = datetime.now(UTC).isoformat()
     try:
@@ -92,7 +89,6 @@ def record_compact(
 def reverse_by_document(
     state: Any, owner: str, origin: str, document_id: str, limit: int = 50
 ) -> list[dict[str, Any]]:
-    """O(matches) indexed reverse lookup of runs citing or returning a document."""
     store.initialize(state)
     rows = state.rows(
         "SELECT p.run_id, p.chunk_id, p.sha256, p.stage, p.created_at, "
@@ -107,7 +103,6 @@ def reverse_by_document(
 
 
 def decode_receipt(state: Any, owner: str, run_id: str) -> dict[str, Any] | None:
-    """Decode a dictionary-encoded v2 receipt."""
     store.initialize(state)
     rows = state.rows(
         "SELECT run_id, kind, query_text, codec, payload_bytes, created_at "

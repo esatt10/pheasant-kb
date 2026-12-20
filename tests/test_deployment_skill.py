@@ -28,10 +28,6 @@ RETRIEVAL_SKILL = REPO_ROOT / ".agents" / "skills" / "pheasant-retrieval" / "SKI
 
 
 def test_retrieval_skill_names_only_tools_the_server_publishes(tmp_path) -> None:
-    """A skill that tells an agent to call a tool the server does not have is
-    the readiness contract's stale-symbol bug, in prose. Every backticked
-    snake_case call in the skill must be a registered MCP tool or prompt."""
-
     import asyncio
     import re
 
@@ -48,7 +44,6 @@ def test_retrieval_skill_names_only_tools_the_server_publishes(tmp_path) -> None
     server = create_mcp_server(
         PheasantConfig.model_validate(
             {
-                # Not the default /state, which only a root runner can create.
                 "pheasant": {
                     "name": "skill",
                     "state_path": str(tmp_path / "state"),
@@ -76,7 +71,6 @@ def test_retrieval_skill_names_only_tools_the_server_publishes(tmp_path) -> None
 
 
 INGEST_SKILL = REPO_ROOT / ".agents" / "skills" / "pheasant-ingest" / "SKILL.md"
-#: Fields of a tool's answer the skill names in backticks, which are not tools.
 RESPONSE_FIELDS = {"sync_result"}
 INGEST_VERBS = {
     "wait",
@@ -113,8 +107,6 @@ def _standalone_server(tmp_path):
 
 
 def test_ingest_skill_names_only_tools_the_server_publishes(tmp_path) -> None:
-    """The waiting protocol is only as good as the tools it names."""
-
     import asyncio
     import re
 
@@ -136,10 +128,6 @@ def test_ingest_skill_names_only_tools_the_server_publishes(tmp_path) -> None:
 
 
 def test_server_instructions_tell_every_agent_to_wait_for_the_index(tmp_path) -> None:
-    """The skill reaches agents with this repository; the server's instructions
-    reach every connected client, so the rule that matters most lives there too:
-    a published sync is not an indexed one."""
-
     import pytest
 
     pytest.importorskip("mcp")

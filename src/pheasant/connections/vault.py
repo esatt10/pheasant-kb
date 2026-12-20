@@ -1,22 +1,3 @@
-"""The ``connections`` table: one sealed row per connected account.
-
-A row's secret fields (a token, a refresh token, a service account's private
-key) are one JSON object sealed with AES-256-GCM; everything a list may show
-(provider, account, a four-character hint, when it was checked) is plain
-``details_json``. The associated data is the row's name and provider, so a
-sealed blob copied onto another row does not open.
-
-The key is never stored beside the rows. It is the value of the variable
-``security.connections.key_env`` names (any string: it is hashed to 32
-bytes), or ``<state_path>/credential.key``, which a process whose ``/state``
-is writable generates once when the variable is unset. A process holding
-neither opens nothing and every operation says why
-(:class:`VaultUnavailable`); a row sealed under another key says that too,
-rather than reading as absent.
-
-Free functions over a state store, like ``persistence/archive.py``.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -31,28 +12,22 @@ from typing import Any
 KEY_FILE = "credential.key"
 SEAL_PREFIX = "v1."
 STATUSES = ("connected", "pending")
-#: Rows a browser sign-in holds open until the service redirects back.
 PENDING_PREFIX = "__pending__:"
 
 
-class VaultUnavailable(RuntimeError):
-    """This process cannot seal or open connections, and the reason why."""
+class VaultUnavailable(RuntimeError): ...
 
 
-class SealedUnderAnotherKey(VaultUnavailable):
-    """A row exists and this process's key does not open it."""
+class SealedUnderAnotherKey(VaultUnavailable): ...
 
 
 @dataclass(frozen=True)
 class VaultKey:
     key: bytes
-    #: Where it came from, for a status line: ``environment`` or ``file``.
     source: str
 
     @property
     def key_id(self) -> str:
-        """A short digest naming the key, stored on each row it seals."""
-
         return hashlib.sha256(b"pheasant-connection-key:" + self.key).hexdigest()[:12]
 
 
@@ -71,8 +46,6 @@ class Connection:
     check: dict[str, Any] | None = None
 
     def public(self) -> dict[str, Any]:
-        """Everything a caller may see: never a secret, never the sealed blob."""
-
         return {
             "name": self.name,
             "provider": self.provider,
@@ -87,8 +60,6 @@ class Connection:
 
 
 def resolve_key(settings: Any, state_path: Path | str | None, *, create: bool) -> VaultKey:
-    """This process's key, or :class:`VaultUnavailable` naming the remedy."""
-
     env_name = str(getattr(settings, "key_env", "") or "PHEASANT_CREDENTIAL_KEY")
     value = os.environ.get(env_name, "").strip()
     if value:
@@ -184,8 +155,6 @@ def put(
     oauth_state: str | None = None,
     check: dict[str, Any] | None = None,
 ) -> Connection:
-    """Create or replace one connection; a replacement keeps its first time."""
-
     if status not in STATUSES:
         raise ValueError(f"unknown connection status: {status}")
     sealed = seal(key, name, provider, secret)

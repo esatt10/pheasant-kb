@@ -1,4 +1,3 @@
-"""Managed GTM sources follow the same indexing and retrieval contracts as other sources."""
 # ruff: noqa: E402
 
 from __future__ import annotations
@@ -35,7 +34,6 @@ SEED_SOURCE = "acme-input"
 def test_catalog_indexes_company_folders_and_queries_published_provenance(
     monkeypatch, loaded_config
 ):
-    # The test drives sync directly. The API scheduler would start a second writer.
     monkeypatch.setattr(loaded_config.sync.scheduler, "enabled", False)
     monkeypatch.setattr(loaded_config.sync.scheduler, "startup_sync", False)
     parser_calls(monkeypatch)
@@ -149,7 +147,6 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert listing["has_more"]
         page_two = client.post(prefix + "/query", json={"offset": 1}).json()
         assert [row["company_id"] for row in page_two["companies"]] == ["bravo"]
-        # Search is case-insensitive and treats wildcard characters literally.
         for term in ("ACM", "ACME.EXAMPLE", "brAvO"):
             matches = client.post(prefix + "/query", json={"search": term}).json()
             assert [row["company_id"] for row in matches["companies"]] == [
@@ -232,8 +229,6 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         }
         assert "## Technology categories" in acme["markdown"]
         assert "- Machine learning" in acme["markdown"]
-        # The page a person reads names no evidence digest; its references
-        # are in company-sources.md beside it, linked to the saved pages.
         assert "Source reference" not in acme["markdown"]
         assert not re.search(r"[0-9a-f]{24}", acme["markdown"].split("<!--")[0])
         assert "[company-sources.md](company-sources.md)" in acme["markdown"]
@@ -373,8 +368,6 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
             "Acme", SITE, [], [definition | {"definition": "The published customer support tier."}]
         )
         assert client.get(prefix + "/companies/acme").json()["revision"] == acme["revision"]
-        # The curated document, and the dropped news page's last version kept
-        # under acme/history/ as point-in-time evidence.
         assert tools.engine.sync_source(source, "incremental").indexed_artifacts == 3
         history = json.dumps(
             tools.search_context(
@@ -540,8 +533,6 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
     )
     outage = False
     technology = "Terraform"
-    # The curated document, the changed page, and the Azure version kept as
-    # point-in-time history.
     assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 4
     changed = gtm_collections.describe(tools.services, SOURCE)
     assert changed["indexed_revision"] != first["indexed_revision"]
@@ -559,7 +550,6 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
             "urls": [],
         }
     )
-    # The curated document changes and the Terraform page moves to history.
     assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 3
     removed = tools.search_context(kb, "Terraform", source_name=SOURCE, mode="text")
     assert "company-context.md" not in json.dumps(removed)
@@ -721,7 +711,6 @@ def test_deleted_posting_stays_as_dated_point_in_time_evidence(monkeypatch, load
     )
     assert "history/" in found
     assert "/pages/" not in found
-    # A recheck that finds the same state writes nothing.
     assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 0
 
 
@@ -733,7 +722,6 @@ def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: P
     tools = PheasantTools(loaded_config)
 
     def source(name):
-        # As every process reads it: the stored config, validated.
         payload = json.loads(tools.state.get_source(name)["config_json"])
         return PheasantConfig.model_validate({"sources": [payload]}).sources[0]
 
@@ -751,7 +739,6 @@ def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: P
             reply = client.post("/gtm/collections", json={"sync_now": False, **body})
             assert reply.status_code == 200, reply.text
 
-        # A single-company source: on demand by default, scheduled when asked.
         register(name=SOURCE, target=target)
         assert source(SOURCE).sync.schedule == "manual"
         assert not runs_automatically(source(SOURCE))
@@ -760,7 +747,6 @@ def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: P
         assert source("acme-daily").sync.min_interval_seconds == 3600
         assert runs_automatically(source("acme-daily"))
 
-        # A catalog: a company without an interval is never due by the clock.
         register(name="companies", company_id="acme", target=target)
         assert source("companies").sync.schedule == "manual"
         assert refresh_seconds("companies", "acme") is None
@@ -772,7 +758,6 @@ def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: P
         )
         assert source("companies").sync.schedule == "auto"
         assert refresh_seconds("companies", "bravo") == 3600
-        # Re-registering acme without an interval keeps it on demand.
         register(name="companies", company_id="acme", target={**target, "urls": [NEWS]})
         assert refresh_seconds("companies", "acme") is None
 
@@ -782,13 +767,10 @@ def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: P
     assert catalog_store.due(tools.state, "companies", now + 1) == []
     later = [row["company_id"] for row in catalog_store.due(tools.state, "companies", now + 7200)]
     assert later == ["bravo"]
-    # A requested refresh still reaches the on-demand company.
     assert catalog_store.request_refresh(tools.state, "companies", "acme")
     asked = [row["company_id"] for row in catalog_store.due(tools.state, "companies", now + 1)]
     assert asked == ["acme"]
 
-    # A failed check is tried again after FAILURE_RETRY_SECONDS, interval or
-    # not; never at once (an on-demand company's NULL interval once made it so).
     retry = catalog_store.FAILURE_RETRY_SECONDS
     for row in catalog_store.due(tools.state, "companies", now + 7200, refresh_all=True):
         catalog_store.checkpoint(
@@ -806,18 +788,13 @@ def test_a_verified_refresh_tolerates_a_few_unresolved_transient_reads():
         return {"tasks": [*tasks, {"url": "https://acme.example/queued", "attempts": 0}]}
 
     one = {"https://acme.example/0"}
-    # A large site: one page in eighty that kept timing out does not fail it.
     assert gtm_connector.tolerable(one, run(80))
     assert gtm_connector.tolerable({f"https://acme.example/{n}" for n in range(16)}, run(80))
     assert not gtm_connector.tolerable({f"https://acme.example/{n}" for n in range(17)}, run(80))
-    # A small one cannot spare a page: half of two is not "a few".
     assert not gtm_connector.tolerable(one, run(2))
 
 
 def test_an_input_source_is_named_as_the_sources_list_shows_it():
-    """A pooled knowledge base's web collection is ``<kb>~<name>``, which the
-    old name pattern refused before the source was even looked up."""
-
     from types import SimpleNamespace
 
     from pheasant_gtm.collection_service import CollectionRequest, _input_source

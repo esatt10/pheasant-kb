@@ -1,5 +1,3 @@
-"""Passive public DNS observations for the verified company domain."""
-
 from __future__ import annotations
 
 import hashlib

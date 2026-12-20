@@ -2,7 +2,6 @@ import DOMPurify from "dompurify";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { highlightLines, languageFor } from "../highlight";
 
-/** Lines drawn before "show the rest": a DOM row per line is the cost. */
 const LINE_WINDOW = 5000;
 
 export interface LineFocus {
@@ -10,14 +9,6 @@ export interface LineFocus {
   end: number;
 }
 
-/**
- * Source with line numbers, syntax colour, and the cited lines marked.
- *
- * Highlighting runs once per text; lines are kept balanced so each row is
- * valid markup on its own. `find` marks the lines that contain it and steps
- * between them; `focus` (a cited passage's line span) is scrolled into view
- * and banded when the file opens.
- */
 export function CodeView({
   text,
   language,
@@ -37,7 +28,6 @@ export function CodeView({
   find?: string;
   findIndex?: number;
   onFindCount?: (count: number) => void;
-  /** A line to bring into view (from the outline). Changes re-scroll. */
   scrollToLine?: { line: number; nonce: number } | null;
 }) {
   const resolved = languageFor(language, extension);

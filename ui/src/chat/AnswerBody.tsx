@@ -8,13 +8,6 @@ import type { Figure } from "../api/types";
 import { mathExtension, renderMath } from "../util/math";
 import { FigureImage } from "./FigureImage";
 
-/**
- * Render the assistant's Markdown while keeping citation markers connected to
- * the source strip. Markdown is model-authored, so its HTML is sanitized before
- * it reaches the DOM; raw HTML and remote images are not part of the answer
- * format. TeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`) is typeset after
- * sanitizing (`util/math`).
- */
 export function AnswerBody({
   text,
   onCite,
@@ -64,8 +57,6 @@ const markdownOptions = {
       return escapeHtml(text);
     },
     image() {
-      // Indexed figures use the authenticated media path below. Never fetch
-      // an arbitrary image URL authored by a model.
       return "";
     },
   },
@@ -79,8 +70,6 @@ function renderBlocks(
   parser: Marked,
 ) {
   const out: ReactNode[] = [];
-  // Keep fenced code verbatim, and only promote a standalone verified figure
-  // marker to an image. Inline markers stay in the Markdown renderer.
   text.split(/```/).forEach((segment, segmentIndex) => {
     if (segmentIndex % 2 === 1) {
       const newline = segment.indexOf("\n");

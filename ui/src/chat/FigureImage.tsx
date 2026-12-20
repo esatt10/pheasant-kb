@@ -2,13 +2,6 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Figure } from "../api/types";
 
-/**
- * An image the cited documents show, fetched through `/media`.
- *
- * Fetched rather than given to `<img src>` directly: a region with an API
- * token refuses a request that carries none, and an `<img>` cannot send one.
- * The object URL is revoked when the figure unmounts.
- */
 export function FigureImage({ figure, onOpen }: { figure: Figure; onOpen?: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);

@@ -1,4 +1,3 @@
-/** A page whose feature is still in preview says so before anyone acts on it. */
 export function PreviewNotice({ feature }: { feature: string }) {
   return (
     <div className="banner banner--warn preview-notice" role="note">

@@ -1,8 +1,3 @@
-"""A bounded pool of PostgreSQL connections, with a deadline per caller.
-
-Part of :mod:`pheasant.persistence.pg_driver` (re-exported there).
-"""
-
 from __future__ import annotations
 
 import os
@@ -14,19 +9,14 @@ from typing import Any
 from pheasant.persistence.pg_dsn import DEFAULT_CONNECT_TIMEOUT, parse_dsn
 from pheasant.persistence.pg_errors import Error, InterfaceError, PoolTimeout, translate_error
 
-#: A pooled connection idle at least this long is pinged before it is handed
-#: out. Shorter than any idle timeout seen between pheasant and its server.
 IDLE_CHECK_SECONDS = 30.0
 
-#: How long ``getconn()`` waits when the caller names no deadline (psycopg_pool's).
 DEFAULT_POOL_TIMEOUT = 30.0
 
 _POOLS: weakref.WeakSet[ConnectionPool] = weakref.WeakSet()
 
 
 def _after_fork_in_child() -> None:
-    # A child must not use (or close, which would end the parent's session)
-    # a connection it inherited. Start each pool afresh.
     for pool in list(_POOLS):
         pool._reset_after_fork()
 
@@ -36,23 +26,6 @@ if hasattr(os, "register_at_fork"):
 
 
 class ConnectionPool:
-    """A bounded pool of :class:`Connection`, for one process.
-
-    SQLAlchemy's ``QueuePool`` holds the idle connections (most recently used
-    first, so an idle-dropped one is the one left at the back), replaces one
-    that fails its check, and rolls back on return. In front of it a
-    semaphore of ``max_size`` permits is what a caller waits on, with its own
-    deadline: ``getconn(timeout=remaining)`` gives up when *this* request has
-    to, and no request changes a timeout another one sees. The pool itself
-    never waits (``max_overflow=0`` and a permit per connection), so creating
-    a connection is the only other wait, bounded by the connect timeout and
-    the deadline.
-
-    A connection back within :data:`IDLE_CHECK_SECONDS` is handed out as is;
-    one idle longer is pinged first (one round trip) and replaced if dead --
-    what pheasant's psycopg pool check did.
-    """
-
     def __init__(
         self,
         dsn: str,
@@ -110,7 +83,7 @@ class ConnectionPool:
         if returned is not None and time.monotonic() - returned < IDLE_CHECK_SECONDS:
             return
         if returned is None:
-            return  # just created: it has answered its own startup
+            return
         try:
             dbapi_connection.ping()
         except Error as exc:
@@ -122,8 +95,6 @@ class ConnectionPool:
             dbapi_connection.returned_at = time.monotonic()
 
     def getconn(self, timeout: float | None = None) -> Any:
-        """A connection for this thread's unit of work; :class:`PoolTimeout` past ``timeout``."""
-
         if self._closed:
             raise InterfaceError("the connection pool is closed")
         wait = self.timeout if timeout is None else max(0.0, float(timeout))
@@ -149,8 +120,6 @@ class ConnectionPool:
         return conn
 
     def putconn(self, conn: Any) -> None:
-        """Return ``conn``; a closed one is replaced rather than reused."""
-
         with self._lock:
             fairy = self._fairies.pop(id(conn), None)
         if fairy is None:
@@ -164,14 +133,10 @@ class ConnectionPool:
             self._permits.release()
 
     def discard(self, conn: Any) -> None:
-        """Close ``conn`` and return its slot; the pool opens another when asked."""
-
         conn.close()
         self.putconn(conn)
 
     def check(self) -> None:
-        """Drop every idle connection, after a disconnect suggests they are all dead."""
-
         self._pool.dispose()
 
     def close(self) -> None:

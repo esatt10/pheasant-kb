@@ -25,16 +25,10 @@ from pheasant.persistence.state_store import StateStore
 logger = logging.getLogger(__name__)
 
 
-class ConnectorUnavailable(RuntimeError):
-    """Raised when a connector is configured but cannot run in this environment."""
+class ConnectorUnavailable(RuntimeError): ...
 
 
-class ItemNotModified(RuntimeError):
-    """Raised by ``read_item`` when validators report an unchanged remote item.
-
-    The sync engine treats this as a skip: no body was transferred, the
-    persisted artifact stays untouched (Synapse step 21.3).
-    """
+class ItemNotModified(RuntimeError): ...
 
 
 @dataclass(frozen=True)
@@ -59,8 +53,6 @@ class ConnectorPayload:
     sha256: str | None = None
     mtime: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
-    # An installed connector that has already isolated and parsed a publisher's
-    # page may supply index text separately from the bytes used by the viewer.
     normalized_text: str | None = None
 
 
@@ -77,11 +69,6 @@ class ConnectorHealth:
 class SourceConnector(ABC):
     connector_type = "base"
     experimental = False
-    #: ``list_items`` returns *everything* the source currently holds, so an
-    #: item indexed before and absent now was deleted, and an incremental sync
-    #: removes it. Off by default: a plugin that lists only what changed
-    #: (a mailbox's new messages, a feed's latest page) would otherwise read as
-    #: having deleted everything else. A connector opts in by saying so.
     complete_listing = False
 
     def __init__(self, source: SourceConfig, state: StateStore):
@@ -91,26 +78,13 @@ class SourceConnector(ABC):
         self.region_config: PheasantConfig | None = None
         self.sync_mode: str | None = None
         self.listing_progress: Callable[[str, int, int | None, str], None] | None = None
-        #: The region's search over what is already indexed, set by the engine:
-        #: a callable returning a ``HybridSearch`` (text and vector arms).
         self.region_searcher: Callable[[], Any] | None = None
-        #: Set during a pass when some item can be finished only from what this
-        #: pass commits (GTM describes a company from its indexed pages). The
-        #: engine then runs one incremental pass more, and never chains them.
         self.follow_up = False
-        #: True on the pass the engine ran because the previous one asked.
         self.following_up = False
         self._previous_cursor: dict[str, Any] | None = None
         self._previous_watermark: dict[str, Any] | None = None
 
     def begin_sync(self, mode: str = "incremental") -> None:
-        """Prepare one sync pass: load the previous checkpoint (Synapse 21.3).
-
-        Connectors only consult their checkpoint in ``incremental`` mode —
-        ``full`` and ``repair`` always re-fetch. Checkpoints written before
-        21.3 simply lack the newer cursor fields and degrade gracefully to
-        "no validator cached", i.e. a normal fetch.
-        """
         self.sync_mode = mode
         self.follow_up = False
         self._previous_cursor = None
@@ -123,13 +97,9 @@ class SourceConnector(ABC):
             self._previous_watermark = checkpoint.get("high_watermark") or {}
 
     @abstractmethod
-    def list_items(self) -> list[ConnectorItem]:
-        """Return source items that may be indexed."""
-
+    def list_items(self) -> list[ConnectorItem]: ...
     @abstractmethod
-    def read_item(self, item: ConnectorItem) -> ConnectorPayload:
-        """Read one item payload."""
-
+    def read_item(self, item: ConnectorItem) -> ConnectorPayload: ...
     def get_checkpoint(self) -> dict[str, Any] | None:
         return self.state.get_source_checkpoint(self.source.name)
 
@@ -202,17 +172,6 @@ class SourceConnector(ABC):
         items: list[ConnectorItem],
         processed: set[str],
     ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-        """The checkpoint to keep after a pass that stopped part-way, or ``None``.
-
-        ``processed`` holds the identities of the items the engine finished
-        (committed or skipped); the rest of ``items`` were listed and never
-        reached. ``None`` -- keep the previous checkpoint -- is the safe answer
-        and the default: a connector whose checkpoint is a change token
-        ("everything up to here was seen") would otherwise have every item the
-        pass never reached skipped by each later incremental sync. A connector
-        whose checkpoint is per item overrides this.
-        """
-
         return None
 
     def _require_experimental_enabled(self) -> None:
@@ -232,21 +191,15 @@ class SourceConnector(ABC):
 
 class FilesystemConnector(SourceConnector):
     connector_type = "filesystem"
-    complete_listing = True  # a walk of the whole tree, ZIP members included
+    complete_listing = True
 
     def list_items(self) -> list[ConnectorItem]:
         root = self.source.path
         if not root.exists():
             return []
-        # Pruning, budgeted walk (see ingestion/walk.py). The previous
-        # `rglob("*")` materialized the whole tree before applying excludes,
-        # so excluding node_modules cost more than not excluding it — and a
-        # source pointed at a home directory had no upper bound at all.
         from pheasant.ingestion.walk import SyncBudgetExceeded, budget_message
 
         budget = WalkBudget.from_settings(self.source.limits)
-        # The include globs select members, not just the archive. Let the walk
-        # discover archives (ZIP and tar) even when only inner extensions match.
         from pheasant.sync.zip_archive import ARCHIVE_GLOBS
 
         include = [*self.source.include, *ARCHIVE_GLOBS]
@@ -262,9 +215,6 @@ class FilesystemConnector(SourceConnector):
             raise SyncBudgetExceeded(budget_message(self.source.name, report, budget), report)
         items: list[ConnectorItem] = []
         archives: list[dict[str, Any]] = []
-        # What each archive turned into, for the sync's details (`sync_events`,
-        # `describe_source`'s last_sync): the documents that appear cannot show
-        # what did not, and a sync child's INFO lines reach no log.
         self.listing_details: dict[str, Any] = {}
         expanded_total = report.total_bytes
         for path in report.files:
@@ -281,8 +231,6 @@ class FilesystemConnector(SourceConnector):
                 try:
                     listing = scan(path)
                 except ArchiveError as exc:
-                    # The archive itself, listed so the sync names it unreadable
-                    # with the reason; a damaged upload used to fail the listing.
                     logger.warning("%s: cannot list %s: %s", self.source.name, relative, exc)
                     items.append(
                         ConnectorItem(
@@ -305,9 +253,6 @@ class FilesystemConnector(SourceConnector):
                         member_name, self.source.exclude
                     ):
                         continue
-                    # A nested archive that could not be opened is reported like the
-                    # archive it is in, which the walk finds whatever `include`
-                    # says: its members are unknown, so no pattern can rule on it.
                     if (
                         self.source.include
                         and not info.error
@@ -462,7 +407,7 @@ class FilesystemConnector(SourceConnector):
 class APIConnector(SourceConnector):
     connector_type = "api"
     experimental = True
-    complete_listing = True  # one request for the whole item list
+    complete_listing = True
 
     def __init__(self, source: SourceConfig, state: StateStore):
         super().__init__(source, state)
@@ -509,8 +454,6 @@ class APIConnector(SourceConnector):
             sha256 = raw.get("sha256")
             content_value = raw.get(self.source.connector.api_content_field)
             if sha256 is None and content_value is not None:
-                # Inline content already arrived with the listing — hashing it
-                # here is free and lets the engine skip before "reading".
                 sha256 = hashlib.sha256(str(content_value).encode("utf-8")).hexdigest()
             if sha256 is None:
                 sha256 = self._cached_sha256(identity, mtime)
@@ -528,8 +471,6 @@ class APIConnector(SourceConnector):
         return items
 
     def _cached_sha256(self, identity: str, mtime: str | None) -> str | None:
-        """Reuse the content hash from the checkpoint cursor when the item's
-        last-modified marker is unchanged (Synapse 21.3 cursor consultation)."""
         if not mtime:
             return None
         cached = ((self._previous_cursor or {}).get("items") or {}).get(identity)
@@ -596,9 +537,6 @@ def connector_for_source(source: SourceConfig, state: StateStore) -> SourceConne
     if contribution is not None:
         return contribution.connector(source, state)
     if source.connector.runtime == "sandboxed":
-        # Synapse Step 34.1+: opt-in per source, checked before the
-        # source.type dispatch below so it takes precedence. Default
-        # "native" leaves every existing source byte-identical to pre-34.1.
         from pheasant.sandbox.connector import SandboxedConnector
 
         return SandboxedConnector(source, state)
@@ -652,28 +590,14 @@ def _path_uri(path: Path) -> str:
         return str(path)
 
 
-#: Schemes the web/API connectors may fetch. ``urlopen`` also speaks
-#: ``file://`` and ``ftp://``; leaving those reachable turns a "web
-#: collection" source into an arbitrary local-file reader that indexes
-#: whatever it finds (``file:///proc/self/environ``, private keys) and
-#: serves it straight back out of ``/search``. Fetching remote documents is
-#: the feature; reading the host filesystem through the same door is not —
-#: local content has its own connector, with its own path policy.
 FETCHABLE_SCHEMES = frozenset({"http", "https"})
 
 
 def is_fetchable_url(url: str) -> bool:
-    """Whether the connectors may fetch ``url`` at all."""
     return urlparse(url).scheme.lower() in FETCHABLE_SCHEMES
 
 
 def source_request_headers(source: Any) -> dict[str, str]:
-    """``connector.headers``, plus the token of the connection the source names.
-
-    A source with no ``connector.connection`` gets its headers unchanged, so
-    every source registered before connections existed requests what it did.
-    """
-
     from pheasant import connections
     from pheasant.connections.google import GoogleAuthError
 
@@ -684,7 +608,6 @@ def source_request_headers(source: Any) -> dict[str, str]:
 
 
 def require_fetchable_url(url: str) -> str:
-    """Reject any URL whose scheme the connectors must not fetch."""
     scheme = urlparse(url).scheme.lower()
     if not is_fetchable_url(url):
         raise ConnectorUnavailable(
@@ -696,18 +619,10 @@ def require_fetchable_url(url: str) -> str:
     return url
 
 
-#: SEC EDGAR answers an undeclared client with HTTP 403 and asks for a
-#: User-Agent naming who is asking ("Company admin@company.example"). The region
-#: states one; the GTM extension's variable is the same contact.
 SEC_USER_AGENT_ENV = ("PHEASANT_SEC_USER_AGENT", "PHEASANT_GTM_SEC_USER_AGENT")
 
 
 def declared_agent(url: str) -> str | None:
-    """The region's declared contact for a host that requires one, else ``None``.
-
-    Only sec.gov: the contact was given for EDGAR and is sent nowhere else.
-    """
-
     host = (urlparse(url).hostname or "").lower()
     if host != "sec.gov" and not host.endswith(".sec.gov"):
         return None
@@ -757,12 +672,6 @@ def _urlopen(
 
 
 def _relative_url_path(url: str, index: int, suffix: str | None = None) -> str:
-    """A URL's artifact path; ``suffix`` is appended when the format is known up front.
-
-    Appended rather than substituted: a Terraform guide's slug
-    ``3.0-upgrade-guide`` already "has" the suffix ``.0-upgrade-guide``.
-    """
-
     parsed = urlparse(url)
     host = _safe_segment(parsed.netloc or parsed.scheme or "url")
     path = unquote(parsed.path or "").strip("/")

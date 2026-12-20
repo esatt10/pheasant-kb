@@ -1,4 +1,3 @@
-"""GTM identity fences, evidence policy and durable checkpoints."""
 # ruff: noqa: E402
 
 from __future__ import annotations
@@ -206,7 +205,6 @@ def test_large_deep_run_honors_page_and_unique_excerpt_budgets_after_resume():
     assert run["phase"] == "complete"
     report = workflow.profile(run)
     assert report["research"]["page_limit"] == 250
-    # One page added evidence. The other 37 used the template's low-yield allowance.
     assert report["research"]["collection_attempts"] == 38
     assert len(calls) == 40 and len(set(calls) & set(pages)) == 38
     selected = report["related_passages"]
@@ -421,8 +419,6 @@ def test_technology_concepts_have_stable_ids_and_skos_broader_relationships():
 
 @pytest.fixture(autouse=True)
 def fixture_parser(monkeypatch):
-    # Deterministic transport fixtures run on all CI platforms. The kernel
-    # boundary has a separate process-level test on Linux.
     def dispatch(operation, **payload):
         return worker._dispatch({"operation": operation, **payload})
 
@@ -634,8 +630,6 @@ def test_a_transient_failure_is_asked_again_after_a_pause_not_at_once():
 
     for _ in range(4):
         workflow.advance(run, reader=read, now=100)
-    # No Retry-After and no configured delay: the retry still waits, while
-    # other pages (the sitemap) are read.
     assert calls.count(ABOUT) == 1 and len(calls) > 2
     assert run["next_step_at"] >= 100 + workflow.TRANSIENT_RETRY_SECONDS
     workflow.advance(run, reader=read, now=100 + workflow.TRANSIENT_RETRY_SECONDS + 1)
@@ -745,8 +739,6 @@ def test_end_to_end_api_checkpoint_and_review(monkeypatch, loaded_config):
             resumed = client.post(endpoint + "/control", json={"paused": False, "page_limit": 16})
             assert resumed.status_code == 200 and resumed.json()["page_limit"] == 16
 
-            # A fresh client reads the checkpoint and finishes from its last
-            # committed page. The local operator can inspect it as well.
             local = RunStore(state, loaded_config.knowledge_base_id, None)
             assert gtm.status(local, run_id)["page_requests"] == 1
             for _ in range(25):
@@ -1223,7 +1215,6 @@ for operation in (lambda: open('/etc/passwd'), socket.socket,
 @pytest.mark.parametrize(
     ("company", "site", "label", "matched"),
     [
-        # Dell's markup names the page title, HTML-escaped, and the brand.
         (
             "Dell Technologies",
             "https://www.dell.com/",
@@ -1231,7 +1222,6 @@ for operation in (lambda: open('/etc/passwd'), socket.socket,
             True,
         ),
         ("Cummins Inc.", "https://www.cummins-power.example/", "Cummins", True),
-        # A different organization keeps the supplied site's veto.
         ("Republic Airways", "https://www.republicservices.example/", "Republic Services", False),
     ],
 )

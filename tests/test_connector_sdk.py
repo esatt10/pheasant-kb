@@ -1,16 +1,3 @@
-"""Product Framework Step 31.1 — connector SDK (registry + plugin types).
-
-Acceptance (Flock docs/PRODUCT_FRAMEWORK.md §3):
-
-- registry resolution via programmatic registration AND entry points;
-- an unknown ``sources[].type`` string survives config load as a
-  ``PluginSourceType`` and resolves at dispatch time;
-- the engine syncs a plugin-connector source end to end — artifacts
-  indexed, second sync zero-work (the idempotency spine, extended);
-- an unresolvable type fails with an error naming installed plugins;
-- the zero-plugin built-in path is unchanged.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -89,8 +76,7 @@ def test_unknown_source_type_loads_as_plugin_type(tmp_path: Path) -> None:
     source = cfg.sources[0]
     assert isinstance(source.type, PluginSourceType)
     assert source.type.value == "staticdir"
-    assert source.type == "staticdir"  # plain-string behavior preserved
-    # Plugin types get no workspace-root anchoring — the path is theirs.
+    assert source.type == "staticdir"
     assert source.path == tmp_path / "content"
 
 

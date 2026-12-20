@@ -1,5 +1,3 @@
-"""Atomically stream one consistent row generation into a standard graph snapshot."""
-
 from __future__ import annotations
 
 import json
@@ -16,8 +14,6 @@ class SnapshotCancelled(Exception):
 
 
 def _rows(state: Any, table: str, keys: tuple[str, ...], kb: str, cancelled: Any):
-    # Stay on this thread's pinned transaction; the ordinary graph prefetcher
-    # uses another connection, which is unsuitable for a consistent snapshot.
     after = None
     while True:
         if cancelled.is_set():

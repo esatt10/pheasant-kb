@@ -1,22 +1,3 @@
-"""First-word keywords: the reader says what kind of answer they want.
-
-Four claims, each with a way to fail:
-
-1. **Only the first word counts** (several may lead a message); ``@pheasant``
-   still counts anywhere; a leading ``@word`` that is no keyword stays in the
-   question and is reported, and an email address is never a keyword.
-2. **A keyword reaches the answer and nothing else.** The shape keyword adds
-   its FORMAT instruction to the system prompt the model is sent, the keyword
-   itself is not in the question that is searched or written about, and a
-   length or picture keyword wins over the request's own pin and says so.
-3. **``@search`` is deterministic**: the ranked hits as a table, every row a
-   citation, no model call, no history rewrite, identical on both surfaces and
-   on a second asking, and ``page N`` goes deeper.
-4. **The catalog is the region's own**: ``/assistant/status`` lists what this
-   region answers, a keyword alone gets help, and ``assistant.keywords: false``
-   leaves the words alone.
-"""
-
 from __future__ import annotations
 
 import re
@@ -34,10 +15,6 @@ from pheasant.config.schema import PheasantConfig
 from pheasant.mcp_server.tools import PheasantTools
 
 pytestmark = pytest.mark.module_database
-
-# ---------------------------------------------------------------------------
-# 1. Reading
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -69,10 +46,8 @@ pytestmark = pytest.mark.module_database
         ("@diagram sync", ["@diagram"], "sync", {"visual": "diagram"}),
         ("@search credential rotation", ["@search"], "credential rotation", {"search": True}),
         ("@doc deploy.md", ["@doc"], "deploy.md", {}),
-        # Not the first word: not a keyword.
         ("show it as @table", [], "show it as @table", {}),
         ("mail ops@example.com about it", [], "mail ops@example.com about it", {}),
-        # `@pheasant` stops the reading and stays in the text for the inventory.
         ("@table @pheasant list sources", ["@table"], "@pheasant list sources", {"form": "table"}),
     ],
 )
@@ -110,10 +85,6 @@ def test_table_is_the_written_shape_and_every_other_diagram_kind_is_a_keyword() 
         k.value for k in keywords.KEYWORDS if k.kind == "form"
     }
 
-
-# ---------------------------------------------------------------------------
-# 2. Through the assistant
-# ---------------------------------------------------------------------------
 
 CORPUS = {
     "notes/deploy.md": "# Deploy\n\nThe gateway rotates credentials nightly at 02:00.\n",
@@ -158,9 +129,6 @@ def region(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 
 @dataclass
 class _Model(LLM):
-    """A connected model that records what it is sent. A dataclass because
-    ``LLM.with_deadline`` copies it with ``replace``; the copy shares ``sent``."""
-
     sent: list[tuple[str, str]] = field(default_factory=list)
 
     def complete(self, system, prompt, **kwargs):  # type: ignore[override]
@@ -229,11 +197,6 @@ def test_an_unknown_keyword_is_searched_as_written_and_reported(region: dict[str
         "visual": None,
         "search": False,
     }
-
-
-# ---------------------------------------------------------------------------
-# 3. @search
-# ---------------------------------------------------------------------------
 
 
 def test_search_lists_the_hits_without_a_model(region: dict[str, Any], model: _Model) -> None:
@@ -348,11 +311,6 @@ def test_search_quotes_passages_rather_than_rendering_them() -> None:
     assert "See the guide and \\*\\*this\\*\\*" in text
 
 
-# ---------------------------------------------------------------------------
-# 4. The catalog
-# ---------------------------------------------------------------------------
-
-
 def test_status_lists_the_keywords_this_region_answers(tmp_path: Path, region: dict) -> None:
     listed = region["client"].get("/assistant/status").json()["keywords"]
     names = {row["keyword"] for row in listed}
@@ -389,11 +347,6 @@ def test_the_ui_knows_every_keyword_kind() -> None:
 
 
 def test_the_reference_cards_phrases_are_still_read_from_the_index() -> None:
-    """The chat's quick-reference card lists `@pheasant` phrasings with `<…>`
-    slots. Filled in, every one must still be answered from the index: a card
-    that advertises a phrasing the reader no longer understands is worse than
-    no card."""
-
     from pheasant.assistant import inventory
     from tests.conftest import REPO_ROOT
 

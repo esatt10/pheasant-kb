@@ -1,7 +1,3 @@
-// Recursive editor that renders every field of the effective config so all core
-// options are reachable. Primitives become inputs; nested objects become
-// fieldsets; arrays are edited as JSON for fidelity with complex `sources` items.
-
 interface ObjectEditorProps {
   value: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
@@ -82,7 +78,6 @@ function FieldRow({
             try {
               onChange(JSON.parse(e.target.value));
             } catch {
-              /* keep previous value on invalid JSON */
             }
           }}
         />

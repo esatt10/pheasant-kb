@@ -1,5 +1,3 @@
-"""Slot-directed descriptions, seller hypotheses, and coverage from admitted evidence."""
-
 from __future__ import annotations
 
 import re
@@ -99,8 +97,6 @@ _FIRST_PERSON = {
     "guide": "guides",
     "advise": "advises",
 }
-# Marketing asides that read as fragments once the sentence is about the
-# company: "..., and we're just getting started."
 _ASIDE = re.compile(
     r",?\s+and we(?:'|’)re\b[^.]*$|,?\s+(?:anything is possible|and more)\s*$", re.I
 )
@@ -133,8 +129,6 @@ def descriptions(
         for name, terms in _DEFAULT_TERMS.items()
     }
     if playbook:
-        # A playbook widens a slot: its terms join the defaults, and its
-        # sources replace theirs, so an industry never finds less than none.
         for rule in playbook.slots:
             base = rules.get(rule.slot)
             terms = [*base.terms, *rule.terms] if base else list(rule.terms)
@@ -200,8 +194,6 @@ def lead(proof: dict, company: str | None) -> str:
     if company and (match := re.match(r"^We (\w+) ", text, re.I)):
         verb = _FIRST_PERSON.get(match[1].casefold())
         if verb and re.fullmatch(r"[\w &.,'()\-]{1,120}", company):
-            # "We align ..., then provide ... and implement ..." coordinates
-            # each later verb with the first, so each takes the third person.
             tail = re.sub(
                 r"\b(and|then) (" + "|".join(_FIRST_PERSON) + r")\b",
                 lambda verb_match: f"{verb_match[1]} {_FIRST_PERSON[verb_match[2]]}",
@@ -241,8 +233,6 @@ def seller_matches(
             or doc.kind not in {"official", "filing", "news", "jobs"}
         ):
             continue
-        # Build a closed set of literal proof. Independent news can only contribute
-        # passages that explicitly name the target.
         if same_site(doc.url, website) or doc.kind in {"filing", "jobs"}:
             yield from _seller_rows(seller, doc, passages(doc), as_of)
         else:

@@ -1,12 +1,3 @@
-"""Product Framework Step 33.1 — agent memory as a region.
-
-Acceptance (Flock docs/PRODUCT_FRAMEWORK.md §3c): store determinism +
-append-only idempotency; engine e2e write → sync → searchable with a
-zero-work second sync; MCP facade read-your-writes + actionable
-no-source error; HTTP POST/GET round-trip + 400 without a memory source;
-publisher advertises the ``memory`` modality (wire format unchanged).
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -53,11 +44,6 @@ sources:
     (tmp_path / "docs" / "readme.md").write_text("# Plain notes\n", encoding="utf-8")
     (tmp_path / "memory").mkdir(exist_ok=True)
     return config_path
-
-
-# ---------------------------------------------------------------------------
-# MemoryStore
-# ---------------------------------------------------------------------------
 
 
 def test_append_is_deterministic_and_append_only(tmp_path: Path) -> None:
@@ -130,11 +116,6 @@ def test_list_records_is_sorted_and_scope_filtered(tmp_path: Path) -> None:
     assert [r.text for r in org_only] == ["fact two"]
 
 
-# ---------------------------------------------------------------------------
-# MCP facade: write → indexed → searchable (read-your-writes)
-# ---------------------------------------------------------------------------
-
-
 def test_memory_write_is_searchable_immediately_and_resync_is_zero_work(
     tmp_path: Path,
 ) -> None:
@@ -162,7 +143,7 @@ def test_memory_write_is_searchable_immediately_and_resync_is_zero_work(
             subject="research",
         )
         assert again["created"] is False
-        assert "sync" not in again  # no re-index for an identical record
+        assert "sync" not in again
     finally:
         tools.engine.close()
 
@@ -176,11 +157,6 @@ def test_the_first_write_creates_the_record_source(tmp_path: Path) -> None:
         assert written["source"] == "artifact-records"
     finally:
         tools.engine.close()
-
-
-# ---------------------------------------------------------------------------
-# HTTP surface
-# ---------------------------------------------------------------------------
 
 
 def test_http_memory_write_and_list(tmp_path: Path) -> None:
@@ -230,16 +206,6 @@ def test_http_lists_nothing_until_the_first_write_creates_the_source(tmp_path: P
         app.state.engine.close()
 
 
-# ---------------------------------------------------------------------------
-# Publisher capability (routing prep for 33.3) — wire format unchanged
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Step 33.2 — validity chains + consolidation
-# ---------------------------------------------------------------------------
-
-
 def test_supersedes_chain_filters_current_records(tmp_path: Path) -> None:
     store = MemoryStore(tmp_path / "memory")
     old, _ = store.append("Staging lives in us-west-1.", scope="org", now=PINNED_NOW)
@@ -274,10 +240,9 @@ def test_consolidate_archives_superseded_and_expired_deterministically(
     assert report.archived_expired == (stale_session.record_id,)
     assert report.kept == 2
     assert not old.path.exists()
-    assert (old.path.parent / (old.path.name + ".archived")).exists()  # bytes preserved
+    assert (old.path.parent / (old.path.name + ".archived")).exists()
     assert newer.path.exists() and fresh_user.path.exists()
 
-    # Idempotent: a second pass over unchanged content archives nothing.
     second = store.consolidate(now=PINNED_NOW.replace(hour=14), session_ttl_days=7)
     assert second.archived == 0
     assert second.kept == 2
@@ -307,19 +272,10 @@ def test_maintenance_reindexes_so_search_forgets_archived_records(tmp_path: Path
             scope="org",
             supersedes=old_id,
         )
-        # Step 33.6 changed what this line asserts, and the change is the
-        # point. It used to require that the *superseded* record was still
-        # returned before consolidation ran — the stale-fact leak, pinned as
-        # expected behavior. Query-time validity now drops it immediately, so
-        # a corrected fact is never served while waiting for a batch pass.
         default_hits = str(tools.search_context("memory-test", "rollout password", mode="text"))
         assert "bananas" not in default_hits.lower()
         assert "grapes" in default_hits.lower()
 
-        # It is *filtered*, not yet gone: still on disk and still indexed,
-        # which is what `current_only: false` exists to reach. Distinguishing
-        # the two is what makes the post-maintenance assertion below mean
-        # something — otherwise it could pass on filtering alone.
         history = str(
             tools.search_context(
                 "memory-test",
@@ -333,11 +289,6 @@ def test_maintenance_reindexes_so_search_forgets_archived_records(tmp_path: Path
         result = run_memory_maintenance(tools.engine)
         assert result is not None
         assert result["report"]["archived"] == 1
-        # Phase 0: one archived record is well under
-        # `MEMORY_TARGETED_ARCHIVE_MAX`, so this takes the targeted path
-        # (delete just that record's rows) rather than a full re-sync of the
-        # whole source — asserted directly rather than via a `SyncResult`
-        # field that only the (now conditional) full-sync path produces.
         assert result["sync"]["mode"] == "targeted"
         assert result["sync"]["removed"] == [old_id]
 
@@ -347,11 +298,6 @@ def test_maintenance_reindexes_so_search_forgets_archived_records(tmp_path: Path
         assert "grapes" in flattened
         assert "bananas" not in flattened
 
-        # Now it is genuinely *pruned*, not merely filtered: asking for the
-        # full history reaches nothing, because consolidation archived the file
-        # and the re-index dropped its chunks. This is what maintenance adds
-        # over query-time policy, and asserting it here is what stops the two
-        # mechanisms from being confused for one another.
         after_history = str(
             tools.search_context(
                 "memory-test",
@@ -362,7 +308,6 @@ def test_maintenance_reindexes_so_search_forgets_archived_records(tmp_path: Path
         ).lower()
         assert "bananas" not in after_history
 
-        # Second pass: nothing to archive, no re-sync.
         again = run_memory_maintenance(tools.engine)
         assert again is not None
         assert again["report"]["archived"] == 0

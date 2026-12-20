@@ -1,5 +1,3 @@
-"""Cited, deterministic explanations built from screened company evidence."""
-
 from __future__ import annotations
 
 import re
@@ -39,7 +37,6 @@ _FIELD_EVIDENCE = {
 
 
 def first_party_pages(profile: dict, pages: dict, kinds=("official", "filing")):
-    """Read admitted issuer pages, including a verified site's parent domain."""
     website = profile["website"]
     configured = profile.get("configured_domain")
     parent = f"https://{configured}/" if configured else website
@@ -63,7 +60,6 @@ def first_party_pages(profile: dict, pages: dict, kinds=("official", "filing")):
 
 
 def company_overview(profile: dict, pages: dict, name: str | None) -> dict:
-    """Present the selected activity slots for the company under review."""
     company = name or profile.get("company")
     selected = profile.get("description_slots", {}).get("activity", [])
     if not selected:
@@ -114,7 +110,6 @@ def evidence_id(url: str) -> str:
 
 
 def item_details(key: str, entry: dict, values: list, source_urls) -> list[dict]:
-    """Keep the type and strength of evidence attached to each published value."""
     details = []
     for item in entry.get("items") or [entry]:
         value = item["value"]

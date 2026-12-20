@@ -1,12 +1,3 @@
-"""Stewardship: who added, keeps and answers for each document.
-
-The records are written after a sync commits (``sync/provenance.py``), are
-idempotent by content, heal what a dropped note or a failed batch left out,
-and stay bounded so one sync cannot hold an indexer. The service
-(``services/stewardship.py``) reads them on HTTP and MCP alike and lets a
-source's owner confirm the steward the origin metadata suggests.
-"""
-
 from __future__ import annotations
 
 import json
@@ -104,9 +95,6 @@ def _count(context: ServiceContext, table: str) -> int:
     return int(context.state.rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"])
 
 
-# --- what the origin says ----------------------------------------------------
-
-
 def test_origin_reads_drive_sharepoint_and_web_shapes() -> None:
     drive = provenance.origin_of({"acl": {"owners": ["Ana@Example.com"]}, "modified_time": "t1"})
     assert drive == {"owners": ["ana@example.com"], "modified_at": "t1"}
@@ -133,9 +121,6 @@ def test_origin_reads_drive_sharepoint_and_web_shapes() -> None:
     assert provenance.origin_of(None) == {}
 
 
-# --- idempotent, healing, bounded ------------------------------------------------
-
-
 def test_a_repeated_sync_writes_the_same_rows(context) -> None:
     _source(context)
     parsed = _file(context, "drive", "plan.md")
@@ -144,8 +129,6 @@ def test_a_repeated_sync_writes_the_same_rows(context) -> None:
     row = context.state.rows("SELECT * FROM document_stewardship")[0]
     assert row["origin_owner"] == "ana@example.com"
     assert row["origin_url"] == "https://drive.example/d/1"
-    # Nobody asked and the source has no owner: the region brought it in,
-    # and says so rather than leaving the field empty.
     assert (row["added_by"], row["added_via"]) == ("pheasant", "region")
     assert row["last_synced_by"] == "pheasant"
 
@@ -160,7 +143,6 @@ def test_a_repeated_sync_writes_the_same_rows(context) -> None:
         == (1, 1)
     )
 
-    # A new version is a new contribution; who added it never moves.
     changed = _file(context, "drive", "plan.md", sha="b")
     token = _as("eve@example.com", "Contributor")
     try:
@@ -178,7 +160,6 @@ def test_heal_gives_every_indexed_document_a_row(context) -> None:
     _source(context)
     for name in ("a.md", "b.md", "c.md"):
         _file(context, "drive", name)
-    # No notes at all: a sync from before this existed, or a dropped buffer.
     provenance.after_sync(_engine(context), "drive", "incremental", None)
     rows = context.state.rows(
         "SELECT relative_path, last_synced_via FROM document_stewardship ORDER BY relative_path"
@@ -201,7 +182,7 @@ def test_a_failed_batch_is_healed_by_the_next_pass(context, monkeypatch) -> None
         raise RuntimeError("database went away")
 
     monkeypatch.setattr(provenance, "_write", broken)
-    _sync(context, [(parsed, _drive_meta("ana@example.com"))])  # never raises
+    _sync(context, [(parsed, _drive_meta("ana@example.com"))])
     assert _count(context, "document_stewardship") == 0
     monkeypatch.setattr(provenance, "_write", real)
     provenance.after_sync(_engine(context), "drive", "incremental", None)
@@ -245,7 +226,7 @@ def test_a_flush_stops_at_its_deadline(context, monkeypatch) -> None:
     real = provenance._write
 
     def slow(*args, **kwargs):
-        clock[0] += 0.6  # each batch takes most of the second the flush has
+        clock[0] += 0.6
         return real(*args, **kwargs)
 
     monkeypatch.setattr(provenance, "_write", slow)
@@ -266,9 +247,6 @@ def test_contributions_are_append_only(context) -> None:
     assert _count(context, "document_contributions") == 1
 
 
-# --- pages kept from an answer -------------------------------------------------
-
-
 @pytest.mark.parametrize("record_first", [True, False])
 def test_a_kept_page_is_added_by_whoever_asked(context, record_first) -> None:
     _source(context, "web-research")
@@ -283,15 +261,11 @@ def test_a_kept_page_is_added_by_whoever_asked(context, record_first) -> None:
     row = context.state.rows("SELECT added_by, added_via, origin_url FROM document_stewardship")[0]
     assert (row["added_by"], row["added_via"]) == ("ana@example.com", "web_research")
     assert row["origin_url"] == "https://example.com/a"
-    # Kept twice is one record.
     provenance.kept(context.state, KB, "web-research", pages, "ana@example.com")
     kept = context.state.rows(
         "SELECT COUNT(*) AS n FROM document_contributions WHERE action='kept'"
     )
     assert int(kept[0]["n"]) == 1
-
-
-# --- suggested stewards ------------------------------------------------------
 
 
 def _owned_source(context: ServiceContext) -> None:
@@ -338,7 +312,6 @@ def test_the_owner_confirms_and_a_decision_is_never_reopened(context) -> None:
     assert done["suggestion"]["decided_by"] == "dana@example.com"
     assert again["changed"] is False
 
-    # A later sync refreshes nothing on a decided suggestion.
     _sync(context, [(_file(context, "drive", "4.md"), _drive_meta("ana@example.com"))])
     row = context.state.rows("SELECT status FROM steward_suggestions")[0]
     assert row["status"] == "confirmed"
@@ -392,11 +365,7 @@ def test_http_and_mcp_answer_the_same(context, loaded_config) -> None:
     assert "Unknown steward suggestion" in refused.text
 
 
-# --- who added and who synced, everywhere it is asked ------------------------------
-
-
 def _pooled_engine(context: ServiceContext) -> Any:
-    # A pooled knowledge base's source lives in the region's configured one.
     return SimpleNamespace(
         config=SimpleNamespace(knowledge_base_id="pheasant-kb"), state=context.state
     )
@@ -450,7 +419,6 @@ def test_a_queued_sync_carries_who_asked_for_it(context) -> None:
     )
     assert provenance.stamp({}) == {}
 
-    # The indexer, minutes later, with nobody bound: the payload says who.
     _source(context)
     parsed = _file(context, "drive", "plan.md")
     with provenance.acting_for(payload[provenance.PAYLOAD_KEY]):
@@ -481,7 +449,6 @@ def test_rows_written_before_attribution_are_filled_once(context) -> None:
     _source(context, source)
     parsed = _file(context, source, "notes.md")
     _receipt(context, "kb-dev", parsed.id, "evan@example.com")
-    # What 2.6.0 wrote: no adder, nobody synced, the region's knowledge base.
     context.state.execute(
         """INSERT INTO document_stewardship(source_name, relative_path, knowledge_base,
              artifact_id, added_at, last_synced_via, last_synced_at, content_sha256,
@@ -507,7 +474,6 @@ def test_rows_written_before_attribution_are_filled_once(context) -> None:
     assert row["knowledge_base"] == "kb-dev"
     assert (row["added_by"], row["added_via"]) == ("evan@example.com", "upload")
     assert row["last_synced_by"] == "pheasant"
-    # Idempotent: nothing left to fill, nothing touched.
     assert provenance.refill(context.state, "kb-dev", source, deadline=far) == 0
 
 

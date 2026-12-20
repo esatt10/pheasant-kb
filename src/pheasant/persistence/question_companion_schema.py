@@ -1,5 +1,3 @@
-"""PostgreSQL schema for durable question companions."""
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS question_companion_budget_batches (
   request_id TEXT PRIMARY KEY,

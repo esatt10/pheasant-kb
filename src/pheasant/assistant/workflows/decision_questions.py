@@ -1,16 +1,7 @@
-"""What the Decisions API is asked: the miss kinds, the predicate texts, and
-the follow-up searches a choice question offers.
-
-The judgement wording lives apart from the gates that act on the answers, so
-``decision_gates`` stays reviewable as a unit; it re-exports every name here.
-"""
-
 from __future__ import annotations
 
 import re
 
-#: Kinds of miss, as the sufficiency request offers them. The description is
-#: what the trace says is missing, since the API writes no prose of its own.
 MISS_KINDS: dict[str, str] = {
     "none": "Nothing the question needs is missing.",
     "content": "The passages are about the right thing but lack the specific facts, steps "
@@ -21,12 +12,8 @@ MISS_KINDS: dict[str, str] = {
     "usage example is needed, or tests instead of the implementation.",
     "absent": "Nothing in the passages bears on the question; the knowledge base may not cover it.",
 }
-#: Insufficient, yet the miss choice said "none": the two judgements are
-#: independent questions and can disagree. Said as it is rather than reported
-#: as "missing: none" beside "insufficient".
 UNCLEAR = "Below the sufficiency threshold, with no specific gap named."
 
-#: A documented correction can resolve a question, but silence cannot.
 PREMISE = (
     " A correction of a mistaken premise is sufficient only when direct evidence "
     "settles the question within the requested scope and time. Do not infer absence "
@@ -47,10 +34,6 @@ CRITERIA = {
     "least one real example with the actual identifiers, arguments or config keys. Naming the "
     "right file, or describing a capability in prose, is not enough.",
 }
-#: Compose replaces the question rather than extending it: "enough evidence to
-#: answer the question" reads as "a passage shows the finished artifact", which
-#: no corpus holds — measured p=0.09 on passages documenting every one of the 18
-#: components asked for, and the round it bought searched the question verbatim.
 SUFFICIENCY_COMPOSE = (
     "The question asks for a NEW artifact assembled from parts, so no passage is expected to "
     "contain the finished artifact and its absence is not a gap. For each component the "
@@ -66,10 +49,6 @@ GROUNDED = (
     "Summaries, paraphrases and connecting sentences that follow from the passages count as "
     "supported, and saying that evidence is missing is not a claim."
 )
-#: The grounding question read for an artifact. Measured: the plain question
-#: scored a composed configuration grounded p=0.37 — wiring documented parts
-#: together reads as "a claim no passage states" — and the rewrite it asked for
-#: deleted most of the artifact (responsive 0.86 -> 0.02).
 GROUNDED_COMPOSE = (
     " This ANSWER is a new artifact assembled from documented parts, so no passage contains it "
     "whole. Count as supported: connecting documented components by reference, names and "
@@ -81,11 +60,6 @@ RESPONSIVE = (
     "Does the ANSWER respond to the QUESTION that was asked? An answer that says plainly what "
     "the knowledge base does not cover counts as responding."
 )
-#: Asked beside the acceptance pair only when the pre-writing sufficiency
-#: judgement left an evidence gap to report. That judgement read 700-character
-#: previews; the writer read whole documents, and an answer it wrote can settle
-#: what the previews did not, most often by correcting the question's premise.
-#: The gap line is added only when this says the answer leaves part unsettled.
 SETTLED = (
     "Does the ANSWER address the core of the QUESTION from the passages? Say yes if it "
     "covers the requested main comparison or explanation, or corrects a mistaken premise "
@@ -104,15 +78,6 @@ _STOPWORDS = frozenset(
 def followup_candidates(
     question: str, intent: str, passages: list, shapes: dict, searched: list[str]
 ) -> list[str]:
-    """Follow-up searches built from what the evidence already names.
-
-    The Decisions API picks; it cannot write. So the candidates come from
-    the hits' own directories and symbols and from the question's terms —
-    the structural vocabulary the model planner is told to use, read off the
-    index rather than invented. Deterministic: the same evidence offers the
-    same candidates.
-    """
-
     from pheasant.assistant.workflows.agentic import _dedupe, _query_key
 
     terms = [
@@ -156,14 +121,6 @@ def followup_candidates(
 
 
 def without_secrets(query: str) -> str:
-    """A follow-up search with any secret or identifier cut out.
-
-    A candidate is built from the question's own words, so a key pasted into
-    the question rode into the choice the Decisions API is sent and into the
-    search it picks. The same cut every outside search gets, without the
-    public-only rules: the choice is not a web search.
-    """
-
     from pheasant.security import egress
 
     return egress.check(query, destination="decisions", public=False).query

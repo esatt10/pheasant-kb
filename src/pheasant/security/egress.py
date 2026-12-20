@@ -1,27 +1,3 @@
-"""The one check before anything the region knows leaves it.
-
-Every web search and every live source call passes its query through
-:func:`check` first. A query is what a person asked, rewritten by the region,
-and once retrieval has read the knowledge base a follow-up query can carry
-words that only the knowledge base held: a project's code name, a customer, a
-key someone pasted into a document. Sending those to a public search engine
-publishes them. So the check, in order:
-
-1. **A private session sends nothing.** ``outbound=False`` (a private session,
-   ``web.outbound: off``, or a scoped question) refuses every call.
-2. **Secrets and identifiers never leave.** The content guard's detectors run
-   over the query; a secret, an identifier or a custom pattern is cut out, and
-   for a public destination so are contact and personal details.
-3. **A public destination gets only public words.** When ``allowed_terms`` is
-   given (the question, the conversation, and what outside results already
-   said), any other word is held back. A live source the operator connected
-   is not public, so it is asked in full.
-
-What is held back is *counted*, by kind, and never stored: the plan step says
-"2 terms held back", which is the user's evidence the check ran, and the
-words themselves stay where they were.
-"""
-
 from __future__ import annotations
 
 import re
@@ -31,13 +7,10 @@ from typing import Any
 
 from pheasant.security.content_guard import Policy, Scanner
 
-#: Categories cut from any query, wherever it goes.
 ALWAYS_HELD = ("secrets", "identifiers", "custom")
-#: Cut too when the destination is public.
 PUBLIC_HELD = ("contact", "personal")
 MAX_QUERY_CHARS = 400
 _WORD = re.compile(r"[^\W_][\w'.+#-]*", re.UNICODE)
-#: Words a query may always carry: framing, not content.
 COMMON = frozenset(
     """a an and are as at be by can do does for from has have how i in is it its
     latest new news of on or recent the this to vs was what when where which who
@@ -87,8 +60,6 @@ def check(
     allowed_terms: set[str] | None = None,
     policy: Policy | None = None,
 ) -> EgressDecision:
-    """May ``query`` go to ``destination``, and in what words?"""
-
     text = " ".join((query or "").split())[:MAX_QUERY_CHARS]
     if not outbound:
         return EgressDecision(False, destination, "", "private")
@@ -121,7 +92,7 @@ def check(
             if not bare or bare in COMMON or bare in allowed_terms or not _WORD.search(bare):
                 kept.append(token)
                 continue
-            if bare.isdigit() and len(bare) <= 4:  # a year, a version
+            if bare.isdigit() and len(bare) <= 4:
                 kept.append(token)
                 continue
             held["unrelated"] = held.get("unrelated", 0) + 1

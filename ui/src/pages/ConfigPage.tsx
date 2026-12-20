@@ -12,10 +12,6 @@ import { diffContext, lineDiff } from "../util/diff";
 
 type Mode = "form" | "yaml";
 
-/**
- * The region's configuration. Admin → Configuration hosts it (`embedded`);
- * `/config` opens that tab, so the old address still lands somewhere.
- */
 export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
   const configQuery = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
@@ -41,8 +37,6 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
   const saveToServer = () => {
     setSaveError(null);
     setSaved(false);
-    // Raw YAML mode saves the user's exact text (preserving comments); form
-    // mode saves the edited config object and lets the server render it.
     if (mode === "yaml") {
       save.mutate({ yaml_text: yamlText });
     } else {
@@ -66,11 +60,6 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
     }
   }, [mode, yamlText, working]);
 
-  // Diff baseline must be rendered the same way as `proposedYaml`, else an
-  // unedited page shows spurious changes. In Raw YAML mode the editor is seeded
-  // from the user's sparse `raw_yaml`, so diff against that. In Form mode the
-  // editor holds the fully-resolved `effective` config, so diff against the
-  // effective config dumped the same way (not the sparse file).
   const baseline = useMemo(() => {
     const data = configQuery.data;
     if (!data) return "";
@@ -139,11 +128,6 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
         </div>
       )}
 
-      {/* The things people actually want to change live above the raw config
-          editor, as purpose-built panels: what this knowledge base is, what
-          answers questions and how hard it looks, and whether semantic search
-          is on. Everything else is still reachable through the form/YAML
-          editor below — the UI is a superset of the file, not a subset. */}
       <section className="section">
         <h2 className="section__title">Knowledge base</h2>
         <div className="card" style={{ padding: 16 }}>

@@ -1,5 +1,3 @@
-"""Acceptance tests for HTTP health and readiness endpoints."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -9,8 +7,6 @@ from tests.conftest import first_attr, import_any, require_attr
 
 
 def test_health_and_ready_endpoints_report_ok(loaded_config: object) -> None:
-    """The FastAPI app should expose Docker/Kubernetes-friendly probes."""
-
     fastapi_testclient = import_any(("fastapi.testclient",))
     TestClient = require_attr(fastapi_testclient, ("TestClient",), "FastAPI TestClient")
 

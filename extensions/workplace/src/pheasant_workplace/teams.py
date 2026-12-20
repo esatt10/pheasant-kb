@@ -1,11 +1,3 @@
-"""Microsoft Teams: the Bot Framework's signed activity, and replies through its connector.
-
-No SDK: the incoming request carries an RS256 token verified against the Bot
-Framework's published keys (with the same helpers Entra sign-in uses), and a
-reply is one HTTPS call with a client-credentials token. ``cryptography`` is
-already in the image; without it every request is refused rather than trusted.
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,8 +25,7 @@ _token: dict[str, Any] = {"value": "", "expires": 0.0}
 _lock = threading.Lock()
 
 
-class TeamsError(RuntimeError):
-    """The Bot Framework refused a call or could not be reached."""
+class TeamsError(RuntimeError): ...
 
 
 def configured() -> dict[str, bool]:
@@ -66,8 +57,6 @@ def _signing_keys(force: bool = False) -> dict[str, dict[str, Any]]:
 def verify(
     authorization: str | None, activity: dict[str, Any], *, now: float | None = None
 ) -> bool:
-    """Whether the request's token was issued by the Bot Framework for this app and activity."""
-
     app_id = os.environ.get(APP_ID_ENV, "")
     scheme, _, token = (authorization or "").partition(" ")
     if not app_id or scheme.lower() != "bearer" or token.count(".") != 2:
@@ -141,8 +130,6 @@ def _access_token() -> str:
 
 
 def _send(method: str, url: str, payload: dict[str, Any], timeout: float = 15.0) -> dict:
-    """The single network hop; tests monkeypatch this."""
-
     if not url.startswith("https://"):
         raise TeamsError("the conversation's service address is not https")
     request = urllib.request.Request(
@@ -173,15 +160,11 @@ def _message(text: str) -> dict[str, Any]:
 
 
 def clean(text: str) -> str:
-    """A message's words with the bot's @mention and markup removed."""
-
     text = _TAG.sub("", _AT.sub("", text or ""))
     return text.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").strip()
 
 
 class Outlet:
-    """Where one Teams conversation's replies go."""
-
     platform = "teams"
 
     def __init__(self, service_url: str, conversation: str, reply_to: str) -> None:
@@ -204,19 +187,14 @@ class Outlet:
         _send("PUT", _conversation_url(self.service_url, self.conversation, handle), _message(text))
 
     def private(self, text: str) -> None:
-        # Only called in a personal chat, where the conversation is the person's own.
         self.post(text)
 
 
 def direct_message(service_url: str, conversation: str, text: str) -> None:
-    """A notice in a personal chat the person has had with the bot."""
-
     _send("POST", _conversation_url(service_url, conversation), _message(text))
 
 
 def incoming(activity: dict[str, Any]) -> dict[str, Any] | None:
-    """The parts of a message activity pheasant answers, or ``None`` to ignore it."""
-
     if activity.get("type") != "message":
         return None
     sender = activity.get("from") or {}

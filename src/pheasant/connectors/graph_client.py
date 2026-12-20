@@ -1,24 +1,3 @@
-"""A read-only Microsoft Graph v1.0 client for OneDrive and SharePoint.
-
-What the SharePoint connector reads, one function per resource: a sharing link
-(the shares API), a site by its path, its document libraries (drives), a
-folder's children (walked, shared folders from another drive included), its
-lists and their items with fields, its modern pages with their canvas, and a
-file's bytes. List item *attachments* are SharePoint REST, not Graph: Graph
-v1.0 has no attachment API, so those two calls take a token whose audience is
-the SharePoint host (``connections.microsoft.sharepoint_token``).
-
-Every request goes through :func:`request`, module-level so tests replace it.
-It retries throttling (429 and 503) after ``Retry-After``, else with an
-exponential backoff from 2 s, five times; any other error is a
-:class:`GraphError` carrying Graph's ``error.code``. A download's 302 to a
-pre-authenticated URL is followed *without* the bearer token, which that URL
-neither needs nor should see.
-
-First drafted by the region's own compose (``compose_artifact`` over the
-Microsoft Graph sources), then corrected and tested here.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -34,9 +13,6 @@ from urllib.parse import quote, urlsplit
 GRAPH = "https://graph.microsoft.com/v1.0"
 TIMEOUT_SECONDS = 60
 MAX_RETRIES = 5
-#: The fields a listing needs from a drive item, so a large folder is read
-#: without its thumbnails, permissions and activity. ``createdBy`` and
-#: ``lastModifiedBy`` attribute it (`sync/provenance.py`).
 ITEM_SELECT = (
     "id,name,size,eTag,cTag,webUrl,createdDateTime,lastModifiedDateTime,createdBy,"
     "lastModifiedBy,file,folder,package,remoteItem,parentReference,deleted"
@@ -44,8 +20,6 @@ ITEM_SELECT = (
 
 
 class GraphError(RuntimeError):
-    """Graph (or SharePoint REST) refused a request."""
-
     def __init__(self, status: int, code: str, message: str, url: str = "") -> None:
         self.status = status
         self.code = code
@@ -75,7 +49,6 @@ def _error_of(error: urllib.error.HTTPError, url: str) -> GraphError:
     detail = body.get("error") if isinstance(body, dict) else None
     if isinstance(detail, dict):
         message = detail.get("message")
-        # SharePoint REST nests its message: {"error": {"message": {"value": ...}}}.
         if isinstance(message, dict):
             message = message.get("value")
         return GraphError(error.code, str(detail.get("code") or ""), str(message or ""), url)
@@ -91,8 +64,6 @@ def request(
     data: bytes | None = None,
     accept_json: bool = True,
 ) -> Any:
-    """The one network call: JSON, bytes, or ``{"Location": ...}`` for a redirect."""
-
     outgoing_headers = {"User-Agent": "pheasant", **(headers or {})}
     if token:
         outgoing_headers["Authorization"] = f"Bearer {token}"
@@ -118,15 +89,11 @@ def request(
 
 
 def encode_sharing_url(url: str) -> str:
-    """The shares API's id for a link: unpadded base64url of it, prefixed ``u!``."""
-
     encoded = base64.b64encode(url.encode("utf-8")).decode("ascii")
     return "u!" + encoded.rstrip("=").replace("/", "_").replace("+", "-")
 
 
 def resolve_share(token: str, url: str) -> dict[str, Any]:
-    """The drive item a sharing (or plain) OneDrive/SharePoint link names."""
-
     return request(
         "GET",
         f"{GRAPH}/shares/{encode_sharing_url(url)}/driveItem?$select={ITEM_SELECT}",
@@ -136,8 +103,6 @@ def resolve_share(token: str, url: str) -> dict[str, Any]:
 
 
 def site_by_path(token: str, hostname: str, server_relative_path: str) -> dict[str, Any]:
-    """A site by host and server-relative path (``""`` is the tenant's root site)."""
-
     path = server_relative_path.strip("/")
     url = f"{GRAPH}/sites/{hostname}"
     if path:
@@ -146,7 +111,6 @@ def site_by_path(token: str, hostname: str, server_relative_path: str) -> dict[s
 
 
 def graph_url(url: str) -> str:
-    """Refuse an opaque Graph continuation that could receive a bearer token elsewhere."""
     parts = urlsplit(url)
     if (
         parts.scheme != "https"
@@ -162,8 +126,6 @@ def graph_url(url: str) -> str:
 
 
 def paged(token: str, url: str) -> Iterator[dict[str, Any]]:
-    """Every element of ``value`` across ``@odata.nextLink`` pages."""
-
     next_url: str | None = url
     while next_url:
         page = request("GET", graph_url(next_url), token)
@@ -172,14 +134,6 @@ def paged(token: str, url: str) -> Iterator[dict[str, Any]]:
 
 
 def item_permissions(token: str, drive_id: str, item_id: str) -> list[dict[str, Any]]:
-    """Who a drive item is shared with, as sharing entries (``security/acl.py``).
-
-    Each Graph permission becomes one entry per identity it grants:
-    ``{"type": "user"|"group"|"sitegroup"|"anyone"|"organization", ...}``. An
-    owner reads as a user. Inherited permissions are included, because Graph
-    returns them on the item.
-    """
-
     entries: list[dict[str, Any]] = []
     for permission in paged(token, f"{GRAPH}/drives/{drive_id}/items/{item_id}/permissions"):
         scope = str((permission.get("link") or {}).get("scope") or "").lower()
@@ -220,8 +174,6 @@ def drive_item(token: str, drive_id: str, item_id: str) -> dict[str, Any]:
 
 
 def item_by_path(token: str, drive_id: str, path: str) -> dict[str, Any]:
-    """A drive item by its path from the drive's root (``""`` is the root)."""
-
     path = path.strip("/")
     if not path:
         return request("GET", f"{GRAPH}/drives/{drive_id}/root?$select={ITEM_SELECT}", token)
@@ -239,13 +191,6 @@ def children(token: str, drive_id: str, item_id: str) -> Iterator[dict[str, Any]
 def walk(
     token: str, drive_id: str, item_id: str, prefix: str, *, _seen: set[str] | None = None
 ) -> Iterator[tuple[str, dict[str, Any], str]]:
-    """``(relative path, drive item, its drive id)`` for every file beneath a folder.
-
-    A shared folder from another drive (a ``remoteItem``) is walked in its own
-    drive, and each folder is walked once, so a share that links back to an
-    ancestor cannot loop.
-    """
-
     seen = _seen if _seen is not None else set()
     if f"{drive_id}/{item_id}" in seen:
         return
@@ -270,14 +215,10 @@ def walk(
 
 
 def site_drives(token: str, site_id: str) -> list[dict[str, Any]]:
-    """The site's document libraries."""
-
     return list(paged(token, f"{GRAPH}/sites/{site_id}/drives?$select=id,name,webUrl,driveType"))
 
 
 def site_lists(token: str, site_id: str, *, include_hidden: bool = False) -> list[dict[str, Any]]:
-    """The site's lists that are lists: no document library, no hidden or system list."""
-
     url = (
         f"{GRAPH}/sites/{site_id}/lists"
         "?$select=id,name,displayName,webUrl,list,system,lastModifiedDateTime"
@@ -331,8 +272,6 @@ def _web_part(part: dict[str, Any]) -> str:
         for value in (data.get("title"), data.get("description"))
         if isinstance(value, str) and value.strip()
     ]
-    # A standard web part's own text (a hero's tiles, a quick link's labels)
-    # is in data.serverProcessedContent.searchablePlainTexts.
     processed = data.get("serverProcessedContent") or {}
     for entry in processed.get("searchablePlainTexts") or []:
         if isinstance(entry, dict) and str(entry.get("value") or "").strip():
@@ -343,13 +282,6 @@ def _web_part(part: dict[str, Any]) -> str:
 
 
 def render_canvas(page: dict[str, Any]) -> str:
-    """A modern page as one HTML document: its title, then every web part in order.
-
-    Horizontal sections are read column by column, the vertical section last,
-    as the page lays them out. A text web part is its own HTML; any other web
-    part is a ``<div data-webpart>`` holding the words it shows.
-    """
-
     title = html.escape(str(page.get("title") or page.get("name") or "Untitled"))
     canvas = page.get("canvasLayout") or {}
     parts: list[str] = []
@@ -371,8 +303,6 @@ def render_canvas(page: dict[str, Any]) -> str:
 
 
 def download(token: str, drive_id: str, item_id: str) -> bytes:
-    """A file's bytes, following the redirect without the bearer token."""
-
     result = request(
         "GET", f"{GRAPH}/drives/{drive_id}/items/{item_id}/content", token, accept_json=False
     )
@@ -390,8 +320,6 @@ def download(token: str, drive_id: str, item_id: str) -> bytes:
 def list_item_attachments(
     sp_token: str, site_web_url: str, list_id: str, item_id: str
 ) -> list[dict[str, str]]:
-    """``[{FileName, ServerRelativeUrl}]`` for one list item (SharePoint REST)."""
-
     result = request(
         "GET",
         f"{site_web_url.rstrip('/')}/_api/web/lists(guid'{list_id}')/items({int(item_id)})"
@@ -407,8 +335,6 @@ def list_item_attachments(
 
 
 def attachment_content(sp_token: str, site_web_url: str, server_relative_url: str) -> bytes:
-    """One attachment's bytes (SharePoint REST)."""
-
     escaped = quote(server_relative_url.replace("'", "''"), safe="/")
     result = request(
         "GET",

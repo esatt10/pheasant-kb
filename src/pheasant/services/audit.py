@@ -1,20 +1,3 @@
-"""The region-wide audit trail: who changed what, from which surface.
-
-One function writes (:func:`record`): one insert, no read of earlier rows, the
-actor taken from the verified identity and the surface from the usage channel
-(`telemetry/surface.py`), so an agent's change is attributed to its own
-credential and to ``mcp``. The table is append-only in the database
-(`persistence/team_schema.protect`); nothing here updates or deletes a row.
-
-Reading it is an Admin's (``security.manage``): :func:`list_events` pages by
-time with filters, :func:`export_events` writes CSV or JSON lines. An
-extension reads its own slice by passing ``action_prefix`` (``extension.``).
-
-Recording is best-effort: the change it describes already happened, and a
-database that refuses the row is logged loudly rather than turned into a
-failed request that left the change in place.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -31,7 +14,6 @@ from pheasant.services.errors import InvalidRequest
 
 logger = logging.getLogger(__name__)
 
-#: What one page and one export hold at most.
 PAGE_LIMIT = 500
 EXPORT_LIMIT = 50_000
 FORMATS = ("csv", "jsonl")
@@ -63,8 +45,6 @@ def record(
     details: dict[str, Any] | None = None,
     actor: str | None = None,
 ) -> str | None:
-    """Append one event. Returns its id, or ``None`` when the row was refused."""
-
     from pheasant.persistence import audit_rows
     from pheasant.telemetry.usage import current_channel
 
@@ -126,8 +106,6 @@ def _select(state: Any, filters: dict[str, Any], limit: int, before: str | None)
 def list_events(
     state: Any, *, limit: int = 100, before: str | None = None, **filters: Any
 ) -> dict[str, Any]:
-    """A page of events, newest first. ``before`` is the previous page's ``next``."""
-
     require_permission("security.manage")
     size = max(1, min(int(limit or 100), PAGE_LIMIT))
     events = _select(state, filters, size + 1, before)
@@ -142,8 +120,6 @@ def list_events(
 
 
 def export_events(state: Any, *, format: str = "csv", **filters: Any) -> dict[str, Any]:
-    """Every matching event (newest first, at most ``EXPORT_LIMIT``) as one file."""
-
     require_permission("security.manage")
     if format not in FORMATS:
         raise InvalidRequest(f"format must be one of {', '.join(FORMATS)}")
@@ -183,12 +159,6 @@ def source_event(
     client_id: str | None = None,
     created_at: str | None = None,
 ) -> None:
-    """A change to a source: its own history row and the region-wide event.
-
-    Replaces three copies that numbered a row by counting the source's earlier
-    rows (a read of up to 10,000 per write); the id is random now.
-    """
-
     from pheasant.ingestion.pipeline import utc_now
 
     identity = current_identity()

@@ -7,19 +7,6 @@ import { expiresIn, knowledgeBases, type KnowledgeBaseEntry, type Visibility } f
 const NEW = "__new__";
 const WORKSPACE = "__workspace__";
 
-/**
- * Which knowledge base this browser works in, in the top bar.
- *
- * Switching is one choice: the choice is kept in local storage, every request
- * from then on carries it (`api/client.ts`), and every cached answer is
- * dropped so each page reads the new knowledge base. Nothing reloads and no
- * page knows it happened. A region with no pooled knowledge base shows its
- * name as before, with "New knowledge base…" as the only other choice.
- *
- * "Workspace…" opens the workspace page, every knowledge
- * base side by side; it changes which one is open only when one is opened
- * there.
- */
 export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -34,7 +21,6 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
 
   useEffect(() => onKnowledgeBaseChanged(() => setActive(getActiveKnowledgeBase())), []);
 
-  // An older region has no /knowledge-bases: the name alone, as before.
   if (list.isError || !list.data) {
     return fallbackName ? (
       <span className="topbar__kb" title={fallbackName}>
@@ -57,7 +43,6 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
       return;
     }
     setActiveKnowledgeBase(id === configured ? null : id);
-    // Every cached read belongs to the knowledge base it was asked of.
     void queryClient.resetQueries();
   }
 
@@ -69,8 +54,6 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
         value={current}
         onChange={(event) => choose(event.target.value)}
       >
-        {/* Short: a select is as wide as its longest option, and the top bar
-            has to fit a 390px phone. */}
         <option value={WORKSPACE} title="Every knowledge base, side by side">
           Workspace…
         </option>
@@ -106,15 +89,10 @@ function label(entry: KnowledgeBaseEntry): string {
     return `◇ ${name}`;
   }
   const expires = entry.kind === "short" ? expiresIn(entry.expires_at) : null;
-  // A lock says at a glance that not everyone in the region can open it.
   const shown = entry.visibility && entry.visibility !== "everyone" ? `🔒 ${name}` : name;
   return expires ? `${shown} (expires ${expires})` : shown;
 }
 
-/**
- * A knowledge base in the shared pool: a name, how long it lives, and what to
- * add at once. It costs the region no new compute, so it needs no approval.
- */
 export function NewKnowledgeBaseDialog({
   onClose,
   onCreated,
@@ -147,7 +125,6 @@ export function NewKnowledgeBaseDialog({
           .map((line) => line.trim())
           .filter(Boolean),
       });
-      // Its creator owns it, so they can name its members straight away.
       const added = visibility === "members" ? members.split(/[\s,;]+/).filter(Boolean) : [];
       if (added.length) await knowledgeBases.setAccess(entry.id, { add_members: added });
       await queryClient.invalidateQueries({ queryKey: ["knowledge-bases"] });

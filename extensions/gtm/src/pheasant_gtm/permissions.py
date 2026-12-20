@@ -1,5 +1,3 @@
-"""GTM privileges on the shared HTTP and MCP surfaces."""
-
 HTTP = {
     ("GET", "/gtm/collections/{source_name}"): "knowledge.use",
     ("GET", "/gtm/catalogs/{source_name}/companies/{company_id}"): "knowledge.use",
@@ -38,7 +36,6 @@ HTTP = {
     ("POST", "/gtm/runs/{run_id}/step"): "sources.manage",
     ("POST", "/gtm/runs/{run_id}/control"): "sources.manage",
     ("POST", "/gtm/runs/{run_id}/review"): "sources.manage",
-    # Telemetry spans every caller's runs and every catalog.
     ("GET", "/gtm/telemetry"): "security.manage",
 }
 

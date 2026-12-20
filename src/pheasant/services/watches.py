@@ -1,37 +1,3 @@
-"""Watched questions: answers that say when they change, and watches nobody loses quietly.
-
-A watched question is an artifact of kind ``question`` (`services.artifacts`):
-the question's text, the sources it is scoped to, its latest answer and that
-answer's version. Who watches it is one row per person in
-``artifact_watchers``, so there is no separate "watch" object to keep in step
-with the artifact: the watch id *is* the artifact id, and any artifact (a
-report, a saved thread, a composed result) can be watched the same way.
-
-**Re-checked after a sync, answered again only when its evidence moved.** The
-change feed (`sync/change_feed.py`) hands `services.watch_recheck.recheck` the syncs that
-finished. For each question whose sources one of them touched, the evidence
-fingerprint is the ordinary search, run as the question's owner (so ACLs hold
-exactly as in chat), reduced to the documents and chunks it returned and each
-document's sha256. No model is called for that. Only a different fingerprint
-asks the question again (`services.assistant.answer`), stores the new answer
-as the artifact's next version and records a ``watch_changes`` row with the
-before and after answers and which cited documents were added, removed or
-changed. Each watcher reads it as unread until they mark it seen.
-
-**No watcher loses a question without being told.** Every path that deletes,
-archives or retires a saved artifact calls `services.watch_notices.notify_removal` inside the
-transaction that removes the row (the fleet's `_defer_removal` included), so a
-removal and its notices commit together. A notice copies the question and its
-last answer, because it outlives the artifact. Archiving pauses the watches
-instead of ending them, and restoring resumes them with a ``restored`` notice.
-Losing access pauses only that person's watches (``access_lost``).
-
-This module owns the watches; re-checking is `services/watch_recheck.py` and
-notices `services/watch_notices.py`. One implementation for both surfaces
-(rule 13): `api/watch_routes.py` and `mcp_server/watch_tools.py` parse and call
-these functions.
-"""
-
 from __future__ import annotations
 
 import json
@@ -48,15 +14,9 @@ from pheasant.services.errors import ArtifactNotFound, InvalidRequest
 
 logger = logging.getLogger(__name__)
 
-#: The change feed consumer this module registers as.
 CONSUMER = "watches"
-#: Who a watch belongs to when the caller is anonymous (a standalone region
-#: with no sign-in): one shared person, so a watch still has a row.
 ANONYMOUS = "anonymous"
-#: Hits the fingerprint search keeps. Enough to notice that the evidence an
-#: answer rests on moved; more makes every re-check slower for no gain.
 EVIDENCE_HITS = 10
-#: Before/after answers kept in one change row.
 MAX_ANSWER_CHARS = 20_000
 
 ACTIVE, PAUSED = "active", "paused"
@@ -64,8 +24,6 @@ STATES = (ACTIVE, PAUSED)
 
 
 def _ordered_id(prefix: str) -> str:
-    """An id in write order, so two rows written in one second still sort."""
-
     return f"{prefix}-{time.time_ns():020d}{secrets.token_hex(6)}"
 
 
@@ -80,8 +38,6 @@ def _who(principal: str | None) -> str:
 
 
 def _kb(context: ServiceContext) -> str:
-    """The bound knowledge base: a watch is listed where it was made."""
-
     return context.knowledge_base()
 
 
@@ -100,28 +56,16 @@ def _in(values: list[str]) -> str:
     return ",".join("?" for _ in values)
 
 
-# --------------------------------------------------------------------------
-# Watching
-
-
 @dataclass(frozen=True)
 class WatchRequest:
-    """Watch a question (made into a question artifact) or an existing artifact."""
-
     question: str | None = None
     artifact_id: str | None = None
-    #: An answer the caller already has (the Notebook's ``answer_id``): kept as
-    #: the question's first version rather than asked again.
     answer_id: str | None = None
     principal: str | None = None
-    #: The sources the question is re-checked against; empty means the sources
-    #: its answer cited, and if it cited none, every source.
     sources: list[str] = field(default_factory=list)
     title: str | None = None
     conversation_id: str | None = None
     channel: str | None = None
-    #: An answer payload already in hand (the chat's ``@watch``): kept as the
-    #: first version rather than asked again. Not exposed on either transport.
     answer: dict[str, Any] | None = None
 
 
@@ -144,7 +88,6 @@ def _answer(context: ServiceContext, question: str, principal: str | None, sourc
                 save=False,
                 visual="none",
                 channel="internal",
-                # Re-asked because the evidence moved; never served a kept answer.
                 reuse="off",
             ),
         )
@@ -164,8 +107,6 @@ def _answer_fields(result: dict[str, Any]) -> dict[str, Any]:
 def _existing_question(
     context: ServiceContext, question: str, sources: list[str], principal: str | None
 ) -> dict[str, Any] | None:
-    """A live question artifact asking the same thing, so watchers share one."""
-
     from pheasant.services import artifacts
 
     wanted = _normalized(question)
@@ -266,8 +207,6 @@ def _add_watcher(context: ServiceContext, artifact_id: str, who: str, version: i
 
 
 def watch(context: ServiceContext, request: WatchRequest) -> dict[str, Any]:
-    """Watch a question or an artifact; the watch. Watching twice is one watch."""
-
     require_permission("knowledge.use")
     _require_enabled(context)
     from pheasant.services import artifacts
@@ -318,8 +257,6 @@ def _watcher_counts(context: ServiceContext, artifact_ids: list[str]) -> dict[st
 def watcher_count(
     context: ServiceContext, artifact_ids: list[str], *, excluding: str | None = None
 ) -> int:
-    """How many watches end or pause if these go: a delete's confirm says it."""
-
     if not artifact_ids:
         return 0
     params: list[Any] = [_kb(context), *artifact_ids]
@@ -366,8 +303,6 @@ def _view(
 
 
 def get_watch(context: ServiceContext, watch_id: str, principal: str | None) -> dict[str, Any]:
-    """One of the caller's watches, with its latest answer."""
-
     require_permission("knowledge.use")
     from pheasant.services import artifacts, verification
 
@@ -390,8 +325,6 @@ def get_watch(context: ServiceContext, watch_id: str, principal: str | None) -> 
 def list_watches(
     context: ServiceContext, principal: str | None, *, state: str | None = None, limit: int = 200
 ) -> dict[str, Any]:
-    """The caller's watches, newest change first, with unread counts."""
-
     require_permission("knowledge.use")
     from pheasant.services import artifacts, verification, watch_notices
 
@@ -435,15 +368,12 @@ def list_watches(
 @dataclass(frozen=True)
 class WatchUpdate:
     state: str | None = None
-    #: Mark every change so far as read.
     seen: bool = False
 
 
 def update_watch(
     context: ServiceContext, watch_id: str, principal: str | None, update: WatchUpdate
 ) -> dict[str, Any]:
-    """Pause, resume or mark seen one of the caller's watches."""
-
     require_permission("knowledge.use")
     from pheasant.services import artifacts
 
@@ -480,12 +410,6 @@ def update_watch(
 
 
 def unwatch(context: ServiceContext, target: str, principal: str | None) -> dict[str, Any]:
-    """End the caller's own watch (or ``all`` of them). Idempotent.
-
-    Only the caller's row goes: the artifact, its versions and everybody
-    else's watches stay. A second call answers ``not watching``, never a 404.
-    """
-
     require_permission("knowledge.use")
     who = _who(principal)
     target = str(target or "").strip()
@@ -515,13 +439,6 @@ def unwatch(context: ServiceContext, target: str, principal: str | None) -> dict
 
 
 def unwatch_words(context: ServiceContext, words: str, principal: str | None) -> dict[str, Any]:
-    """``@unwatch``'s reading of a name: ``all``, a watch id, or the question.
-
-    A question is matched against the caller's own watched questions by its
-    normalized text, so ``@unwatch how long do refunds take`` ends the watch
-    ``@watch how long do refunds take`` started, and nobody else's.
-    """
-
     require_permission("knowledge.use")
     from pheasant.services import artifacts
 
@@ -552,8 +469,6 @@ def unwatch_words(context: ServiceContext, words: str, principal: str | None) ->
 def list_changes(
     context: ServiceContext, watch_id: str, principal: str | None, *, limit: int = 20
 ) -> dict[str, Any]:
-    """How a watched question's answer changed, newest first."""
-
     require_permission("knowledge.use")
     from pheasant.services import artifacts
 

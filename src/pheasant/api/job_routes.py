@@ -1,15 +1,3 @@
-"""Background work over HTTP: exports as jobs, waiting on any job, following one.
-
-One router per plane. ``POST /sources/{name}/exports`` and MCP
-``start_source_export`` call ``services.export_jobs.start_export``;
-``GET /jobs/{id}/wait`` and MCP ``wait_for_job`` call
-``services.job_wait.wait_for_job``. Two routes are this transport's own, on
-purpose: ``/download`` sends a finished export's bytes to a browser or
-``curl -O`` (an MCP client reads the same documents with ``export_source``),
-and ``/events`` streams one job as server-sent events for a reader that keeps a
-connection open.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -45,12 +33,6 @@ def register_job_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
         ),
     )
     def start_source_export(source_name: str, body: ExportJobBody | None = None) -> dict:
-        """Start exporting a source (or one folder of it) as a background job.
-
-        Idempotent: the same request over unchanged content returns the job
-        already running, or the finished one and its file (``reused``).
-        """
-
         body = body or ExportJobBody()
         return export_jobs.start_export(
             services,
@@ -71,8 +53,6 @@ def register_job_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
         description="A finished export's file (``part`` for a selection past one file).",
     )
     def download_job_file(job_id: str, part: int = 0) -> FileResponse:
-        """A finished export's file (``part`` for a selection past one file)."""
-
         path, filename, media_type = export_jobs.download(services, jobs, job_id, part)
         return FileResponse(path, media_type=media_type, filename=filename)
 
@@ -81,8 +61,6 @@ def register_job_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
         description="The job once it finishes, or as it stands after the wait (``timed_out``).",
     )
     def wait_for_job(job_id: str, timeout_seconds: float = 30.0) -> dict:
-        """The job once it finishes, or as it stands after the wait (``timed_out``)."""
-
         return job_wait.wait_for_job(jobs, job_id, timeout_seconds)
 
     @app.get(
@@ -95,12 +73,6 @@ def register_job_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
         ),
     )
     def job_events(job_id: str) -> StreamingResponse:
-        """One job as server-sent events: every change, then the terminal record.
-
-        An async generator polling the shared record, for the reason
-        ``/jobs/stream`` gives: the job may be running in another process.
-        """
-
         if jobs.get(job_id) is None:
             raise UnknownJob(job_id)
 

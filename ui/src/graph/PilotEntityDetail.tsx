@@ -12,7 +12,6 @@ type Plan = { operation_id: string; preview_token: string; source: Entity; targe
 const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
 const post = <T,>(path: string, body: object) => request<T>(path, { ...unbound, method: "POST", body: JSON.stringify(body) });
 
-/** Corrections are a reviewed, per-KB overlay; native graph nodes remain unchanged. */
 export function PilotEntityDetail({ entityId }: { entityId: string }) {
   const bases = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, retry: false });
   const { can } = usePermissions();

@@ -1,35 +1,3 @@
-"""The role-split fleet, as processes, with the assistant features driven through it.
-
-``docker-compose.scale.yml`` is the fleet's shape: Postgres, NATS JetStream, an
-``indexer`` that is the sole writer of ``/state``, a ``graph`` service that owns
-graph reads, ``api`` replicas that mount ``/state`` read-only and hold no graph,
-and gRPC preparation ``worker``\\ s. This runs that shape without Docker — every
-tier a ``pheasant serve --role …`` process, every config generated from the
-shipped ``fleet.yaml`` with only hosts, ports, paths and the model ``base_url``
-changed — so it can run wherever a container runtime cannot, and against the
-code in the checkout rather than a published image.
-
-What it keeps from the Compose file, because each is a place a feature can
-work in one container and fail in the fleet:
-
-* **``/state`` is read-only to ``api`` and ``graph``.** When run as root they run
-  as a separate user that can read the indexer's state and write none of it.
-* **Graph reads cross the network.** ``api`` replicas answer graph questions
-  through the ``graph`` service (``graph.query_service_url``), never a resident
-  graph of their own.
-* **Four distinct tokens**: API, graph service, worker, ingestion.
-* **Two api replicas**, which must agree with each other.
-* **Remote preparation** through a gRPC worker holding only the worker token.
-
-Needs: ``PHEASANT_DATABASE_URL`` (a throwaway Postgres database) and
-``PHEASANT_NATS_URL`` (a NATS server with JetStream). The model is
-``fake_openai.py``, so no key is needed and every reply is deterministic.
-
-    python process_fleet.py --work /tmp/fleet [--python .venv/bin/python] [--keep]
-
-Exit status 0 only when every check passes; the report names each one.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -57,9 +25,6 @@ FIXTURE_IMAGE = REPO / "tests" / "fixtures" / "sample_workspace" / "images" / "d
 PORTS = {"indexer": 18771, "graph": 18772, "api1": 18773, "api2": 18774, "llm": 18779}
 WORKER_PORT = 18766
 READONLY_USER = "pheasant-ro"
-
-
-# --------------------------------------------------------------------------- setup
 
 
 def corpus(root: Path) -> None:
@@ -112,8 +77,6 @@ def configs(work: Path, llm: str) -> dict[str, Path]:
         str(state),
         str(exports),
     ]
-    # A mounted corpus, as the fleet's operators add one: documents and the
-    # image one of them shows.
     fleet["sources"].append(
         {
             "name": "handbook",
@@ -163,8 +126,6 @@ class Fleet:
                 self.readonly_uid = pwd.getpwnam(READONLY_USER).pw_uid
 
     def env(self, *, worker: bool = False) -> dict[str, str]:
-        # Nothing ambient: a tier gets exactly the secrets its Compose service
-        # gets. The UI bundle's location is the one non-secret passed through.
         base = {
             k: v
             for k, v in os.environ.items()
@@ -226,9 +187,6 @@ def wait_port(port: int, seconds: float = 90) -> None:
     raise TimeoutError(f"nothing listening on {port}")
 
 
-# --------------------------------------------------------------------------- http
-
-
 def http(
     method: str,
     url: str,
@@ -276,9 +234,6 @@ def stream(url: str, token: str, body: dict) -> list[dict]:
     return events
 
 
-# --------------------------------------------------------------------------- checks
-
-
 class Report:
     def __init__(self) -> None:
         self.rows: list[tuple[str, bool, str]] = []
@@ -296,11 +251,6 @@ class Report:
 
 
 def found(payload: dict) -> set[str]:
-    """Source paths a search reached, whatever kind of hit carried them.
-
-    A graph `relationship` hit names its artifact by `node_id` and has no
-    `relative_path`, so both are read.
-    """
     paths = set()
     for hit in payload.get("results") or []:
         if hit.get("relative_path"):
@@ -320,7 +270,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
     token = fleet.tokens["api"]
     llm = f"http://127.0.0.1:{PORTS['llm']}"
 
-    # Indexing reaches the api tier through Postgres and the graph service.
     deadline = time.monotonic() + 240
     hits: dict = {}
     while time.monotonic() < deadline:
@@ -358,7 +307,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         json.dumps(batch[0][1].get("counts")),
     )
 
-    # A short answer through the agentic workflow the fleet configures.
     answers = [
         http(
             "POST",
@@ -398,7 +346,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         json.dumps(visual)[:120],
     )
 
-    # The planner overrules the length rule on a question no rule reads.
     rollback = http(
         "POST",
         f"{api[1]}/assistant/chat",
@@ -412,7 +359,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         json.dumps(route),
     )
 
-    # A long answer: outline, parallel sections, stitched with headings.
     long = http(
         "POST",
         f"{api[0]}/assistant/chat",
@@ -426,7 +372,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         ", ".join(names),
     )
 
-    # A follow-up, streamed, with a diagram pinned: text first, picture after.
     history = [{"question": "what happens on a rollback?", "answer": rollback.get("answer", "")}]
     events = stream(
         f"{api[1]}/assistant/chat/stream",
@@ -455,7 +400,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         json.dumps(drawn.get("grounding")),
     )
 
-    # Visualize one passage, by id.
     design = "file:handbook:docs/design.md:branch=none"
     status, made, _ = http(
         "POST",
@@ -469,7 +413,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         f"{status} {json.dumps(made)[:120]}",
     )
 
-    # Media: written by the indexer, served by both read-only replicas.
     image = "file:handbook:images/topology.png:branch=none"
     for index, base in enumerate(api, start=1):
         status, body, headers = http("GET", f"{base}/media?node_id={image}", token=token, raw=True)
@@ -490,7 +433,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         str(status),
     )
 
-    # The MCP surface through a real client.
     report.check(
         "MCP: the app, its tools and image content through a real client",
         *asyncio.run(mcp_checks(api[0], token, image)),
@@ -515,9 +457,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         json.dumps(stats),
     )
 
-    # An edit, through the fleet's own path: a replica queues the sync, the
-    # indexer commits rows, the graph service picks up the new generation, and
-    # both replicas stop showing a figure the page no longer contains.
     page = fleet.work / "workspace" / "handbook" / "docs" / "design.md"
     page.write_text(
         "# Deployment design\n\nThe deploy pipeline routes each release through "
@@ -537,8 +476,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         "workflow": "simple",
     }
 
-    # A figure the answer cites *directly* (the image's caption matched) is
-    # still a figure of itself; what must go is the page embedding it.
     def embedded_by_page(figures: list[dict] | None) -> list[str]:
         return sorted(
             {via for f in figures or [] for via in f.get("embedded_in") or [] if "design.md" in via}
@@ -568,7 +505,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
         f"reindexed={reindexed} embedded_in={json.dumps(remaining)[:160]}",
     )
 
-    # The UI, against a replica, through the hosted MCP App.
     ui = ui_check(api[0], token)
     if ui is not None:
         report.check(
@@ -576,9 +512,6 @@ def run_checks(fleet: Fleet, report: Report) -> None:
             *ui,
         )
 
-    # A typed record, with no agent-memory source: the api cannot write
-    # /state, so the record reaches the indexer through the artifact outbox,
-    # which writes artifact-records/ and indexes it.
     status, written, _ = http(
         "POST",
         f"{api[0]}/artifacts/records",
@@ -677,8 +610,6 @@ def ui_check(base: str, token: str) -> tuple[bool, str] | None:
         page = browser.new_page(viewport={"width": 1400, "height": 1000})
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        # Init scripts run in every frame, including the sandboxed MCP App view,
-        # where touching storage throws — which is the sandbox working. Guard it.
         page.add_init_script(
             "try { sessionStorage.setItem('pheasant.api.token', " + json.dumps(token) + ") }"
             " catch (e) {}"
@@ -694,18 +625,12 @@ def ui_check(base: str, token: str) -> tuple[bool, str] | None:
                 f"document.querySelectorAll('.msg__meta').length >= {answers}", timeout=120000
             )
 
-        # A figure the answer names is shown inline, fetched through the
-        # token-guarded /media; the gallery below does not repeat it.
         ask("show me the deploy topology image", 1)
         inline = page.locator(".answer-figure img").first
         inline.wait_for(timeout=60000)
         inline_src = inline.get_attribute("src") or ""
         repeated = page.locator(".msg").last.locator("iframe.mcp-app-frame").count()
 
-        # A drawn diagram in the hosted MCP App, then "Redraw as → Timeline":
-        # the frame asks its host for create_visual, the host calls
-        # /assistant/visual with the token, and the same passages come back in
-        # another shape.
         ask("draw a diagram of the release process", 2)
         frame = page.frame_locator("iframe.mcp-app-frame").last
         frame.locator("svg .node").first.wait_for(timeout=60000)
@@ -721,9 +646,6 @@ def ui_check(base: str, token: str) -> tuple[bool, str] | None:
             f"inline={inline_src[:5]} gallery_frames={repeated} redrawn={redrawn!r} "
             f"errors={errors}",
         )
-
-
-# --------------------------------------------------------------------------- main
 
 
 def main() -> int:
@@ -746,8 +668,6 @@ def main() -> int:
     for sub in ("state", "exports", "memory", "worker-state", "worker-exports"):
         (work / sub).mkdir(parents=True)
     corpus(work / "workspace" / "handbook")
-    # Writable by the tiers that write them in the Compose file, and nothing
-    # else: /state belongs to the indexer, /memory and /exports are shared.
     for sub in ("memory", "exports"):
         os.chmod(work / sub, 0o777)
     for path in [work, *work.rglob("*")]:
@@ -783,7 +703,6 @@ def main() -> int:
             readonly=True,
             worker=True,
         )
-        # db-init, as the Compose file runs it: the schema before any tier.
         subprocess.run(
             [
                 args.python,
@@ -814,7 +733,6 @@ def main() -> int:
         for name in ("api1", "api2"):
             wait_port(PORTS[name])
         if args.keep:
-            # For poking at a kept fleet by hand; never printed.
             secrets_path = work / "tokens.json"
             secrets_path.write_text(json.dumps(fleet.tokens))
             os.chmod(secrets_path, 0o600)
@@ -829,7 +747,7 @@ def main() -> int:
                 + (READONLY_USER if fleet.readonly_uid else "the same user (not root)"),
             )
             run_checks(fleet, report)
-    except Exception as exc:  # the report is the product; a crash is a failed check
+    except Exception as exc:
         report.check("the run completed", False, f"{type(exc).__name__}: {exc}")
     finally:
         if not args.keep:

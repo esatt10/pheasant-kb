@@ -1,12 +1,3 @@
-"""The pieces: stage attribution, the parameter space, the strategy, the gates.
-
-`test_tuning_batch.py` pins the whole pass. This pins the reasoning, because
-that is where this plane can be wrong in ways that still produce plausible
-numbers — an attribution that blames the wrong stage sends the search into a
-space that cannot contain the answer, and the search will still find
-*something*.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -20,8 +11,6 @@ from pheasant.tuning.strategy import Budget, halving_schedule, propose, select_s
 
 
 def stages(**overrides):
-    """A stage block shaped like the one `search_context(explain=True)` returns."""
-
     block = {
         "candidates": {"text": ["a", "b", "c"], "vector": [], "graph": []},
         "surviving": {"text": ["a", "b", "c"], "vector": [], "graph": []},
@@ -37,11 +26,6 @@ def stages(**overrides):
     return block
 
 
-# --------------------------------------------------------------------------
-# Attribution
-# --------------------------------------------------------------------------
-
-
 def test_a_returned_target_is_served_with_its_rank() -> None:
     result = attribute(stages(), "a", max_results=2)
     assert result.stage == "served"
@@ -49,13 +33,6 @@ def test_a_returned_target_is_served_with_its_rank() -> None:
 
 
 def test_a_target_below_the_cut_is_a_fusion_miss_not_a_truncation_one() -> None:
-    """Two failures that look identical downstream and have nothing in common.
-
-    Fused 3rd with max_results=2 is a *ranking* problem — the merge put two
-    worse results above it. Calling that truncation would point the fix at
-    `max_results`, which is the caller's, not the region's.
-    """
-
     result = attribute(stages(), "c", max_results=2)
     assert result.stage == "fusion"
     assert result.detail["fused_rank"] == 3
@@ -63,8 +40,6 @@ def test_a_target_below_the_cut_is_a_fusion_miss_not_a_truncation_one() -> None:
 
 
 def test_a_filtered_target_names_the_filter_that_removed_it() -> None:
-    """An arm had it and something took it away. Which something matters."""
-
     block = stages(
         surviving={"text": ["a", "b"], "vector": [], "graph": []},
         filters={"acl": {"text": ["c"]}},
@@ -77,13 +52,6 @@ def test_a_filtered_target_names_the_filter_that_removed_it() -> None:
 
 
 def test_an_unindexed_target_is_never_blamed_on_retrieval() -> None:
-    """The most important refusal in the module.
-
-    No ranking parameter can move a document that is not in the index, and a
-    diagnosis that blamed the lexical arm for one would send an operator to
-    tune weights for a week.
-    """
-
     block = stages(candidates={"text": ["a"], "vector": [], "graph": []})
     result = attribute(block, "z", max_results=2, indexed=lambda _id: False)
     assert result.stage == "absent_from_corpus"
@@ -92,12 +60,6 @@ def test_an_unindexed_target_is_never_blamed_on_retrieval() -> None:
 
 
 def test_absence_is_not_inferred_without_a_corpus_check() -> None:
-    """ "No arm returned it" and "it is not indexed" are different claims.
-
-    Without a lookup they are indistinguishable, and this plane does not
-    upgrade a guess to a finding.
-    """
-
     block = stages(candidates={"text": ["a"], "vector": [], "graph": []})
     result = attribute(block, "z", max_results=2)
     assert result.stage == "candidates_missing"
@@ -112,13 +74,6 @@ def test_an_indexed_target_no_arm_returned_is_an_arm_miss() -> None:
 
 
 def test_one_arm_missing_it_is_not_a_miss_when_another_arm_had_it() -> None:
-    """Hybrid retrieval is allowed to have a weak arm.
-
-    Blaming the vector arm for a miss the text arm covered is how a diagnosis
-    ends up recommending a re-embed that changes nothing — and the per-arm fact
-    is still *reported*, because a consistently empty arm is worth knowing.
-    """
-
     block = stages(
         candidates={"text": ["a", "b"], "vector": ["q"], "graph": []},
         surviving={"text": ["a", "b"], "vector": ["q"], "graph": []},
@@ -130,22 +85,12 @@ def test_one_arm_missing_it_is_not_a_miss_when_another_arm_had_it() -> None:
 
 
 def test_a_failed_arm_is_reported_separately_from_an_empty_one() -> None:
-    """ "The vector arm is down" and "it has nothing here" call for opposite fixes."""
-
     block = stages(arms_failed=["vector"], arms_run=["text", "vector"])
     result = attribute(block, "a", max_results=2)
     assert result.detail["arms_failed"] == ["vector"]
 
 
-# --------------------------------------------------------------------------
-# The histogram
-# --------------------------------------------------------------------------
-
-
 def test_the_histogram_separates_actionable_misses_from_the_rest() -> None:
-    """ "43% of misses are in fusion" and "43% were never indexed" are opposite
-    instructions in the same sentence shape."""
-
     block_hit = stages()
     block_absent = stages(candidates={"text": ["a"], "vector": [], "graph": []})
     attributions = [
@@ -166,16 +111,9 @@ def test_the_histogram_separates_actionable_misses_from_the_rest() -> None:
 
 
 def test_a_histogram_with_no_misses_reports_no_share_rather_than_zero() -> None:
-    """Null means "nothing to attribute"; 0.0 would mean "nothing is tunable"."""
-
     histogram = stage_histogram([attribute(stages(), "a", max_results=2)])
     assert histogram["misses"] == 0
     assert histogram["actionable_share"] is None
-
-
-# --------------------------------------------------------------------------
-# The space and the strategy
-# --------------------------------------------------------------------------
 
 
 def test_the_shipped_space_is_internally_consistent() -> None:
@@ -183,9 +121,6 @@ def test_the_shipped_space_is_internally_consistent() -> None:
 
 
 def test_a_space_whose_stages_disagree_with_ranking_is_refused() -> None:
-    """A silent failure otherwise: the search runs, reports numbers, and is
-    looking in the wrong place."""
-
     from dataclasses import replace
 
     space = ParameterSpace()
@@ -197,10 +132,6 @@ def test_a_space_whose_stages_disagree_with_ranking_is_refused() -> None:
 
 
 def test_a_fusion_parameter_must_be_cheap_and_a_candidate_one_must_not_be() -> None:
-    """The budget's whole premise. A mislabelled cost class would either waste
-    the expensive budget or report re-fused numbers for a parameter that
-    changes what the arms retrieve."""
-
     space = ParameterSpace()
     for parameter in space.parameters:
         if parameter.stage == "fusion":
@@ -225,8 +156,6 @@ def test_the_strategy_only_proposes_parameters_for_blamed_stages() -> None:
 
 
 def test_the_strategy_declines_when_nothing_it_controls_is_to_blame() -> None:
-    """A tuning pass that reports "do not tune" has done its job."""
-
     space = ParameterSpace()
     baseline = baseline_values(DEFAULT_RANKING, space)
     histogram = {
@@ -239,9 +168,6 @@ def test_the_strategy_declines_when_nothing_it_controls_is_to_blame() -> None:
 
 
 def test_a_pinned_parameter_is_never_proposed() -> None:
-    """An operator who has measured their own title weight should not have a
-    later sweep quietly re-litigate it."""
-
     space = ParameterSpace(pinned=frozenset({"rrf_k"}))
     baseline = baseline_values(DEFAULT_RANKING, space)
     histogram = {
@@ -256,8 +182,6 @@ def test_a_pinned_parameter_is_never_proposed() -> None:
 
 
 def test_every_proposal_carries_a_rationale_naming_its_stage() -> None:
-    """Traceability, at the point it is cheapest to enforce."""
-
     space = ParameterSpace()
     baseline = baseline_values(DEFAULT_RANKING, space)
     histogram = {
@@ -273,9 +197,6 @@ def test_every_proposal_carries_a_rationale_naming_its_stage() -> None:
 
 
 def test_proposals_move_one_coordinate_at_a_time() -> None:
-    """A joint search over twelve parameters has enough combinations to find
-    an apparent winner in pure noise."""
-
     space = ParameterSpace()
     baseline = baseline_values(DEFAULT_RANKING, space)
     histogram = {
@@ -289,18 +210,12 @@ def test_proposals_move_one_coordinate_at_a_time() -> None:
 
 
 def test_a_point_is_addressed_by_its_values() -> None:
-    """The same point proposed twice by two strategies is one point and one
-    trial, which is what makes a descent that revisits a coordinate free."""
-
     a = ParameterPoint.of({"rrf_k": 30.0, "text_arm_weight": 1.0})
     b = ParameterPoint.of({"text_arm_weight": 1.0, "rrf_k": 30.0})
     assert a.point_id == b.point_id
 
 
 def test_survivors_break_ties_deterministically() -> None:
-    """Two replicas that enumerated proposals in different orders must carry
-    the same survivors forward, or a resumed batch computes different numbers."""
-
     scored = [("pt-b", 0.5), ("pt-a", 0.5), ("pt-c", 0.4)]
     assert select_survivors(scored, 2) == ["pt-a", "pt-b"]
     assert select_survivors(list(reversed(scored)), 2) == ["pt-a", "pt-b"]
@@ -315,9 +230,6 @@ def test_halving_degrades_to_one_round_when_there_is_nothing_to_halve() -> None:
 
 
 def test_the_budget_separates_the_two_cost_classes() -> None:
-    """One number would be spent entirely on whichever class the enumeration
-    reached first."""
-
     space = ParameterSpace()
     baseline = baseline_values(DEFAULT_RANKING, space)
     histogram = {
@@ -333,11 +245,6 @@ def test_the_budget_separates_the_two_cost_classes() -> None:
     assert sum(1 for p in proposals if p.cost_class == "requery") == 1
 
 
-# --------------------------------------------------------------------------
-# Gates
-# --------------------------------------------------------------------------
-
-
 def comparison(delta: float, paired: int = 50) -> Comparison:
     return Comparison(
         metric="known_positive_reciprocal_rank",
@@ -351,13 +258,6 @@ def comparison(delta: float, paired: int = 50) -> Comparison:
 
 
 def test_an_improvement_with_no_holdout_is_not_promotable() -> None:
-    """The single most important gate.
-
-    A point that improved the queries it was *selected on* has demonstrated
-    selection, not improvement. On the search cohort every winner looks like a
-    winner, which is exactly why this cannot be checked there.
-    """
-
     results = gate_checks.evaluate(
         search_comparison=comparison(0.2),
         holdout_comparison=None,
@@ -370,9 +270,6 @@ def test_an_improvement_with_no_holdout_is_not_promotable() -> None:
 
 
 def test_a_control_regression_blocks_promotion() -> None:
-    """Retrieval is a fixed number of slots; almost any change that helps one
-    class of query hurts another."""
-
     results = gate_checks.evaluate(
         search_comparison=comparison(0.2),
         holdout_comparison=comparison(0.05),
@@ -385,9 +282,6 @@ def test_a_control_regression_blocks_promotion() -> None:
 
 
 def test_emptying_a_stage_blocks_promotion() -> None:
-    """A point can lift the headline while moving an arm's exclusive hits into
-    `candidates_missing`. Sometimes that is right; it must never be silent."""
-
     results = gate_checks.evaluate(
         search_comparison=comparison(0.2),
         holdout_comparison=comparison(0.05),
@@ -400,8 +294,6 @@ def test_emptying_a_stage_blocks_promotion() -> None:
 
 
 def test_a_thin_denominator_blocks_promotion() -> None:
-    """Six paired queries can produce any delta you like."""
-
     results = gate_checks.evaluate(
         search_comparison=comparison(0.4, paired=6),
         holdout_comparison=comparison(0.4, paired=6),
@@ -426,10 +318,6 @@ def test_a_clean_result_passes_every_gate() -> None:
 
 
 def test_an_empty_gate_list_is_a_failure_not_a_pass() -> None:
-    """`all([])` is True, and the evaluation plane shipped a version where a
-    skipped run therefore reported that its gates passed — straight into a CLI
-    exit status."""
-
     assert not Decision(
         decision_id="d", experiment_id="e", outcome="promote", reason="", gates=()
     ).gates_passed
@@ -454,16 +342,7 @@ def test_gates_are_always_produced() -> None:
     assert results
 
 
-# --------------------------------------------------------------------------
-# Trial validation
-# --------------------------------------------------------------------------
-
-
 def test_a_trial_without_a_denominator_cannot_be_stored() -> None:
-    """Validated before the statement, not inside the transaction: a batch of
-    trials shares one, and a rolled-back transaction cannot drop the one bad
-    row and keep the rest."""
-
     point = ParameterPoint.of({"rrf_k": 30.0}, parent=ParameterPoint.of({"rrf_k": 60.0}))
     trial = Trial(
         trial_id="t",

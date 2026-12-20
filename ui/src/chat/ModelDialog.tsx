@@ -10,18 +10,6 @@ interface ModelDialogProps {
   onClose: () => void;
 }
 
-/**
- * Connect a chat model.
- *
- * Two routes, and the difference matters enough to spell out in the UI:
- *
- * - **Server environment** — the operator sets `ANTHROPIC_API_KEY` (or the
- *   OpenAI/Gemini equivalent) on the container. Nothing to do here; the
- *   provider card just shows as available.
- * - **This session** — the user pastes a key. It is sent once, held in the
- *   server's memory behind an opaque session id, never written to config,
- *   state or logs, and dropped on expiry, revoke, or restart.
- */
 export function ModelDialog({ status, sessionId, onSession, onClose }: ModelDialogProps) {
   const providers = status?.providers ?? [];
   const [provider, setProvider] = useState<string>(

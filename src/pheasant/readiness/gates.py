@@ -1,45 +1,9 @@
-"""The four go/no-go decisions, and the rule that stops them being vacuous.
-
-The readiness specification's §7 is four checklists — core, swarm, memory,
-tuning — and its primary decision is that no scored experiment begins until the
-applicable one passes. That makes these gates the whole point of the plane,
-and it makes the way they are *combined* the thing most worth getting right.
-
-``pheasant.decision.GateSet`` is that combination, and it is used here rather
-than reimplemented for a reason recorded in its own docstring: the evaluation
-plane shipped ``all([])`` returning True for a run that never happened, the
-tuning plane then shipped its own copy of the guard citing that incident, and
-a third plane starting from scratch had a one-in-two chance of repeating the
-original bug. This is that third plane. It constructs a `GateSet`, which
-cannot be built empty, and "no gates were evaluated" is the *absence* of one.
-
-**A skipped probe does not pass a gate.** A gate whose probes all reported
-``skipped`` is itself skipped, and a gate set with nothing in it is `None`,
-which has no ``passed`` to misread. That is the same failure the evaluation
-plane's interrupted-run incident produced — a run that skipped reported that
-its gates passed, straight into an exit status — and the reason it cannot
-recur here is structural rather than remembered.
-
-**A gate is not a metric.** Nothing here is averaged, weighted or offset. An
-isolation crossing is not compensated for by good latency, and a plane that
-allowed the arithmetic would be the plane the specification was written to
-avoid.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
 from pheasant.decision import Gate, GateSet
-
-#: A gate: which probes decide it, and what a failure means. `blocking` marks
-#: the ones that may stop an experiment; the rest are published and do not veto.
-#:
-#: The zero-tolerance rows come straight from the specification's §3.6 and are
-#: blocking without exception: ACL leakage, namespace crossing, temporal
-#: failure and benchmark contamination are the four things a result cannot be
-#: corrected for after the fact.
 
 
 @dataclass(frozen=True)
@@ -48,13 +12,9 @@ class GateSpec:
     summary: str
     probes: tuple[str, ...]
     blocking: bool = True
-    #: Whether every named probe must pass, or any one of them suffices. `any`
-    #: is for a capability with two independent demonstrations, never for a
-    #: convenient way to make a failing probe stop mattering.
     require: str = "all"
 
 
-#: The gate sets, keyed as the specification names them.
 GATE_SETS: dict[str, tuple[GateSpec, ...]] = {
     "core": (
         GateSpec(
@@ -181,19 +141,6 @@ GATE_SETS: dict[str, tuple[GateSpec, ...]] = {
 def evaluate_gates(
     gate_set: str, results: dict[str, Any]
 ) -> tuple[GateSet | None, list[dict[str, Any]]]:
-    """Turn probe results into one gate set, or into ``None``.
-
-    ``results`` maps probe id to a `ProbeResult`. A gate whose probes did not
-    all run is *skipped* — reported, not counted — and a gate set with no
-    evaluated gates returns ``None`` rather than an empty `GateSet`, because
-    the constructor refuses to build one and because a caller holding ``None``
-    cannot ask it whether it passed.
-
-    The skipped list comes back separately so a report can say "four gates
-    could not be evaluated, here is why" — which is the sentence an operator
-    needs and the one a boolean cannot carry.
-    """
-
     if gate_set not in GATE_SETS:
         raise KeyError(f"unknown gate set: {gate_set}")
     gates: list[Gate] = []

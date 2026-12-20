@@ -1,25 +1,3 @@
-"""Questions about the knowledge base itself, answered from the index.
-
-Four claims, each with a way to fail:
-
-1. **The rules read questions the way a person would**, on a labelled set
-   holding both sides. "List all documents" is an inventory question; "what is
-   this knowledge base about" and "which files mention rotation" are about the
-   content and must still be searched. A false positive replaces a grounded
-   answer with a listing, so the negatives matter as much as the positives.
-2. **``@pheasant`` always works**, whatever the rules think, and it is never
-   sent to a search. A request it cannot read gets the list of what it can.
-   ``mode: keyword`` turns the rules off and leaves it working; ``mode: off``
-   turns both off.
-3. **The chat answer is the tool's answer.** Asked through either surface, the
-   ``inventory`` block is exactly what ``list_documents`` /
-   ``describe_knowledge_base`` return, and nothing was searched and no model
-   was called, including the history rewrite.
-4. **It degrades to retrieval, never to nothing.** A lookup that fails is
-   answered by the workflow, and an ACL-enforcing region counts only what the
-   caller may read.
-"""
-
 from __future__ import annotations
 
 import os
@@ -40,7 +18,6 @@ pytestmark = pytest.mark.module_database
 
 SOURCES = ["notes", "code"]
 
-# (question, action or None for "answer it by retrieval")
 LABELLED = [
     ("list all documents", "documents"),
     ("List all sources in the knowledge base", "sources"),
@@ -64,7 +41,6 @@ LABELLED = [
     ("when was the kb last synced", "sync"),
     ("what's in this knowledge base?", "overview"),
     ("kb stats", "overview"),
-    # About the content, however close the words come.
     ("What is this knowledge base about?", None),
     ("Summarize the main themes across my sources.", None),
     ("list all files in the auth module", None),
@@ -90,9 +66,6 @@ def test_the_rules_read_the_labelled_set(question: str, action: str | None) -> N
 
 
 def test_the_ui_suggestions_are_still_searched() -> None:
-    """The chat panel's own starter prompts are content questions. Routing one
-    of them to a listing would make the first thing a new user tries wrong."""
-
     import re
 
     from tests.conftest import REPO_ROOT
@@ -115,7 +88,6 @@ def test_filters_are_read_and_unknown_qualifiers_fall_through() -> None:
         ".pyi",
     )
     assert inventory.read_question("show me the 3 latest docs", sources=SOURCES).limit == 3
-    # "notes" is a source; "auth" is not, so the second is about the content.
     assert inventory.read_question("list documents in notes", sources=SOURCES)
     assert inventory.read_question("list documents in auth", sources=SOURCES) is None
 
@@ -145,7 +117,6 @@ def test_source_names_are_looked_up_only_after_a_pattern_matched() -> None:
         ("@pheasant documents matching deploy", "documents", {"path_contains": "deploy"}),
         ("@pheasant stats", "overview", {}),
         ("hey @pheasant what is the sync status?", "sync", {}),
-        # Unread, but still never searched: the keyword is a promise.
         ("@pheasant how does sync work?", "help", {"unread": "how does sync work"}),
     ],
 )
@@ -176,10 +147,6 @@ def test_a_question_that_asks_for_a_picture_is_left_to_the_workflow() -> None:
     keyword = inventory.route("@pheasant list sources", mode="auto", state=None, visual="diagram")
     assert keyword is not None
 
-
-# ---------------------------------------------------------------------------
-# Through the assistant, on both surfaces
-# ---------------------------------------------------------------------------
 
 CORPUS = {
     "notes/deploy.md": "# Deploy\n\nThe gateway rotates credentials nightly.\n",
@@ -255,7 +222,6 @@ def test_list_documents_is_answered_from_the_tool_on_both_surfaces(
         assert payload["citations"] == []
         assert payload["termination_reason"] == "completed"
         assert payload["degraded"] is False
-        # Nothing was searched: no retrieval step, only the lookup.
         assert [step["name"] for step in payload["steps"]] == [
             "history_rewrite",
             "classify",
@@ -310,12 +276,6 @@ def test_a_near_miss_carries_a_hint_and_its_answer_is_untouched(region: dict[str
 
 @dataclass
 class _Model(LLM):
-    """A connected model that records every call and rewrites on cue.
-
-    A dataclass, because ``LLM.with_deadline`` copies it with ``replace``; the
-    copy shares ``calls``, so what the copy is asked is still recorded here.
-    """
-
     rewrite: str = ""
     calls: list[str] = field(default_factory=list)
 

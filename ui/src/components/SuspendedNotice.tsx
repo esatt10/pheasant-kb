@@ -1,13 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, onAccessSuspended, setApiToken } from "../api/client";
 
-/**
- * What a person sees when the operator has suspended access (the kill switch,
- * `ACCESS_SUSPENDED`): the region's own sentence, with the operator's reason,
- * over the whole page, instead of every panel failing on its own. Shown the
- * first time any request is refused that way; "Try again" reloads, and "Sign
- * out" ends the session so another account can sign in.
- */
 export function SuspendedNotice() {
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => onAccessSuspended((text) => setMessage((shown) => shown ?? text)), []);

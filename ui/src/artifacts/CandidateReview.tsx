@@ -1,63 +1,14 @@
-/**
- * Reviewing what the region proposes, at the scale it actually proposes it.
- *
- * A list of one-line proposals is fine for three and useless for three
- * hundred, and it never answered the first question a reviewer has: *why is
- * this being suggested?* `router -> pheasant-flock` with "seen 4×" attached is
- * an assertion, not evidence.
- *
- * So the page is built in four layers, because a reviewer asks four questions
- * in order, each one narrower than the last:
- *
- *   1. **What is claimed** — the row: rule, kind, scope, how strong.
- *   2. **On what basis** — expand once: the calls behind it. What was asked,
- *      what came back.
- *   3. **How do I check it** — expand again: the spans. Which trace, which
- *      parent, when, how long — enough to follow one proposal back through a
- *      collector to the request that produced it.
- *   4. **What is actually behind that key** — select a span or the criteria
- *      and a side panel opens on the call: the ids in full, the criteria the
- *      search ran under, and the content-addressed result keys. Selecting one
- *      of those resolves the hash to the text it names.
- *
- * Layer 4 is a *panel*, not another nested disclosure, for two reasons. The
- * content behind a key is unbounded — a chunk is as long as a chunk is — and
- * inlining it would push the row a reviewer is comparing against off the
- * screen. And a reviewer comparing two calls wants the list to hold still
- * while the detail changes beside it, which is what a docked panel does and
- * an accordion cannot.
- *
- * Nothing below layer 1 is fetched until it is opened, and layer 4's content
- * lookup happens only on selection. A hundred proposals would otherwise be a
- * hundred evidence queries nobody asked for, and one opened proposal would be
- * a chunk fetch per result id.
- *
- * And at scale the work is triage, not reading: proposals group by rule
- * (a hundred candidates are usually three or four rules), filter by text,
- * and act in bulk. Selecting a whole group and promoting it is one gesture.
- */
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, api } from "../api/client";
 import type { CandidateInteraction, MemoryCandidate } from "../api/types";
 
-/** Rows rendered per group before "show more". The DOM cost of a few hundred
- *  expanded-capable rows is real, and a reviewer works top-down anyway. */
 const PAGE = 25;
 
-/**
- * What the side panel is showing.
- *
- * A call is always the anchor. A hash key on its own is a string with no
- * provenance — the useful question is never "what is this id" but "what did
- * *this call* get back", so the panel opens on the call and the key is a
- * focus within it.
- */
 interface Selection {
   candidate: MemoryCandidate;
   call: CandidateInteraction;
-  /** A result id drilled into, or null while the call itself is in view. */
   keyId: string | null;
 }
 
@@ -93,16 +44,6 @@ function parseObject(raw: string | null | undefined): Record<string, unknown> {
   }
 }
 
-/**
- * Result ids come in two grammars and the list should read as one thing.
- *
- * A chunk id carries its own content hash — `chunk:{source}:{path}:sha256=
- * <hex>:chunk=0007` — and an artifact id names a whole document —
- * `file:{source}:{path}:branch={b}`. Which one a call recorded is not the
- * reviewer's problem, so both render as the path they name, with the hash
- * shown underneath where there is one. The untruncated id is always one row
- * above, because the reason to open this is to get a value you can paste.
- */
 function keyLabel(id: string): { head: string; hash: string | null } {
   const chunk = /^chunk:[^:]+:(.+):sha256=([0-9a-f]+):chunk=(\d+)$/.exec(id);
   if (chunk) return { head: `${chunk[1]} #${Number(chunk[3])}`, hash: chunk[2] };
@@ -111,7 +52,6 @@ function keyLabel(id: string): { head: string; hash: string | null } {
   return { head: id, hash: null };
 }
 
-/** The text a content-addressed key names, fetched only once it is selected. */
 function KeyContent({ keyId }: { keyId: string }) {
   const content = useQuery({
     queryKey: ["node-content", keyId],
@@ -123,10 +63,6 @@ function KeyContent({ keyId }: { keyId: string }) {
   if (content.isError) {
     const status = content.error instanceof ApiError ? content.error.status : 0;
     if (status === 404) {
-      // Not an error so much as an answer. The id names an exact content
-      // hash, so re-indexed or deleted text leaves the key pointing at
-      // nothing — which tells the reviewer that what this call returned is
-      // no longer what the region holds.
       return (
         <p className="sidepanel__note">
           This key does not resolve in the current index. It names an exact
@@ -148,8 +84,6 @@ function KeyContent({ keyId }: { keyId: string }) {
   return <pre className="sidepanel__content">{text}</pre>;
 }
 
-/** One labelled hash, shown whole. Truncation belongs in the list, not here —
- *  the reason to open the panel is to get the value you can paste. */
 function KeyRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="sidepanel__kv">
@@ -159,17 +93,6 @@ function KeyRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-/**
- * Layer 4. Docked beside the list, not over it: the reviewer is comparing a
- * proposal against its evidence, and a modal would hide the thing being
- * compared.
- *
- * One call, whole, in one scrolling column — the correlation keys, the
- * criteria the search actually ran under, what was asked, and the ids that
- * came back. A selected key resolves *in place* rather than replacing the
- * view, because the question a reviewer is answering is "did this criteria
- * produce that text", and an answer that hides half the question is not one.
- */
 function CriteriaPanel({
   selection,
   onFocusKey,
@@ -187,9 +110,6 @@ function CriteriaPanel({
     ([, value]) => value !== null && value !== undefined && value !== "",
   );
 
-  // Escape clears, which is the one gesture every panel in every tool shares.
-  // It unwinds one level at a time: an open key first, then the panel, so a
-  // reviewer reading a chunk does not lose the call by pressing it once.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -311,7 +231,6 @@ function CriteriaPanel({
   );
 }
 
-/** Layers 2 and 3 for one proposal. Fetched only when opened. */
 function Evidence({
   candidate,
   selection,
@@ -340,9 +259,6 @@ function Evidence({
     <div className="candidate__evidence">
       <div className="candidate__evidence-head">
         <strong>Why this was proposed</strong>
-        {/* Evidence ages out: the hot window is retention-bounded, so a
-            pending proposal can outlive the rows behind it. Saying so beats
-            showing a short list that looks like the whole story. */}
         {found < named && (
           <span className="candidate__hint">
             {found} of {named} recorded calls still in the hot window — the rest
@@ -512,11 +428,6 @@ export function CandidateReview() {
   const [shown, setShown] = useState<Record<string, number>>({});
   const [selection, setSelection] = useState<Selection | null>(null);
 
-  // The panel is fixed to the right edge, so the page has to give up the width
-  // rather than be covered by it — a reviewer comparing a row against the
-  // panel needs both. Set on the document because the shell that owns the
-  // scrolling column is three components above this one, and threading a
-  // boolean up through the page to move a margin is worse than one variable.
   useEffect(() => {
     const root = document.documentElement;
     if (selection) root.style.setProperty("--side-panel", "24rem");
@@ -534,9 +445,6 @@ export function CandidateReview() {
 
   const decide = useMutation({
     mutationFn: async ({ ids, promote }: { ids: string[]; promote: boolean }) => {
-      // Sequential, not parallel: each promotion writes a memory record
-      // through the ordinary path, and a burst of concurrent writes into one
-      // memory source buys nothing on a review action a human just clicked.
       for (const id of ids) {
         if (promote) await api.promoteArtifactCandidate(id);
         else await api.rejectArtifactCandidate(id);
@@ -545,8 +453,6 @@ export function CandidateReview() {
     },
     onSuccess: (_count, { ids }) => {
       setSelected(new Set());
-      // A panel anchored to a proposal that has just been decided is showing
-      // evidence for a question nobody is asking any more.
       setSelection((current) =>
         current && ids.includes(current.candidate.id) ? null : current,
       );
@@ -571,8 +477,6 @@ export function CandidateReview() {
     const byRule = new Map<string, MemoryCandidate[]>();
     for (const candidate of matching) {
       const bucket = byRule.get(candidate.rule_id) ?? [];
-      // Strongest evidence first: a reviewer working top-down should meet the
-      // best-supported proposals before the marginal ones.
       bucket.push(candidate);
       byRule.set(candidate.rule_id, bucket);
     }
@@ -600,8 +504,6 @@ export function CandidateReview() {
 
   const select = (candidate: MemoryCandidate) => (call: CandidateInteraction, keyId: string | null) =>
     setSelection((current) =>
-      // Clicking the already-selected call's key again closes it, so the
-      // gesture that opened the panel is the gesture that clears it.
       current && current.candidate.id === candidate.id && current.call.id === call.id && current.keyId === keyId
         ? null
         : { candidate, call, keyId },

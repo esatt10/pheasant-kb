@@ -1,13 +1,3 @@
-"""Integration tests for composed and task knowledge bases across HTTP and MCP.
-
-Covers A01 (backward compatibility and opt-in negotiation), A02 (read-only
-refusals and preserved native Copy), A03 (composed KB search, batch, ask,
-inventory, graph), A04 (sub-source cut mask and exact lexical fill), A05 (empty
-cut never falls through), A06 (restricted MCP endpoints), A08 (freshness check
-on concurrent mutation), A11 (task KB lease lifecycle and expiry), and A15 /
-§2.7 14-document fixture (dedup, split, move, live growth, undo, ACL revoke).
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -79,7 +69,6 @@ def _setup_workspace(loaded_config, monkeypatch, *, acl_enforced: bool = False):
 
 
 def _seed_14_doc_fixture(state, acl_handbook: str = "") -> None:
-    # Engineering: 3 device guides + 5 rollout docs + 1 shared handbook = 9 docs.
     for i in range(1, 4):
         _insert_doc(
             state,
@@ -104,7 +93,6 @@ def _seed_14_doc_fixture(state, acl_handbook: str = "") -> None:
         "operationshandbook escalation sla 15 minutes",
         acl=acl_handbook,
     )
-    # Delivery: 5 project docs.
     for i in range(1, 6):
         _insert_doc(
             state,
@@ -128,7 +116,6 @@ def test_a01_a02_negotiation_and_read_only_guards(loaded_config, monkeypatch):
         tasks = fluid_canvas.Tasks(service, actor)
         tasks.create("sprint-check", composition_id="friday-launch", ttl_seconds=600)
 
-        # Native Copy continues to work unchanged (A02).
         copied = knowledge_bases.create(
             context,
             knowledge_bases.CreateRequest(
@@ -138,7 +125,6 @@ def test_a01_a02_negotiation_and_read_only_guards(loaded_config, monkeypatch):
         assert copied["id"] == "eng-copy"
 
         with TestClient(app) as client:
-            # A01: Without composition_v1, only native KBs are listed.
             plain = client.get("/knowledge-bases")
             assert plain.status_code == 200
             ids = [kb["id"] for kb in plain.json()["knowledge_bases"]]
@@ -147,7 +133,6 @@ def test_a01_a02_negotiation_and_read_only_guards(loaded_config, monkeypatch):
             assert "task--sprint-check" not in ids
             assert all("composition_mode" not in kb for kb in plain.json()["knowledge_bases"])
 
-            # A01: With composition_v1, composed & task KBs appear.
             opt_in = client.get("/knowledge-bases", headers=CAPS)
             assert opt_in.status_code == 200
             by_id = {kb["id"]: kb for kb in opt_in.json()["knowledge_bases"]}
@@ -157,14 +142,12 @@ def test_a01_a02_negotiation_and_read_only_guards(loaded_config, monkeypatch):
             assert by_id["task--sprint-check"]["lifetime_mode"] == "leased"
             assert by_id["task--sprint-check"]["lease_expires_at"]
 
-            # A01: Naming a composed KB without composition_v1 is refused 422.
             refused = client.get(
                 "/documents", headers={"X-Pheasant-Knowledge-Base": "friday-launch"}
             )
             assert refused.status_code == 422
             assert refused.json()["code"] == "COMPOSITION_UNSUPPORTED"
 
-            # A02: Mutating requests against a composed KB are refused 422.
             patch = client.patch(
                 "/knowledge-bases/friday-launch",
                 headers={**CAPS, "X-Pheasant-Knowledge-Base": "friday-launch"},
@@ -180,7 +163,6 @@ def test_a01_a02_negotiation_and_read_only_guards(loaded_config, monkeypatch):
             assert delete_src.status_code == 422
             assert delete_src.json()["code"] == "READ_ONLY_COMPOSITION"
 
-            # A02: Assistant chat with save=true on a composed KB is refused 422.
             save_chat = client.post(
                 "/assistant/chat",
                 headers={**CAPS, "X-Pheasant-Knowledge-Base": "friday-launch"},
@@ -198,7 +180,6 @@ def test_a03_a04_a05_a08_a11_search_inventory_graph_and_task_lifecycle(loaded_co
     tok = bind_identity(alice)
     try:
         service, actor = fluid.builder_context(context)
-        # A04: subset of files inside engineering~docs (only dev-1, not dev-2 or eng-1).
         subset_expr = {
             "type": "files",
             "input": {"type": "leaf", "kb": "engineering"},
@@ -213,17 +194,14 @@ def test_a03_a04_a05_a08_a11_search_inventory_graph_and_task_lifecycle(loaded_co
         p1 = service.plan(actor, {"only-dev-one": subset_expr}, {"only-dev-one": 0}, "sub1")
         service.apply(actor, p1, service.preview(actor, p1)["token"])
 
-        # A05: empty composition.
         p2 = service.plan(actor, {"empty-comp": {"type": "empty"}}, {"empty-comp": 0}, "emp1")
         service.apply(actor, p2, service.preview(actor, p2)["token"])
 
-        # A11: active task KB.
         tasks = fluid_canvas.Tasks(service, actor)
         task = tasks.create("sprint-check", composition_id="only-dev-one", ttl_seconds=600)
 
         with TestClient(app) as client:
             h_sub = {**CAPS, "X-Pheasant-Knowledge-Base": "only-dev-one"}
-            # A03/A04: Documents & overview scoped strictly to dev-1.
             docs = client.get("/documents", headers=h_sub)
             assert docs.status_code == 200
             assert docs.json()["total"] == 1
@@ -233,7 +211,6 @@ def test_a03_a04_a05_a08_a11_search_inventory_graph_and_task_lifecycle(loaded_co
             assert ov.status_code == 200
             assert ov.json()["totals"]["documents"] == 1
 
-            # A04: Search returns dev-1 via exact lexical fill and never leaks sibling dev-2.
             hit_res = client.post("/search", headers=h_sub, json={"query": "deviceguide1"})
             assert hit_res.status_code == 200
             assert len(hit_res.json()["results"]) == 1
@@ -243,7 +220,6 @@ def test_a03_a04_a05_a08_a11_search_inventory_graph_and_task_lifecycle(loaded_co
             assert no_leak.status_code == 200
             assert no_leak.json()["results"] == []
 
-            # A05: Empty cut returns 0 rows / 0 hits / 0 graph nodes.
             h_empty = {**CAPS, "X-Pheasant-Knowledge-Base": "empty-comp"}
             assert client.get("/documents", headers=h_empty).json()["total"] == 0
             assert (
@@ -260,14 +236,12 @@ def test_a03_a04_a05_a08_a11_search_inventory_graph_and_task_lifecycle(loaded_co
             )
             assert client.get("/graph/diagnostics", headers=h_empty).json()["total_nodes"] == 0
 
-            # A08: verify_unchanged raises CompositionChanged when revision changes.
             cut = fluid_cut.resolve(context, "only-dev-one", composition_v1=True)
             state.execute("UPDATE artifacts SET sha256=? WHERE id=?", ("sha-changed", "dev-1"))
             with pytest.raises(CompositionChanged):
                 fluid_cut.verify_unchanged(context, cut)
             state.execute("UPDATE artifacts SET sha256=? WHERE id=?", ("sha-dev-1", "dev-1"))
 
-            # A11: Task KB answers while active, returns 410 after end.
             h_task = {**CAPS, "X-Pheasant-Knowledge-Base": "task--sprint-check"}
             assert client.get("/documents", headers=h_task).status_code == 200
             tasks.end("sprint-check", task["generation"])
@@ -314,7 +288,6 @@ def test_a15_section_2_7_fourteen_document_fixture(loaded_config, monkeypatch):
     tok = bind_identity(alice)
     try:
         service, actor = fluid.builder_context(context)
-        # Delivery view references delivery + the shared engineering handbook (6 docs).
         delivery_view = {
             "type": "union",
             "items": [
@@ -335,7 +308,6 @@ def test_a15_section_2_7_fourteen_document_fixture(loaded_config, monkeypatch):
         p_del = service.plan(actor, {"delivery-view": delivery_view}, {"delivery-view": 0}, "dv1")
         service.apply(actor, p_del, service.preview(actor, p_del)["token"])
 
-        # 1. Union friday-launch = engineering (9) + ref:delivery-view (6) -> 14 distinct docs.
         union_expr = {
             "type": "union",
             "items": [
@@ -347,7 +319,6 @@ def test_a15_section_2_7_fourteen_document_fixture(loaded_config, monkeypatch):
         service.apply(actor, p_fl, service.preview(actor, p_fl)["token"])
         assert len(service.explain(actor, "friday-launch")["documents"]["friday-launch"]) == 14
 
-        # 2. Overlap split ("Also show here") -> 14 and 3.
         p_ov = service.plan_split(
             actor,
             "friday-launch",
@@ -363,7 +334,6 @@ def test_a15_section_2_7_fourteen_document_fixture(loaded_config, monkeypatch):
         assert len(service.explain(actor, "friday-launch")["documents"]["friday-launch"]) == 14
         assert len(service.explain(actor, "device-guides")["documents"]["device-guides"]) == 3
 
-        # 3. Move split ("Move out of Friday launch") -> 11 and 3.
         p_mv = service.plan_split(
             actor,
             "friday-launch",
@@ -379,7 +349,6 @@ def test_a15_section_2_7_fourteen_document_fixture(loaded_config, monkeypatch):
         assert len(service.explain(actor, "friday-launch")["documents"]["friday-launch"]) == 11
         assert len(service.explain(actor, "device-guides")["documents"]["device-guides"]) == 3
 
-        # 4. Add a 4th matching device guide -> live rule yields 11 and 4.
         _insert_doc(
             state,
             "dev-4",
@@ -390,11 +359,9 @@ def test_a15_section_2_7_fourteen_document_fixture(loaded_config, monkeypatch):
         assert len(service.explain(actor, "friday-launch")["documents"]["friday-launch"]) == 11
         assert len(service.explain(actor, "device-guides")["documents"]["device-guides"]) == 4
 
-        # 5. Undo the move split -> restored over current data = 15 docs.
         service.undo(actor, p_mv, "undo-move")
         assert len(service.explain(actor, "friday-launch")["documents"]["friday-launch"]) == 15
 
-        # 6. Revoke Alice's ACL on handbook -> drops to 14 everywhere.
         state.execute(
             "UPDATE artifacts SET acl=? WHERE id=?",
             ('{"allow":["user:bob@example.com"],"public":false}', "handbook-1"),

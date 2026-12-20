@@ -1,20 +1,3 @@
-"""Tar archives, plain and compressed, read like ZIPs.
-
-Acceptance:
-
-1. ``.tar``, ``.tar.gz``/``.tgz``, ``.tar.bz2``/``.tbz2`` and ``.tar.xz``/``.txz``
-   list their supported members and read each one, never extracting to disk.
-2. The ZIP's safety rules hold: no absolute or ``..`` path, no symbolic or hard
-   link, no device, and a member is read within its declared size.
-3. Archives nest across formats (a ZIP in a ``.tgz``, a ``.tgz`` in a ZIP) and
-   read through the chain.
-4. A compressed tar is decompressed once per process, not once per member,
-   and never past ``MAX_TAR_INFLATED_BYTES``; a changed file is read afresh.
-5. A folder source and an upload index a tar's members, a damaged one is named
-   unreadable, its members leave with it when removed, and an Open Knowledge
-   Format bundle inside a ``.tgz`` is detected and annotated.
-"""
-
 from __future__ import annotations
 
 import io
@@ -169,9 +152,6 @@ def test_removal_and_registry_know_tar_names():
     assert archive_of("x/handbook.tar.gz/a.md") == "x/handbook.tar.gz"
     assert archive_of("notes.gz/a.md") is None, "a single gzipped file is not an archive"
     assert zip_archive.archive_mime("a.tar.xz") == "application/x-xz"
-
-
-# ------------------------------------------------------------- through a source
 
 
 def test_a_folder_source_indexes_a_tar_and_names_a_damaged_one(tmp_path: Path):

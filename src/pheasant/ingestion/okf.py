@@ -1,33 +1,3 @@
-"""Open Knowledge Format (OKF) documents, read per file.
-
-OKF (https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf,
-v0.2) is a directory of Markdown files with YAML frontmatter: every
-non-reserved ``.md`` file is a *concept* carrying a required ``type``, an
-``index.md`` lists a directory for progressive disclosure, and a ``log.md``
-records dated changes. Relationships are ordinary Markdown links plus a few
-path-valued frontmatter fields (``sources[].resource``, ``executor``,
-``attester``, ``computation``).
-
-This module is the *per-file* half. It decides what one file says about
-itself — its role, its frontmatter families, the links its body makes — and
-nothing about the directory it sits in, because a file is parsed alone (on
-the indexer or on a stateless worker) and whether a directory *is* a bundle
-can only be decided once every file in it has been read. That decision, and
-every edge that follows from it, is ``graph.okf``.
-
-Three rules shape it:
-
-* **Deterministic, no network, no model** (pillar 3). A pure function of the
-  bytes, so a worker and the indexer produce the same answer.
-* **Never reject.** The spec says a consumer MUST NOT reject a concept for a
-  missing optional family, an unknown type or a broken link; a file that does
-  not parse as OKF returns ``None`` and is indexed exactly as before.
-* **Timestamps stay strings.** PyYAML's safe loader turns
-  ``2026-06-30T14:00:00Z`` into a ``datetime``, which is not JSON and would
-  re-render as ``+00:00`` — a different string from the one the author wrote,
-  in a graph whose generation id is a digest of what it stores.
-"""
-
 from __future__ import annotations
 
 import posixpath
@@ -36,18 +6,11 @@ from typing import Any
 
 import yaml
 
-#: Bumped when what this module extracts changes shape. Carried on the parse
-#: result so a reader can tell which rules produced a stored ``okf`` attribute.
 OKF_PARSER_VERSION = "okf-0.2-1"
 
-#: Filenames the spec reserves at every level of a bundle (OKF §3.1).
 INDEX_FILENAME = "index.md"
 LOG_FILENAME = "log.md"
 
-# Bounds on what one file can put on a graph node. Frontmatter is authored by
-# agents as often as by people, and an attribute is copied into every graph
-# write of the node — so a runaway `sources` list must cost a bounded number
-# of bytes rather than whatever the producer emitted.
 MAX_FRONTMATTER_BYTES = 64 * 1024
 MAX_LIST_ITEMS = 200
 MAX_STRING_CHARS = 2_000
@@ -55,8 +18,6 @@ MAX_DEPTH = 6
 
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _FENCE_RE = re.compile(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$")
-# `[text](target)` but not `![alt](image)`; the target stops at whitespace so
-# a `[x](path "title")` form keeps only the path.
 _LINK_RE = re.compile(r"(?<!!)\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 _FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]\s]+)\](?!:)")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
@@ -67,8 +28,6 @@ _LIST_ENTRY_RE = re.compile(
 _ACTION_RE = re.compile(r"^\s*[*+-]\s+\*\*([^*]+)\*\*")
 _BACKTICK_PATH_RE = re.compile(r"`([^`\s]+\.md)`")
 
-#: Frontmatter keys this module lifts into named fields. Anything else is a
-#: producer extension (OKF §4.1) and is kept, bounded, under ``extensions``.
 _KNOWN_KEYS = frozenset(
     {
         "type",
@@ -92,9 +51,6 @@ _KNOWN_KEYS = frozenset(
     }
 )
 
-#: Keys only an OKF producer would write. ``type`` alone is also how Hugo and
-#: a few other site generators route a page, so bundle detection asks for one
-#: of these as corroboration when a directory carries no ``index.md``.
 OKF_SIGNAL_KEYS = frozenset(
     {"sources", "generated", "verified", "stale_after", "resource", "runtime", "executor"}
 )
@@ -102,8 +58,7 @@ OKF_SIGNAL_KEYS = frozenset(
 VALID_STATUSES = frozenset({"draft", "stable", "deprecated"})
 
 
-class _StringTimestampLoader(yaml.SafeLoader):
-    """``SafeLoader`` without the implicit timestamp resolver."""
+class _StringTimestampLoader(yaml.SafeLoader): ...
 
 
 _StringTimestampLoader.yaml_implicit_resolvers = {
@@ -113,14 +68,6 @@ _StringTimestampLoader.yaml_implicit_resolvers = {
 
 
 def split_frontmatter(text: str) -> tuple[dict[str, Any] | None, str, bool]:
-    """``(frontmatter, body, had_block)`` for one Markdown document.
-
-    ``frontmatter`` is ``None`` when there is no block, when it is not YAML, or
-    when it is YAML but not a mapping; ``had_block`` says whether a delimited
-    block was present at all, which is what tells an OKF ``index.md`` (no
-    frontmatter, OKF §8) from a Hugo leaf-bundle ``index.md`` (frontmatter).
-    """
-
     text = text.lstrip("﻿")
     match = _FRONTMATTER_RE.match(text)
     if match is None:
@@ -139,19 +86,6 @@ def split_frontmatter(text: str) -> tuple[dict[str, Any] | None, str, bool]:
 
 
 def parse_okf(relative_path: str, text: str) -> dict[str, Any] | None:
-    """What this file says as an OKF document, or ``None`` when it says nothing.
-
-    * ``index.md`` → role ``index`` when it has no frontmatter (OKF §8) or
-      declares ``okf_version`` (§12), with its listing entries.
-    * ``log.md`` → role ``log`` when it has at least one ISO-dated heading
-      (§9), with its entries.
-    * any other ``.md`` → role ``concept`` when its frontmatter carries a
-      non-empty string ``type`` (§4.1).
-
-    A ``None`` here is not a judgement about the file, only that it carries
-    no OKF structure; it is indexed exactly as it always was.
-    """
-
     name = posixpath.basename(relative_path.replace("\\", "/")).lower()
     if not name.endswith(".md"):
         return None
@@ -181,9 +115,6 @@ def _parse_concept(frontmatter: dict[str, Any], body: str) -> dict[str, Any]:
         "description": _text(frontmatter.get("description")),
         "resource": _text(frontmatter.get("resource")),
         "tags": _tags(frontmatter.get("tags")),
-        # Absent ⇒ stable (§5.4). An unknown value is kept as written rather
-        # than coerced: the spec names three, and a consumer reading
-        # `status: retired` should see that, not a guess.
         "status": status,
         "status_declared": status_raw is not None,
         "stale_after": _text(frontmatter.get("stale_after")),
@@ -218,9 +149,6 @@ def _parse_index(
     frontmatter: dict[str, Any] | None, body: str, had_block: bool
 ) -> dict[str, Any] | None:
     version = _text((frontmatter or {}).get("okf_version"))
-    # OKF §8: index files carry no frontmatter, except a bundle-root
-    # `okf_version`. A frontmatter block without one is some other tool's
-    # index page (a Hugo leaf bundle is exactly this), not an OKF listing.
     if had_block and version is None:
         return None
     entries: list[dict[str, Any]] = []
@@ -281,8 +209,6 @@ def _parse_log(body: str) -> dict[str, Any] | None:
 
 
 def normalize_verified(value: Any) -> list[dict[str, str | None]]:
-    """``verified`` as a list of ``{by, at}`` — a bare mapping is one entry (§5.2)."""
-
     if isinstance(value, dict):
         value = [value]
     if not isinstance(value, list):
@@ -299,8 +225,6 @@ def normalize_verified(value: Any) -> list[dict[str, str | None]]:
 
 
 def trust_tier(verified: list[dict[str, str | None]]) -> str:
-    """OKF §5.3: unverified, machine-confirmed, or human-reviewed."""
-
     if not verified:
         return "unverified"
     if any(str(entry.get("by") or "").startswith("human:") for entry in verified):
@@ -312,7 +236,6 @@ def _generated(frontmatter: dict[str, Any]) -> dict[str, str | None] | None:
     generated = frontmatter.get("generated")
     if isinstance(generated, dict) and _text(generated.get("by")):
         return {"by": _text(generated.get("by")), "at": _text(generated.get("at"))}
-    # OKF §13.1: a v0.1 `timestamp` stands in for `generated.at`.
     legacy = _text(frontmatter.get("timestamp"))
     if legacy:
         return {"by": None, "at": legacy}
@@ -398,8 +321,6 @@ def _tags(value: Any) -> list[str]:
 
 
 def _body_links(body: str) -> list[dict[str, str]]:
-    """Every ``[text](target)`` in the body, outside fenced code, in order."""
-
     out: list[dict[str, str]] = []
     seen: set[str] = set()
     for text, target in _LINK_RE.findall(_strip_fences(body)):
@@ -414,12 +335,6 @@ def _body_links(body: str) -> list[dict[str, str]]:
 
 
 def _citations(body: str) -> dict[str, int]:
-    """Footnote references per label (§5.1), definitions excluded.
-
-    The label is the join key into ``sources[].id``; the footnote prose is
-    deliberately not read, exactly as the spec says a consumer should not.
-    """
-
     counts: dict[str, int] = {}
     for label in _FOOTNOTE_REF_RE.findall(_strip_fences(body)):
         counts[label] = counts.get(label, 0) + 1
@@ -438,8 +353,6 @@ def _text(value: Any) -> str | None:
 
 
 def _bounded(value: Any, depth: int = 0) -> Any:
-    """A JSON-safe, size-bounded copy of an arbitrary YAML value."""
-
     if depth >= MAX_DEPTH:
         return None
     if isinstance(value, dict):

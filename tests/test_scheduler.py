@@ -1,5 +1,3 @@
-"""Tests for the interval-based catch-all sync scheduler (Synapse step 21.1)."""
-
 from __future__ import annotations
 
 import threading
@@ -27,15 +25,12 @@ def _wait_for(
 
 
 class _SpyEngine:
-    """Counts sync_all invocations without doing any real indexing."""
-
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.calls = 0
         self.modes: list[str] = []
 
     def sync_all(self, mode: str = "incremental", *, scheduled: bool = False) -> list:
-        # The beat says it is the beat, so paused and manual pipelines sit it out.
         assert scheduled, "the scheduler must call sync_all(scheduled=True)"
         with self._lock:
             self.calls += 1

@@ -1,19 +1,3 @@
-/**
- * Render the tuning page against a real region and fail on any console error.
- *
- * Typechecking proves the page compiles against the API's shapes. It does not
- * prove the page *renders*: `api/types.ts` is hand-written, so a field that is
- * actually nullable and typed as a number produces a type-clean build and a
- * blank panel in a browser. A chart dividing by zero on an empty sweep is the
- * same class of thing.
- *
- * So this boots the real server over a real region, opens the page, and treats
- * a console error as a failure. It also asserts the sections that must exist
- * are present — a page that renders nothing renders without errors too.
- *
- * The same region then serves the Notebook at phone width, which a desktop
- * viewport never exercises (see below).
- */
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,18 +15,6 @@ function run(cmd, args, opts = {}) {
   });
 }
 
-// A region with indexed content, recorded proof, sampled traffic and one
-// completed batch — everything the page has a panel for.
-//
-// The seeding lives in `scripts/seed_render_region.py`, not in a template
-// literal here. Escaping a Python program through JavaScript is a minefield
-// (the first attempt died on an unterminated string that was invisible in
-// either file alone), and a Python program inside a `.mjs` is one nothing
-// lints or formats.
-// One port, stated once and passed to both sides. It used to be written into
-// the config as `server.api.port` — which is not a field, so it was dropped
-// and the region served on the default while this polled that default by
-// accident.
 const PORT = 8799;
 
 await run('python', [
@@ -62,7 +34,7 @@ for (let i = 0; i < 60; i += 1) {
   try {
     const r = await fetch(`${base}/health`);
     if (r.ok) break;
-  } catch { /* not up yet */ }
+  } catch { }
   await new Promise((r) => setTimeout(r, 1000));
 }
 
@@ -72,8 +44,6 @@ const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(String(e)));
 
-// The app keeps its Activity stream open for as long as a page is up, so the
-// network is never idle: wait for the page itself instead.
 const open = async (target, path, settleMs = 800) => {
   await target.goto(`${base}${path}`, { waitUntil: 'load' });
   await target.waitForSelector('.shell__content', { timeout: 20000 });
@@ -93,25 +63,14 @@ const required = [
 ];
 const missing = required.filter((text) => !body.includes(text));
 
-// A sweep chart must actually have drawn geometry — an empty <svg> passes a
-// text assertion and tells a reader nothing.
 const marks = await page.locator('.sweep svg circle').count();
 
-// The Notebook at phone width. Below 860px its layout leaves the graph tile
-// out of every column, and the graph used to render anyway, into a detached
-// host: Cytoscape measured NaN, threw, and React unmounted the whole app, so
-// a phone saw an empty page. A blank page logs the error once and then has
-// nothing to assert on, so this checks for the composer as well.
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const phoneErrors = [];
 phone.on('pageerror', (e) => phoneErrors.push(String(e)));
 await open(phone, '/', 3000);
 const composer = await phone.locator('textarea').count();
 
-// Every page must lay out at the phone's own width. One element wider than
-// the screen (the topbar's nav and buttons, once) makes a mobile browser
-// lay the whole app out at that width and zoom out to fit it, so everything
-// is unreadably small and nothing fails or logs.
 const tooWide = [];
 for (const route of ['/', '/sources', '/graph', '/artifacts', '/activity', '/memory', '/evaluation', '/tuning', '/config']) {
   await open(phone, route);
@@ -119,9 +78,6 @@ for (const route of ['/', '/sources', '/graph', '/artifacts', '/activity', '/mem
   if (width > 390) tooWide.push(`${route} laid out ${width}px wide`);
 }
 
-// The same six places, in the same order, on a phone, a tablet and a
-// desktop (UI-1). On a phone they sit in a bar along the bottom edge; the
-// rest of the app is one tap away under More.
 const PLACES = ['Ask', 'Sources', 'Graph', 'Knowledge Builder', 'Artifacts', 'Activity'];
 const navFailures = [];
 const primaryLabels = (target) =>
@@ -131,7 +87,6 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 1000]]) {
   await open(target, '/');
   const labels = (await primaryLabels(target)).map((label) => label.trim());
   if (labels.join('|') !== PLACES.join('|')) navFailures.push(`${width}px: ${labels.join(', ') || 'no places'}`);
-  // Under 1240px More is a button; at desktop width its places sit inline.
   const moreButton = target.getByRole('button', { name: /^More/ });
   if (await moreButton.isVisible()) {
     await moreButton.click();
@@ -147,10 +102,6 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 1000]]) {
   if (target !== phone) await target.close();
 }
 
-// Everything a finger or pointer presses is at least 24px each way (RE-4,
-// WCAG 2.2 target size). axe-core would check this too, but it is MPL-2.0,
-// so the check is written here instead. Links (and buttons drawn as links)
-// inside running text are exempt, as WCAG exempts them.
 const smallTargets = [];
 for (const route of ['/', '/sources', '/activity']) {
   await open(phone, route);
@@ -159,8 +110,6 @@ for (const route of ['/', '/sources', '/activity']) {
     for (const el of document.querySelectorAll('button, a[href], [role="tab"], [role="menuitem"], input:not([type="hidden"]), select')) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
-      // WCAG's inline exception: a link, or a button drawn as one, inside a
-      // sentence takes the sentence's line height.
       const inline = el.tagName === 'A' || el.classList.contains('link-button');
       if (inline && el.closest('p, li.prose, .markdown')) continue;
       if (r.width < 24 || r.height < 24) out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
@@ -170,9 +119,6 @@ for (const route of ['/', '/sources', '/activity']) {
   for (const entry of found) smallTargets.push(`${route}: ${entry}`);
 }
 
-// The Notebook shows one tile at a time on a phone: Chat or Sources (UI-2).
-// Graph and Artifacts are places of their own there. Each tab has to render
-// its tile into a host that is in the page and still fit the width.
 await open(phone, '/');
 const tabs = ['Chat', 'Sources'];
 const tabFailures = [];
@@ -181,15 +127,12 @@ if (tabNames.some((name) => !tabs.some((tab) => name.startsWith(tab)))) tabFailu
 for (const name of tabs) {
   await phone.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
   await phone.waitForTimeout(1200);
-  // One open tile, with something in it (the panel nests its open tab's host
-  // inside its own, so hosts are not the thing to count).
   const shown = await phone.locator('.tile-col--center > .tile--open').count();
   const filled = await phone.locator('.tile-col--center > .tile--open .pane').count();
   const width = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (shown !== 1 || filled === 0 || width > 390) tabFailures.push(`${name}: ${shown} tiles shown, ${filled} panes, ${width}px wide`);
 }
 
-// A keyboard command starts a real sync and Activity receives its outcome.
 await open(page, '/');
 const draft = page.locator('.composer textarea');
 const palette = page.getByRole('dialog', { name: 'Command bar' });

@@ -1,36 +1,3 @@
-"""The agentic loop's judgements, asked through the Decisions API.
-
-Measured on the lab region before this existed, 94% of an answer's time was
-one model call (``grade_answer``, 6.0 s mean against 0.25 s of retrieval):
-the combined path writes a whole answer in order to learn whether the
-evidence was sufficient, and throws it away when it was not. The four gates
-here take the *judgements* out of that call:
-
-* **sufficiency** — a predicate over the evidence, plus a choice naming the
-  kind of miss (content / location / file kind / absent). Nothing is written
-  until the evidence is judged sufficient, so a thin round costs one
-  decision (0.24 s p50) instead of one answer.
-* **followup** — a choice among follow-up searches built from the evidence
-  itself (the directories and symbols the hits carry, the question's own
-  terms). The API writes nothing, so it can only *pick*; "none of these"
-  ends replanning unless a different retrieval arm remains.
-* **prune** — a relevance predicate per passage, asked in the same request,
-  so the answer is written from what bears on the question rather than from
-  every hit.
-* **accept** — after the answer is written and its citations verified: is
-  every claim supported by the passage it cites, and does it answer the
-  question. Because a rejected draft is rewritten (at the assistant's own
-  effort unless ``repair_efforts`` says otherwise), the first draft can be
-  written at ``draft_reasoning_effort`` — cheap first, escalate on doubt.
-
-Every judgement that cannot be had (no key, a refusal, a timeout, a circuit
-opened by an earlier 401/404) falls back to the model-written path the loop
-always had, and the step says so. ``shadow`` mode asks the same questions
-beside that path and acts on none of them, recording only whether they
-agreed — which is how a threshold is checked against reality before it is
-trusted.
-"""
-
 from __future__ import annotations
 
 import contextvars
@@ -55,18 +22,11 @@ from pheasant.assistant.workflows.decision_questions import (
     followup_candidates,
 )
 
-#: How much of each cited document the acceptance gate reads. The writer read
-#: whole documents (``chat.hydrate_citations``); a judge reading less would
-#: call every claim drawn from past its cut unsupported — measured on the lab
-#: region, a 4,000-character cut sent a correct answer to a rewrite.
 ACCEPT_DOCUMENT_CHARS = 16_000
 ACCEPT_TOTAL_CHARS = 120_000
 
 
 def miss_of(choice: Any, sufficient: bool) -> str:
-    """The miss kind to report: ``none`` when sufficient, ``unclear`` when the
-    judgements disagree, otherwise the chosen kind."""
-
     if sufficient:
         return "none"
     kind = choice.choice if choice is not None and choice.choice in MISS_KINDS else "unclear"
@@ -78,8 +38,6 @@ def miss_description(kind: str) -> str:
 
 
 def sufficiency_question(intent: str) -> str:
-    """The sufficiency predicate's text for an intent (one spelling, two callers)."""
-
     if intent == "compose":
         return SUFFICIENCY_COMPOSE
     return SUFFICIENCY + CRITERIA.get(intent, "")
@@ -91,13 +49,6 @@ _POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="pheasant-decision"
 
 
 class DecisionState(TypedDict, total=False):
-    """The gates' half of the agent state (``AgentState`` inherits it).
-
-    Declared rather than smuggled through other keys because LangGraph keeps
-    only the keys its state schema names: a node returning one it does not
-    know is a write that silently goes nowhere.
-    """
-
     decided: bool
     decision_log: list[dict]
     relevance: dict[str, float]
@@ -107,26 +58,17 @@ class DecisionState(TypedDict, total=False):
     repair_reason: str
     repair_pending: bool
     repairs: int
-    #: The evidence gap a written answer was left with, held for the
-    #: acceptance gate to confirm or withdraw (``accept_node``).
     pending_gap: str
 
 
 @dataclass
 class GateOutcome:
-    """What a gate did before the classic node ran (or instead of it)."""
-
     update: dict[str, Any] | None = None
     notes: list[WorkflowStep] = field(default_factory=list)
     shadow: Future | None = None
 
 
-# ----------------------------------------------------------------- handles
-
-
 def for_request(decider: Decider | None, options: dict[str, Any]) -> Decider | None:
-    """Apply the per-request ``decisions`` / ``decision_gates`` options."""
-
     if decider is None:
         return None
     mode = str(options.get("decisions") or decider.mode).strip().lower()
@@ -139,8 +81,6 @@ def for_request(decider: Decider | None, options: dict[str, Any]) -> Decider | N
 
 
 def active(ctx: dict, gate: str, mode: str = "beta") -> bool:
-    """True when ``gate`` acts in this request and its endpoint is usable."""
-
     decider: Decider | None = ctx.get("decider")
     return bool(decider and decider.gate(gate, mode) and not decider.unavailable_reason)
 
@@ -155,13 +95,8 @@ def _unavailable(gate: str, exc: Exception | str) -> tuple[str, dict[str, Any]]:
     return reason, {"gate": gate, "outcome": "unavailable", "reason": reason}
 
 
-# ---------------------------------------------------------------- evidence
-
-
 @dataclass
 class Shown:
-    """A passage as the gates read one: what a caller's own evidence becomes."""
-
     title: str
     snippet: str
     node_id: str | None = None
@@ -171,14 +106,6 @@ class Shown:
 def evidence_input(
     question: str, intent: str, passages: list, shapes: dict, *, chars: int = 700
 ) -> str:
-    """The shared evidence every sufficiency question reads.
-
-    The same shape the model grader is given: numbered passages with file
-    metadata and their preview text, and the result set's file types —
-    because the *shape* of a result set is most of what a sufficiency
-    judgement turns on, and a snippet alone does not show it.
-    """
-
     from pheasant.assistant.workflows.agentic import _describe
 
     lines = [f"Question: {question}", f"Question type: {intent}", "", "Passages:"]
@@ -203,12 +130,7 @@ def _relevance_questions(count: int) -> list[dict[str, Any]]:
     ]
 
 
-# --------------------------------------------------------------- sufficiency
-
-
 def grade(state: dict, ctx: dict, options: dict) -> GateOutcome:
-    """Judge the evidence instead of (beta) or beside (shadow) the model grader."""
-
     decider: Decider | None = ctx.get("decider")
     if decider is None or "sufficiency" not in decider.gates or not options.get("grade_evidence"):
         return GateOutcome()
@@ -281,8 +203,6 @@ def _decided(state: dict, round_index: int, grade: dict, detail: str) -> dict[st
 
 
 def _ask_sufficiency(state: dict, ctx: dict, options: dict, acting: bool) -> dict[str, Any]:
-    """One Decisions request: sufficiency, miss kind, follow-up, relevance."""
-
     decider: Decider = ctx["decider"]
     retriever = ctx["retriever"]
     intent = str(state.get("intent") or "knowledge")
@@ -383,8 +303,6 @@ def _ask_sufficiency(state: dict, ctx: dict, options: dict, acting: bool) -> dic
 
 
 def after_classic(outcome: GateOutcome, state: dict, ctx: dict, result: dict) -> dict:
-    """Merge a gate's notes and shadow judgement into the classic grade."""
-
     result = dict(result)
     result["decided"] = False
     if outcome.notes:
@@ -417,8 +335,6 @@ def after_classic(outcome: GateOutcome, state: dict, ctx: dict, result: dict) ->
 
 
 def route_after_grade(state: dict, ctx: dict, options: dict) -> str | None:
-    """Where a decided round goes. ``None`` for a round the model graded."""
-
     if not state.get("decided"):
         return None
     from pheasant.assistant.workflows.agentic import _defer_graph_for_request
@@ -441,13 +357,8 @@ def route_after_grade(state: dict, ctx: dict, options: dict) -> str | None:
     return "plan" if novel else "synthesize"
 
 
-# ---------------------------------------------------------------- synthesis
-
-
 @dataclass
 class Draft:
-    """How ``synthesize_node`` writes this answer."""
-
     passages: list
     llm: Any
     system_suffix: str = ""
@@ -457,8 +368,6 @@ class Draft:
 
 
 def prepare_synthesis(state: dict, ctx: dict, options: dict, passages: list) -> Draft:
-    """Cap and prune the passages, and pick the draft's effort and stream."""
-
     llm = ctx.get("llm")
     passages = drafting.window(passages, options)
     draft = Draft(passages=passages, llm=llm)
@@ -473,8 +382,6 @@ def prepare_synthesis(state: dict, ctx: dict, options: dict, passages: list) -> 
             ranked = sorted(passages, key=lambda p: -float(relevance.get(p.key(), 1.0)))
             chosen = {p.key() for p in ranked[: decider.prune_min_keep]}
             kept = [p for p in passages if p.key() in chosen]
-        # A rewrite reads the same cut as the draft it replaces, so the two
-        # cite the same numbered passages; it is counted and shown once.
         draft.passages = kept
         dropped = len(passages) - len(kept)
         if not repairing:
@@ -496,9 +403,6 @@ def prepare_synthesis(state: dict, ctx: dict, options: dict, passages: list) -> 
             "passage it cites, and answer the question that was asked."
         )
     long_answer = str(state.get("depth") or "short") == "long"
-    # An artifact is never drafted cheap: a low-effort first draft is a bet that
-    # a short answer comes out right, and an artifact is not rewritten by this
-    # gate at all (compose_review checks it), so nothing would catch the miss.
     artifact = state.get("intent") == "compose"
     if repairing:
         draft.llm, draft.effort = drafting.repair_llm(llm, decider, int(state["repairs"]))
@@ -522,14 +426,9 @@ def prepare_synthesis(state: dict, ctx: dict, options: dict, passages: list) -> 
 def finish_synthesis(
     state: dict, ctx: dict, answer: str, citations: list[dict], documents: dict, draft: Draft
 ) -> dict[str, Any]:
-    """The evidence the acceptance gate reads, and an evidence-gap note."""
-
     out: dict[str, Any] = {"pending_gap": ""}
     grade = state.get("grade") or {}
     artifact = state.get("intent") == "compose"
-    # An artifact ends with its own list of what the passages did not document
-    # (chat.COMPOSE_SYSTEM); a generic gap line under it repeats that list less
-    # precisely, and reads as a judgement on the artifact.
     if (
         state.get("decided")
         and grade.get("sufficient") is False
@@ -537,9 +436,6 @@ def finish_synthesis(
         and "Evidence gap:" not in answer
     ):
         gap = grade.get("missing") or "the available passages are incomplete"
-        # The gap was judged on previews before anything was written. When the
-        # acceptance gate will read the finished answer, it decides whether the
-        # answer left the gap open (``SETTLED``), and the line waits for it.
         if answer and citations and active(ctx, "accept"):
             out["pending_gap"] = gap
         else:
@@ -547,9 +443,6 @@ def finish_synthesis(
     out["answer"] = answer
     if ctx.get("decider") is not None and "accept" in ctx["decider"].gates:
         texts: dict[int, str] = {}
-        # The judge reads what the writer read. An artifact draws on many more
-        # documents than a short answer, and a judge cut off before the last of
-        # them calls every component taken from those unsupported.
         whole = sum(len(doc.text or "") for doc in documents.values()) if artifact else 0
         budget = max(ACCEPT_TOTAL_CHARS, whole)
         for citation in citations:
@@ -566,24 +459,11 @@ def finish_synthesis(
     return out
 
 
-# ---------------------------------------------------------------- acceptance
-
-
 def with_gap(answer: str, gap: str) -> str:
     return f"{answer}\n\nEvidence gap: {gap}" if answer else f"Evidence gap: {gap}"
 
 
 def accept_node(state: dict, ctx: dict) -> dict:
-    """Judge the finished answer, then settle any evidence gap it was left with.
-
-    A gap ``finish_synthesis`` held back is added unless the judge found that
-    the answer settles the question (``SETTLED`` at ``accept_threshold``).
-    Every path that did not ask (a refusal, an unavailable endpoint) adds it,
-    as before; a rewrite re-derives it from its own draft.
-    """
-
-    # Consume the previous rewrite request even when the writer returned
-    # extracts and the judge skips them. Only this judgement can request another.
     update = {"repair_pending": False, **_judge_answer(state, ctx)}
     settled = update.pop("_settled", None)
     gap = str(state.get("pending_gap") or "")
@@ -609,8 +489,6 @@ def accept_node(state: dict, ctx: dict) -> dict:
                 f"question (settled p={settled:.2f})",
             )
             update["steps"] = steps
-        # The earlier grade only saw previews. Keep its trace, but pass the final
-        # judgement to the public counts and web fallback policy.
         grade = {**(state.get("grade") or {}), "sufficient": True, "missing": ""}
         return {**update, "pending_gap": "", "grade": grade}
     decisions.record("gap", "kept")
@@ -618,8 +496,6 @@ def accept_node(state: dict, ctx: dict) -> dict:
 
 
 def _judge_answer(state: dict, ctx: dict) -> dict:
-    """Judge the finished answer; ask for one rewrite when it is rejected."""
-
     decider: Decider | None = ctx.get("decider")
     if decider is None or "accept" not in decider.gates or decider.mode not in ("beta", "shadow"):
         return {}
@@ -640,9 +516,6 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
     passages = [
         texts.get(int(citation["index"])) or str(citation.get("snippet") or "") for citation in used
     ]
-    # Fitted to the judge's context: sent whole, an artifact's 57 documents
-    # were a 422 on every call and the gate judged nothing.
-    # Everything sent but the passages, separators included (two per passage).
     fitted = decider.fit("\n".join(lines + headers) + "\n\n" * len(headers), passages)
     if fitted is None:
         reason = f"the answer alone is longer than the judge's {decider.context_tokens:,} tokens"
@@ -694,7 +567,6 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
     }
     scores = f"grounded p={grounded:.2f}, responsive p={responsive:.2f}"
     if trimmed:
-        # A judge reading less than the writer read underrates grounding; say so.
         scores += f"; passages cut by {trimmed:,} characters to fit the judge"
     if shadow:
         decisions.record_shadow("accept", accepted)
@@ -717,11 +589,6 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
         repairs < decider.max_repairs
         and ctx.get("llm") is not None
         and str(state.get("depth") or "short") != "long"
-        # The acceptance thresholds were calibrated on short answers, and on an
-        # artifact neither score is evidence yet: grounded p=0.01 on
-        # configurations `terraform validate` accepts, and a responsive miss
-        # whose rewrite dropped two of the components asked for. An artifact
-        # is checked by compose_review instead; these scores are reported.
         and not artifact
     )
     if can_repair:
@@ -778,8 +645,6 @@ def route_after_accept(state: dict, ctx: dict) -> str:
 
 
 def summary(final: dict, ctx: dict) -> dict[str, Any]:
-    """The ``decisions`` block of the answer payload; empty when none ran."""
-
     decider: Decider | None = ctx.get("decider")
     if decider is None:
         return {}

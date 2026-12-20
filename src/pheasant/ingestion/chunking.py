@@ -12,8 +12,6 @@ class TextChunk:
     start_line: int
     end_line: int
     heading_path: str | None = None
-    #: The pages the chunk's first and last lines fall on, for a document that
-    #: has pages (`ingestion.extractor.PagedText`); ``None`` otherwise.
     page_start: int | None = None
     page_end: int | None = None
 
@@ -32,10 +30,6 @@ def chunk_text(
     if not text:
         return []
     lines = text.splitlines()
-    # Offset of each line's first character; line N starts at offsets[N - 1].
-    # Strictly increasing, so "the last line starting at or before p" is a
-    # binary search. It used to be a reverse linear scan per chunk, which made
-    # chunking O(chunks x lines): 360 s of a 400 s sync for one 8,000-page PDF.
     offsets: list[int] = []
     pos = 0
     for line in lines:

@@ -1,15 +1,3 @@
-"""The log tier: its own queue, its own worker, its own storage tiers.
-
-The tier exists to keep observation off two hot paths -- the request, and the
-indexer's ``sync_lock``. These tests pin the parts of that which are easy to
-regress silently:
-
-* a batch published by one process is drained by another;
-* a redelivered batch is a no-op, so at-least-once delivery is safe;
-* a roll is bounded, and cold storage is readable by something that is not
-  pheasant.
-"""
-
 from __future__ import annotations
 
 import json
@@ -81,20 +69,8 @@ def _event(index: int, *, when: str = "2026-01-01T00:00:00.000000Z") -> Interact
     )
 
 
-# --------------------------------------------------------------------------
-# The parameterization did not move the index queue
-# --------------------------------------------------------------------------
-
-
 def test_a_batch_is_best_effort_and_gives_up_sooner_than_a_sync() -> None:
-    """Retrying a poisoned batch three times costs more than the data."""
-
     assert DEFAULT_LOG_MAX_ATTEMPTS < 3
-
-
-# --------------------------------------------------------------------------
-# Publish -> claim -> persist
-# --------------------------------------------------------------------------
 
 
 def test_a_batch_survives_the_process_that_produced_it(state: StateStore, log_queue: Any) -> None:
@@ -109,9 +85,6 @@ def test_a_batch_survives_the_process_that_produced_it(state: StateStore, log_qu
 
 
 def test_redelivering_a_batch_writes_no_new_rows(state: StateStore, log_queue: Any) -> None:
-    """At-least-once is the queue's normal mode. A double-count here would
-    inflate a formation threshold -- a wrong memory, not a wrong number."""
-
     QueueSink(log_queue, kb_id="kb").write([_event(1), _event(2)])
     claimed = log_queue.claim("logger")
     assert claimed is not None
@@ -124,19 +97,13 @@ def test_redelivering_a_batch_writes_no_new_rows(state: StateStore, log_queue: A
 
 
 def test_one_malformed_event_does_not_cost_the_whole_batch(state: StateStore) -> None:
-    """A batch is inserted in one transaction, so an event with a null
-    ``trace_id`` -- a truncated spool line, a garbled payload -- used to raise
-    IntegrityError and roll back every good event beside it. The batch then
-    nacked, retried, failed identically and dead-lettered: one bad line for
-    hundreds of good observations."""
-
     good = [_event(1).as_json(), _event(2).as_json()]
     payload = {
         "events": [
             good[0],
             "not-an-event",
             {"trace_id": None, "span_id": None},
-            {"kb_id": "kb", "operation": "x"},  # no trace/span/started_at
+            {"kb_id": "kb", "operation": "x"},
             good[1],
         ]
     }
@@ -155,11 +122,6 @@ def test_an_unwritable_event_is_recognised_before_it_reaches_sql() -> None:
     ).is_writable
 
 
-# --------------------------------------------------------------------------
-# Hot -> cold
-# --------------------------------------------------------------------------
-
-
 def _age_everything(state: StateStore) -> None:
     state.execute("UPDATE interaction_events SET started_at=?", ("2020-03-04T05:06:07.000000Z",))
 
@@ -167,9 +129,6 @@ def _age_everything(state: StateStore) -> None:
 def test_a_roll_is_bounded_so_it_cannot_stall_the_beat_that_runs_it(
     state: StateStore, tmp_path: Path
 ) -> None:
-    """In one container this runs on the scheduler beat. An unbounded roll
-    there is an unbounded stall for every source in the region."""
-
     settings = PheasantConfig().observability.interactions
     settings.hot_retention_days = 0
     settings.max_rows_per_pass = 3
@@ -195,7 +154,6 @@ def test_cold_storage_is_parquet_a_stranger_can_read(state: StateStore, tmp_path
     assert report["rolled"] == 5
     assert report["disposition"] == "cold"
     assert hot_row_count(state) == 0
-    # Partitioned by day, so retention can drop whole directories.
     partitions = list((tmp_path / "interactions").glob("dt=*"))
     assert [p.name for p in partitions] == ["dt=2020-03-04"]
 
@@ -238,9 +196,6 @@ def test_retention_keeps_rows_inside_the_window(state: StateStore, tmp_path: Pat
 
 
 def test_expired_partitions_are_dropped_whole(tmp_path: Path) -> None:
-    """Whole days, never individual rows: a partition is the unit cold
-    storage is written in."""
-
     settings = PheasantConfig().observability.interactions
     settings.cold_retention_days = 30
     root = tmp_path / "interactions"
@@ -266,11 +221,6 @@ def test_null_cold_retention_keeps_everything_forever(tmp_path: Path) -> None:
     assert (tmp_path / "interactions" / "dt=1999-01-01").exists()
 
 
-# --------------------------------------------------------------------------
-# The spool
-# --------------------------------------------------------------------------
-
-
 def test_a_spool_is_ingested_once_and_then_removed(state: StateStore, tmp_path: Path) -> None:
     SpoolSink(tmp_path / "spool", owner="api-1").write([_event(1), _event(2)])
 
@@ -283,8 +233,6 @@ def test_a_spool_is_ingested_once_and_then_removed(state: StateStore, tmp_path: 
 def test_a_truncated_spool_line_does_not_strand_the_batch_behind_it(
     state: StateStore, tmp_path: Path
 ) -> None:
-    """A spool is written by a process that may have been killed mid-line."""
-
     spool = tmp_path / "spool" / "api-1"
     spool.mkdir(parents=True)
     good = json.dumps(_event(1).as_json())
@@ -293,18 +241,11 @@ def test_a_truncated_spool_line_does_not_strand_the_batch_behind_it(
     assert ingest_spool(state, tmp_path / "spool") == 1
 
 
-# --------------------------------------------------------------------------
-# Rule 7 — nothing happens when nothing is enabled
-# --------------------------------------------------------------------------
-
-
 def test_no_log_queue_by_default(state: StateStore) -> None:
     assert log_queue_from_config(PheasantConfig(), state) is None
 
 
 def test_a_queue_needs_observation_on_not_just_the_queue_flag(state: StateStore) -> None:
-    """Otherwise a region publishes batches nothing will ever produce."""
-
     config = PheasantConfig.model_validate(
         {"observability": {"interactions": {"enabled": False, "queue": {"enabled": True}}}}
     )
@@ -327,10 +268,6 @@ def test_a_backend_other_than_nats_is_refused(state: StateStore, backend: str) -
     with pytest.raises(ValueError, match="NATS JetStream"):
         log_queue_from_config(config, state)
 
-
-# --------------------------------------------------------------------------
-# Postgres: where the parameterized claim is actually contended
-# --------------------------------------------------------------------------
 
 POSTGRES_DSN = os.environ.get("PHEASANT_TEST_POSTGRES_DSN", "").strip()
 
@@ -357,12 +294,6 @@ def _pg_stores() -> tuple[Any, list[Any]]:
 
 @postgres
 def test_the_ledger_round_trips_on_postgres() -> None:
-    """Three shapes this repo has already been bitten by, all on this path:
-    a declared FK a maintenance path violates, a discarded `cursor.rowcount`,
-    and `INSERT OR IGNORE` where `ON CONFLICT DO NOTHING` is required. The
-    ledger's idempotent insert and its bounded chunked delete exercise the
-    last two directly."""
-
     pytest.importorskip("pg8000", reason="the [postgres] extra is optional")
     new_store, stores = _pg_stores()
     try:
@@ -372,8 +303,6 @@ def test_the_ledger_round_trips_on_postgres() -> None:
 
         events = [_event(index) for index in range(1200)]
         assert write_events(store, events) == 1200
-        # Redelivery: the portable ON CONFLICT form, not SQLite's INSERT OR
-        # IGNORE, which Postgres does not have at all.
         assert write_events(store, events) == 1200
         assert hot_row_count(store) == 1200
 
@@ -382,7 +311,6 @@ def test_the_ledger_round_trips_on_postgres() -> None:
         store.execute(
             "UPDATE interaction_events SET started_at=?", ("2020-03-04T05:06:07.000000Z",)
         )
-        # Crosses the 500-row delete chunk boundary several times.
         report = roll(store, settings, exports_path=Path("/tmp"))
         assert report["rolled"] == 1200
         assert hot_row_count(store) == 0
@@ -393,19 +321,11 @@ def test_the_ledger_round_trips_on_postgres() -> None:
 
 @postgres
 def test_an_older_postgres_ledger_gains_the_new_columns() -> None:
-    """Postgres returns early from `migrate()` and takes its own path, so an
-    additive column has to be added in *both* places or it exists on exactly
-    one backend -- and `CREATE TABLE IF NOT EXISTS` cannot widen a table that
-    is already there. Without this, a Postgres /state written by an earlier
-    build would fail every ledger insert on a missing column.
-    """
-
     pytest.importorskip("pg8000", reason="the [postgres] extra is optional")
     new_store, stores = _pg_stores()
     try:
         store = new_store()
         store.execute("DROP TABLE IF EXISTS interaction_events", ())
-        # The shape before answer_text and result_paths_json existed.
         store.execute(
             """CREATE TABLE interaction_events (
                  id TEXT PRIMARY KEY, kb_id TEXT NOT NULL, trace_id TEXT NOT NULL,
@@ -417,8 +337,6 @@ def test_an_older_postgres_ledger_gains_the_new_columns() -> None:
                  schema_version INTEGER NOT NULL DEFAULT 1)""",
             (),
         )
-        # A stale marker must not let the upgrade be skipped, which is why the
-        # probe names the newest column rather than just the table.
         store.execute("DELETE FROM pheasant_schema_meta WHERE key=?", ("core",))
         store.migrate()
 
@@ -438,13 +356,6 @@ def test_an_older_postgres_ledger_gains_the_new_columns() -> None:
 def test_a_batch_published_by_one_process_is_drained_by_another(
     tmp_path: Path, nats_queue_settings: dict, nats_log_queue_settings: dict
 ) -> None:
-    """The property the whole tier rests on, and one an in-process fake cannot
-    show: a `--role logger` is a *different process* from the API replica that
-    observed the call. Cross-process visibility is also where this codebase has
-    been bitten before (an in-memory registry that looked fine in one process),
-    so it is asserted rather than assumed.
-    """
-
     import subprocess
     import sys
     import textwrap
@@ -462,7 +373,6 @@ def test_a_batch_published_by_one_process_is_drained_by_another(
         nats_log_queue_settings["nats_durable"],
     )
 
-    # A genuinely separate interpreter, holding its own connection.
     drained = subprocess.run(
         [
             sys.executable,
@@ -496,7 +406,6 @@ def test_a_batch_published_by_one_process_is_drained_by_another(
     assert drained.returncode == 0, drained.stderr
     assert drained.stdout.split() == ["3", "3"]
 
-    # And the first process sees the result, not a stale view of its own.
     store = StateStore()
     queue = _log_queue(nats_queue_settings, nats_log_queue_settings)
     try:
@@ -508,10 +417,6 @@ def test_a_batch_published_by_one_process_is_drained_by_another(
 
 
 def test_a_log_batch_never_shares_a_source_key_with_a_real_source() -> None:
-    """The index queue keys partitions, the request ledger and fences by
-    source; a batch keyed by the bare knowledge-base id would collide with a
-    source of that name."""
-
     from pheasant.sync.log_queue import LOG_SOURCE_PREFIX, NatsLogQueue, log_source
 
     published: list = []

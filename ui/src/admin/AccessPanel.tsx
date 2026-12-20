@@ -11,14 +11,6 @@ import type {
 import { CopyLine } from "../components/CopyLine";
 import { usePermissions } from "../state/permissions";
 
-/**
- * Who may use this knowledge base, managed by the people who use it.
- *
- * The server holds the rules (an Admin grants any role, a Contributor grants
- * Contributor or Reader in their own organization, nobody changes their own
- * access); this panel offers only what `grantable_roles` and `can_change` say
- * the caller may do, and shows the server's refusal when it gives one.
- */
 export function AccessPanel() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
@@ -402,13 +394,6 @@ function OrganizationTable({
   );
 }
 
-/**
- * Disabled people and session limits (`services/offboarding.py`).
- *
- * A disabled person is refused at every door at once and every key they held
- * is revoked; the directory sync and the account check disable and restore
- * people the identity provider does, and an Admin can do it by hand.
- */
 function OffboardingSection() {
   const queryClient = useQueryClient();
   const disabled = useQuery({
@@ -420,7 +405,6 @@ function OffboardingSection() {
   if (disabled.isLoading) return null;
   if (disabled.isError) {
     const error = disabled.error as Error;
-    // 404/409: the region does not sign people in with Entra, so there is nothing to offboard.
     if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return null;
     return <div className="banner banner--error">{error.message}</div>;
   }

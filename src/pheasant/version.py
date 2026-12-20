@@ -4,8 +4,6 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
-# The installable distribution name, which differs from the ``pheasant`` import
-# root: ``pheasant`` is taken on PyPI by an unrelated project.
 PACKAGE_NAME = "pheasant-kb"
 
 
@@ -21,8 +19,6 @@ def _version_from_pyproject() -> str | None:
 
 
 def get_version() -> str:
-    """Return the pheasant package version from the closest reliable source."""
-
     source_version = _version_from_pyproject()
     if source_version:
         return source_version

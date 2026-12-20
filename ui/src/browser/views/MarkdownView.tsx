@@ -9,20 +9,13 @@ import { mathExtension, renderMath } from "../../util/math";
 import { escapeHtml, highlightLines, languageFor } from "../highlight";
 
 export interface MarkdownSection {
-  /** Anchor id, unique within the document. */
   id: string;
   level: number;
   title: string;
-  /** 1-based line the section starts on (its heading). */
   line: number;
   body: string;
 }
 
-/**
- * The document cut at its headings (outside fenced code), so each section is
- * rendered on its own and can be scrolled to, outlined, and marked when a
- * cited passage falls inside it.
- */
 export function splitSections(text: string): { front: string | null; sections: MarkdownSection[] } {
   let lines = text.split("\n");
   let offset = 0;
@@ -81,7 +74,6 @@ export function slug(text: string): string {
     .replace(/\s+/g, "-");
 }
 
-/** Tags a document may not bring: anything that fetches, runs, or submits. */
 const FORBID_TAGS = [
   "img",
   "picture",
@@ -103,7 +95,6 @@ function sanitize(html: string): string {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     FORBID_TAGS,
-    // A `style` attribute can fetch through `url(...)`.
     FORBID_ATTR: ["style", "srcset"],
   });
 }
@@ -113,8 +104,6 @@ function makeParser(): Marked {
     gfm: true,
     renderer: {
       image({ href, text, title }: Tokens.Image) {
-        // Never an <img> pointing wherever the document says. Indexed images
-        // are loaded through `/media` after render; remote ones not at all.
         return `<span class="md-figure" data-src="${escapeHtml(href ?? "")}" data-alt="${escapeHtml(
           text ?? "",
         )}" title="${escapeHtml(title ?? text ?? "")}"></span>`;
@@ -128,10 +117,6 @@ function makeParser(): Marked {
   });
 }
 
-/**
- * Markdown rendered as a reader expects: sections, a working outline, links
- * that move around the source in place, and figures from the index.
- */
 export function MarkdownView({
   text,
   documentId,
@@ -176,8 +161,6 @@ export function MarkdownView({
     rootRef.current?.querySelector(`[data-section="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start" });
   }, [scrollTo?.id, scrollTo?.nonce, focusedId, rendered]);
 
-  // Figures: an image the document links, if the index holds it, is drawn from
-  // `/media` (its id follows the stable artifact grammar, branch included).
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -314,7 +297,6 @@ function formatValue(value: unknown): string {
   return String(value ?? "");
 }
 
-/** `href` relative to the directory holding `from`, normalized; "" if it leaves the source. */
 export function resolvePath(from: string, href: string): string {
   const decoded = safeDecode(href.trim());
   const base = decoded.startsWith("/") ? [] : from.split("/").slice(0, -1);
@@ -336,11 +318,6 @@ function safeDecode(value: string): string {
   }
 }
 
-/**
- * The artifact id of another file in the same source and branch:
- * `file:{source}:{relpath}:branch={b}` (docs/graph_model.md), with the branch
- * read off the document that links to it.
- */
 export function siblingId(documentId: string, source: string, path: string): string {
   const branch = /:branch=([^:]*)$/.exec(documentId)?.[1] ?? "none";
   return `file:${source}:${path}:branch=${branch}`;

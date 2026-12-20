@@ -1,13 +1,3 @@
-"""Waiting for a sync, and saying a failure is temporary when it is.
-
-On a fleet a write only publishes a sync and its job reads ``succeeded`` at
-once, so an agent searched and composed over content that was not indexed
-yet. `wait_for_sync` is the wait; these tests hold its four states, its bound,
-and that both transports answer it -- and that a dropped database connection
-reaches a caller as a retryable refusal with a reason, not as a bare
-"Error executing tool".
-"""
-
 from __future__ import annotations
 
 import logging
@@ -45,8 +35,6 @@ def _config(root: Path, *, queue: bool = False) -> PheasantConfig:
 
 
 class _Clock:
-    """A clock the wait's sleeps advance, so a 55 s bound takes no time."""
-
     def __init__(self) -> None:
         self.now = 0.0
         self.slept: list[float] = []
@@ -82,11 +70,6 @@ def test_a_finished_sync_is_finished_and_says_what_it_did(tmp_path: Path) -> Non
 
 
 def test_nothing_since_the_write_is_not_started_after_a_grace(tmp_path: Path) -> None:
-    """A sync that finished *before* the write must not count; with nothing
-    running or queued either, the answer is to start one -- but only after a
-    few seconds, because a sync started in-process writes its heartbeat a
-    moment after it is asked for."""
-
     engine = SyncEngine(_config(tmp_path))
     clock = _Clock()
     try:
@@ -115,8 +98,6 @@ def test_a_published_task_is_queued_and_the_wait_is_bounded(tmp_path: Path) -> N
         engine.close()
     assert answer["state"] == "queued"
     assert answer["timed_out"] is True
-    # JetStream cannot list its backlog, the request ledger can: the task is
-    # named, so no region-wide depth stands in for it.
     assert [(t["task_id"], t["state"]) for t in answer["queued_tasks"]] == [
         ("idx-notes", "awaiting_claim")
     ]
@@ -168,9 +149,6 @@ def test_both_transports_answer_the_wait(tmp_path: Path) -> None:
         assert answer["state"] == "finished"
         assert answer["documents"] == 2
     assert over_mcp["last_sync"] == over_http["last_sync"]
-
-
-# -- a database that did not answer ---------------------------------------------
 
 
 def _dropped() -> Exception:
@@ -236,13 +214,7 @@ def test_http_answers_503_with_the_same_refusal(tmp_path: Path, monkeypatch) -> 
     assert body["detail"] == str(transient_refusal(exc))
 
 
-# -- a successful sync's warnings -----------------------------------------------
-
-
 def test_a_successful_sync_worker_logs_what_it_warned(monkeypatch, caplog) -> None:
-    """The child's stderr was read on failure alone, so a sync that could not
-    fetch 79 of 80 pages logged nothing anywhere."""
-
     from pheasant.sync import worker
 
     monkeypatch.setattr(
@@ -256,9 +228,6 @@ def test_a_successful_sync_worker_logs_what_it_warned(monkeypatch, caplog) -> No
 
 
 def test_a_killed_sync_worker_says_it_was_killed(monkeypatch) -> None:
-    """An OOM-killed sync of 23,691 pages was reported as one of its 404
-    warnings -- the last line it happened to print."""
-
     from pheasant.sync import worker
 
     monkeypatch.setattr(

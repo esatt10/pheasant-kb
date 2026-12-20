@@ -1,23 +1,3 @@
-"""The log tier's durable queue, and the worker that drains it.
-
-Why a second queue rather than a ``kind`` column on ``index_tasks``: an
-observation arrives per request, against a corpus that changes hourly at most.
-Sharing a table would put request-rate churn on the very index the indexer
-claims from -- ``idx_index_tasks_claim`` -- and the vacuum pressure that comes
-with it under PostgreSQL. That is precisely the burden this tier exists to
-remove, so sharing would defeat it.
-
-Almost nothing is duplicated to get that isolation. :class:`NatsLogQueue` is
-:class:`pheasant.sync.queue.NatsQueue` on its own stream, subject and durable,
-and ``drain()`` is already task-agnostic and is reused verbatim.
-
-The worker is the other half of the answer. Persisting a batch, rolling hot rows
-to Parquet and dropping expired partitions all happen here, on a process that is
-neither serving a request nor holding the indexer's ``sync_lock`` -- which is
-where an earlier draft of this put the roll, and would have stalled incremental
-sync for every source in the region.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -46,24 +26,13 @@ from pheasant.telemetry.spans import instrument
 
 logger = logging.getLogger(__name__)
 
-#: Lower than the index queue's 300s: a batch is an insert, not a sync. A long
-#: visibility on short work just delays redelivery after a worker dies.
 DEFAULT_LOG_VISIBILITY_SECONDS = 120.0
 
-#: A log batch is best-effort by construction. Retrying a poisoned one three
-#: times costs more than the data is worth, which is why this is below the
-#: index queue's default.
 DEFAULT_LOG_MAX_ATTEMPTS = 2
 
 
 @dataclass
 class LogTask:
-    """One batch of observations.
-
-    No ``source_id`` and no ``mode``: those are indexing vocabulary. The payload
-    is the whole task.
-    """
-
     id: str
     payload: dict[str, Any] = field(default_factory=dict)
     attempts: int = 0
@@ -84,33 +53,14 @@ class LogTask:
         }
 
 
-#: A log batch's source key. ``__`` opens no name a source can be registered
-#: under (``__readiness__probe``, ``__gtm_research__`` are internal too).
 LOG_SOURCE_PREFIX = "__logs__:"
 
 
 def log_source(kb_id: Any) -> str:
-    """The reserved source key of a knowledge base's log batches."""
-
     return f"{LOG_SOURCE_PREFIX}{kb_id or 'default'}"
 
 
 class NatsLogQueue(NatsQueue):
-    """JetStream for the log tier.
-
-    :class:`~pheasant.sync.queue.NatsQueue` is reused whole rather than
-    subclassed deeply: its wire format already carries an opaque ``payload``,
-    which is all a batch is. The one thing it requires that a batch does not
-    naturally have is a ``source``, so :data:`LOG_SOURCE_PREFIX` plus the
-    knowledge base fills that slot. A reserved key rather than the bare
-    knowledge-base id, which a real source may share: the index queue keys its
-    partitions, its request ledger and its fences by source, and a batch must
-    never be mistaken for one. It keeps the requeue path (which also
-    reconstructs a task from a message) working unchanged.
-
-    :func:`handle_batch` reads only ``.payload``.
-    """
-
     def __init__(self, *args: Any, max_attempts: int = DEFAULT_LOG_MAX_ATTEMPTS, **kwargs: Any):
         super().__init__(*args, **kwargs)
         self.max_attempts = int(max_attempts)
@@ -128,13 +78,6 @@ class NatsLogQueue(NatsQueue):
 
 
 def log_queue_from_config(config: Any, state: Any) -> TaskQueue | None:
-    """Build the log queue, or ``None`` when the tier is off.
-
-    ``None`` is not a degraded mode -- it is the default, and it means whoever
-    produced a batch writes it. A single container has nothing to gain from a
-    queue between two halves of one process.
-    """
-
     settings = getattr(getattr(config, "observability", None), "interactions", None)
     queue_settings = getattr(settings, "queue", None)
     if settings is None or queue_settings is None:
@@ -150,10 +93,6 @@ def log_queue_from_config(config: Any, state: Any) -> TaskQueue | None:
             "is NATS JetStream (`nats`). The database-backed `local` queue was removed in 2.0."
         )
     del state
-    # Its own stream, subject and durable, so the two tiers cannot consume each
-    # other's work even when they share one NATS cluster. The server list is
-    # shared with the index queue deliberately: it says where the cluster is,
-    # not what it carries.
     return NatsLogQueue(
         servers=list(getattr(config.sync.queue, "nats_servers", []) or []),
         stream=str(getattr(queue_settings, "nats_stream", "PHEASANT_LOGS")),
@@ -163,29 +102,11 @@ def log_queue_from_config(config: Any, state: Any) -> TaskQueue | None:
     )
 
 
-# --------------------------------------------------------------------------
-# Persistence and the hot -> cold roll
-# --------------------------------------------------------------------------
-
-
 def _iso(instant: datetime) -> str:
     return instant.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def write_events(state: Any, events: list[InteractionEvent]) -> int:
-    """Insert a batch into the hot store, idempotently.
-
-    ``ON CONFLICT (id) DO NOTHING`` plus a content-addressed id is what makes
-    at-least-once redelivery a no-op rather than a double-count -- and a
-    double-count here would inflate a formation threshold, which is a wrong
-    memory rather than merely a wrong number.
-
-    Returns how many events were *submitted*, not how many rows were new: the
-    difference is exactly the redelivery this absorbs, and counting inserts
-    would mean a rowcount round trip per row to learn something no caller
-    acts on.
-    """
-
     writable = [event for event in events if event.is_writable]
     if not writable:
         return 0
@@ -201,13 +122,6 @@ def hot_row_count(state: Any) -> int:
 
 
 def ingest_spool(state: Any, root: Path) -> int:
-    """Drain NDJSON spool files written by a replica that could not write.
-
-    Each file is deleted only after its rows are committed, so a crash between
-    the two re-ingests rather than loses -- and re-ingesting is free, because
-    the insert is idempotent.
-    """
-
     total = 0
     for path, events in read_spool(root):
         try:
@@ -229,36 +143,6 @@ def roll(
     exports_path: Path | str,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Move hot rows past their retention out of ``/state``.
-
-    With ``cold_enabled`` they are written to a Parquet partition first;
-    without it they are simply deleted. Either way the row count moved is
-    bounded by ``max_rows_per_pass``, which is load-bearing in a single
-    container where this runs on the scheduler beat under ``sync_lock``.
-
-    Returns a report rather than logging one, so a caller can put it on an
-    endpoint or a metric without re-deriving it.
-
-    **A day is deleted only once its partition exists.** The pass groups rows
-    by day, writes each day's partition, and deletes exactly the days that were
-    written -- so the two failures a real ``/exports`` volume produces stay
-    survivable:
-
-    * *the write fails for one day.* The other days still roll; that day's rows
-      stay hot and are retried next pass. Deleting the whole batch on a partial
-      write would lose the failed day, and refusing to delete any of it would
-      re-write every day that had already succeeded -- which is what produced
-      duplicate rows in cold storage, in the one place an outside reader reads
-      (``docs/reference/export-schema.md``). Same shape as the interaction
-      batch insert: one bad row must not cost the rest.
-    * *no partition can be written at all* (``cold_enabled`` with the
-      ``analytics`` extra absent). The rows are still dropped -- an
-      un-drainable hot store is the unbounded growth the retention policy
-      exists to prevent -- but the report says ``dropped``, not ``cold``, and
-      names why. Reporting ``cold`` for rows that reached no partition told an
-      operator their observations were in ``/exports`` when they were gone.
-    """
-
     now = now or datetime.now(UTC)
     retention = int(getattr(settings, "hot_retention_days", 7) or 0)
     limit = max(1, int(getattr(settings, "max_rows_per_pass", 50_000) or 50_000))
@@ -302,29 +186,18 @@ def roll(
                 deferred[day] = f"{type(exc).__name__}: {exc}"
                 continue
             if written is None:
-                # Nothing to write it with. `_write_partition` has already said
-                # so; the rows are dropped, and the disposition below says that.
                 continue
             report["partitions"].append(str(written))
             archived_days.append(day)
         if deferred:
             report["deferred_partitions"] = deferred
-        # A day that neither archived nor deferred is one nothing could write
-        # it with -- `_write_partition` returned None because the analytics
-        # extra is absent. Those rows are dropped, because a hot store that can
-        # never drain is the unbounded growth the retention policy exists to
-        # prevent; a deferred day is not dropped, because it will be retried.
         droppable = [day for day in by_day if day not in archived_days and day not in deferred]
         ids = [str(row["id"]) for day in (*archived_days, *droppable) for row in by_day[day]]
         if droppable:
-            # The report must not call these cold: no partition holds them.
             report["cold_unavailable"] = True
             report["disposition"] = "cold_partial" if archived_days else "dropped"
         elif deferred and archived_days:
             report["disposition"] = "cold_partial"
-        # Everything deferred and nothing else: `disposition` stays "cold" and
-        # `rolled` stays 0, which is the truth -- nothing was archived *and*
-        # nothing was dropped, and the next pass tries again.
 
     if not ids:
         return report
@@ -339,8 +212,6 @@ def roll(
 
 
 def _delete_ids(state: Any, ids: list[str]) -> None:
-    """Delete in chunks so one pass cannot build a parameter list of 50k."""
-
     CHUNK = 500
     with state.conn:
         for start in range(0, len(ids), CHUNK):
@@ -352,19 +223,6 @@ def _delete_ids(state: Any, ids: list[str]) -> None:
 
 
 def _write_partition(exports_path: Path | str, day: str, rows: list[Any]) -> Path | None:
-    """Append one day's rows to its Parquet partition.
-
-    Uses the analytics module's DuckDB writer, which is already tuned for flat
-    memory (a bounded row-group size and a spill limit measured across a 10x
-    row range). This does **not** make DuckDB a storage backend: the
-    destination is ``/exports``, the caller is the log tier rather than the
-    sync path, and nothing operational lives here.
-
-    A file per pass rather than one file per day rewritten: appending to
-    Parquet is not a thing, and rewriting a day would make the pass O(day)
-    instead of O(batch).
-    """
-
     from pheasant import analytics
 
     try:
@@ -405,13 +263,6 @@ def _write_partition(exports_path: Path | str, day: str, rows: list[Any]) -> Pat
 def drop_expired_partitions(
     exports_path: Path | str, settings: Any, *, now: datetime | None = None
 ) -> list[str]:
-    """Remove whole ``dt=`` directories past ``cold_retention_days``.
-
-    Whole days, never individual rows: a partition is the unit cold storage is
-    written in, and rewriting one to drop a row would cost more than keeping
-    it. ``None`` retention keeps everything forever, which is the default.
-    """
-
     retention = getattr(settings, "cold_retention_days", None)
     if retention is None:
         return []
@@ -431,14 +282,10 @@ def drop_expired_partitions(
 
 @instrument("pheasant.logger.batch", kind="CONSUMER", attributes={"messaging.system": "nats"})
 def handle_batch(state: Any, task: LogTask) -> int:
-    """The queue handler: persist one claimed batch."""
-
     return write_events(state, events_from_batch(task.payload))
 
 
 def publish_depth(queue: TaskQueue | None) -> None:
-    """Refresh the gauges a ``--role logger`` tier scales on."""
-
     if queue is None:
         return
     try:
@@ -456,14 +303,6 @@ def run_log_maintenance(
     *,
     now: datetime | None = None,
 ) -> dict[str, Any] | None:
-    """One bounded upkeep pass: ingest spools, roll, drop expired partitions.
-
-    Returns ``None`` fast when observation is off, so it can sit on the
-    scheduler beat next to ``run_memory_maintenance`` and cost a disabled
-    region nothing. It follows that beat's contract exactly: import inline,
-    no-op fast, never raise.
-    """
-
     settings = getattr(getattr(config, "observability", None), "interactions", None)
     if settings is None or not getattr(settings, "enabled", False):
         return None

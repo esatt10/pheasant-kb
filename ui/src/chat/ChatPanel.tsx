@@ -56,13 +56,11 @@ interface ChatPanelProps {
   status?: AssistantStatus;
   sessionId: string | null;
   hasContent: boolean;
-  /** False until the knowledge base has answered once (it may be waking). */
   contentKnown?: boolean;
   onCitationClick: (nodeId: string | undefined) => void;
   onConnectModel: () => void;
 }
 
-/** Workflow step names, said the way a person would say them. */
 const STEP_LABELS: Record<string, string> = {
   plan: "Planning the search…",
   retrieve: "Searching your sources…",
@@ -99,7 +97,6 @@ const SUGGESTIONS = [
   "What is this knowledge base about?",
   "Summarize the main themes across my sources.",
   "What decisions are recorded here, and why?",
-  // Questions about the knowledge base itself are answered from the index.
   "@pheasant what's in this knowledge base?",
   "@pheasant how are my sources linked?",
 ];
@@ -112,21 +109,13 @@ export function ChatPanel({
   onCitationClick,
   onConnectModel,
 }: ChatPanelProps) {
-  // The conversation, the draft and the retrieval scope live in the session
-  // store, so leaving for Sources or Settings and coming back finds the thread
-  // exactly where it was — including a half-typed question.
   const { state, dispatch } = useSession();
   const { turns, draft, sourceFilter, sourceTypeFilter, workflow, answerDepth, pathScope, browser } = state;
-  // Several sources selected in the rail: answered from all of them. A folder
-  // scope is always inside one source, so it never travels with a list.
   const scopedSources =
     !pathScope && sourceFilter && state.alsoSources.length ? [sourceFilter, ...state.alsoSources] : null;
   const omitted = excludedInScope(state.excluded, pathScope?.source ?? sourceFilter, pathScope);
-  // The earlier turns a question is sent with. The region keeps no chat
-  // state, so this is what makes "and what about the second one?" answerable.
   const history = historyFor(state);
   const queryClient = useQueryClient();
-  // The answered turns of this topic: what Save thread keeps, as one artifact.
   const topicTurns = state.turns.slice(state.contextFrom).filter((turn) => turn.answer);
   const saveThread = useMutation({
     mutationFn: () =>
@@ -137,7 +126,6 @@ export function ChatPanel({
           question: turn.question,
           answer: turn.answer,
           answer_id: turn.answerId,
-          // A diagram drawn or redrawn for the turn is the one kept.
           visual: turn.drawn?.visual?.status === "ok" ? turn.drawn.visual : undefined,
         })),
       }),
@@ -149,11 +137,6 @@ export function ChatPanel({
   });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
-  // The composer's "+": files are read for the next question at once, before
-  // they are indexed (`POST /assistant/attachments`), and shown as chips until
-  // it is sent. A file over the read-now limit goes to `uploads` in the
-  // background, as the Sources page's drop zone sends it, and is searchable
-  // once indexed (progress in the jobs tray).
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [attached, setAttached] = useState<PendingAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
@@ -201,39 +184,16 @@ export function ChatPanel({
       setAttaching(false);
     }
   };
-  // The @-keyword quick reference: a floating card beside the chat column.
   const reference = useKeywordReference();
   const keywords = status?.keywords ?? [];
-  // Keyed by turn id rather than a single ref: the effect below always needs
-  // *the newest turn's* element, and turns re-render with new array
-  // identities (new question appended, then the same turn updated in place
-  // with its answer) rather than staying at a fixed index.
   const turnRefs = useRef(new Map<string, HTMLDivElement>());
-  // Live workflow steps for the in-flight question. Local, not session state:
-  // they describe one request and are meaningless once it resolves.
   const [progress, setProgress] = useState<WorkflowStep[]>([]);
   const [answerPreview, setAnswerPreview] = useState("");
-  // Whether this region's remembered assertions may inform the answer. The
-  // same `memory` field MCP and the router send, so the three surfaces cannot
-  // disagree about what "off" means.
-  // Off by default: an answer is grounded in the sources unless somebody asks
-  // for remembered assertions too.
-  // Whether saved artifacts (composed answers and reports) may be evidence;
-  // the `artifacts` field search and answers take on every surface.
   const [useArtifacts, setUseArtifacts] = useState(true);
-  // Whether live sources (other systems asked now, like Linear) may answer;
-  // the `live` field every surface takes. Shown only once one is registered.
   const [useLive, setUseLive] = useState(true);
   const liveSources = useLiveSources();
   const hasLive = Boolean(liveSources.data?.enabled && liveSources.data.sources.length);
-  // Web research for the next answers: `auto` follows the region's default
-  // (Admin → Web research, `@web on|off`); the rest is the `web` field MCP and
-  // HTTP take, so the three surfaces mean the same thing.
   const [webMode, setWebMode] = useState<"auto" | "fallback" | "always" | "agentic" | "off">("auto");
-  // On a phone the controls under the composer were three rows of a 740px
-  // screen; they fold behind one button there, closed until asked for. CSS
-  // decides when (`.notebook--tabs`); on a wide pane the wrapper is `display:
-  // contents` and the button is hidden, so this state does nothing.
   const [optionsOpen, setOptionsOpen] = useState(false);
   const settingsAnchor = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -253,8 +213,6 @@ export function ChatPanel({
       document.removeEventListener("pointerdown", onPointer);
     };
   }, [optionsOpen]);
-  // The judgement model is session-local; answering-model routing lives in
-  // session state so switching Notebook views preserves the current policy.
   const [decisionModel, setDecisionModel] = useState<string | null>(null);
   const catalog = useQuery({ queryKey: ["models"], queryFn: api.models, staleTime: 60_000 });
   const pickable = catalog.data?.selectable ? catalog.data : undefined;
@@ -262,24 +220,15 @@ export function ChatPanel({
   const routingReady = !routingPolicy || (routingPolicy.criteria.trim().length > 0 && (
     routingPolicy.mode !== "custom" || routingPolicy.models.length > 0
   ));
-  // The one chip under the composer: what the next answer will be, defaults
-  // included, so nobody has to open it to know.
   const settingsText = settingsLabel({
     depth: answerDepth ?? null,
     sources: (scopedSources ?? (sourceFilter ? [sourceFilter] : [])).map((name) => sourceLabel(name)),
     path: pathScope?.path ?? null,
     web: webMode,
-    // The same words as the model picker, the region's policy included.
     model: routingPolicy && pickable ? routingSummary(routingPolicy, pickable) : null,
   });
-  // `@remove` changed the index: the taxonomy view's listings are stale.
   const refreshArchive = useArchiveRefresh();
 
-  // Dictation: transcript text is written wherever the caret is, as it
-  // arrives. `draftRef` is the text as of the last write (several deltas can
-  // land before React renders), and `caretRef` the caret that write left,
-  // restored after the render that moves a controlled textarea's caret to
-  // its end.
   const voice = useQuery({
     queryKey: ["assistant-voice", sessionId],
     queryFn: () => api.voiceStatus(sessionId),
@@ -343,9 +292,7 @@ export function ChatPanel({
       id: string;
       question: string;
       answerId: string;
-      /** Collect an answer a previous page load asked for, rather than ask. */
       resume?: boolean;
-      /** Receipt ids of files added for this question. */
       attachments?: string[];
     }) => {
       askAbortRef.current?.abort();
@@ -354,8 +301,6 @@ export function ChatPanel({
       const epoch = ++askEpochRef.current;
       setProgress([]);
       setAnswerPreview("");
-      // The text lands as soon as it exists; a visual follows and replaces
-      // the pending placeholder in the same turn.
       const onAnswer = (answer: ChatAnswer) => {
         if (askEpochRef.current !== epoch) return;
         setProgress([]);
@@ -370,20 +315,15 @@ export function ChatPanel({
       return api.chatStream(
         {
           question,
-          // The region keeps the answer under this, so a dropped stream (a
-          // phone that slept) collects it instead of failing.
           answer_id: answerId,
           session_id: sessionId,
           attachments: attachments?.length ? attachments : null,
-          // A folder or file scope names its own source.
           source_name: scopedSources ? null : (pathScope?.source ?? sourceFilter),
-          // Several sources at once (the rail's "+ scope").
           source_names: unionKbs.length ? null : scopedSources,
           knowledge_bases: unionKbs.length ? [...unionKbs] : null,
           composition_v1: unionKbs.length > 0 ? true : undefined,
           path_prefix: pathScope?.path ?? null,
           exclude_documents: omitted.length ? omitted : null,
-          // What `@current` and `@dir` mean: whatever the taxonomy view shows.
           current_document: browser.open && browser.file ? `${browser.file.source}/${browser.file.path}` : null,
           current_directory:
             browser.open && browser.source ? (browser.path ? `${browser.source}/${browser.path}` : browser.source) : null,
@@ -426,9 +366,6 @@ export function ChatPanel({
     },
   });
 
-  // A question the previous page load was still waiting on -- a phone
-  // browser reloads a tab it discarded in the background -- is shown again
-  // and its answer collected from the region, which went on writing it.
   const resumed = useRef(false);
   useEffect(() => {
     if (resumed.current) return;
@@ -437,16 +374,8 @@ export function ChatPanel({
     if (!pending || turns.some((turn) => turn.id === pending.id)) return;
     dispatch({ type: "ask", id: pending.id, question: pending.question, answerId: pending.answerId });
     ask.mutate({ ...pending, resume: true });
-    // Once, on mount: `turns` and `ask` are read as they are then.
   }, []);
 
-  // Keep the newest turn's *question* pinned near the top of the viewport —
-  // both when it's first asked and again once its answer lands. Scrolling to
-  // the container's absolute bottom instead (the previous behavior) put the
-  // viewport at the end of whatever answer just arrived, which for anything
-  // longer than a screenful meant the question — and the start of the
-  // answer — scrolled out of view above, forcing a manual scroll back up to
-  // resume reading from where the turn began.
   useEffect(() => {
     const latest = turns[turns.length - 1];
     if (!latest) return;
@@ -457,12 +386,9 @@ export function ChatPanel({
     const question = text.trim();
     if (!question || ask.isPending || !routingReady) return;
     recordUI("ask", window.location.pathname);
-    // `@taxonomy` on its own opens the browser at once, on the source the chat
-    // is scoped to; the answer (from the index, no model) confirms where.
     if (/^@(taxonomy|browse|folders)$/i.test(question)) {
       dispatch({ type: "open-browser", source: sourceFilter, path: "" });
     }
-    // A sent question ends a dictation; its last words must not start the next one.
     dictation.cancel();
     const id = `${Date.now()}-${turns.length}`;
     const answerId = newAnswerId();
@@ -475,7 +401,6 @@ export function ChatPanel({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Tab completes a keyword being typed as the first word.
     if (event.key === "/" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       reference.toggle();
@@ -494,7 +419,6 @@ export function ChatPanel({
   };
 
   const extractive = status ? !status.ready : false;
-  // Opening questions each source's guide can answer, else the fixed ones.
   const starters = useStarterQuestions(Boolean(hasContent) && turns.length === 0, SUGGESTIONS);
 
   return (
@@ -1012,13 +936,6 @@ export function ChatPanel({
   );
 }
 
-/**
- * What the agent actually did.
- *
- * Collapsed by default — the answer is the product — but one click away,
- * because "it searched three times and walked the graph" is the difference
- * between trusting a slow answer and assuming it hung.
- */
 function AgentTrace({ steps }: { steps: NonNullable<ChatAnswer["steps"]> }) {
   const [open, setOpen] = useState(false);
   return (
@@ -1085,7 +1002,6 @@ function FanoutBreakdown({ timings }: { timings?: WorkflowStep["fanout_timings"]
   );
 }
 
-/** The routing pill's tooltip: what was chosen, from what, for which answer. */
 function routingTitle(routing: NonNullable<ChatAnswer["model_routing"]>): string {
   const shape = routing.answer_shape;
   const answer = shape ? `; a ${shape.depth} ${shape.intent} answer (${shape.depth_why})` : "";
@@ -1106,40 +1022,26 @@ function AnswerTurn({
   asked,
 }: {
   answer: ChatAnswer;
-  /** The answer the index gave once the files it read before indexing were indexed. */
   onUpdated: (answer: ChatAnswer) => void;
-  /** The visual drawn or redrawn for this turn, held in the session. */
   drawn: VisualResponse | null;
   onDrawn: (drawn: VisualResponse) => void;
   onCitationClick: (nodeId: string | undefined) => void;
   onAsk: (text: string) => void;
   sessionId: string | null;
   sourceName: string | null;
-  /** What the region keeps this answer under, so it can be saved as a report. */
   answerId: string | null;
-  /** The question as the person typed it, for an answer that came back without one. */
   asked?: string;
 }) {
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
   const queryClient = useQueryClient();
   const composed = answer.route?.intent === "compose";
-  // The question the actions below act on. An answer collected after a
-  // dropped stream (a phone that slept) or served from an earlier answer can
-  // arrive without it; the turn still has what the person typed.
   const question = answer.question || asked || "";
-  // A written answer, by the model or from extracted passages, can be watched
-  // and kept. A listing from the index, bare search hits and a removal cannot.
-  // This used to require `mode === "llm"` alone, so an answer that fell back
-  // to its passages had no way to be kept or watched.
   const written = answer.mode === "llm" || answer.mode === "extractive";
-  // An answer worth keeping becomes a report the region holds until deleted,
-  // saved from the copy it kept of this very answer (`answer_resume`).
   const saveReport = useMutation({
     mutationFn: () =>
       api.saveArtifact({
         answer_id: answerId ?? undefined,
         conversation_id: state.conversationId,
-        // Redrawn after the answer: keep the diagram as it is shown now.
         ...(drawn?.visual?.status === "ok" ? { visual: drawn.visual, citations: drawn.citations } : {}),
       }),
     onSuccess: (saved) => {
@@ -1149,8 +1051,6 @@ function AnswerTurn({
       showArtifacts();
     },
   });
-  // "This did not answer my question": the turn's question joins (or opens)
-  // its knowledge gap at once, the same mark an agent leaves over MCP.
   const notAnswered = useMutation({
     mutationFn: () =>
       api.markUnanswered(answerId ?? "", {
@@ -1159,8 +1059,6 @@ function AnswerTurn({
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gaps"] }),
   });
-  // Watching asks this question again after a sync when the documents behind
-  // the answer move; the answer shown here is kept as its first version.
   const watchedAlready = Boolean(answer.watch && "id" in answer.watch);
   const watch = useMutation({
     mutationFn: () =>
@@ -1171,10 +1069,6 @@ function AnswerTurn({
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["watches"] }),
   });
-  // A visual asked for after the fact — of the whole answer, or of one
-  // passage — or redrawn in the view. Held on the turn in the session rather
-  // than here, so it outlives this component: a re-render, a new question or
-  // a remount must not bring the original picture back.
   const draw = useMutation({
     mutationFn: (citations: Citation[]) =>
       api.visualize({
@@ -1190,40 +1084,25 @@ function AnswerTurn({
     onSuccess: onDrawn,
   });
   const cited = answer.citations.filter((citation) => citation.used);
-  // The entities the answer names: chips that open their card in place.
   const [entityId, setEntityId] = useState<string | null>(null);
   const chosen = drawn?.visual ?? answer.visual ?? null;
-  // An image gallery repeats nothing the answer already shows inline: the
-  // figures the text names are drawn in place, so only the rest belong here.
   const visual =
     chosen?.type === "images" && (chosen.figures ?? []).every((figure) => figure.shown)
       ? null
       : chosen;
   const visualCitations = drawn ? drawn.citations : answer.citations;
-  // One object per change, not per render: the frame re-sends its result to
-  // the view whenever this identity changes, and a fresh literal every render
-  // sent the original visual back over a redraw on any re-render at all.
   const figures = answer.figures;
   const frameResult = useMemo(
     () => ({ visual, citations: visualCitations, figures: figures ?? [] }),
     [visual, visualCitations, figures],
   );
-  // A paged listing with rows is drawn as a table that grows in place; an
-  // empty one is just its sentence.
   const { state, dispatch } = useSession();
   const browsed = browsedFrom(answer);
-  // A folder listing is its own view (the browser beside the chat), so it is
-  // never drawn as the paged documents table.
   const listing =
     answer.inventory?.page && answer.inventory.page.total > 0 && !browsed
       ? listingText(answer.answer)
       : null;
   const openFile = (file: OpenFile) => dispatch({ type: "open-file", file });
-  /**
-   * Selecting a citation aims the graph at it and, while the source browser
-   * is open, opens the cited document there at the passage — which the
-   * viewer highlights in whichever rendering is showing.
-   */
   const selectCitation = (citation: Citation | undefined) => {
     onCitationClick(citation?.node_id);
     if (citation && state.browser.open && openable(citation)) {
@@ -1337,8 +1216,6 @@ function AnswerTurn({
         </p>
       ) : null}
       {answer.error ? <p className="error small">{answer.error}</p> : null}
-      {/* One row for everything a reader can do with this answer: Watch, Save
-          as report, Draw a diagram, Report unanswered. It wraps on a phone. */}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
           {question && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (

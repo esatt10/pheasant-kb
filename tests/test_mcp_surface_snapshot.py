@@ -1,13 +1,3 @@
-"""What an MCP client reads from the server, held equal to a stored snapshot.
-
-Tool, resource and prompt descriptions are public API (CLAUDE.md rule 8). The
-snapshot holds `tools/list` for every profile (name, description, input schema,
-annotations, meta), resources, resource templates and prompts.
-
-Regenerate after an intended change:
-    PHEASANT_UPDATE_SNAPSHOT=1 pytest tests/test_mcp_surface_snapshot.py
-"""
-
 from __future__ import annotations
 
 import asyncio

@@ -1,5 +1,3 @@
-"""Compiled cut masks lifting the 50-origin / 100-candidate pilot ceilings."""
-
 from __future__ import annotations
 
 import hashlib
@@ -46,7 +44,6 @@ def mask_hash(documents: list[dict[str, Any]]) -> str:
 
 
 def compile_mask(state: Any, documents: list[dict[str, Any]], revision_fp: str) -> str:
-    """Persist a compiled cut mask for SQL JOIN pushdown on large compositions."""
     initialize(state)
     chash = mask_hash(documents)
     now = datetime.now(UTC).isoformat()
@@ -80,7 +77,6 @@ def compile_mask(state: Any, documents: list[dict[str, Any]], revision_fp: str) 
 
 
 def search_with_mask(state: Any, chash: str, query: str, limit: int = 100) -> list[dict[str, Any]]:
-    """SQL pushdown search over a compiled cut mask (no 100-candidate cap)."""
     initialize(state)
     words = [
         w for w in "".join(c if c.isalnum() else " " for c in query.lower()).split() if len(w) > 2

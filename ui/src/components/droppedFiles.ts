@@ -1,12 +1,5 @@
 import { setUploadPath } from "../api/client";
 
-/**
- * Every file in a drop, folders walked, each remembering its path inside the
- * folder it came from (`setUploadPath`). `DataTransfer.files` lists only the
- * top-level items and gives a dropped folder no contents at all, so a bundle
- * dragged in as a folder arrived as nothing; the entry API is what reaches
- * inside it.
- */
 export async function droppedFiles(transfer: DataTransfer): Promise<File[]> {
   const entries = Array.from(transfer.items ?? [])
     .map((item) => (item.kind === "file" ? item.webkitGetAsEntry?.() : null))
@@ -31,7 +24,6 @@ async function walk(entry: FileSystemEntry, prefix: string, into: File[]): Promi
   }
   if (!entry.isDirectory) return;
   const reader = (entry as FileSystemDirectoryEntry).createReader();
-  // readEntries answers in batches (about 100 in Chromium) until it returns none.
   for (;;) {
     const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
       reader.readEntries(resolve, reject),

@@ -5,7 +5,6 @@ import { filterBuilderQuestions } from "./builderQuestionFilter";
 type Question = { id: string; question: string; minimal_answer?: string; section?: string; origin: string; artifact_id: string; source: string; path: string; revision?: number; source_digest?: string; evidence?: { chunk_id?: string; locator?: {kind?:string;unit?:string;start?:number;end?:number}; excerpt?:string; span_digest?: string }[] };
 type Page = { questions: Question[]; next_cursor?: string | null; total?: number; status_counts?: Record<string, number>; topic_groups?:{label:string;count:number;row_kind:string}[] };
 
-/** Questions are always requested against the exact draft or node expression. */
 type QuestionScope = { expression?: Record<string, unknown>; composition_id?: string; target?: Record<string, unknown> };
 
 export function QuestionChip({scope,open,className=""}:{scope:QuestionScope;open:()=>void;className?:string}) {
@@ -25,7 +24,7 @@ export function QuestionChip({scope,open,className=""}:{scope:QuestionScope;open
         body:JSON.stringify({...scope,limit:3})
       }).then(page=>{
         if(!controller.signal.aborted)setPreview(page.questions.map(row=>row.question));
-      }).catch(()=>{ /* Opening the inspector exposes any current error. */ });
+      }).catch(()=>{ });
     },focused ? 0 : 350);
     return ()=>{controller.abort();window.clearTimeout(timer);};
   },[visible,key,focused]);

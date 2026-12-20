@@ -1,32 +1,3 @@
-"""What a knowledge graph actually costs, measured (Phase 35.3).
-
-pheasant holds the whole graph in memory as a :class:`~pheasant.graph.simple.
-SimpleMultiDiGraph` and persists it as one zstd node-link blob. That is fine
-at 5 MB of corpus and impossible at hundreds of GB, and the interesting
-question — the one that decides whether to shard, to move the graph into the
-database, or to do nothing — is *where between those it stops being fine*.
-
-Phase 34.7 asked a version of this and answered "not a memory problem",
-measuring 20.5 MB at 13.5k nodes and 205 MB at 135k. That was true and is
-still true, but it stopped at 10x the demo corpus and drew the conclusion for
-every scale. This module exists so the recommendation is a number rather than
-an extrapolation, and so it can be re-run on real hardware instead of trusted
-from a doc.
-
-Run it with ``python -m pheasant.graph.capacity``. Deterministic, offline, and
-it measures four things per scale point:
-
-* **resident bytes** — what the container actually has to be given, via
-  ``tracemalloc`` for the graph itself plus RSS delta for the true cost
-  including interpreter overhead;
-* **persisted bytes** — compressed and uncompressed, since the uncompressed
-  size is what a save has to serialize and hold transiently;
-* **save and load seconds** — the load is what a restart pays before serving,
-  and the save is what every checkpoint pays;
-* **edge-scan milliseconds** — the ``_scan_edges`` query path, which is
-  O(edges) with no index and lands on user-visible search latency.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -39,22 +10,11 @@ from typing import Any
 
 from pheasant.graph.simple import SimpleMultiDiGraph
 
-#: Roughly what a real corpus produces per file, taken from the live
-#: measurements in CLAUDE.md: the 2,132-file demo corpus produced 13,503 nodes
-#: and 13,502 edges after the concept layer was retired, so ~6.3 nodes and
-#: ~6.3 edges per file. Scale points below are expressed in *files* so the
-#: output can be read against a corpus size directly.
 NODES_PER_FILE = 6.3
 EDGES_PER_FILE = 6.3
 
-#: Out-edges on the synthetic hub node. A `source` node carries an `indexes`
-#: edge to every artifact it holds, so on a real corpus this is the file count
-#: — 8,040 on the 8,000-file stress corpus. Fixed here so the hub number is
-#: comparable between scale points instead of growing with them.
 HUB_FAN_OUT = 8000
 
-#: Node types in the proportion a real graph has them, so attribute payloads
-#: (which dominate the JSON size) are representative rather than uniform.
 NODE_SHAPES = (
     ("chunk", 0.55),
     ("symbol", 0.20),
@@ -76,13 +36,6 @@ def _resident_bytes() -> int | None:
 
 
 def build_graph(files: int) -> SimpleMultiDiGraph:
-    """A graph the size a corpus of ``files`` files would produce.
-
-    Attribute payloads mirror what the builder actually attaches — a stable
-    id, a type, a label, a relative path, a source and a summary — because the
-    node-link JSON is dominated by those strings, not by the topology.
-    """
-
     graph = SimpleMultiDiGraph()
     node_count = int(files * NODES_PER_FILE)
     ids: list[str] = []
@@ -117,26 +70,9 @@ def build_graph(files: int) -> SimpleMultiDiGraph:
 
 
 def measure_rows(files: int, root: Path, graph: SimpleMultiDiGraph) -> dict[str, Any]:
-    """The same scale point against the row backend (Phase 35.10).
-
-    The comparison that decided the default, and the one CI republishes so it
-    cannot rot. Three numbers matter and only one of them is a speed:
-
-    * **incremental commit** — the cost of publishing after a one-file change.
-      This is the number that made the file backend a ceiling: it was O(total
-      graph) for an O(one file) change, on the sole commit authority, under
-      the sync mutex.
-    * **resident bytes to serve** — zero here by construction, which is what
-      lets an api replica answer a bounded walk without being given the graph.
-    * **stored bytes** — the cost side. Rows plus their two indexes are larger
-      than the compressed blob they replace, and pretending otherwise in the
-      capacity model would fill somebody's volume.
-    """
-
     from pheasant.persistence.graph_rows import GraphRowStore
     from pheasant.persistence.state_store import StateStore
 
-    # The database PHEASANT_DATABASE_URL names: give the benchmark its own.
     state = StateStore()
     state.migrate()
     rows = GraphRowStore(state)
@@ -155,8 +91,6 @@ def measure_rows(files: int, root: Path, graph: SimpleMultiDiGraph) -> dict[str,
     rows.publish(kb)
     initial_seconds = time.perf_counter() - started
 
-    # One file's worth of change, which is what an incremental sync actually
-    # produces: NODES_PER_FILE nodes and the edges that hang off them.
     touched = delta["node_upserts"][: int(NODES_PER_FILE)]
     touched_edges = delta["edge_upserts"][: int(EDGES_PER_FILE)]
     started = time.perf_counter()
@@ -177,12 +111,6 @@ def measure_rows(files: int, root: Path, graph: SimpleMultiDiGraph) -> dict[str,
     walk_seconds = (time.perf_counter() - started) / 20
     rss_after = _resident_bytes()
 
-    # The same walk off a **hub**, which is the case that separates the two
-    # backends and the one no fixture has. A real `source` node indexes every
-    # artifact, so a bounded walk there has thousands of edges to choose its
-    # hundred from — and fetching that fan-out is the cost residency used to
-    # hide. Reported separately because quoting only the ordinary number would
-    # describe the easy half.
     hub = f"hub:{kb}"
     rows.apply_delta(
         kb,
@@ -216,8 +144,6 @@ def measure_rows(files: int, root: Path, graph: SimpleMultiDiGraph) -> dict[str,
 
 
 def measure(files: int, root: Path) -> dict[str, Any]:
-    """One scale point. Returns plain numbers, ready for a table."""
-
     import zstandard as zstd
 
     gc.collect()
@@ -245,12 +171,9 @@ def measure(files: int, root: Path) -> dict[str, Any]:
     load_seconds = time.perf_counter() - started
     assert len(restored["nodes"]) == graph.number_of_nodes()
 
-    # The query-path cost: one full edge scan, which is what `_scan_edges`
-    # does on every relationship search with no index to narrow it.
     started = time.perf_counter()
     matched = 0
     with graph.reading():
-        # Exactly `_scan_edges`'s shape: ((source, target), {key: attrs}).
         for _endpoints, parallel in graph.iter_edges():
             for attrs in parallel.values():
                 if "reference" in str(attrs.get("type", "")):

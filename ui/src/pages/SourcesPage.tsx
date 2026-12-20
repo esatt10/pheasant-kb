@@ -20,18 +20,12 @@ import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
 import { TablesPanel } from "../sources/TablesPanel";
 
-/** The other ways to sync, offered in a row's ⋯ menu; Sync itself is incremental. */
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
   { mode: "full", label: "Full re-sync" },
   { mode: "validate_only", label: "Validate only" },
   { mode: "repair", label: "Repair" },
 ];
 
-/**
- * Whether this source extracts a section taxonomy, read from the stored
- * config. Only those sources have an outline to show, so the button appears
- * only for them rather than leading everyone to an empty panel.
- */
 export function hasTaxonomy(source: SourceRecord): boolean {
   if (!source.config_json) return false;
   try {
@@ -50,10 +44,6 @@ export function SourcesPage() {
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: api.sources,
-    // A running sync's progress shows in its row, so it ticks each second
-    // while one runs. Work started elsewhere (another tab, an agent, an
-    // indexer in another process) arrives through Activity, which refreshes
-    // this list when an item starts or ends, so an idle page keeps no timer.
     refetchInterval: (query) => (query.state.data?.some((s) => s.syncing) ? 1000 : false),
   });
   const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
@@ -70,9 +60,6 @@ export function SourcesPage() {
     queryClient.invalidateQueries({ queryKey: ["overview"] });
   };
 
-  // What each source is waiting for, from the one activity stream: a press
-  // shows here at once as "requested", then "waiting for an indexer", then
-  // its progress, wherever the sync was started.
   const { items: activity, noteRequested, startSync } = useActivity();
   const pendingBySource = new Map<string, ActivityItem>();
   for (const item of activity) {
@@ -87,10 +74,6 @@ export function SourcesPage() {
     source.name.toLowerCase().includes(filter.trim().toLowerCase()),
   );
 
-  // `wait: false` answers one of three words, and only `syncing` means this
-  // process started work. The other two used to be dropped, so a sync that
-  // was queued for an indexer, or folded into one already running, looked
-  // like a button that did nothing.
   const sync = useMutation({
     mutationFn: ({ name, mode }: { name: string; mode: string }) => api.syncSource(name, mode),
     onMutate: ({ name, mode }) => noteRequested(name, mode === "incremental" ? `Sync ${name}` : `Sync ${name} (${mode})`),
@@ -131,8 +114,6 @@ export function SourcesPage() {
     mutationFn: (name: string) => api.disableSource(name),
     onSuccess: invalidate,
   });
-  // A role-split api replica queues the removal for the indexer, and a
-  // failure used to vanish; both are said here, where the button was.
   const remove = useMutation({
     mutationFn: (name: string) => api.removeSource(name),
     onSuccess: (data, name) => {
@@ -207,8 +188,6 @@ export function SourcesPage() {
             setParams(next, { replace: true });
           }} />
       </div>
-      {/* Below 860px the rows become cards (`data-table--cards`): a phone
-          cannot reach an actions column 1,000px to the right. */}
       <div className="table-scroll table-scroll--cards">
         <table className="data-table data-table--cards">
         <thead>
@@ -319,10 +298,6 @@ export function SourcesPage() {
                 {remove.isPending && remove.variables === source.name ? <span className="muted small">removing…</span> : null}
               </td>
             </tr>
-            {/* The whole point of Phase 35.1: a first index of a large source
-                takes minutes to hours, and the row above can only say that it
-                is happening. This says how fast, how far, and how long — and
-                distinguishes "slow" from "stuck". */}
             {source.progress ? (
               <tr className="row--progress">
                 <td colSpan={5}>
@@ -463,11 +438,6 @@ function repositoryVerificationPending(source: SourceRecord): boolean {
   );
 }
 
-/**
- * A source row's secondary actions, in the order a person reaches for them:
- * look at it, change it, then the ones that remove things. Each one is what
- * the row's own button used to do.
- */
 function sourceActions({
   source,
   appearance,
@@ -532,23 +502,15 @@ interface SyncNotice {
   kind: "info" | "warn" | "error";
   text: string;
   retry?: { name: string; mode: string };
-  /** The source this notice waits on; it stands down once its sync is claimed. */
   awaiting?: string;
 }
 
-/**
- * A "queued for an indexer" notice is true until an indexer claims the task,
- * and then it is the stale half of the story: the row already says what is
- * happening. Hiding it then, rather than leaving it for a dismiss, is what
- * keeps the page from contradicting itself.
- */
 function superseded(notice: SyncNotice, pending: Map<string, ActivityItem>): boolean {
   if (!notice.awaiting) return false;
   const item = pending.get(notice.awaiting);
   return !item || item.state !== "waiting";
 }
 
-/** A source whose sync is requested or waiting and not yet running anywhere. */
 function PendingState({ item }: { item: ActivityItem }) {
   const tone = item.state === "claimed" ? "pill--accent" : item.lapsed ? "pill--danger" : "pill--warn";
   const word =
@@ -567,15 +529,8 @@ function PendingState({ item }: { item: ActivityItem }) {
   );
 }
 
-/** Sources whose answers follow each document's sharing in their own service. */
 const SHARING_TYPES = new Set(["gdrive", "sharepoint"]);
 
-/**
- * Who answers for a source, and for Drive or SharePoint that its answers
- * follow sharing (`PUT /sources/{name}/owner`, `POST
- * /sources/{name}/permissions/refresh`). Refreshing re-reads who each document
- * is shared with and rewrites nothing whose sharing did not change.
- */
 function SourceTeam({ source }: { source: SourceRecord }) {
   const queryClient = useQueryClient();
   const settle = { onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sources"] }) };

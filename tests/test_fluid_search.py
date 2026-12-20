@@ -1,5 +1,3 @@
-"""The composition mask is applied before ranking and checked again on delivery."""
-
 import pytest
 
 from pheasant.persistence.state_store import StateStore

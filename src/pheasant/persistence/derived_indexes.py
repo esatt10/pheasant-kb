@@ -1,32 +1,12 @@
-"""Indexes added after their tables shipped, each applied once per region.
-
-`CREATE INDEX IF NOT EXISTS` in the core schema never reaches an upgraded
-Postgres region (the schema-version marker skips the DDL), so an index that
-existing regions need is created here, behind a marker of its own, from both
-migration paths. Split out of :mod:`.state_store` because each is derived DDL
-over tables that are the truth -- no row is touched.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
 
-#: The edge types a bounded walk ranks first (`graph.traversal.HIERARCHY_EDGE_TYPES`),
-#: spelled here because persistence cannot import the graph layer. The
-#: partial index's predicate must match the query's literally, or neither
-#: planner uses it; `tests/test_graph_backends.py` holds the two equal.
 HIERARCHY_EDGE_TYPE = "contains"
 
 
 def migrate_derived_indexes(store: Any) -> None:
-    """Every derived index, each once. Safe to call on every boot.
-
-    Also the usage ledger's append-only triggers, which ride here because this
-    is the one step every migrate path runs on both backends; they are checked
-    on every boot rather than marked done (``usage_ledger.protect``).
-    """
-
     from pheasant.persistence import team_schema, usage_ledger
 
     usage_ledger.protect(store)
@@ -55,12 +35,6 @@ def _record(store: Any, marker: str) -> None:
 
 
 def _source_mutation_lookup(store: Any) -> None:
-    """Source cleanup must not scan every other source's content.
-
-    Artifact-id indexes do not serve source-id predicates. PostgreSQL also
-    does not automatically index foreign keys. The missing indexes left
-    targeted source removals scanning the entire chunks and terms tables.
-    """
     marker = "source_mutation_lookup_v1"
     if _applied(store, marker):
         return
@@ -72,16 +46,6 @@ def _source_mutation_lookup(store: Any) -> None:
 
 
 def _artifact_terms_node_lookup(store: Any) -> None:
-    """Replace the legacy wide artifact-term B-tree index once.
-
-    ``node_id`` is a parser-produced text identifier, not a bounded key.
-    PostgreSQL rejects a B-tree row over one third of a page, which used to
-    turn one unusually long heading or symbol into a failed whole-source
-    sync. The old index serves only retired historical concept rollups;
-    the replacement retains their type/artifact filter without indexing an
-    unbounded value. This changes derived DDL only, never term rows.
-    """
-
     marker = "artifact_terms_node_lookup_v2"
     if _applied(store, marker):
         return
@@ -94,17 +58,6 @@ def _artifact_terms_node_lookup(store: Any) -> None:
 
 
 def _graph_edges_hierarchy(store: Any) -> None:
-    """A partial index over the hierarchy edges, for the bounded walk's first scan.
-
-    A bounded frontier asks each source for its first hierarchy targets
-    (`graph_frontier.bounded_rows`). The primary key leads ``(kb_id, source,
-    target)``, so that scan read a source's *whole* key range to find them,
-    and an entity mentioned by every page of a 25k-page web source has none:
-    4,396 of the 13,465 pages one 7-hub fetch touched, every one of them a
-    separate read off the Azure fleet's network share when cold. This index
-    holds only hierarchy edges, so the same scan reads a page or two.
-    """
-
     marker = "graph_edges_hierarchy_v1"
     if _applied(store, marker):
         return
@@ -116,7 +69,6 @@ def _graph_edges_hierarchy(store: Any) -> None:
 
 
 def _pending_links(store: Any) -> None:
-    """Keep recovery scans and lag checks off the historical outbox."""
     marker = "reconcile_pending_v1"
     if _applied(store, marker):
         return
@@ -128,7 +80,6 @@ def _pending_links(store: Any) -> None:
 
 
 def _graph_artifact_lookup(store: Any) -> None:
-    """Targeted document deletion now reads this formerly-unused column."""
     marker = "graph_artifact_lookup_v1"
     if _applied(store, marker):
         return
@@ -140,8 +91,6 @@ def _graph_artifact_lookup(store: Any) -> None:
 
 
 def _chunks_text_hash_lookup(store: Any) -> None:
-    """Embedding reuse finds equal text by ``text_hash`` (`search.embedding_reuse`)."""
-
     marker = "chunks_text_hash_lookup_v1"
     if _applied(store, marker):
         return
@@ -149,21 +98,10 @@ def _chunks_text_hash_lookup(store: Any) -> None:
     _record(store, marker)
 
 
-#: The columns holding a chunk's whole text, twice: the row and its search copy.
 COMPRESSED_TEXT_COLUMNS = (("chunks", "text"), ("chunks_fts", "text"))
 
 
 def _large_text_compression(store: Any) -> None:
-    """Compress large chunk text with lz4 rather than pglz, where the server has it.
-
-    A setting on the column, so no row is rewritten: values written from now
-    on are compressed with lz4 (faster to read and write than pglz, at a
-    similar ratio on prose), and existing values keep pglz until they are next
-    written. Text under ~2 KB is stored inline and compressed by neither. A
-    server built without lz4 keeps pglz and the marker is still recorded, so
-    the check is not repeated on every boot.
-    """
-
     marker = "large_text_lz4_v1"
     if _applied(store, marker):
         return

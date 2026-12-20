@@ -1,16 +1,3 @@
-"""Acceptance tests for Phase 35.1 — metrics and per-source progress.
-
-Two questions drive all of this, and neither could be answered before:
-
-1. "Is the indexer moving, or is it hung?" — needs throughput, an ETA, and a
-   stall signal that distinguishes *slow* from *stuck*.
-2. "What should the autoscaler scale on?" — needs a real ``/metrics``.
-
-The tests are written against the observable surfaces (the exposition text, the
-job payload, the HTTP routes) rather than against internals, because those are
-what a scraper and a UI actually consume.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -26,19 +13,8 @@ from pheasant.jobs import STALL_AFTER_SECONDS, JobRegistry
 from pheasant.sync.engine import SyncEngine
 from pheasant.telemetry import metrics
 
-# ---------------------------------------------------------------------------
-# Exposition format
-# ---------------------------------------------------------------------------
-
 
 def _parse_exposition(text: str) -> dict[str, float]:
-    """A deliberately strict mini-parser.
-
-    Asserting on substrings would pass for output no scraper accepts. This
-    fails on anything that is not ``name{labels} value``, which is the actual
-    contract with Prometheus.
-    """
-
     samples: dict[str, float] = {}
     for line in text.splitlines():
         if not line or line.startswith("#"):
@@ -67,9 +43,6 @@ def test_exposition_text_is_wellformed_and_types_are_declared() -> None:
 
 
 def test_histogram_buckets_are_cumulative_and_agree_with_count() -> None:
-    """The failure this pins is silent: a non-cumulative histogram still looks
-    plausible in a curl, and every quantile computed from it is wrong."""
-
     registry = metrics.MetricsRegistry()
     registry.histogram("demo_seconds", "Latency.", buckets=(0.1, 1.0, 10.0))
     for value in (0.05, 0.5, 0.5, 5.0):
@@ -83,8 +56,6 @@ def test_histogram_buckets_are_cumulative_and_agree_with_count() -> None:
     assert samples["demo_seconds_count"] == 4
     assert samples["demo_seconds_sum"] == 6.05
 
-    # Monotonic non-decreasing across bounds is the invariant a scraper relies
-    # on; check it directly rather than trusting the four numbers above.
     ordered = [
         samples['demo_seconds_bucket{le="0.1"}'],
         samples['demo_seconds_bucket{le="1"}'],
@@ -101,7 +72,6 @@ def test_label_values_are_escaped_so_one_bad_value_cannot_break_a_scrape() -> No
 
     line = next(ln for ln in registry.render().splitlines() if ln.startswith("demo_gauge{"))
     assert '\\"' in line and "\\\\" in line and "\\n" in line
-    # A raw newline would split one sample into two unparseable lines.
     assert len(line.splitlines()) == 1
     _parse_exposition(registry.render())
 
@@ -117,17 +87,8 @@ def test_invalid_metric_names_are_rejected_at_registration() -> None:
 
 
 def test_registration_is_idempotent_and_never_clears_recorded_values() -> None:
-    """``create_app`` runs per process *and* per TestClient; a second call must
-    not blank the counters the first one's traffic produced."""
-
     metrics.register_default_metrics("9.9.9")
 
-    # A delta, not an absolute. `REGISTRY` is process-wide by design (see its
-    # docstring), so any test asserting a counter's absolute value is really
-    # asserting that no earlier test in the same process produced traffic —
-    # which an unrelated test doing a real search silently falsifies. The
-    # delta still catches exactly what this is for: re-registration must not
-    # *clear* what is already recorded.
     def value() -> float:
         return metrics.REGISTRY.value("pheasant_search_total", mode="hybrid", outcome="ok") or 0.0
 
@@ -137,18 +98,7 @@ def test_registration_is_idempotent_and_never_clears_recorded_values() -> None:
     assert value() == before + 4
 
 
-# ---------------------------------------------------------------------------
-# Agent memory (Phase 0-5) — nothing here existed before that work, so a
-# compaction change would otherwise be unfalsifiable at the metrics layer.
-# ---------------------------------------------------------------------------
-
-
 def test_memory_metric_surface_is_declared() -> None:
-    # A private registry, not the process-wide `metrics.REGISTRY` — this
-    # module's other tests accumulate on the shared one by design (see
-    # `test_registration_is_idempotent_...` above), so asserting an exact
-    # value against it here would be order-dependent on whatever else in
-    # this file already ran.
     registry = metrics.MetricsRegistry()
     saved = metrics.REGISTRY
     try:
@@ -177,26 +127,17 @@ def test_memory_metric_surface_is_declared() -> None:
 
 
 def test_reinforcement_ratio_counts_paraphrases_not_verbatim_repeats() -> None:
-    """The distinction the gauge exists for. With `reinforcement_enabled` on
-    — the default — a byte-identical re-write also reports
-    `outcome="reinforced"`, so a ratio derived from `outcome` alone would
-    credit reinforcement for the exact dedup that predates it and read high
-    on a store that only ever sees verbatim repeats."""
-
     registry = metrics.MetricsRegistry()
     saved = metrics.REGISTRY
     try:
         metrics.REGISTRY = registry
         metrics.register_default_metrics("9.9.9")
 
-        # Four verbatim repeats of one record: reinforcement is doing nothing
-        # the pre-Phase-1 dedup would not have done for free.
         metrics.record_memory_write("created", None)
         for _ in range(4):
             metrics.record_memory_write("reinforced", "exact")
         assert registry.value("pheasant_memory_reinforcement_ratio") == 0.0
 
-        # One paraphrase folded: now it is earning its keep.
         metrics.record_memory_write("reinforced", "normalized")
         assert registry.value("pheasant_memory_reinforcement_ratio") == 0.5
 
@@ -220,11 +161,6 @@ def test_reinforcement_ratio_is_zero_before_any_write() -> None:
 
 
 def test_the_ratio_reflects_what_the_real_write_path_produces(tmp_path: Path) -> None:
-    """The end-to-end version, and the one that would have caught the gauge
-    being wrong: drive real `memory_write` calls rather than hand-incremented
-    counters, so the test cannot pass against a state the default config
-    never produces."""
-
     from pheasant.config.loader import load_config
     from pheasant.mcp_server.tools import PheasantTools
 
@@ -257,8 +193,6 @@ sources:
         metrics.register_default_metrics("9.9.9")
 
         tools.memory_write("ratio", "The paydb service runs in us-east-2.", scope="org")
-        # Verbatim repeat: reports `reinforced` (its counters really do move)
-        # but must not move the ratio.
         assert (
             tools.memory_write("ratio", "The paydb service runs in us-east-2.", scope="org")[
                 "outcome"
@@ -267,7 +201,6 @@ sources:
         )
         assert registry.value("pheasant_memory_reinforcement_ratio") == 0.0
 
-        # A paraphrase of the same claim: this is the redundancy L0 removes.
         assert (
             tools.memory_write(
                 "ratio", "Note that the PAYDB service runs in us-east-2!", scope="org"
@@ -282,15 +215,7 @@ sources:
         tools.engine.close()
 
 
-# ---------------------------------------------------------------------------
-# Per-source progress
-# ---------------------------------------------------------------------------
-
-
 def test_two_sources_in_one_job_keep_separate_counters() -> None:
-    """The pre-35.1 shape: one job, one counter, so a stuck source was hidden
-    behind the ones that were fine."""
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing all sources", ["docs", "code"])
 
@@ -305,15 +230,11 @@ def test_two_sources_in_one_job_keep_separate_counters() -> None:
     assert by_source["docs"]["fraction"] == 0.5
     assert by_source["code"]["fraction"] < 0.01
 
-    # The rollup still exists for pre-35.1 callers, and sums honestly.
     assert payload["progress"]["current"] == 6
     assert payload["progress"]["total"] == 910
 
 
 def test_rollup_total_stays_none_until_every_source_knows_its_own() -> None:
-    """A partial sum shrinks the denominator as sources report in, which runs
-    the progress bar *backwards* — worse than showing no bar at all."""
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing all sources", ["docs", "code"])
     jobs.progress(job.id, phase="preparing", current=5, total=10, source="docs")
@@ -336,14 +257,10 @@ def test_throughput_and_eta_are_derived_from_observed_updates() -> None:
     record = jobs.get(job.id)["sources"][0]
     assert record["files_per_second"] is not None and record["files_per_second"] > 0
     assert record["eta_seconds"] is not None
-    # 50 of 100 done at the observed rate — the ETA should be in the same
-    # ballpark as the time already spent, not orders of magnitude off.
     assert 0 < record["eta_seconds"] < 60
 
 
 def test_eta_is_none_while_the_denominator_is_unknown() -> None:
-    """No total means no honest ETA. Inventing one is how a bar lies."""
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing", ["docs"])
     jobs.progress(job.id, phase="listing", current=1, source="docs")
@@ -365,7 +282,6 @@ def test_slow_is_not_stuck_but_silent_eventually_is(monkeypatch) -> None:
     assert record["stalled"] is False
     assert record["seconds_since_progress"] < 5
 
-    # Jump the clock past the stall window rather than sleeping through it.
     real_monotonic = time.monotonic
     monkeypatch.setattr(time, "monotonic", lambda: real_monotonic() + STALL_AFTER_SECONDS + 10)
     stalled = jobs.get(job.id)["sources"][0]
@@ -374,8 +290,6 @@ def test_slow_is_not_stuck_but_silent_eventually_is(monkeypatch) -> None:
 
 
 def test_a_finished_source_is_never_reported_stalled(monkeypatch) -> None:
-    """Otherwise every completed job in the history turns red once it ages."""
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing", ["docs"])
     jobs.progress(job.id, phase="preparing", current=10, total=10, source="docs")
@@ -389,10 +303,6 @@ def test_a_finished_source_is_never_reported_stalled(monkeypatch) -> None:
 
 
 def test_phase_change_clears_a_stale_denominator_and_rate_window() -> None:
-    """Counters are phase-local — files while preparing, chunks while
-    embedding. Carrying 900/1000 into a new phase produces a plausible,
-    entirely false bar, and mixes units in the rate window."""
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing", ["docs"])
     jobs.progress(job.id, phase="preparing", current=900, total=1000, source="docs")
@@ -417,8 +327,6 @@ def test_finishing_one_source_leaves_the_rest_running() -> None:
 
 
 def test_seeded_targets_show_as_queued_before_anything_reports() -> None:
-    """'Waiting its turn' and 'missing entirely' are different answers."""
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing all sources", ["docs", "code"])
     rows = {row["source"]: row for row in jobs.get(job.id)["sources"]}
@@ -445,16 +353,6 @@ def test_metrics_sample_reports_queue_depth_and_drops_finished_work() -> None:
 
 
 def test_publishing_a_snapshot_is_safe_while_the_job_is_being_written() -> None:
-    """`snapshot = job` is a reference, not a copy.
-
-    `_publish` serialized it outside the lock, so `as_dict` walked
-    `job.sources` and `job.log` while an indexing thread was adding to them.
-    That is a torn payload at best and `RuntimeError: dictionary changed size
-    during iteration` at worst — raised from inside a progress callback, on the
-    sync path, which is the one place `progress()` documents it must never
-    fail.
-    """
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing", ["src-0"])
     errors: list[BaseException] = []
@@ -495,15 +393,6 @@ def test_publishing_a_snapshot_is_safe_while_the_job_is_being_written() -> None:
 
 
 def test_a_finished_sources_gauge_stops_being_exported() -> None:
-    """A live gauge must not freeze at its last reading.
-
-    `render_with` merged each scrape's per-source values into whatever the
-    registry already held, so a source that finished — or was deleted — kept
-    exporting its final progress ratio forever, as a *current* reading.
-    Prometheus cannot distinguish that from a source genuinely stuck at 10%,
-    and the label set grows without bound as sources come and go.
-    """
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing", ["docs"])
     jobs.progress(job.id, phase="preparing", current=1, total=10, source="docs")
@@ -516,11 +405,6 @@ def test_a_finished_sources_gauge_stops_being_exported() -> None:
     assert 'pheasant_index_progress_ratio{source="docs"}' not in after, (
         "a finished source is still exporting its last progress ratio"
     )
-
-
-# ---------------------------------------------------------------------------
-# The wire: engine -> hook
-# ---------------------------------------------------------------------------
 
 
 def _workspace(tmp_path: Path, name: str, files: int) -> Path:
@@ -584,9 +468,6 @@ def test_engine_tags_every_progress_event_with_its_source_and_counters(tmp_path:
 
 
 def test_a_four_argument_hook_still_works(tmp_path: Path) -> None:
-    """``on_progress`` is a public parameter. An existing caller passing the
-    pre-35.1 four-argument callback must not start raising ``TypeError``."""
-
     workspace = _workspace(tmp_path, "docs", 2)
     config = _config(
         tmp_path,
@@ -640,11 +521,6 @@ def test_sync_all_reports_each_source_separately(tmp_path: Path) -> None:
     assert per_source == {"docs": 3, "code": 2}
 
 
-# ---------------------------------------------------------------------------
-# HTTP surface
-# ---------------------------------------------------------------------------
-
-
 def test_metrics_endpoint_serves_prometheus_text_not_json(tmp_path: Path) -> None:
     workspace = _workspace(tmp_path, "docs", 2)
     config = _config(
@@ -666,8 +542,6 @@ def test_metrics_endpoint_serves_prometheus_text_not_json(tmp_path: Path) -> Non
 
     samples = _parse_exposition(response.text)
     assert samples["pheasant_up"] == 1
-    # The stub this replaced returned only `pheasant_up 1`; the point of the
-    # step is that there is now something to scale on.
     for expected in (
         "pheasant_index_queue_depth",
         "pheasant_index_inflight",
@@ -732,18 +606,6 @@ def test_sources_route_carries_this_sources_slice_of_a_running_job(tmp_path: Pat
 
 
 def test_an_update_without_a_source_still_lands_on_a_single_target_job() -> None:
-    """Back-compat for the pre-35.1 wire.
-
-    A four-argument hook sends no ``meta``, so ``source`` arrives as None. A
-    job with exactly one target has an unambiguous answer and must use it —
-    otherwise every legacy caller's progress silently accumulates under a
-    placeholder record and the source's own row stays empty at "queued".
-
-    Found by mutation testing: every other test in this file passes ``source``
-    explicitly, so neutering this fallback changed nothing and the whole
-    branch was uncovered.
-    """
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing docs", ["docs"])
     jobs.progress(job.id, phase="preparing", current=3, total=4, detail="a.md")
@@ -755,13 +617,6 @@ def test_an_update_without_a_source_still_lands_on_a_single_target_job() -> None
 
 
 def test_an_ambiguous_sourceless_update_does_not_corrupt_a_real_source() -> None:
-    """With several targets there is no honest answer, so it must not guess.
-
-    Attributing an unlabelled update to (say) the alphabetically-first source
-    would make one source's bar jump on another's work — a wrong number is
-    worse than a clearly-unattributed one.
-    """
-
     jobs = JobRegistry()
     job = jobs.create("sync", "Indexing all sources", ["docs", "code"])
     jobs.progress(job.id, phase="preparing", current=7, total=9)

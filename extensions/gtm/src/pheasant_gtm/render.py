@@ -1,20 +1,3 @@
-"""Ask the optional renderer to run a page's own scripts, then read the result.
-
-The parser never executes publisher JavaScript, so a page whose content is
-built by script reads as a ``script_shell``: markup with almost no text. When
-an operator runs the renderer (``pheasant_gtm.renderer``, its own container
-with a browser, no credentials and an egress proxy that admits only public
-addresses) and points ``PHEASANT_GTM_RENDERER_URL`` at it, a research run asks
-it for such a page and hands the rendered HTML to the same isolated parser,
-with the same quarantine, as a fetched page. Nothing else changes: without the
-variable there is no renderer, and a shell page is recorded as a coverage gap
-exactly as before.
-
-This module is the host side only. It speaks HTTP to the renderer with a
-bearer token, bounds what it accepts, and refuses a result that left the
-requested host or that robots.txt would not have let GTM fetch itself.
-"""
-
 from __future__ import annotations
 
 import http.client
@@ -29,21 +12,17 @@ from pheasant_gtm.sources import _LIMIT, FetchError, _allowed, host, read_robots
 
 RENDERER_URL = "PHEASANT_GTM_RENDERER_URL"
 RENDERER_TOKEN = "PHEASANT_GTM_RENDERER_TOKEN"
-# Above the renderer's own navigation budget (service.NAVIGATION_SECONDS plus
-# settling), so a slow page is the renderer's refusal rather than a hung socket.
 TIMEOUT_SECONDS = 45
 _RESPONSE_LIMIT = _LIMIT + 65_536
 
 
-class RenderError(FetchError):
-    """The renderer could not produce this page. The fetched shell stands."""
+class RenderError(FetchError): ...
 
 
 Renderer = Callable[[str, dict[str, str]], tuple[str, str, str]]
 
 
 def renderer() -> Renderer | None:
-    """The configured renderer, or None when this region runs none."""
     address = os.environ.get(RENDERER_URL, "").strip()
     if not address:
         return None
@@ -51,9 +30,6 @@ def renderer() -> Renderer | None:
 
 
 def page_renderer() -> Callable[[str], tuple[str, str, str]] | None:
-    """Pheasant's page renderer (`Extension.page_renderer`): web sources set to
-    ``sync.fetch: rendered`` read a script-shell page through the same
-    renderer, robots.txt and host rules GTM research uses. None without one."""
     render = renderer()
     if render is None:
         return None
@@ -69,7 +45,6 @@ def page_renderer() -> Callable[[str], tuple[str, str, str]] | None:
 def render_page(
     target: str, robots: dict[str, str], *, address: str, token: str | None = None
 ) -> tuple[str, str, str]:
-    """Render ``target`` and return ``(final_url, content_type, html)`` like ``fetch``."""
     token = os.environ.get(RENDERER_TOKEN, "") if token is None else token
     if not token:
         telemetry.render_outcome("refused")
@@ -88,8 +63,6 @@ def render_page(
     except ValueError as exc:
         telemetry.render_outcome("refused")
         raise RenderError("renderer returned an invalid URL") from exc
-    # A rendered page may navigate itself; only the host GTM asked about, and
-    # only a path robots.txt admits, may stand in for the fetched page.
     if host(final) != host(target):
         telemetry.render_outcome("refused")
         raise RenderError("rendered page navigated to another host")

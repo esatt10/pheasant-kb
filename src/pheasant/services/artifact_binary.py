@@ -1,5 +1,3 @@
-"""The byte representation shared by saved artifacts and their file views."""
-
 import base64
 import binascii
 from pathlib import PurePosixPath

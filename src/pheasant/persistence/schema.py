@@ -1,14 +1,3 @@
-"""The state schema: every table, for PostgreSQL.
-
-:data:`CORE_SCHEMA` is written in portable type spellings that
-:class:`~pheasant.persistence.sql.Dialect` rewrites for Postgres
-(:func:`schema_for`), and :data:`POSTGRES_EXTRAS` adds the full-text table:
-``chunks_fts`` as a real table whose generated ``search_vector`` carries the
-four column weights (title A, path B, heading_path C, text D) — the ordering
-of the 8/3/2/1 weights the 2026-08-03 retrieval overhaul measured. The
-ranked query uses pg_textsearch BM25 with a ``tsvector`` fallback.
-"""
-
 from __future__ import annotations
 
 import re
@@ -27,7 +16,6 @@ from pheasant.persistence.team_schema import TEAM_SCHEMA
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
 from pheasant.persistence.watch_tables import WATCH_SCHEMA
 
-#: Tables and indexes, shared by every backend.
 CORE_SCHEMA = """\
 CREATE TABLE IF NOT EXISTS pheasant_schema_meta (
   key TEXT PRIMARY KEY,
@@ -1135,24 +1123,11 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
   ON snapshot_seals(kb_id, sealed_at);
 """
 
-# DDL kept beside the module that owns the table; core in every other sense.
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA + QUESTION_COMPANIONS_SCHEMA
 
-#: ``chunks_fts`` as a real table, plus the generated search vector and its index.
-#:
-#: ``search_vector`` is a STORED generated column rather than a trigger: it
-#: cannot drift from its row, and there is no ordering hazard between the
-#: INSERT and a trigger that a concurrent reader could observe.
-#:
-#: **Punctuation is flattened to spaces before tokenizing**, which is not
-#: cosmetic: the ``simple`` dictionary keeps ``deploy-gateway.md`` as one
-#: lexeme, so a search for "deploy" did not match the file *named* for it at
-#: all — silently, with a perfectly plausible result list. Measured: the file
-#: named for the query ranked below a decoy that merely repeats it in prose.
-#: Splitting on every non-alphanumeric makes it ``deploy``, ``gateway``, ``md``.
 POSTGRES_EXTRAS = """\
 CREATE TABLE IF NOT EXISTS chunks_fts (
   chunk_id TEXT PRIMARY KEY,
@@ -1181,41 +1156,22 @@ CREATE INDEX IF NOT EXISTS idx_chunks_fts_source ON chunks_fts(source_id);
 
 
 def schema_for(dialect: Dialect) -> str:
-    """The full DDL script for one dialect.
-
-    Type substitution is applied longest-key-first so ``INTEGER PRIMARY KEY``
-    is never half-rewritten into ``BIGINT PRIMARY KEY PRIMARY KEY``.
-    """
-
     body = CORE_SCHEMA
     for source, target in sorted(dialect.types.items(), key=lambda kv: -len(kv[0])):
         body = body.replace(source, target)
     return body + POSTGRES_EXTRAS
 
 
-#: One ``CREATE TABLE IF NOT EXISTS <name> ( … );`` block in :data:`CORE_SCHEMA`.
-#: Every block in that string ends on its own ``);`` line, which is what makes
-#: the non-greedy body match unambiguous.
 _CREATE_TABLE = re.compile(
     r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\((.*?)\n\);", re.DOTALL | re.IGNORECASE
 )
 
-#: A ``--`` comment, stripped before a table body is split on commas so a
-#: comma inside prose cannot look like a column boundary.
 _SQL_COMMENT = re.compile(r"--[^\n]*")
 
-#: Table-level constraints, which are entries in the comma-separated body but
-#: are not columns.
 _CONSTRAINT_KEYWORDS = frozenset({"FOREIGN", "PRIMARY", "UNIQUE", "CHECK", "CONSTRAINT"})
 
 
 def _split_top_level(body: str) -> list[str]:
-    """Split a table body on commas that are not inside parentheses.
-
-    ``PRIMARY KEY (principal, group_name)`` is one entry, not two — and a
-    naive ``body.split(",")`` would silently invent a ``group_name)`` column.
-    """
-
     parts: list[str] = []
     depth = 0
     current: list[str] = []
@@ -1234,22 +1190,6 @@ def _split_top_level(body: str) -> list[str]:
 
 
 def columns_of(table: str) -> list[tuple[str, str]]:
-    """``[(column, portable type)]`` for a core table, in declaration order.
-
-    Read off :data:`CORE_SCHEMA` rather than from a live database, for two
-    reasons. Order: ``StateBackend.table_columns`` answers with a *set*,
-    which is the right shape for the additive migrations that ask it "does
-    this column exist yet" and the wrong shape for anything that has to
-    produce a stable column layout. Availability: a caller can ask what a
-    table looks like without opening a connection at all.
-
-    The type is the portable spelling (``TEXT`` / ``INTEGER`` / ``REAL``),
-    before :func:`schema_for` substitutes the dialect's own. Returns an empty
-    list for a table that is not in the shared schema — ``chunks_fts`` and
-    ``chunks_vocab`` live in the per-dialect extras and genuinely have no one
-    portable definition.
-    """
-
     for name, body in _CREATE_TABLE.findall(CORE_SCHEMA):
         if name.lower() != table.lower():
             continue
@@ -1264,14 +1204,6 @@ def columns_of(table: str) -> list[tuple[str, str]]:
 
 
 def primary_key_of(table: str) -> str | None:
-    """The single-column primary key of a core table, or ``None``.
-
-    ``None`` covers both "no primary key" and a *composite* one
-    (``idp_groups``), because the caller this exists for — keyset pagination
-    in :mod:`pheasant.analytics` — needs one orderable column and a composite
-    key is not that.
-    """
-
     for name, body in _CREATE_TABLE.findall(CORE_SCHEMA):
         if name.lower() != table.lower():
             continue

@@ -1,10 +1,3 @@
-"""Measure durable acknowledgment, visibility and physical cleanup identically on fleets.
-
-Run inside an API container so its token and database URL stay in the process:
-python /app/scripts/benchmark_mutations.py --base http://127.0.0.1:8765 --samples 5
-Only the uniquely-named probe artifacts and source created here are removed.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -63,8 +56,6 @@ def main() -> None:
         try:
             return database.execute(sql, params).fetchone()[0]
         except psycopg.OperationalError:
-            # Cold indexing can outlast a network idle timeout. This probe
-            # retries only a read, never an application mutation.
             database.close()
             database = connect()
             return database.execute(sql, params).fetchone()[0]

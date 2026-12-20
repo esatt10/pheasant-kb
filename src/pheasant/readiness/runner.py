@@ -1,29 +1,3 @@
-"""One readiness check: probe the region, gate the results, report the verdict.
-
-The output is a document somebody makes a decision from, so its shape follows
-the decision rather than the code. Three things a reader needs, in this order:
-
-1. **The verdict**, per gate set, with the blocking failures named. Not a
-   score — a list of what is in the way.
-2. **The gates**, each with the probes that decided it and the numbers those
-   probes observed, so the verdict can be argued with rather than believed.
-3. **The contract**, so a harness can see what this build supports at all, and
-   pin its digest to detect the region changing shape underneath it.
-
-**A check performs real work and says which.** It submits documents to a
-scratch source it owns, indexes them, seals snapshots and runs searches. It
-never writes to a configured source, never takes ``sync_lock``, and never
-writes memory. What it leaves behind — receipts, sealed snapshots — is
-append-only evidence that a check ran, which is the right residue.
-
-**Progress is not a process.** The verdict is returned rather than stored: a
-readiness check is seconds of work, not the minutes an evaluation batch takes,
-so the row-and-heartbeat machinery the evaluation plane needs would be cost
-without a case. If that changes — a check that indexes a real corpus rather
-than four probe documents — the shape to copy is `evaluation_runs`, and the
-reason is written down there.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -44,10 +18,6 @@ from pheasant.services import ServiceContext
 
 logger = logging.getLogger(__name__)
 
-#: Gate sets a check evaluates unless told otherwise. All four, because the
-#: cost of evaluating a gate set you did not need is a paragraph in a report,
-#: and the cost of *not* evaluating one is discovering at experiment time that
-#: memory isolation was never checked.
 DEFAULT_GATE_SETS = tuple(GATE_SETS)
 
 
@@ -59,8 +29,6 @@ def run_readiness_check(
     probes: tuple[str, ...] = PROBE_ORDER,
     run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Run the probes, evaluate the gates, and return the whole report."""
-
     context = ProbeContext(services=services, sync=sync, run_id=run_id or new_run_id())
     results = run_probes(context, probes)
     by_id: dict[str, ProbeResult] = {result.probe_id: result for result in results}
@@ -69,22 +37,6 @@ def run_readiness_check(
     for name in gate_sets:
         gates, skipped = evaluate_gates(name, by_id)
         verdicts[name] = {
-            # Tri-state, and the third value is the one that matters.
-            #
-            # `False` when an evaluated gate failed — that verdict stands
-            # whatever else was skipped, because a failure is not made
-            # provisional by a gap beside it.
-            #
-            # `None` when every evaluated gate passed and something was
-            # skipped. The first version of this returned `True` there, and the
-            # demo region caught it immediately: memory reported PASS with
-            # three of its four gates never evaluated, because memory and ACL
-            # enforcement were both off. That is the specification's own rule —
-            # "any unchecked item is a NO-GO for scored results" — and it is
-            # the `all([])` shape one level up, where the empty set is not the
-            # gate list but the part of it nobody could run.
-            #
-            # `True` only when every gate in the set was evaluated and passed.
             "passed": _verdict(gates, skipped),
             "evaluated": 0 if gates is None else len(gates),
             "blocking_failures": [] if gates is None else gates.blocking_failures,
@@ -109,8 +61,6 @@ def run_readiness_check(
 
 
 def _verdict(gates: Any, skipped: list[dict[str, Any]]) -> bool | None:
-    """One gate set's answer: passed, failed, or not fully evaluated."""
-
     if gates is None:
         return None
     if not gates.passed:
@@ -123,15 +73,6 @@ def _now() -> str:
 
 
 def _overall(verdicts: dict[str, Any]) -> str:
-    """One word, and it is never optimistic.
-
-    ``core`` is the gate the specification makes the primary decision on, so a
-    core failure is ``no-go`` whatever the other three say. A core gate set
-    that could not be evaluated is ``incomplete``, not ``go``: the difference
-    between "we checked and it is fine" and "we did not check" is the entire
-    subject of the document this implements.
-    """
-
     core = verdicts.get("core") or {}
     if core.get("passed") is None:
         return "incomplete"
@@ -165,12 +106,6 @@ def _summarise(verdicts: dict[str, Any], results: list[ProbeResult]) -> dict[str
 
 
 def render_report(report: dict[str, Any]) -> str:
-    """The report as Markdown, for a terminal and for a pull request.
-
-    Failures and skips first. A reader opening this has a decision to make, and
-    the twelve gates that passed are not what they are here for.
-    """
-
     lines = [
         f"# Readiness — {report['knowledge_base']}",
         "",
@@ -191,9 +126,6 @@ def render_report(report: dict[str, Any]) -> str:
         elif row["passed"] is False:
             state = "FAIL"
         elif row["evaluated"]:
-            # Not "PASS with caveats". A reader scanning headings has to see
-            # that this gate set did not finish, or the caveat is the line
-            # they skip.
             state = f"INCOMPLETE ({row['evaluated']} of "
             state += f"{row['evaluated'] + len(row['skipped'])} gates evaluated)"
         else:

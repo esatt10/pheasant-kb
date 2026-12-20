@@ -1,18 +1,3 @@
-"""An extension's chat keyword (an extension command), answered by the extension.
-
-The chat's spelling of an extension operation, the way ``@remove`` is the
-chat's spelling of ``archive_documents``. The service layer resolves the
-keyword to the installed extension's :class:`~pheasant.extensions.ChatCommand`
-and hands this module ``run``, so the answering pipeline needs no knowledge of
-any extension and imports none. Nothing is searched, no history is rewritten
-and Pheasant calls no model: what the extension does with the words is its own.
-
-A refusal is answered, not raised. An extension raising ``ValueError`` (which
-every :class:`~pheasant.services.errors.ServiceError` is) has its message
-shown; anything else is an extension failure, said as such, so a broken
-extension costs one answer rather than the chat.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -29,8 +14,6 @@ def answer(
     run: Any,
     report: Any,
 ) -> tuple[Any, dict[str, Any] | None]:
-    """A ``WorkflowResult`` with the extension's text, and its structured result."""
-
     from pheasant.assistant.workflows import WorkflowResult, WorkflowStep
 
     started = time.perf_counter()

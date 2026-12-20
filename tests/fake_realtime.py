@@ -1,27 +1,3 @@
-"""A stand-in for OpenAI's Realtime transcription wire, on a real socket.
-
-Two halves, both as the browser and the region meet them:
-
-* ``POST /v1/realtime/client_secrets`` — what ``services.voice`` asks for a
-  dictation's short-lived secret. It records each request (headers and body)
-  and answers in the GA shape, ``{"value": "ek_…", "expires_at": …}``, or with
-  a scripted refusal.
-* ``WS /v1/realtime?intent=transcription`` — what the composer opens with that
-  secret, offered as the ``openai-insecure-api-key.<secret>`` subprotocol
-  beside ``realtime``. An unknown secret is refused. With ``header_keys`` it
-  also admits a credential the way Azure AI Foundry does -- only as a header,
-  ``api-key: <key>`` or ``Authorization: Bearer <key>`` -- which is how the
-  region's relay opens it; a ``session.update`` is recorded and answered with
-  ``session.updated``. It counts the PCM each
-  ``input_audio_buffer.append`` carries and, as audio keeps arriving, streams
-  ``conversation.item.input_audio_transcription.delta`` events one word at a
-  time; ``input_audio_buffer.commit`` answers ``committed``, the words not yet
-  sent, and ``completed`` with the whole transcript.
-
-Served by uvicorn in a thread, so a test drives real HTTP and a real
-WebSocket handshake rather than a mock of either.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +7,6 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-#: What every dictation "hears", one delta per word.
 TRANSCRIPT = ["What", " is", " the", " sync", " lease?"]
 
 
@@ -48,22 +23,17 @@ class Session:
     closed: bool = False
     headers: dict[str, str] = field(default_factory=dict)
     updates: list[dict[str, Any]] = field(default_factory=list)
-    #: Event types received that were neither audio nor a session update.
     other_events: list[str] = field(default_factory=list)
 
 
 @dataclass
 class FakeRealtime:
-    #: Appends (≈100 ms each) between streamed words.
     appends_per_word: int = 3
-    #: ``(status, message)`` to refuse every mint with, or ``None``.
     refuse: tuple[int, str] | None = None
     minted: list[dict[str, Any]] = field(default_factory=list)
     sessions: list[Session] = field(default_factory=list)
     url: str = ""
-    #: Credentials admitted as a header (``api-key`` or ``Bearer``), Foundry-style.
     header_keys: set[str] = field(default_factory=set)
-    #: Every socket attempt's headers, admitted or not.
     attempts: list[dict[str, str]] = field(default_factory=list)
 
     def app(self) -> Any:
@@ -187,8 +157,6 @@ class FakeRealtime:
 
 
 def serve(app: Any) -> tuple[Any, threading.Thread, str]:
-    """Run ``app`` under uvicorn on a free loopback port; ``(server, thread, url)``."""
-
     import socket
 
     import uvicorn

@@ -1,13 +1,3 @@
-"""A knowledge base's size limit: at it, the region keeps what it has and takes no more.
-
-``storage.knowledge_base_limit_gb`` is a ceiling on indexed content. What must
-hold: unset, nothing changes (the standalone path); set, the sync that would
-add content is skipped *in the engine*, which every way of starting a sync
-passes; content handed over directly is refused with one spelling on HTTP and
-MCP; and room made by raising the limit or removing content is room at once,
-because the measure is what is held and not what a disk remembers.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -22,7 +12,6 @@ from pheasant.persistence import size_limit
 from pheasant.services.errors import KnowledgeBaseFull
 from pheasant.sync.engine import SyncEngine
 
-#: 150 bytes, stated in gigabytes: above the first note and below the first two.
 LIMIT_GB = 150 / size_limit.BYTES_PER_GB
 
 
@@ -87,7 +76,6 @@ def test_a_full_knowledge_base_skips_the_sync_that_would_add_to_it(tmp_path: Pat
     config = _config(tmp_path, LIMIT_GB)
     engine = SyncEngine(config)
     try:
-        # Empty is under any limit: the first sync runs, and may pass the limit.
         assert engine.sync_source("notes").status != "skipped"
         _second_note(tmp_path)
         assert engine.sync_source("notes").status != "skipped"
@@ -101,9 +89,7 @@ def test_a_full_knowledge_base_skips_the_sync_that_would_add_to_it(tmp_path: Pat
             assert skipped.status == "skipped"
             assert skipped.details["reason"] == "knowledge base full"
             assert skipped.details["limit_gb"] == LIMIT_GB
-        # Nothing was taken in, and nothing held was given up.
         assert _paths(engine) == {"a.md", "b.md"}
-        # Reading and reconciling what is held add nothing, so they still run.
         assert engine.sync_source("notes", "validate_only").status != "skipped"
     finally:
         engine.close()
@@ -118,16 +104,14 @@ def test_room_is_room_at_once(tmp_path: Path) -> None:
         engine.sync_source("notes")
         assert size_limit.reached(config, engine.state) is not None
 
-        # Removing content: the measure is what is held, so it falls with it.
         (tmp_path / "ws" / "notes" / "b.md").unlink()
-        engine.state.rows("SELECT 1")  # the store is still usable while full
+        engine.state.rows("SELECT 1")
         config.storage.knowledge_base_limit_gb = None
-        engine.sync_source("notes")  # the deletion is synced with the limit lifted
+        engine.sync_source("notes")
         config.storage.knowledge_base_limit_gb = LIMIT_GB
         assert _paths(engine) == {"a.md"}
         assert size_limit.reached(config, engine.state) is None
 
-        # Raising the limit: the operator's answer to a storage request.
         _second_note(tmp_path)
         engine.sync_source("notes")
         assert size_limit.reached(config, engine.state) is not None

@@ -1,16 +1,5 @@
 import type { SourceProgress } from "../api/types";
 
-/**
- * Shared rendering for indexing progress (Phase 35.1).
- *
- * One module because the jobs tray and the Sources page must not disagree
- * about what "stalled" looks like or how a rate is rounded — a source shown as
- * healthy in one place and stuck in another is worse than either answer alone.
- */
-
-/** Seconds → a short human duration. Deliberately coarse: an ETA derived from
- *  a sliding rate window is an estimate, and "1h 20m" claims exactly as much
- *  precision as it has. "4,812s" claims far more. */
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "—";
   if (seconds < 60) return `${Math.round(seconds)}s`;
@@ -35,15 +24,6 @@ export function formatBytes(bytes: number): string {
   return `${value >= 10 || exponent === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[exponent]}`;
 }
 
-/**
- * The one line that answers "is this working?".
- *
- * Ordered by what a watcher actually wants: the alarm first if there is one,
- * then throughput and time remaining, then the evidence of work done. The
- * skipped count matters more than it looks — on an incremental pass
- * "2,996 unchanged · 4 indexed" is the difference between "working correctly"
- * and "re-indexing everything again", and nothing in the UI said which.
- */
 export function progressCaption(row: SourceProgress): string {
   const parts: string[] = [];
   if (row.stalled) {
@@ -60,11 +40,6 @@ export function progressCaption(row: SourceProgress): string {
   return parts.join(" · ");
 }
 
-/**
- * An unknown total renders as an indeterminate bar rather than 0%: a sync does
- * not know how many files it will index until the connector has finished
- * listing, and a bar sitting at zero for that whole period reads as "stuck".
- */
 export function ProgressBar({
   fraction,
   active = true,
@@ -103,7 +78,6 @@ export function ProgressBar({
   );
 }
 
-/** The compact per-source block used on the Sources page. */
 export function SourceSyncProgress({ row }: { row: SourceProgress }) {
   return (
     <div className={`source-progress${row.stalled ? " source-progress--stalled" : ""}`}>

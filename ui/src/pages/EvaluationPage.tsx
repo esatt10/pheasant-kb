@@ -17,7 +17,6 @@ const TREND_METRICS = [
   "query_evidence_coverage",
 ];
 
-/** Phases a batch moves through, in order, so the reader knows where it is. */
 const PHASES = [
   "snapshot",
   "cohorts",
@@ -32,15 +31,6 @@ const PHASES = [
 
 const TERMINAL = new Set(["completed", "truncated", "invalid", "failed", "interrupted"]);
 
-/**
- * The order the health vector is meant to be read in.
- *
- * A stored report is JSON with sorted keys, so iterating the object renders it
- * alphabetically — which puts `control_regression` first and the coverage
- * caveat fifth. The vector is meant to be read top to bottom with its
- * denominator context before its scores, so the order is stated here rather
- * than inherited from a serializer. Anything not listed still renders, after.
- */
 const VECTOR_ORDER = [
   "evidence_coverage",
   "known_positive_retrieval_at_5",
@@ -58,22 +48,6 @@ function orderedVector(vector: Record<string, unknown>): string[] {
   return [...known, ...rest];
 }
 
-/**
- * Is this knowledge base getting better, and how would we know?
- *
- * The page is organised around the answer being a *vector* rather than a
- * score. There is deliberately no headline percentage anywhere on it: the
- * tiles carry their denominators, a metric that could not be computed shows a
- * gap rather than a zero, and the hard gates sit apart from the numbers
- * because an ACL leak is not something good recall offsets.
- *
- * Progress comes from `/evaluation/status`, which reads `/state` rather than
- * the process running the batch. That is what makes this page work in the two
- * cases that actually happen: a browser talking to an API replica that did not
- * start the run, and a reader coming back after the container was restarted.
- * A batch whose heartbeat expired shows as *interrupted*, with how far it got
- * — never as a spinner nobody will ever stop.
- */
 export function EvaluationPage() {
   const queryClient = useQueryClient();
   const [openMetric, setOpenMetric] = useState<string | null>(null);
@@ -82,8 +56,6 @@ export function EvaluationPage() {
   const status = useQuery({
     queryKey: ["evaluation", "status"],
     queryFn: () => api.evaluationStatus(),
-    // Polls only while a batch is in flight. A page that polls forever is a
-    // page that keeps a laptop fan on for a report nobody is watching change.
     refetchInterval: (query) =>
       query.state.data?.status === "running" ? 1500 : query.state.data?.state === "queued" ? 5000 : false,
     retry: false,
@@ -93,8 +65,6 @@ export function EvaluationPage() {
     queryKey: ["evaluation", "report", status.data?.run_id],
     queryFn: () => api.evaluationReport(),
     retry: false,
-    // Refetched when a run finishes, so the numbers on screen belong to the
-    // batch whose progress bar just filled.
     enabled: status.data !== undefined && status.data.status !== "none",
   });
 
@@ -125,30 +95,16 @@ export function EvaluationPage() {
   });
   const data = report.data;
 
-  // The metric id behind the open tile, which is not its display label.
   const openMetricId = openMetric ? data?.health_vector?.[openMetric]?.metric_id : undefined;
 
-  // Fetched rather than dug out of the report. The report's sections carry the
-  // attribution metrics only, and most of the health vector is not among them
-  // — so reading the calculation out of the document worked for two tiles and
-  // silently showed nothing for the rest. `/evaluation/metrics` exists for
-  // exactly this: resolve an aggregate to the row that produced it.
   const detail = useQuery({
     queryKey: ["evaluation", "metric", openMetricId],
-    // Deliberately not pinned to the anchor cohort. Three of the vector's
-    // metrics are *about* another cohort by definition — control regression
-    // lives on the control set, and the two generalization figures on the
-    // learned and holdout sets — so filtering to the anchor returned nothing
-    // for them and the tile silently showed no calculation.
     queryFn: () => api.evaluationMetrics({ metric: openMetricId }),
     enabled: Boolean(openMetricId),
     retry: false,
   });
 
   const openCalculation = useMemo<EvaluationMetricResult | null>(() => {
-    // Aggregates have no query id; the per-query rows behind them share the
-    // metric id and would otherwise be picked arbitrarily. Where several
-    // cohorts computed the same metric, the anchor is the headline one.
     const rows = (detail.data?.results ?? []).filter((row) => row.query_id === null && row.result);
     const preferred = rows.find((row) => row.cohort_purpose === "anchor") ?? rows[0];
     return (preferred?.result as EvaluationMetricResult | undefined) ?? null;
@@ -426,15 +382,6 @@ function GeneralizationCell({
   );
 }
 
-/**
- * The live position of a batch.
- *
- * Renders four distinct states, and the distinctions are the point: running
- * (with a phase and a filled bar), interrupted (a container stopped — how far
- * it got, and that re-running resumes it), failed (with the reason), and
- * finished. A resumed attempt says so, because "attempt 2" is the difference
- * between a slow run and a run that has already been killed once.
- */
 const STATE_TITLES: Record<string, string> = {
   off: "Evaluation is switched off",
   collecting: "Collecting questions",
@@ -446,11 +393,6 @@ const STATE_TITLES: Record<string, string> = {
   failed: "The last batch failed",
 };
 
-/**
- * Where retrieval quality stands in this knowledge base, why, and what moves
- * it on. Every state the server can report has a next step, so the page never
- * shows an empty "no report" with nothing to do about it.
- */
 function QualityState({
   status,
   onRun,

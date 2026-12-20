@@ -1,12 +1,3 @@
-"""Keeping a live result: one item fetched whole and indexed like any document.
-
-A kept item is a ``live_kept_items`` row; the source's connector
-(``federation/connector.py``) lists those rows, so an incremental sync indexes
-what was kept and a removed row leaves the index on the next sync. In
-``sync_selected`` mode a sync re-fetches each kept item first, so it stays
-current; in ``keep_cited`` mode it keeps the text it was kept with.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -21,9 +12,6 @@ relative_path = kept_path
 
 
 def fetch(state: Any, config: Any, source: Any, item_id: str) -> dict[str, Any]:
-    """The item whole: ``{item_id, title, url, content}``, read with the source's
-    fetch tool, else found again by its id with its search tool."""
-
     from pheasant.federation.arm import fetch_tool, search_arguments, search_tool
     from pheasant.telemetry.spans import span
 

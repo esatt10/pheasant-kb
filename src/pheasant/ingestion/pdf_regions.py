@@ -1,20 +1,3 @@
-"""Where a PDF page's equations are: glyphs grouped into regions.
-
-The finding half of PDF mathematics (:mod:`pheasant.ingestion.pdf_math` turns
-each region into TeX and splices it into the page). Seeds are glyphs only
-mathematics uses — a math font, an operator — and a region grows from them over
-glyphs that touch it; thin rules join what is centred on them (a fraction) or
-spanned by them (an overline); regions side by side with nothing but
-mathematics between them are one equation; and a tall equation that begins
-its lines owns what is on them. Every rule here is geometry in units of the
-glyph's own size, so the same page always groups the same way.
-
-The thresholds are measured, not guessed: each one is written beside the
-typesetting it has to tell apart (two lines of a tight paragraph a point
-apart, a relation's stretched space in a justified column, an office equation
-editor's padding around a delimiter).
-"""
-
 from __future__ import annotations
 
 import math as _math
@@ -37,7 +20,6 @@ from pheasant.ingestion.tex_symbols import (
     unicode_to_tex,
 )
 
-# Characters that in a body font still only mean mathematics.
 _HARD_MATH = set("∑∏∫∮∂∇∞√≤≥≠≈≡∈∉⊂⊃⊆⊇∪∩∀∃∝⊗⊕⟨⟩")
 
 
@@ -59,30 +41,19 @@ _PRIVATE_USE_START, _PRIVATE_USE_END = "\ue000", "\uf8ff"
 
 @dataclass
 class Glyph:
-    """One shown character as a reader saw it (y grows downward)."""
-
     char: str
     font: str
     size: float
     x0: float
     x1: float
     baseline: float
-    #: Reading order and line, as the reader assembles its text.
     order: int
     line: int
     italic: bool = False
-    #: The raw byte code, when the reader knows it (the builtin does).
     code: int | None = None
-    #: The reader's own vertical extent, when it has one. Only used for glyphs
-    #: that can be tall (delimiters, radicals, operators), where the size alone
-    #: does not say how tall: LibreOffice draws a matrix's parentheses as one
-    #: glyph scaled up.
     box_top: float | None = None
     box_bottom: float | None = None
-    #: What the reader's plain text shows for this glyph, when that differs
-    #: from ``char`` (which may be a raw code): prose is written as it was.
     plain: str | None = None
-    # Filled in by `rewrite_page`.
     tex: str = field(default="", compare=False)
     top: float = field(default=0.0, compare=False)
     bottom: float = field(default=0.0, compare=False)
@@ -96,7 +67,6 @@ class Glyph:
 class Region:
     glyphs: list[Glyph]
     rules: list[Rule]
-    #: Prose glyphs taken into the equation (a ``cases`` row's "if").
     text: set[int] = field(default_factory=set)
     display: bool = False
     tag: list[Glyph] = field(default_factory=list)
@@ -106,8 +76,6 @@ class Region:
 
 @lru_cache(maxsize=4096)
 def _family_key(font: str) -> str:
-    """Fonts of one typeface share a key: ``Caladea-Italic`` is ``caladea``."""
-
     base = base_font_name(font).lower()
     if tex_font_family(base) == "ot1":
         return "cm-text"
@@ -134,8 +102,6 @@ def _italic(glyph: Glyph) -> bool:
 
 
 class _Grid:
-    """A coarse spatial index, so growing a region is not quadratic in a page."""
-
     def __init__(self, cell: float) -> None:
         self.cell = cell
         self.cells: dict[tuple[int, int], list[int]] = defaultdict(list)
@@ -159,26 +125,18 @@ def _touch(a: Glyph, b: Glyph) -> bool:
     dy = max(0.0, max(a.top, b.top) - min(a.bottom, b.bottom))
     overlap = min(a.x1, b.x1) - max(a.x0, b.x0)
     if overlap > 0.2 * min(a.x1 - a.x0, b.x1 - b.x0):
-        # One over the other. Only an accent, a limit (set smaller than what
-        # it limits) or a big operator's limit stacks; two full-size glyphs
-        # one above the other are two lines, which in a tight paragraph can
-        # come within a point of each other.
         if a.tex in BIG_OPERATORS or b.tex in BIG_OPERATORS:
             return dy <= 0.5 * max(a.size, b.size)
         if a.tex.startswith("PIECE:") and b.tex.startswith("PIECE:"):
-            return dy <= 0.3 * max(a.size, b.size)  # one delimiter built from parts
+            return dy <= 0.3 * max(a.size, b.size)
         if a.tex.startswith("ACCENT:") or b.tex.startswith("ACCENT:"):
             return dy <= 0.25 * max(a.size, b.size)
         if min(a.size, b.size) <= 0.8 * max(a.size, b.size):
             return dy <= 0.15 * min(a.size, b.size)
         return False
-    # TeX's space around a relation stretches to about half an em in a
-    # justified line; around anything else a third of an em is the most.
     reach = (
         0.6
         if a.tex in _SPACED or b.tex in _SPACED
-        # Office equation editors pad a delimiter (‖v‖), and the space after
-        # a script (Xᵀ y), more than TeX does.
         else (
             0.45
             if a.tex in _DELIMITER_TEX
@@ -187,9 +145,6 @@ def _touch(a: Glyph, b: Glyph) -> bool:
             else 0.3
         )
     )
-    # Side by side on one line, boxes overlap vertically (a script overlaps
-    # its base); glyphs on two lines do not, though in a tight paragraph they
-    # can come within a fraction of a point.
     shared = min(a.bottom, b.bottom) - max(a.top, b.top)
     return dx <= reach * size and shared > 0
 
@@ -204,15 +159,6 @@ def _touches_rule(glyph: Glyph, rule: Rule) -> bool:
 
 
 def _words(glyphs: list[Glyph]) -> tuple[dict[int, str], set[int]]:
-    """For each letter glyph, the letter run it belongs to on its line; and
-    the glyphs of runs written straight against an opening parenthesis.
-
-    A run is letters on one baseline at one size with no space between them,
-    so a limit set under ``lim`` is not part of the word. A roman word that
-    touches ``(`` (``Var(``, ``rank(``) is an operator name: prose leaves a
-    space before a parenthesis.
-    """
-
     by_line: dict[int, list[Glyph]] = defaultdict(list)
     for glyph in glyphs:
         by_line[glyph.line].append(glyph)
@@ -250,13 +196,9 @@ def _words(glyphs: list[Glyph]) -> tuple[dict[int, str], set[int]]:
 
 
 def _find_regions(glyphs: list[Glyph], rules: list[Rule]) -> tuple[list[Region], set[int]]:
-    """The page's equations, and the ids of every glyph that could be math."""
-
     ink = [g for g in glyphs if not g.space and g.tex]
     if not ink:
         return [], set()
-    # Only upright letters vote: an equation's italic variables can outnumber
-    # the prose on a page dense with mathematics.
     letters = [g for g in ink if g.char.isalpha() and not is_math_font(g.font) and not _italic(g)]
     families: dict[str, int] = defaultdict(int)
     for glyph in letters:
@@ -268,12 +210,10 @@ def _find_regions(glyphs: list[Glyph], rules: list[Rule]) -> tuple[list[Region],
         return _family_key(glyph.font) == body and not is_math_font(glyph.font)
 
     def bullet(glyph: Glyph) -> bool:
-        # A TeX font's byte that a reader showed as "∙" is ≤, not a bullet;
-        # a private-use character nothing decoded is a dingbat.
         if _PRIVATE_USE_START <= glyph.char <= _PRIVATE_USE_END and glyph.tex == glyph.char:
             return True
         if is_math_font(glyph.font) and glyph.char in "·∙":
-            return False  # \cdot in a math font
+            return False
         return glyph.char in _BULLETS and glyph.tex == unicode_to_tex(glyph.char)
 
     grid = _Grid(24.0)
@@ -299,7 +239,6 @@ def _find_regions(glyphs: list[Glyph], rules: list[Rule]) -> tuple[list[Region],
             return not bullet(glyph)
         if glyph.char.isalpha():
             word = words.get(id(glyph), "")
-            # A bold roman letter alone is \mathbf{E}; a roman word is prose.
             return (
                 not in_body(glyph)
                 or word in FUNCTION_NAMES
@@ -308,7 +247,6 @@ def _find_regions(glyphs: list[Glyph], rules: list[Rule]) -> tuple[list[Region],
             )
         return False
 
-    # Fixed per glyph for the page: decided once, read many times.
     position = {id(glyph): index for index, glyph in enumerate(ink)}
     seeds = [strong(glyph) for glyph in ink]
     capable = [_admissible(glyph) for glyph in ink]
@@ -329,9 +267,6 @@ def _find_regions(glyphs: list[Glyph], rules: list[Rule]) -> tuple[list[Region],
         parent[root(a)] = root(b)
 
     def grow(starts: list[int]) -> None:
-        """Spread from ``starts`` over touching math-capable glyphs, joining
-        any equation met on the way."""
-
         for index in starts:
             in_math[index] = True
         queue = list(starts)
@@ -351,16 +286,6 @@ def _find_regions(glyphs: list[Glyph], rules: list[Rule]) -> tuple[list[Region],
 
     grow([index for index in range(len(ink)) if seeds[index]])
 
-    # Bars, narrowest first so an inner fraction is whole before its outer
-    # one is judged. A bar joins what is above and below it when the two are
-    # centred on it (a fraction) or one side spans it (an overline, a
-    # vinculum); either way its sides are judged as whole equations, since a
-    # denominator can touch its bar through an inner numerator alone.
-    # A glyph touches a rule only if its box meets the rule's span widened by
-    # half the page's largest size, so the grid answers which glyphs to test
-    # instead of every glyph being tested against every rule. A glyph whose
-    # box is inverted is in no cell and is always tested, and so is every
-    # glyph when the page's numbers do not make a rectangle.
     reach = 0.5 * max((abs(g.size) for g in ink), default=0.0)
     gridded: set[int] = set()
     for cell in grid.cells.values():
@@ -431,11 +356,6 @@ def _find_regions(glyphs: list[Glyph], rules: list[Rule]) -> tuple[list[Region],
 
 
 def _bar(rule: Rule, above: list[Glyph], below: list[Glyph], seeded: bool) -> bool:
-    """Whether a rule is an equation's bar rather than a footnote or table line.
-
-    A fraction's sides are centred on it; an overline or a vinculum is
-    spanned by what it covers, which must already be mathematics.
-    """
     if not above and not below:
         return False
     size = median(g.size for g in [*above, *below])
@@ -452,13 +372,6 @@ def _bar(rule: Rule, above: list[Glyph], below: list[Glyph], seeded: bool) -> bo
 
 
 def _scripted(ink: list[Glyph], grid: _Grid, in_body) -> set[int]:
-    """Italic letters outside the body font that carry a script.
-
-    An italic letter is emphasis as easily as a variable, but one with a
-    smaller glyph raised or lowered right after it is ``x_1`` or ``x^2``.
-    Word and TeX set variables in a math font, which is a seed already;
-    LibreOffice sets them in the serif italic, and this is what finds them.
-    """
     found: set[int] = set()
     for glyph in ink:
         if not glyph.char.isalpha() or in_body(glyph) or not _italic(glyph):
@@ -477,19 +390,7 @@ def _scripted(ink: list[Glyph], grid: _Grid, in_body) -> set[int]:
 
 
 def _merge_bands(regions: list[Region], glyphs: list[Glyph], mathlike: set[int]) -> list[Region]:
-    """Equations side by side with nothing between them are one equation.
-
-    A display line holding two formulas (``a = b, \\qquad c = d``), or an
-    integral whose limit a typesetter placed past its neighbour's reach, arrives
-    as separate regions on one band; with no prose between them they are one.
-    Glyphs between them that could be math (a matrix's entries between its
-    brackets) come with them; any word, or punctuation alone, keeps them apart.
-    """
     owner = {id(g): index for index, region in enumerate(regions) for g in region.glyphs}
-    # Each region's extent, kept beside it and recomputed only for the region
-    # a merge grew: every pair used to rescan both regions' glyphs, and the
-    # pass restarts after each merge. Spaces are never "between", so they are
-    # dropped once rather than tested per pair.
     extent = {id(region): _extent(region) for region in regions}
     ink = [g for g in glyphs if not g.space]
     merged = True
@@ -505,8 +406,6 @@ def _merge_bands(regions: list[Region], glyphs: list[Glyph], mathlike: set[int])
                     left, right, lb, rb = first, second, a, b
                 gap_start = lb[1]
                 gap_end = rb[0]
-                # One inside the other's span (a limit its operator's region
-                # missed) needs only to touch its band; side by side, to share it.
                 nested = gap_end < gap_start and _limit_like(first, second)
                 if gap_end < gap_start and not nested:
                     if not _same_band_extent(a, b):
@@ -546,14 +445,6 @@ def _merge_bands(regions: list[Region], glyphs: list[Glyph], mathlike: set[int])
 
 
 def _absorb_rows(regions: list[Region], glyphs: list[Glyph]) -> list[Region]:
-    """A tall equation that starts its lines owns everything on them.
-
-    ``cases`` and aligned blocks carry prose and further formulas on their
-    rows ("if x ≥ 0,", "otherwise."). An equation several lines tall with
-    nothing before it on those lines is displayed, so the rest of its rows
-    are part of it: formulas merge in, words come in as ``\\text``. An
-    equation number at the right margin is left for ``\\tag``.
-    """
     owner = {id(g): region for region in regions for g in region.glyphs}
     for region in list(regions):
         if region not in regions:
@@ -570,7 +461,7 @@ def _absorb_rows(regions: list[Region], glyphs: list[Glyph]) -> list[Region]:
             if top <= (g.top + g.bottom) / 2 <= bottom and not g.space
         ]  # fmt: skip
         if any((g.x0 + g.x1) / 2 < x0 for g in band):
-            continue  # an equation inside a paragraph line
+            continue
         rightmost = sorted(band, key=lambda g: g.x0)
         tagged = _trailing_tag(rightmost, size, max(g.x1 for g in region.glyphs))
         for glyph in band:
@@ -592,9 +483,6 @@ def _absorb_rows(regions: list[Region], glyphs: list[Glyph]) -> list[Region]:
 
 
 def _trailing_tag(ordered: list[Glyph], size: float, edge: float) -> list[Glyph]:
-    """The glyphs of a ``(3)`` at the end of a band, well clear of what is
-    before it (``edge``, the equation's right side), if there is one."""
-
     if not ordered or ordered[-1].char != ")":
         return []
     start = max((i for i, g in enumerate(ordered) if g.char == "("), default=None)
@@ -609,16 +497,11 @@ def _trailing_tag(ordered: list[Glyph], size: float, edge: float) -> list[Glyph]
 
 
 def _limit_like(a: Region, b: Region) -> bool:
-    """Whether one region is a few glyphs (a limit) and the other holds the
-    big operator they belong to, which is when overlap at all is enough."""
-
     small, big = sorted((a, b), key=lambda r: len(r.glyphs))
     return len(small.glyphs) <= 4 and any(g.tex in BIG_OPERATORS for g in big.glyphs)
 
 
 def _extent(region: Region) -> tuple[float, float, float, float]:
-    """``(x0, x1, top, bottom)`` over a region's glyphs."""
-
     glyphs = region.glyphs
     return (
         min(g.x0 for g in glyphs),
@@ -631,8 +514,6 @@ def _extent(region: Region) -> tuple[float, float, float, float]:
 def _same_band_extent(
     a: tuple[float, float, float, float], b: tuple[float, float, float, float], nested: bool = False
 ) -> bool:
-    """:func:`_same_band` over two regions' :func:`_extent`."""
-
     top = max(a[2], b[2])
     bottom = min(a[3], b[3])
     if nested:
@@ -655,7 +536,6 @@ _RELATIONS = set("=<>≤≥≠≈≡∈∉⊂⊃⊆⊇∼≃≅∝") | {"\u2264"
 _DELIMITER_TEX = {"(", ")", "[", "]", "|", r"\|", r"\{", r"\}", r"\langle", r"\rangle"}
 
 
-#: Relations and binary operators, which TeX surrounds with stretchable space.
 _SPACED = RELATIONS | {
     "+", "-", r"\pm", r"\mp", r"\times", r"\cdot", r"\cup", r"\cap", r"\setminus",
     r"\wedge", r"\vee", r"\circ", r"\otimes", r"\oplus",
@@ -663,14 +543,6 @@ _SPACED = RELATIONS | {
 
 
 def _flat_prose(group: list[Glyph], in_body) -> bool:
-    """A run of symbols in a fallback font, which office suites use for any
-    character the body font lacks: "5 μm", "α-helix", "±5%".
-
-    Flat (one baseline, one size, no rule), with no glyph in a math font, no
-    italic letter and no relation, it is the sentence's own text. An inline
-    variable is italic, an equation has a relation or a structure, and TeX
-    and Word set mathematics in a math font, so each of those is kept.
-    """
     size = max(g.size for g in group)
     baseline = group[0].baseline
     if any(abs(g.baseline - baseline) > 0.1 * size or g.size < 0.85 * size for g in group):
@@ -684,14 +556,9 @@ def _flat_prose(group: list[Glyph], in_body) -> bool:
 
 
 def _covers(rule: Rule, near: list[Glyph]) -> bool:
-    """Whether the glyphs on one side of a rule span most of it, as a
-    numerator spans its bar and a radicand its vinculum."""
-
     width = max(rule.x1 - rule.x0, 0.01)
     for above in (True, False):
         side = sorted((g for g in near if (g.top < rule.y) == above), key=lambda g: g.x0)
-        # One unbroken run of glyphs, as a numerator is: a footnote mark and a
-        # full stop at either end of a line do not make a numerator.
         start = 0
         for index in range(1, len(side) + 1):
             if index == len(side) or side[index].x0 - side[index - 1].x1 > 0.6 * side[index].size:
@@ -705,8 +572,6 @@ def _covers(rule: Rule, near: list[Glyph]) -> bool:
 def _absorb_enclosed(
     group: list[Glyph], ink: list[Glyph], region_of: dict[int, int], admissible, grid: _Grid
 ) -> None:
-    """Pull in glyphs lying wholly inside the region (a matrix's middle column)."""
-
     x0, x1 = min(g.x0 for g in group), max(g.x1 for g in group)
     top, bottom = min(g.top for g in group), max(g.bottom for g in group)
     if bottom - top < 1.6 * median(g.size for g in group):
@@ -722,8 +587,6 @@ def _absorb_enclosed(
 
 
 def _trim(group: list[Glyph], in_body) -> list[Glyph]:
-    """Sentence punctuation after an equation belongs to the sentence."""
-
     group = sorted(group, key=lambda g: g.x0)
     while group and group[-1].char in _TRAILING and in_body(group[-1]):
         group.pop()

@@ -1,12 +1,3 @@
-"""Estimates, a company's own identity facts, and an operator's manual values.
-
-A round figure a company states ("approximately 814,000 people") is published
-as an estimate, labelled so, until an exact figure or a manual value replaces
-it. Short identity facts from the company's own site are published when they
-have the shape of what they name. A manual value stands until it is cleared,
-with what research found beside it, and is republished without collecting
-anything again.
-"""
 # ruff: noqa: E402
 
 from __future__ import annotations
@@ -113,7 +104,6 @@ def test_a_stated_round_figure_is_an_estimate_and_an_exact_one_replaces_it():
     assert found["annual_revenue", "estimate"]["value"] == 74 * 10**9
     assert found["revenue_currency", "estimate"]["value"] == "USD"
     assert found["revenue_fiscal_year", "estimate"]["value"] == 2025
-    # Clients are not people the company employs, and a forecast is not revenue.
     assert not _extract("We serve more than 9,000 people every day.")
     assert not [
         item
@@ -127,7 +117,6 @@ def test_a_stated_round_figure_is_an_estimate_and_an_exact_one_replaces_it():
     assert resolved["employee_range"]["status"] == "estimated"
     assert resolved["employee_range"]["value"] == "10,001+"
     assert resolved["annual_revenue"]["status"] == "estimated"
-    # The CRM preview never takes an approximate figure as exact.
     preview = evidence.crm_preview(list(DEFAULT_FIELDS), resolved)
     assert "numberofemployees" not in json.dumps(preview)
 
@@ -179,7 +168,6 @@ def test_estimates_identity_facts_and_manual_values_on_both_surfaces(monkeypatch
         acme = client.get(PREFIX + "/companies/acme").json()
         fields = acme["fields"]
 
-        # The company's own identity facts are published, not withheld.
         assert fields["legal_name"]["value"] == "Acme Analytics Inc."
         assert fields["city"]["value"] == "Lafayette"
         assert fields["postal_code"]["value"] == "47901"
@@ -188,7 +176,6 @@ def test_estimates_identity_facts_and_manual_values_on_both_surfaces(monkeypatch
         assert not fields["legal_name"]["withheld"]
         assert "Legal name (observed): Acme Analytics Inc." in acme["markdown"]
 
-        # Approximate figures are estimates, and say so wherever they appear.
         employees = fields["employees"]
         assert (employees["status"], employees["value"]) == ("estimated", 1200)
         assert employees["estimate"]["stated"] == "approximately 1,200 people"
@@ -204,8 +191,6 @@ def test_estimates_identity_facts_and_manual_values_on_both_surfaces(monkeypatch
         found = client.post(PREFIX + "/query", json={"field": "employees", "status": "estimated"})
         assert [row["company_id"] for row in found.json()["companies"]] == ["acme"]
 
-        # A manual value is refused where research owns the answer, and when
-        # it is not the field's type.
         refused = client.put(PREFIX + "/companies/acme/fields/industry", json={"value": "Retail"})
         assert refused.status_code in {400, 422} and "cannot be set manually" in refused.text
         refused = client.put(PREFIX + "/companies/acme/fields/naics_code", json={"value": "999999"})
@@ -228,7 +213,7 @@ def test_estimates_identity_facts_and_manual_values_on_both_surfaces(monkeypatch
         assert client.get(PREFIX + "/companies/acme").json()["publication_pending"]
         before = len(fetches)
         tools.engine.sync_source(SOURCE, "incremental")
-        assert len(fetches) == before  # republished from the saved pages
+        assert len(fetches) == before
         manual = client.get(PREFIX + "/companies/acme").json()
         employees = manual["fields"]["employees"]
         assert (employees["status"], employees["value"]) == ("manual", 900)
@@ -239,7 +224,6 @@ def test_estimates_identity_facts_and_manual_values_on_both_surfaces(monkeypatch
         assert "Employees (set manually): 900" in manual["markdown"]
         assert not manual["publication_pending"]
 
-        # MCP takes the same values through sync_gtm_company.
         set_by_agent = tools_call(
             client,
             loaded_config,
@@ -249,13 +233,11 @@ def test_estimates_identity_facts_and_manual_values_on_both_surfaces(monkeypatch
         assert set_by_agent["overrides"]["city"]["value"] == "Indianapolis"
         assert set(set_by_agent["overrides"]) == {"employees", "city"}
 
-        # A new research pass keeps every manual value.
         tools.engine.sync_source(SOURCE, "full")
         assert len(fetches) > before
         current = client.get(PREFIX + "/companies/acme").json()["fields"]
         assert current["employees"]["value"] == 900 and current["city"]["value"] == "Indianapolis"
 
-        # Cleared, the researched estimate is published again.
         assert client.delete(PREFIX + "/companies/acme/fields/employees").status_code == 200
         assert client.delete(PREFIX + "/companies/acme/fields/city").status_code == 200
         tools.engine.sync_source(SOURCE, "incremental")
@@ -328,7 +310,6 @@ def test_a_confident_refresh_supersedes_a_manual_value_and_it_can_be_restored(
         assert listing["fields"]["about"]["keep"] == "always"
         assert "industry" not in listing["fields"] and "naics_code" in listing["fields"]
 
-        # The value research already had does not displace the operator's.
         reply = client.put(PREFIX + "/companies/acme/fields/city", json={"value": "Indianapolis"})
         stored = reply.json()["overrides"]["city"]
         assert (stored["keep"], stored["research"]) == ("until_confident", "Lafayette")
@@ -337,8 +318,6 @@ def test_a_confident_refresh_supersedes_a_manual_value_and_it_can_be_restored(
         assert (city["status"], city["value"]) == ("manual", "Indianapolis")
         assert city["manual"]["keep"] == "until_confident"
 
-        # New data research is confident of takes the field; the manual value
-        # stays stored, marked superseded, and the catalog says so.
         site["page"] = PAGE.replace("Lafayette", "West Lafayette")
         tools.engine.sync_source(SOURCE, "full")
         acme = client.get(PREFIX + "/companies/acme").json()
@@ -351,8 +330,6 @@ def test_a_confident_refresh_supersedes_a_manual_value_and_it_can_be_restored(
         standing = _standing(client, "acme")
         assert standing["superseded_fields"] == ["city"] and standing["manual_values"] == 1
 
-        # Restored, the manual value is published over that same research, and
-        # a refresh that finds the same thing again leaves it.
         restored = client.post(PREFIX + "/companies/acme/fields/city/revert")
         assert restored.status_code == 200, restored.text
         assert restored.json()["overrides"]["city"]["research"] == "West Lafayette"
@@ -366,7 +343,6 @@ def test_a_confident_refresh_supersedes_a_manual_value_and_it_can_be_restored(
         )
         assert "superseded_fields" not in _standing(client, "acme")
 
-        # Pinned, even different confident data leaves it.
         pinned = client.post(PREFIX + "/companies/acme/fields/city/revert?keep=always")
         assert pinned.json()["overrides"]["city"]["keep"] == "always"
         site["page"] = PAGE.replace("Lafayette", "Carmel")
@@ -375,7 +351,6 @@ def test_a_confident_refresh_supersedes_a_manual_value_and_it_can_be_restored(
         assert (city["status"], city["value"]) == ("manual", "Indianapolis")
         assert city["research"]["value"] == "Carmel"
 
-        # Research that agrees with an operator publishes its own evidence.
         client.put(PREFIX + "/companies/acme/fields/region", json={"value": "OH"})
         site["page"] = PAGE.replace('"IN"', '"OH"')
         tools.engine.sync_source(SOURCE, "full")
@@ -383,7 +358,6 @@ def test_a_confident_refresh_supersedes_a_manual_value_and_it_can_be_restored(
         assert (region["status"], region["value"]) == ("observed", "OH")
         assert region["manual"]["outcome"] == "confirmed"
 
-        # Nothing to restore is refused; the MCP surface restores too.
         refused = client.post(PREFIX + "/companies/acme/fields/postal_code/revert")
         assert refused.status_code in {400, 422} and "no manual value" in refused.text
         by_agent = tools_call(
@@ -403,7 +377,6 @@ def test_naics_and_values_for_a_company_research_has_not_published(monkeypatch, 
         monkeypatch, loaded_config, site, {"acme": "Acme", "beta": "Acme", "ghost": "Ghost"}
     )
     try:
-        # Before any research, a company's fields can be listed and set.
         listing = client.get(PREFIX + "/companies/beta/fields").json()
         assert not listing["published"] and "employees" in listing["fields"]
         reply = client.put(
@@ -421,7 +394,6 @@ def test_naics_and_values_for_a_company_research_has_not_published(monkeypatch, 
             == 404
         )
 
-        # A NAICS code an operator sets names the industry it belongs to.
         tools.engine.sync_source(SOURCE, "incremental")
         client.put(PREFIX + "/companies/acme/fields/naics_code", json={"value": "541512"})
         tools.engine.sync_source(SOURCE, "incremental")
@@ -438,7 +410,6 @@ def test_naics_and_values_for_a_company_research_has_not_published(monkeypatch, 
             "541512 · Professional, Scientific, and Technical Services (set manually)"
             in (acme["markdown"])
         )
-        # Each citation names the indexed page it came from, for the taxonomy view.
         paths = {item["id"]: item.get("path") for item in acme["evidence"]}
         assert any(paths.values())
         for ref, path in paths.items():
@@ -448,7 +419,6 @@ def test_naics_and_values_for_a_company_research_has_not_published(monkeypatch, 
             (SOURCE, next(path for path in paths.values() if path)),
         )
 
-        # A value entered before research is published with the company.
         beta = client.get(PREFIX + "/companies/beta").json()
         assert (beta["fields"]["employees"]["status"], beta["fields"]["employees"]["value"]) == (
             "manual",
@@ -456,11 +426,9 @@ def test_naics_and_values_for_a_company_research_has_not_published(monkeypatch, 
         )
         assert beta["fields"]["employees"]["research"]["value"] == 1200
 
-        # A company research could not identify keeps what was entered for it.
         reply = client.put(PREFIX + "/companies/ghost/fields/city", json={"value": "Muncie"})
         assert reply.status_code == 200, reply.text
         ghost = _standing(client, "ghost")
-        # (The save starts a sync, which may be retrying it as this reads.)
         assert ghost["status"] in {"failed", "collecting"} and not ghost["published"]
         assert ghost["manual_values"] == 1
         assert (

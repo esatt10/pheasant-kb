@@ -1,12 +1,5 @@
 import type { AnswerScope as Scope } from "../api/types";
 
-/**
- * Where an answer was allowed to look, under the answer: the folder or file
- * it was read from and the documents left out. Shown only when something
- * narrowed it, so an unscoped answer reads exactly as it always did. Notes
- * (`@current` with nothing open, a name that matched nothing) are already in
- * the answer's text.
- */
 export function AnswerScope({ scope }: { scope: Scope }) {
   const where = scope.path_prefix
     ? `${scope.kind === "file" ? "from" : "in"} ${scope.source_name}/${scope.path_prefix}`

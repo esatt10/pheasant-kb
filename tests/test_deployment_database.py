@@ -1,11 +1,3 @@
-"""`python -m pheasant.deployment.database`: what deployments call before pheasant.
-
-The Container Apps kits waited for Postgres with `python -c 'import psycopg ...'`
-and created slot databases the same way; once psycopg left the image, the wait
-never ended and the create failed silently. These pin the command that
-replaced both, so no deployment file imports a driver again.
-"""
-
 from __future__ import annotations
 
 import os

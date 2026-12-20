@@ -1,5 +1,3 @@
-"""Serialize Lance maintenance across writers without locking source commits."""
-
 from __future__ import annotations
 
 import logging
@@ -13,13 +11,6 @@ logger = logging.getLogger(__name__)
 
 
 class Maintenance:
-    """One running and at most one queued pass per store.
-
-    Use a separate thread so the lock never borrows a caller's transaction.
-    Each pass opens a fresh handle after acquiring the database lock. A
-    competing process waits here, outside the ordinary publication path.
-    """
-
     def __init__(self, state: Any, store: Any):
         self.state = state
         self.store = store

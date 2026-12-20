@@ -30,19 +30,6 @@ def resolve_config_write_target(
     server_config_path: str | Path,
     allowed_roots: list[str | Path] | None = None,
 ) -> Path:
-    """Where a "promote this source into YAML" write is allowed to land.
-
-    ``config_path`` on the promote surfaces (HTTP ``POST
-    /sources/{id}/promote``, MCP ``promote_runtime_source_to_config``) used
-    to be written verbatim, which turned a source-management call into an
-    arbitrary file write anywhere the process could reach. Promotion only
-    ever *means* "write my config", so the target is constrained to the
-    config file this server was started with, or — for the multi-config
-    workflows the CLI supports — a path under an allowed root.
-
-    ``allowed_roots`` is opt-in; with none supplied the server's own config
-    path is the single permitted target.
-    """
     server_path = Path(server_config_path).expanduser().resolve()
     if requested is None or str(requested).strip() == "":
         return server_path
@@ -66,13 +53,6 @@ def resolve_config_write_target(
 
 
 def allowed_roots(config: Any) -> list[Path]:
-    """Roots a UI or agent may browse and register sources under.
-
-    The workspace, the exports path and ``security.allow_workspace_roots``,
-    plus ``/`` where the region lets a person choose any path. Roots that do
-    not exist are dropped: they can never contain a selectable path.
-    """
-
     roots = [
         config.pheasant.workspace_root,
         config.pheasant.exports_path,
@@ -89,8 +69,6 @@ def allowed_roots(config: Any) -> list[Path]:
 
 
 def resolve_source_path(path: str, config: Any) -> Path:
-    """A source path a caller supplied, held to the region's path policy."""
-
     if config.security.allow_user_selected_source_paths:
         resolved = Path(path).expanduser().resolve()
         if not resolved.exists():

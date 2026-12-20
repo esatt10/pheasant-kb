@@ -1,30 +1,3 @@
-"""The assistant's half of the MCP facade, and pheasant's MCP App view.
-
-A mixin, like ``readiness_tools.py`` and for the same reason: `tools.py` sits at
-its size ceiling and the ratchet asks for a split by bounded context. Four
-tools, all adapters over `services.assistant` / `services.media`:
-
-* ``ask_knowledge_base`` — a grounded answer, now with the conversation so
-  far (``history``), a length (``depth``) and an optional visual.
-* ``create_visual`` — a grounded diagram of named passages or of a request,
-  or the images those passages hold.
-* ``get_image`` — an indexed image's bytes as MCP image content, so a
-  vision-capable agent can look at what a document shows.
-* ``assess_evidence`` — the agent loop's own judgements (is this evidence
-  enough, is this answer supported) over passages the caller supplies. No
-  view: it returns probabilities, not something to look at.
-
-**MCP Apps.** Each of the three declares ``_meta.ui.resourceUri`` pointing at
-one view, ``ui://pheasant/knowledge-view.html``, served as
-``text/html;profile=mcp-app`` (the MCP Apps extension, protocol 2026-01-26).
-A host that supports apps renders the answer, the diagram or the image in a
-sandboxed iframe; a host that does not reads the same structured result and
-the text fallback, and loses nothing it had before. The view is self-contained
-— no network, no CDN — and reaches back only through ``tools/call get_image``,
-which is ACL-checked like every other read. pheasant's own UI hosts the very
-same file, so there is one renderer for agents and people.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -48,19 +21,10 @@ def app_html() -> str:
 
 
 def app_meta() -> dict[str, Any]:
-    """The tool ``_meta`` that links a tool to the view.
-
-    Both spellings: ``ui.resourceUri`` is the current one and the flat
-    ``ui/resourceUri`` is what hosts built against the draft read. The flat key
-    is deprecated, not removed, and costs nothing to send.
-    """
-
     return {"ui": {"resourceUri": APP_URI}, "ui/resourceUri": APP_URI}
 
 
 class AssistantTools(ComposeTools, ResearchTools):
-    """Answering, visuals and images over MCP; compose and deep research as jobs."""
-
     config: Any
     services: Any
 
@@ -104,23 +68,10 @@ class AssistantTools(ComposeTools, ResearchTools):
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
     ) -> dict:
-        """Answer a question from the knowledge base, with citations and graph facts.
-
-        Runs the configured question-answering workflow — by default the
-        LangGraph agent when the ``[agent]`` extra is installed and a model
-        is reachable, otherwise a single retrieval pass. Prefer this over
-        ``search_context`` when you want a synthesized answer rather than
-        raw passages to reason over yourself; the returned ``steps`` show
-        what the agent actually did.
-
-        With no model configured the answer is extractive (the retrieved
-        passages, attributed), so this is always safe to call.
-        """
         if not knowledge_bases and not composition_v1:
             self._require_knowledge_base(knowledge_base)
         from pheasant.services import assistant as assistant_service
 
-        # Transport adapter. The operation is `services.assistant.answer`.
         return assistant_service.answer(
             self.services,
             assistant_service.AnswerRequest(
@@ -136,8 +87,6 @@ class AssistantTools(ComposeTools, ResearchTools):
                 workflow=workflow,
                 options=options,
                 memory=artifact_policy,
-                # As sent: coercing here would turn a string into a list of
-                # characters and hide the refusal the service gives it.
                 history=history if history is not None else [],
                 depth=depth,
                 visual=visual,
@@ -161,8 +110,6 @@ class AssistantTools(ComposeTools, ResearchTools):
                 knowledge_bases=knowledge_bases,
                 composition_v1=composition_v1,
             ),
-            # A progress sink, for a caller that follows the answer as a job
-            # (compose_artifact); the MCP tool itself passes none.
             on_step=on_step,
         )
 
@@ -176,7 +123,6 @@ class AssistantTools(ComposeTools, ResearchTools):
         principal_groups: list[str] | None = None,
         source_name: str | None = None,
     ) -> dict:
-        """A grounded diagram of named passages or of a request (`services.assistant.visualize`)."""
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import assistant as assistant_service
 
@@ -202,7 +148,6 @@ class AssistantTools(ComposeTools, ResearchTools):
         answer: str | None = None,
         relevance: bool = True,
     ) -> dict:
-        """Judge your own evidence for a question (`services.assistant.assess_evidence`)."""
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import assistant as assistant_service
 
@@ -210,7 +155,6 @@ class AssistantTools(ComposeTools, ResearchTools):
             self.services,
             assistant_service.AssessRequest(
                 question=question,
-                # As sent, for the service's own refusal.
                 passages=passages,
                 knowledge_base=knowledge_base,
                 intent=intent,
@@ -226,7 +170,6 @@ class AssistantTools(ComposeTools, ResearchTools):
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ) -> dict:
-        """An indexed image: its metadata, and its bytes base64-encoded as ``data``."""
         self._require_knowledge_base(knowledge_base)
         from pheasant.services.media import MediaRequest, get_media
 
@@ -244,8 +187,6 @@ class AssistantTools(ComposeTools, ResearchTools):
 
 
 def image_result(found: dict) -> Any:
-    """``get_image``'s answer as MCP content: the image, and its metadata as text."""
-
     import mcp.types as types
 
     metadata = {key: value for key, value in found.items() if key != "data"}
@@ -261,14 +202,6 @@ def image_result(found: dict) -> Any:
 def register_assistant_tools(
     mcp: Any, tools: Any, anticipated: Any, anticipated_resource: Any
 ) -> None:
-    """Register the assistant tools and the MCP App view on an MCP server.
-
-    ``get_image`` carries no return annotation on purpose: it returns an SDK
-    ``CallToolResult``, which the SDK passes through as-is, and this module
-    must not import the SDK at import time (the mixin above is also the HTTP
-    surface's and a test's, with no MCP installed).
-    """
-
     @mcp.resource(
         APP_URI,
         name="pheasant-knowledge-view",
@@ -278,11 +211,8 @@ def register_assistant_tools(
     )
     @anticipated_resource
     def knowledge_view() -> str:
-        """pheasant's MCP App view (text/html;profile=mcp-app)."""
-
         return app_html()
 
-    # Kept artifacts and their view: composed answers are kept as artifacts.
     from pheasant.mcp_server.artifact_tools import register_artifact_tools
 
     register_artifact_tools(mcp, tools, anticipated, anticipated_resource)
@@ -324,37 +254,6 @@ def register_assistant_tools(
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
     ) -> dict:
-        """Answer a question from the knowledge base with citations and facts.
-
-        Use for synthesized cited answers; search_context returns raw passages.
-        Inventory questions ("list sources", "sync status", or @pheasant …)
-        answer from the index (route.intent="inventory").
-
-        history: oldest-first [{"question": ..., "answer": ...}] (last 6 used).
-
-        depth: "short" (default), "medium", or "long"/"deep" (deep research;
-        research_knowledge_base runs it as a job). visual: "diagram", "image",
-        "none", or a shape (e.g. "timeline", "table", "mindmap"); figures appear
-        as [fig:n] in "figures" (fetch via get_image).
-
-        artifact_policy: same as search_context. path_prefix limits to one
-        file/folder under source_name. exclude_documents omits by name/path/id;
-        @current, @dir and @exclude combine in question text.
-
-        intent: "knowledge", "procedural", or "compose" (new artifact verified
-        against sources; @compose in question). source_names limits to multiple
-        sources. artifacts: "include" (default), "exclude", "only", or bool.
-        save keeps a composed answer (bool).
-
-        model / decision_model pick catalog ids from list_models. model_routing
-        overrides selection (mode: openai|anthropic|custom|off, models, criteria,
-        reasoning_levels); send model or model_routing, not both.
-
-        web: off|fallback|always. session: opaque conversation key.
-        attachments: submit_documents receipt ids. live: same as search_context.
-        reuse: "off" skips cache. "receipt": time, calls, tokens.
-        """
-
         return tools.ask_knowledge_base(
             knowledge_base,
             question,
@@ -402,36 +301,6 @@ def register_assistant_tools(
         principal_groups: list[str] | None = None,
         source_name: str | None = None,
     ) -> dict:
-        """Draw a visual grounded in the knowledge base, in any shape, or show its images.
-
-        request says what to draw and from what viewpoint ("the release
-        process for a new engineer", "compare the three rollout options").
-        node_ids (up to 12 chunk or file ids, e.g. from a search_context hit
-        or an answer's citations) draws from exactly those passages —
-        "visualize this passage", or redraw the same evidence in another
-        shape; without them the region searches for the request.
-
-        kind picks the shape: "flow", "sequence", "hierarchy" (tree / org
-        chart), "mindmap", "concept" (network), "cycle", "timeline",
-        "swimlane", "layers" (stack), "groups" (categories), "table"
-        (comparison), "quadrant" (2x2), "chart" (bar or line, from numbers the
-        passages state), "canvas" (free layout, any node shapes), the UML
-        diagrams "class", "activity", "state" (state machine, the behavior
-        diagram) and "usecase", or "image" to show the images those passages
-        hold. Common names work too ("org chart", "venn", "2x2", "bar chart",
-        "class diagram", "state machine"). Unset, the request decides.
-
-        Every node, edge, lane and table cell in visual.diagram lists the
-        passage numbers ("cites") that support it; an element nothing
-        supports is marked "inferred", a chart value no cited passage states
-        is marked unverified, and a visual that is mostly inference is
-        declined with a reason rather than drawn. visual.mermaid is the same
-        visual as Mermaid text where Mermaid has the shape (visual.markdown
-        for a table); visual.redraw carries the node_ids to redraw it as
-        another kind. With no model connected the visual is built from the
-        graph edges the index recorded between those passages.
-        """
-
         return tools.create_visual(
             knowledge_base,
             request,
@@ -452,34 +321,6 @@ def register_assistant_tools(
         answer: str | None = None,
         relevance: bool = True,
     ) -> dict:
-        """Judge whether YOUR evidence answers a question, and whether an answer is supported.
-
-        For an agent doing its own retrieval (search_context) that wants to
-        know whether to stop searching: pass the question and the passages you
-        hold, as [{"text": ..., "title": ...}] (up to 24, each read up to 4,000
-        characters). The region asks the same typed questions its own agent
-        loop asks, through the OpenAI Decisions API, and returns probabilities
-        with the thresholds it reads them against:
-
-        - sufficient: {verdict, probability, threshold} — enough to answer?
-        - missing: {kind, description} when it is not — "content" (right
-          place, facts absent), "location" (right kind of file, wrong
-          package), "kind" (docs where code is needed, or tests instead of the
-          implementation) or "absent" (nothing bears on it).
-        - passages: [{index, probability, relevant}] unless relevance=false.
-        - answer: {accepted, grounded, responsive, threshold} when you pass
-          answer — is it supported by the passages it cites with [n] markers
-          (numbered as you sent them), and does it answer the question?
-
-        intent is "knowledge" (understand it), "procedural" (do it: needs a
-        real example) or "compose" (build a new artifact: needs every
-        component documented); unset reads it off the question. Nothing is read from
-        the index — the text you send is what is judged. Refused with
-        DECISIONS_NOT_CONFIGURED when this region has no OpenAI key for the
-        Decisions API (or assistant.decisions.mode is off), and with the
-        retryable DECISIONS_UNAVAILABLE when the endpoint did not answer.
-        """
-
         return tools.assess_evidence(
             knowledge_base,
             question,
@@ -497,15 +338,6 @@ def register_assistant_tools(
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ):
-        """Return an indexed image as image content, with its caption and path.
-
-        node_id is an image's id — from an answer's "figures", a search hit
-        whose type is "image", or create_visual with kind "image". Images a
-        document references (![...](img.png)) are linked to it at index time,
-        so a figure is always something this region holds and may show you.
-        Raster formats only (png, jpeg, webp, gif).
-        """
-
         return image_result(
             tools.get_image(
                 knowledge_base, node_id, principal=principal, principal_groups=principal_groups
@@ -518,7 +350,5 @@ def register_assistant_tools(
     )
     @anticipated_resource
     def media_resource(kb_id: str, node_id: str) -> bytes:
-        """An indexed image's bytes (the same read `get_image` performs)."""
-
         found = tools.get_image(kb_id, node_id)
         return base64.b64decode(found["data"])

@@ -1,10 +1,3 @@
-"""Site furniture is not an entity (`graph/boilerplate.py`).
-
-Found on the hosted region: "Your Privacy Choices" was the third most
-mentioned entity of a 177-page research collection, because the footer of
-every Microsoft page prints it, and the source guide offered it as a subject.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -90,13 +83,11 @@ def test_a_pages_footer_gives_no_entities_and_its_subject_does(region) -> None:
     entities = _entities(region["tools"])
     assert "Your Privacy Choices" not in entities
     assert "Kestrel Gateway" in entities
-    # Named in a paragraph, so kept; the footer's mention alone would not be.
     assert "LinkedIn" in entities
 
 
 def test_the_guide_never_ranks_furniture_even_from_an_older_graph(region, monkeypatch) -> None:
     tools = region["tools"]
-    # A graph built before the rule: put the furniture entity back by hand.
     monkeypatch.setattr(boilerplate, "is_furniture_entity", lambda label: False)
     monkeypatch.setattr(boilerplate, "content_lines", lambda text: text)
     tools.engine.sync_source("site", "full")

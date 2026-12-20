@@ -1,5 +1,3 @@
-"""A private board and task keep their scope through revisions and end."""
-
 import pytest
 
 from pheasant.persistence.state_store import StateStore

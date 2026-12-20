@@ -1,14 +1,3 @@
-"""Phase 35.5c — the gRPC preparation transport.
-
-Every test runs against a **real** gRPC server on a loopback port, not a
-mock. The value of a second transport is entirely in whether the bytes
-arrive; a mocked stub would test the mock.
-
-The suite skips when the optional ``[grpc]`` extra is absent, which is also
-the assertion that the extra is genuinely optional — the module is imported
-inside the skip guard so a region without grpcio does not fail collection.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -114,14 +103,7 @@ def grpc_worker(tmp_path: Path, monkeypatch: Any):  # type: ignore[no-untyped-de
         server.stop(grace=0).wait()
 
 
-# --------------------------------------------------------------------------
-# The wire format
-# --------------------------------------------------------------------------
-
-
 def test_file_content_crosses_as_raw_bytes_not_base64(tmp_path: Path) -> None:
-    """The measurable reason this transport exists."""
-
     pb2, _ = load_protos()
     task = _task(tmp_path)
     request = request_from_task(pb2, task, "key")
@@ -134,19 +116,10 @@ def test_file_content_crosses_as_raw_bytes_not_base64(tmp_path: Path) -> None:
 
 
 def test_the_task_round_trips_through_the_proto(tmp_path: Path) -> None:
-    """One preparation implementation serves both transports.
-
-    A second parse path on the worker is exactly how two wire formats become
-    two behaviours, so the gRPC servicer rebuilds the same task dict the JSON
-    route hands to ``prepare_task``.
-    """
-
     pb2, _ = load_protos()
     task = _task(tmp_path)
     assert task_from_request(request_from_task(pb2, task, "key")) == task
 
-    # The extractor settings ride too: a gRPC worker that dropped them would
-    # read a fleet's documents without ``math`` or ``html_text``.
     task["extractor"] = {"html_text": False, "math": "latex"}
     assert task_from_request(request_from_task(pb2, task, "key")) == task
 
@@ -181,8 +154,6 @@ def test_endpoint_urls_are_normalised_to_grpc_targets(url: str, expected: str) -
 
 
 def test_dns_worker_service_uses_one_round_robin_channel(monkeypatch: Any) -> None:
-    """A scaled Compose service must not pin every batch to one replica."""
-
     created: list[tuple[str, list[tuple[str, Any]]]] = []
     sentinel = object()
 
@@ -198,11 +169,6 @@ def test_dns_worker_service_uses_one_round_robin_channel(monkeypatch: Any) -> No
     assert len(created) == 1
     assert created[0][0] == "worker:8766"
     assert ("grpc.lb_policy_name", "round_robin") in created[0][1]
-
-
-# --------------------------------------------------------------------------
-# Against a real server
-# --------------------------------------------------------------------------
 
 
 def test_a_batch_is_prepared_over_grpc(tmp_path: Path, grpc_worker: Any) -> None:
@@ -238,8 +204,6 @@ def test_grpc_requires_the_bearer_token(tmp_path: Path, grpc_worker: Any) -> Non
 def test_a_disabled_grpc_worker_is_an_endpoint_problem_not_a_task_problem(
     tmp_path: Path, grpc_worker: Any
 ) -> None:
-    """UNIMPLEMENTED must trip the breaker, not blame every file that lands."""
-
     grpc_worker.servicer.config.sync.concurrency.remote_worker_enabled = False
     pool = WorkerPool(
         [grpc_worker.url],
@@ -259,13 +223,6 @@ def test_a_disabled_grpc_worker_is_an_endpoint_problem_not_a_task_problem(
 def test_a_refused_file_does_not_fail_the_rest_of_the_stream(
     tmp_path: Path, grpc_worker: Any
 ) -> None:
-    """Streaming is what makes per-item refusal possible.
-
-    The JSON batch route fails the whole batch on one bad task because it
-    answers with one body; a stream can refuse one file and keep going, and
-    the coordinator prepares just that one locally.
-    """
-
     good = _task(tmp_path)
     bad = {**good, "item": {**good["item"], "relative_path": "diagram.png"}}
     transport = GrpcTransport()
@@ -332,7 +289,7 @@ def test_the_grpc_channel_is_reused_across_batches(tmp_path: Path, grpc_worker: 
 
 
 def test_a_dead_grpc_endpoint_fails_over_to_a_live_one(tmp_path: Path, grpc_worker: Any) -> None:
-    dead = "grpc://127.0.0.1:1"  # nothing listens on port 1
+    dead = "grpc://127.0.0.1:1"
     pool = WorkerPool(
         [dead, grpc_worker.url],
         "grpc-token",
@@ -350,13 +307,6 @@ def test_a_dead_grpc_endpoint_fails_over_to_a_live_one(tmp_path: Path, grpc_work
 def test_a_deadline_is_enforced_by_the_grpc_runtime(
     tmp_path: Path, monkeypatch: Any, grpc_worker: Any
 ) -> None:
-    """A gRPC deadline is enforced on both sides, not merely advertised.
-
-    The HTTP transport can only *send* its remaining budget and trust the
-    peer to read it. Here the runtime cancels the call, which is the property
-    that keeps a hung worker from holding a file worker for the full timeout.
-    """
-
     from concurrent.futures import ThreadPoolExecutor
 
     from pheasant.sync.worker_pool import _Retryable
@@ -396,8 +346,6 @@ def test_a_deadline_is_enforced_by_the_grpc_runtime(
 def test_a_full_sync_over_grpc_matches_a_local_sync(
     tmp_path: Path, monkeypatch: Any, grpc_worker: Any
 ) -> None:
-    """Rule 4 again: the transport is a capacity control, never a semantic one."""
-
     def artifacts(engine: SyncEngine) -> list[tuple[Any, ...]]:
         return sorted(
             (row["relative_path"], row["sha256"], row["type"])
@@ -442,15 +390,12 @@ def test_build_transport_selects_by_name() -> None:
 
     assert isinstance(build_transport("http"), HttpTransport)
     assert isinstance(build_transport("grpc"), GrpcTransport)
-    # A typo is not worth failing a sync over; an unknown name logs and uses
-    # the dependency-free default.
     assert isinstance(build_transport("gRPC-ish"), HttpTransport)
 
 
 def test_the_worker_cli_refuses_to_start_when_the_role_is_not_enabled(
     tmp_path: Path, capsys: Any, no_state_database: None
 ) -> None:
-    # Without the state credential, or the worker refuses for holding it first.
     import yaml
 
     from pheasant.cli import main
@@ -478,10 +423,6 @@ def test_the_worker_cli_refuses_to_start_when_the_role_is_not_enabled(
 def test_a_taxonomy_source_is_prepared_by_the_fleet_and_matches_local(
     tmp_path: Path, monkeypatch: Any, grpc_worker: Any
 ) -> None:
-    """Remote preparation used to refuse taxonomy-enabled sources outright, so
-    a region with taxonomy on everywhere parsed every file on its indexer.
-    Headings and the chunk plan now travel with the chunks they label."""
-
     def indexed(engine: SyncEngine) -> list[tuple[Any, ...]]:
         return [
             tuple(row.values())

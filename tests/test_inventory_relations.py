@@ -1,25 +1,3 @@
-"""One source, one document, the links between documents, and paging through them.
-
-Five claims, each with a way to fail:
-
-1. **The links are the graph's own.** A resolved Markdown link and a resolved
-   Python import between two indexed documents are listed, per source pair and
-   edge type, in both directions; a link to something the region does not hold
-   is an unresolved reference, never a document; structure (``contains``,
-   ``has_chunk``) is never a link.
-2. **Every graph backend answers alike.** The resident graph and the row
-   backend (``SqlGraph``, which answers incoming edges off the target index)
-   return identical results.
-3. **The rules read the narrower questions and still refuse the content
-   ones**, on a labelled set; ``@pheasant`` reads them loosely and a document
-   it cannot find is said, not searched.
-4. **A listing pages**: ``page N`` reads back, the answer names the next
-   page's question, and ``@pheasant more`` continues from the conversation's
-   last listing without the region holding any chat state.
-5. **ACL holds**: a document the caller may not read is not described, not
-   counted, and not named as the far end of a link.
-"""
-
 from __future__ import annotations
 
 import json
@@ -105,11 +83,6 @@ def _pairs(listed: dict[str, Any]) -> set[tuple[str, str, str]]:
         )
         for link in listed["links"]
     }
-
-
-# ---------------------------------------------------------------------------
-# 1. The links are the graph's own
-# ---------------------------------------------------------------------------
 
 
 def test_links_are_document_to_document_edges(region: dict[str, Any]) -> None:
@@ -225,11 +198,6 @@ def test_a_source_is_described_with_links_out_and_in(region: dict[str, Any]) -> 
         region["tools"].describe_source(region["kb"], "nowhere")
 
 
-# ---------------------------------------------------------------------------
-# 2. Every graph backend answers alike
-# ---------------------------------------------------------------------------
-
-
 def test_the_row_backend_answers_like_the_resident_graph(region: dict[str, Any]) -> None:
     tools = region["tools"]
     resident = tools.services
@@ -254,9 +222,6 @@ def test_the_row_backend_answers_like_the_resident_graph(region: dict[str, Any])
 
 
 def test_a_graph_with_no_in_edge_lookup_scans_and_agrees(region: dict[str, Any]) -> None:
-    """The graph service's proxy offers neither batch method; the fallback is a
-    scan of every document's out-edges, slower and identical."""
-
     graph = region["tools"].services.graph
 
     class OutOnly:
@@ -275,13 +240,6 @@ def test_a_graph_with_no_in_edge_lookup_scans_and_agrees(region: dict[str, Any])
 
 
 def test_the_graph_service_answers_links_by_endpoint_pairs(region: dict[str, Any]) -> None:
-    """An api replica asks the graph service for in- and out-edges by pair.
-
-    It used to find one document's in-links by reading the out-edges of every
-    document in the region, 16 at a time with every neighbour attached: on the
-    Azure region at 18,000 documents that ran the api out of memory.
-    """
-
     from pheasant.graph.query_service import GraphQueryError, RemoteGraph, edges_batch
 
     graph = region["tools"].services.graph
@@ -327,12 +285,7 @@ def test_the_graph_service_answers_links_by_endpoint_pairs(region: dict[str, Any
     assert "neighbors_many" not in service.operations, "fell back to the per-document scan"
 
 
-# ---------------------------------------------------------------------------
-# 3. Reading the narrower questions
-# ---------------------------------------------------------------------------
-
 LABELLED = [
-    # (question, action, filters) — action None means "answer it by retrieval"
     ("tell me about the notes source", "source", {"source_name": "notes"}),
     ("what does the code repo contain", "source", {"source_name": "code"}),
     ("what links to deploy.md", "document", {"path": "deploy.md", "direction": "in"}),
@@ -353,7 +306,6 @@ LABELLED = [
     ("list cross-source links", "links", {"cross_source_only": True}),
     ("how are my sources connected", "links", {"cross_source_only": True}),
     ("list documents in notes page 2", "documents", {"source_name": "notes", "page": 2}),
-    # About the content, however close the words come.
     ("tell me about the code", None, {}),
     ("show me the source code", None, {}),
     ("what does it import", None, {}),
@@ -395,7 +347,6 @@ def test_the_rules_read_the_narrower_questions(
         ),
         ("@pheasant more", "more", {}),
         ("@pheasant list pdfs page 3", "documents", {"page": 3, "extensions": (".pdf",)}),
-        # A one-word command is a command, even if a source shares the word.
         ("@pheasant sync", "sync", {}),
     ],
 )
@@ -487,11 +438,6 @@ def test_the_document_answer_reads_like_the_question(region: dict[str, Any]) -> 
     assert "| code | `main.py` | imports |" in incoming["answer"]
 
 
-# ---------------------------------------------------------------------------
-# 4. Paging
-# ---------------------------------------------------------------------------
-
-
 def test_a_listing_pages_and_names_the_next_question(region: dict[str, Any]) -> None:
     first, over_http = _ask(region, "@pheasant list documents")
     page = first["inventory"]["page"]
@@ -507,7 +453,6 @@ def test_a_listing_pages_and_names_the_next_question(region: dict[str, Any]) -> 
     assert second["inventory"]["result"]["pagination"]["offset"] == 2
     assert "showing 3–4" in second["answer"]
 
-    # The endpoint the UI pages with returns the same rows as the question.
     listed = (
         region["client"]
         .get(page["endpoint"], params={**page["params"], "offset": 2, "limit": 2})
@@ -551,7 +496,6 @@ def test_more_continues_from_the_conversation_and_nothing_else(region: dict[str,
         ).page
         == 4
     )
-    # A turn that was not about the index ends the walk.
     lost = inventory.continue_from(
         [{"question": "list documents"}, {"question": "how does rotation work?"}],
         sources=SOURCES,
@@ -560,11 +504,6 @@ def test_more_continues_from_the_conversation_and_nothing_else(region: dict[str,
 
     alone = region["tools"].ask_knowledge_base(region["kb"], "@pheasant more")
     assert "no earlier listing" in alone["answer"]
-
-
-# ---------------------------------------------------------------------------
-# 5. ACL
-# ---------------------------------------------------------------------------
 
 
 def test_an_acl_enforcing_region_describes_only_what_the_caller_may_read(

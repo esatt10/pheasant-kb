@@ -36,10 +36,6 @@ function refreshed(client: ReturnType<typeof useQueryClient>, source: string) {
   void client.invalidateQueries({ queryKey: ["index-queue"] });
 }
 
-/** Set, keep, restore or clear an operator's value for one field.
- *
- * `status` and `value` are what the field publishes now; `manual` is the stored
- * manual value, which a confident refresh may have superseded. */
 export function FieldOverride({ source, company, fieldKey, definition, keepDefault, status, value, manual, published = true }: {
   source: string; company: string; fieldKey: string; definition: Definition; keepDefault: GtmKeep;
   status?: string; value?: unknown; manual?: GtmManualValue; published?: boolean;
@@ -114,7 +110,6 @@ export function FieldOverride({ source, company, fieldKey, definition, keepDefau
   </div>;
 }
 
-/** Enter values for a company research could not publish (or not fully). */
 export function ManualEntry({ source, company }: { source: string; company: string }) {
   const [open, setOpen] = useState(false);
   const [fieldKey, setFieldKey] = useState("");

@@ -1,5 +1,3 @@
-"""Filesystem ZIP discovery, filtering and resource boundaries."""
-
 from __future__ import annotations
 
 import stat
@@ -58,8 +56,6 @@ def test_zip_members_respect_filters_and_unsafe_paths(tmp_path: Path) -> None:
         exclude=["nested/private/*"],
     )
     items = connector.list_items()
-    # The damaged nested archive is listed whatever `include` says: what it
-    # holds is unknown, so it is reported unreadable rather than filtered.
     assert [item.relative_path for item in items] == [
         "mixed.ZIP/nested/a.pdf",
         "mixed.ZIP/nested/c.zip",
@@ -73,7 +69,6 @@ def test_zip_members_respect_filters_and_unsafe_paths(tmp_path: Path) -> None:
         "mixed.ZIP/nested/b.md",
         "mixed.ZIP/nested/relative.md",
         "mixed.ZIP/nested/windows.md",
-        # Not a ZIP at all: listed, so the sync can say it could not be opened.
         "mixed.ZIP/nested/c.zip",
     }
     damaged = next(item for item in all_items if item.relative_path.endswith("c.zip"))

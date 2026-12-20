@@ -1,27 +1,3 @@
-"""One typeset equation's glyphs as TeX: the two-dimensional half of PDF math.
-
-A PDF does not say "fraction" or "subscript". It says: draw this glyph here,
-at this size, and fill this thin rectangle there. TeX (or Word, or
-LibreOffice) turned structure into position, and this module turns position
-back into structure, deterministically, from rules a typesetter cannot help
-following:
-
-- a thin horizontal **rule** with glyphs centred above and below it is a
-  fraction bar; with glyphs only beneath it, an overline;
-- a glyph **overlapping another horizontally** sits above or below it — an
-  accent over its base, a limit over its operator;
-- a **smaller glyph off the baseline** after an atom is that atom's script,
-  raised or lowered;
-- a radical sign owns what its overline covers; a tall delimiter owns what
-  lies between it and its partner, in rows when there is more than one.
-
-Each rule replaces a set of atoms with one composite atom carrying its TeX and
-its box, and what remains is read left to right along the main baseline. The
-input is a list of :class:`Atom` (one per glyph, already decoded) and
-:class:`Rule`; the output is a TeX string. No font files, no rendering, no
-model: the same geometry always produces the same TeX.
-"""
-
 from __future__ import annotations
 
 import re
@@ -39,20 +15,15 @@ from pheasant.ingestion.tex_symbols import (
     OPENERS,
 )
 
-#: Recursion bound: a region nested deeper than this is not an equation.
 MAX_DEPTH = 24
 
 _NAMES_LONGEST_FIRST = sorted(FUNCTION_NAMES, key=len, reverse=True)
 
-#: Glyphs whose size says nothing about where the baseline is: a delimiter
-#: grown to fit, a radical sign, a big operator.
 _NOT_BASELINE = OPENERS | CLOSERS | BIG_OPERATORS | {"RADICAL"}
 
 
 @dataclass
 class Atom:
-    """A glyph (or a composite of glyphs) with its box, y growing downward."""
-
     tex: str
     x0: float
     x1: float
@@ -62,9 +33,7 @@ class Atom:
     size: float
     upright: bool = False
     composite: bool = False
-    #: For a big operator: whether its limits may sit above and below it.
     limits: bool = False
-    #: Prose inside an equation (``cases``' "if"), set as ``\text``.
     text: bool = False
 
     @property
@@ -86,8 +55,6 @@ class Atom:
 
 @dataclass
 class Rule:
-    """A thin horizontal line: a fraction bar, an overline, a radical's vinculum."""
-
     x0: float
     x1: float
     y: float
@@ -145,11 +112,7 @@ class _Parser:
         finally:
             self.depth -= 1
 
-    # -- upright words -----------------------------------------------------------
-
     def _words(self, atoms: list[Atom]) -> list[Atom]:
-        """Adjacent upright letters naming a function become that function."""
-
         ordered = sorted(atoms, key=lambda a: (round(a.baseline), a.x0))
         out: list[Atom] = []
         index = 0
@@ -171,8 +134,6 @@ class _Parser:
                     run.append(nxt)
                     cursor += 1
             word = "".join(a.tex for a in run)
-            # Italic letters are variables unless they spell a longer name:
-            # `det` set in italic (LibreOffice does) is still the determinant.
             prefix = next((name for name in _NAMES_LONGEST_FIRST if word.startswith(name)
                            and (atom.upright or len(name) >= 3)), None)  # fmt: skip
             if all(a.text for a in run):
@@ -189,11 +150,7 @@ class _Parser:
             index += len(run)
         return out
 
-    # -- fractions ---------------------------------------------------------------
-
     def _stack(self, atoms: list[Atom], rule: Rule, above: bool, gap: float) -> list[Atom]:
-        """Atoms stacked on one side of ``rule``, grown outward while they touch."""
-
         pad = 0.15 * gap
         span = [a for a in atoms if rule.x0 - pad <= a.cx <= rule.x1 + pad]
         if above:
@@ -235,11 +192,8 @@ class _Parser:
                 r.used = True
             members = set(map(id, num + den))
             atoms = [a for a in atoms if id(a) not in members]
-            # The bar sits on the math axis, about a quarter em above the baseline.
             atoms.append(_union(tex, num + den, [rule], baseline=rule.y + 0.25 * size))
         return atoms
-
-    # -- radicals ----------------------------------------------------------------
 
     def _radicals(self, atoms: list[Atom], rules: list[Rule]) -> list[Atom]:
         for radical in sorted([a for a in atoms if a.tex == "RADICAL"], key=lambda a: a.x0):
@@ -279,8 +233,6 @@ class _Parser:
             atoms.append(_union(tex, members, [vinculum] if vinculum else [], baseline=lowest))
         return atoms
 
-    # -- accents and overlines ---------------------------------------------------
-
     def _accents(self, atoms: list[Atom], rules: list[Rule]) -> list[Atom]:
         for accent in [a for a in atoms if a.tex.startswith("ACCENT:")]:
             targets = [a for a in atoms if a is not accent and not a.tex.startswith("ACCENT:")
@@ -309,8 +261,6 @@ class _Parser:
                 atoms = [a for a in atoms if a not in over]
                 atoms.append(_union(tex, over, [rule], baseline=max(a.baseline for a in over)))
         return atoms
-
-    # -- limits over and under big operators ---------------------------------------
 
     def _limits(self, atoms: list[Atom]) -> list[Atom]:
         for op in sorted([a for a in atoms if a.limits], key=lambda a: a.x0):
@@ -354,8 +304,6 @@ class _Parser:
                     edge = max(edge, atom.bottom)
         return taken
 
-    # -- tall delimiters: matrices, cases, binomials ----------------------------------
-
     def _delimited(self, atoms: list[Atom], rules: list[Rule]) -> list[Atom]:
         atoms = self._assemble_pieces(atoms)
         if not atoms:
@@ -367,8 +315,6 @@ class _Parser:
             if opener not in atoms:
                 continue
             closer = _partner(opener, [t for t in tall if t in atoms])
-            # A brace with no partner (cases) ends where the next tall delimiter
-            # starts: `\begin{cases}…\end{cases} \qquad A = (…)` is two things.
             right = (
                 closer.x0
                 if closer
@@ -385,8 +331,6 @@ class _Parser:
                 continue
             rows = _rows(inside, line)
             if closer is None:
-                # A cases row starts at its brace; anything else in its band
-                # (what follows it on the line) is not part of it.
                 rows = [row for row in rows if min(a.x0 for a in row) <= opener.x1 + line]
                 inside = [a for row in rows for a in row]
             closing = closer.tex if closer else "."
@@ -434,8 +378,6 @@ class _Parser:
 
     @staticmethod
     def _assemble_pieces(atoms: list[Atom]) -> list[Atom]:
-        """Stacked pieces of one big delimiter (⎛ ⎜ ⎝) become one tall atom."""
-
         pieces = [a for a in atoms if a.tex.startswith("PIECE:")]
         if not pieces:
             return atoms
@@ -455,8 +397,6 @@ class _Parser:
             rest[-1].composite = False
         return rest
 
-    # -- the baseline ---------------------------------------------------------------
-
     def _row(self, atoms: list[Atom], rules: list[Rule]) -> str:
         atoms = sorted(atoms, key=lambda a: (a.x0, a.top))
         if not atoms:
@@ -467,7 +407,7 @@ class _Parser:
         out: list[str] = []
         index = 0
         previous: Atom | None = None
-        reach = atoms[0].x0  # right edge of the last base and its scripts
+        reach = atoms[0].x0
         while index < len(atoms):
             atom = atoms[index]
             if (
@@ -484,22 +424,19 @@ class _Parser:
                     and following is not None
                     and (atom.x0 - reach > 0.15 * line and following.x0 - atom.x1 > 0.15 * line)
                 ):
-                    out.append(r"\mid")  # spaced as a relation, not an absolute value
+                    out.append(r"\mid")
                 else:
                     out.append(atom.tex)
                 previous = atom
                 reach = atom.x1
                 index += 1
                 continue
-            # Scripts: every following atom off the baseline belongs to the last base.
             scripts = []
             while index < len(atoms) and not _on_baseline(atoms[index], main, line):
                 scripts.append(atoms[index])
                 reach = max(reach, atoms[index].x1)
                 index += 1
             anchor = previous
-            # Raised or lowered relative to the base: for a big operator or a
-            # grown delimiter that is its middle, not its origin.
             if anchor is None:
                 middle = main - 0.1 * scripts[0].size
             elif anchor.tex in _NOT_BASELINE or re.split(r"[_^]", anchor.tex)[0] in BIG_OPERATORS:
@@ -514,19 +451,12 @@ class _Parser:
                 text += "_" + _group(self.parse(subs, []))
             if sups:
                 raised = self.parse(sups, [])
-                # A prime is a superscript TeX writes without the caret.
                 text += raised if re.fullmatch(r"'+", raised) else "^" + _group(raised)
             out.append(text)
         return join(out)
 
 
 def _partner(opener: Atom, tall: list[Atom]) -> Atom | None:
-    """The tall delimiter closing ``opener``, skipping any pair nested inside.
-
-    Of a similar height and centre, at the same depth: in
-    ``\\{ \\ldots \\qquad (\\ldots)`` the parenthesis closes its own opening one, and
-    the brace (a ``cases``) has none.
-    """
     depth = 0
     height = opener.height
     for atom in sorted(tall, key=lambda a: a.x0):
@@ -544,8 +474,6 @@ def _partner(opener: Atom, tall: list[Atom]) -> Atom | None:
 
 
 def _main_baseline(atoms: list[Atom]) -> float:
-    """The baseline most of the equation's largest atoms sit on."""
-
     ordinary = [a for a in atoms if not a.composite and a.tex not in _NOT_BASELINE] or atoms
     biggest = max(a.size for a in ordinary)
     weights: dict[float, float] = {}
@@ -558,14 +486,8 @@ def _main_baseline(atoms: list[Atom]) -> float:
 
 
 def _on_baseline(atom: Atom, main: float, line: float) -> bool:
-    """Whether ``atom`` sits on the main baseline rather than in a script.
-
-    A script is set smaller, so a smaller atom needs only a slight offset to
-    be one (an inline subscript drops by about 0.15 em); a full-size atom
-    off the baseline is more likely the typesetter's rounding.
-    """
     if atom.tex == r"\not":
-        return True  # the slash over a relation, drawn wherever the font puts it
+        return True
     if atom.composite or atom.limits or atom.tex in _NOT_BASELINE:
         return atom.top - 0.2 * atom.size <= main <= atom.bottom + 0.3 * atom.size
     offset = abs(atom.baseline - main)
@@ -595,6 +517,4 @@ def _cells(row: list[Atom], line: float) -> list[list[Atom]]:
 
 
 def layout_to_tex(atoms: list[Atom], rules: list[Rule]) -> str:
-    """The TeX one equation's atoms and rules describe."""
-
     return _Parser().parse(atoms, [Rule(r.x0, r.x1, r.y) for r in rules])

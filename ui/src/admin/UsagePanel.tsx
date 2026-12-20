@@ -33,15 +33,6 @@ export const bytes = (value: number | null) =>
 const duration = (ms: number | null) =>
   ms === null ? "—" : ms >= 1000 ? `≤ ${(ms / 1000).toFixed(ms % 1000 ? 1 : 0)} s` : `≤ ${ms} ms`;
 
-/**
- * What the region was used for: activity, tokens by model, who, how fast.
- *
- * Cost appears only for whoever operates the region; an Admin a customer
- * granted sees the same activity and tokens without the operator's rates.
- */
-/** Usage surfaces by name (`telemetry/surface.py`, the one vocabulary the
- * ledger and the meter share); an unknown one shows as stored. Before that
- * vocabulary, `api` held the web app's traffic and the HTTP API's both. */
 const CHANNELS: Record<string, string> = {
   ui: "Web app",
   api: "HTTP API",
@@ -57,7 +48,6 @@ const CHANNELS: Record<string, string> = {
 export function UsagePanel() {
   const [days, setDays] = useState(30);
   const [metric, setMetric] = useState<Metric>("questions");
-  // A usage row being followed into its traces; the period above is the depth.
   const [target, setTarget] = useState<TraceTarget | null>(null);
   const exported = useMutation({
     mutationFn: (format: "csv" | "json") => api.downloadUsageExport(days, format),
@@ -341,7 +331,6 @@ function Table({
   head: string[];
   rows: string[][];
   empty: string;
-  /** Makes each row's first cell open that row's traces. */
   onOpen?: (index: number) => void;
   openable?: (index: number) => boolean;
 }) {
@@ -383,11 +372,6 @@ function Table({
   );
 }
 
-/**
- * One series, one axis: a bar per day. Bars are thin, rounded at the data end
- * and anchored to the baseline, with a gap of surface between them; the hit
- * target is the whole column, and the same figures are in the table below it.
- */
 function DailyBars({ data, metric }: { data: UsageReport; metric: Metric }) {
   const [hover, setHover] = useState<number | null>(null);
   const value = (row: UsageReport["by_day"][number]) =>

@@ -1,23 +1,3 @@
-"""Many knowledge bases on one region: created at runtime, scoped, switched, retired.
-
-A pooled knowledge base (``services/knowledge_bases.py``) shares every process
-and table of the region it lives on. What keeps it apart is scope
-(``services/kb_scope.py``): a pooled knowledge base sees only its own sources,
-and the configured one sees everything but the pooled ones'. These tests drive
-that through each surface a person or an agent reaches it by:
-
-* HTTP with the ``X-Pheasant-Knowledge-Base`` header (the web UI's switcher);
-* HTTP under ``/k/<kb>/`` (a bookmark, a script);
-* MCP's ``knowledge_base`` argument, and the two MCP tools that create and
-  manage one;
-
-and the lifecycle beat that archives an expired one and removes a retired one.
-
-The property every region that never creates a pooled knowledge base relies
-on is asserted first: with none, the scope adds nothing, so its searches and
-listings run the statements they ran before.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -118,15 +98,11 @@ def region(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]
         "configured": configured,
         "before": before,
     }
-    # The scope's lookups are cached per process for a moment; leave none for
-    # the next module's region.
     kb_scope.invalidate()
 
 
 @pytest.fixture(scope="module")
 def launched(region: dict[str, Any]) -> dict[str, Any]:
-    """A short-lived knowledge base made over HTTP, with one source indexed into it."""
-
     client, tools = region["client"], region["tools"]
     response = client.post("/knowledge-bases", json={"name": "Q3 launch", "ttl_days": 14})
     assert response.status_code == 200, response.text
@@ -340,7 +316,6 @@ def test_the_graph_views_show_each_knowledge_base_its_own_sources(
     assert summary.status_code == 200, summary.text
     assert summary.json()["scope"]["sources"] == [POOLED_SOURCE]
 
-    # What is still the whole region's: the exports, and every source's outline.
     for path in ("/graph/export/node-link-json", "/taxonomy"):
         refused = client.get(path, headers={HEADER: KB})
         assert refused.status_code == 409
@@ -395,7 +370,6 @@ def test_the_overview_says_what_each_knowledge_base_costs_to_hold(
     pooled, configured = entries[KB]["storage"], entries[region["configured"]]["storage"]
     assert pooled["chunks"] == held[KB] > 0
     assert configured["chunks"] >= 1
-    # Embeddings are off on the standalone table: no vector bytes, said as zero.
     assert pooled["vector_bytes"] == {"disk": 0, "resident": 0, "dimensions": None}
     estimate = pooled["postgres_bytes"]["estimate"]
     assert estimate is not None and estimate > 0
@@ -412,13 +386,12 @@ def test_a_pooled_knowledge_base_at_its_own_limit_takes_no_more(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:
     client, tools, config = region["client"], region["tools"], region["config"]
-    config.knowledge_bases.pooled_limit_gb = 10 / size_limit.BYTES_PER_GB  # ten bytes
+    config.knowledge_bases.pooled_limit_gb = 10 / size_limit.BYTES_PER_GB
     try:
         skipped = tools.engine.sync_source(POOLED_SOURCE, "incremental")
         assert skipped.status == "skipped"
         assert skipped.details["reason"] == "knowledge base full"
         assert skipped.details["knowledge_base"] == KB
-        # The configured knowledge base is held to the region's limit alone.
         assert tools.engine.sync_source("docs", "incremental").status != "skipped"
         refused = client.post(
             "/ingest/submit",
@@ -478,7 +451,7 @@ def test_the_beat_archives_what_expired_and_removes_what_is_due(region: dict[str
     assert kb_service.describe(services, "brief-sprint")["lifecycle"] == "archived"
 
     kb_service.schedule_purge(services, "brief-sprint")
-    much_later = later + timedelta(days=3)  # inside Q3 launch's 14 days
+    much_later = later + timedelta(days=3)
     second = kb_service.beat(services, remove_source, now=much_later)
     assert second["purged"] == ["brief-sprint"]
     assert removed == ["brief-sprint~notes"]
@@ -508,7 +481,6 @@ def test_an_admin_removes_a_knowledge_base_now_without_the_grace_period(
         removed.append(name)
         services.state.delete_source(name)
 
-    # Naming it again is the confirmation; anything else removes nothing.
     with pytest.raises(RemovalConfirmationRequired):
         kb_service.remove_now(services, "hot-fix", None, remove_source)
     with pytest.raises(RemovalConfirmationRequired):
@@ -569,15 +541,12 @@ def test_every_refusal_is_a_service_error_in_the_contract_table() -> None:
 def test_starter_questions_come_only_from_the_knowledge_base_asked_about(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:
-    """Ask as you add's start screen met pooled knowledge bases: each lists its own."""
-
     client = region["client"]
     pooled = client.get("/assistant/suggestions", headers={HEADER: KB})
     assert pooled.status_code == 200, pooled.text
     questions = pooled.json()["questions"]
     assert questions, "the pooled source offers no starter; the test proves nothing"
     assert {q["source"] for q in questions} == {POOLED_SOURCE}
-    # The knowledge base reads its source as `notes`, never `q3-launch~notes`.
     assert not any("~" in q["question"] for q in questions)
 
     configured = client.get("/assistant/suggestions").json()["questions"]
@@ -598,19 +567,10 @@ def test_a_finished_sync_stores_a_pooled_guide_where_its_answers_read_it(
     citation = [{"source_id": POOLED_SOURCE}]
     offered = source_guides.next_questions(services, KB, "anything else", citation)
     assert offered and {q["source"] for q in offered} == {POOLED_SOURCE}
-    # Not under the configured knowledge base, where no pooled answer looks.
     assert not source_guides._stored(services, region["configured"], POOLED_SOURCE)
 
 
 def test_a_submission_can_be_synced_by_the_name_it_returns(region: dict[str, Any]) -> None:
-    """`submit_documents` names the next step as a sync of its source, so the
-    source exists once something is accepted.
-
-    It did not: the first submission to a new name was accepted and then
-    `sync_source` refused it as an unknown source, on the configured knowledge
-    base and on every pooled one (the hosted region's kb-dev never indexed one).
-    """
-
     tools = region["tools"]
     tools.create_knowledge_base("Dev pad", placement="pool")
     for kb in (region["configured"], "dev-pad"):
@@ -630,13 +590,6 @@ def test_a_submission_can_be_synced_by_the_name_it_returns(region: dict[str, Any
 def test_an_artifact_kept_in_a_pooled_knowledge_base_is_that_one_s(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:
-    """Saved work lands in the knowledge base it was made in, and only there.
-
-    It landed in the configured knowledge base's `artifacts` source whatever
-    the switcher said, so a team's saved reports showed up in everyone's
-    personal knowledge base and not in the team's.
-    """
-
     client, tools = region["client"], region["tools"]
     saved = client.post(
         "/artifacts",
@@ -667,7 +620,6 @@ def test_an_mcp_tool_runs_in_the_knowledge_base_it_names() -> None:
     with bound_to("list_artifacts", {"knowledge_base": KB}):
         assert kb_scope.requested() == KB
     assert kb_scope.requested() is None
-    # Creating or managing one names it as the subject, not as where to run.
     with bound_to("manage_knowledge_base", {"knowledge_base": KB}):
         assert kb_scope.requested() is None
 
@@ -698,8 +650,6 @@ def test_a_pooled_overview_names_its_own_knowledge_base(
 def test_the_ask_pane_overview_lists_only_the_knowledge_base_s_own_sources(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:
-    """`/overview` feeds the Ask pane's source rail; it was the one listing left unscoped."""
-
     client = region["client"]
 
     def names(payload: dict[str, Any]) -> set[str]:

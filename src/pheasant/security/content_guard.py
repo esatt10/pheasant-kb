@@ -1,38 +1,3 @@
-"""The sensitive content guard: find what should not be searchable, before it is.
-
-A document's text is checked once, as the sync commits it, after it is parsed
-and before a chunk, a vector or a graph node exists. That one point is where
-every way into the index converges (a folder, a repository, Drive,
-SharePoint, the drop zone, ``submit_documents``, web research's kept pages,
-saved artifacts and the GTM extension's pages), whichever executor prepared
-the item, so the guard needs no door of its own. It lives at layer 1 for the
-reason ``corpus_policy`` does: ``sync/`` enforces it and cannot import
-``services/``.
-
-What it finds is a *finding*: a detector, a category, the line it starts on,
-how often it occurs and a salted hash of the value. The value itself is never
-stored anywhere, so the record of a leaked key is not a second copy of it.
-
-Each category has one action, per knowledge base:
-
-* ``mask`` -- the value is replaced by ``[masked:<detector>]`` in the chunk
-  text and headings, so search and answers never see it;
-* ``hold`` -- the document is kept out of the index until someone releases it;
-* ``block`` -- the same, and a submission that trips it is refused;
-* ``allow`` -- indexed as it is, the finding recorded so it can be reviewed.
-
-``secrets`` and ``identifiers`` can never be ``allow``: a key or a card
-number has no reading that makes it safe to serve.
-
-The GTM extension's company research keeps business contact details: a
-connector that declares ``content_guard_exception = "business_contact"`` has
-its ``contact`` findings (company emails other than free-mail addresses, and
-phone numbers) allowed whatever the knowledge base's policy, recorded with
-``exception: "gtm_business_contact"``. Secrets, identifiers and personal
-details stay under policy there too. A workspace setting turns the exception
-off.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -43,14 +8,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-#: The ``region_settings`` section the policy is kept in.
 SECTION = "content_guard"
 ACTIONS = ("mask", "hold", "block", "allow")
 CATEGORIES = ("secrets", "identifiers", "contact", "personal", "custom")
-#: Categories whose action may never be ``allow``.
 NEVER_ALLOWED = frozenset({"secrets", "identifiers"})
-#: What a region does before anyone sets anything: mask secrets and
-#: identifiers, flag the rest.
 DEFAULT_ACTIONS: dict[str, str] = {
     "secrets": "mask",
     "identifiers": "mask",
@@ -58,12 +19,9 @@ DEFAULT_ACTIONS: dict[str, str] = {
     "personal": "allow",
     "custom": "hold",
 }
-#: The one exception a connector may declare, and its name on a finding.
 BUSINESS_CONTACT = "business_contact"
 GTM_EXCEPTION = "gtm_business_contact"
-#: Categories the business-contact exception covers. Nothing else, ever.
 EXCEPTION_CATEGORIES = frozenset({"contact"})
-#: Email domains that are a person's own mailbox, not a company's.
 FREEMAIL = frozenset(
     {
         "gmail.com",
@@ -96,14 +54,9 @@ SEVERITY = {
     "custom": "medium",
     "contact": "low",
 }
-#: How many custom patterns a knowledge base may set, and how long each.
 MAX_CUSTOM_PATTERNS = 20
 MAX_PATTERN_CHARS = 200
-#: Findings kept per document (the counts stay exact).
 MAX_FINDINGS_PER_DOCUMENT = 200
-
-
-# ------------------------------------------------------------------ detectors
 
 
 def _luhn(digits: str) -> bool:
@@ -144,7 +97,6 @@ _PLACEHOLDER = re.compile(
 )
 
 
-#: AWS's documented example credentials (the IAM and SDK guides): not secrets.
 _AWS_EXAMPLES = frozenset({"AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"})
 
 
@@ -155,13 +107,9 @@ def _real_aws(value: str) -> bool:
 def _real_secret(value: str) -> bool:
     if _PLACEHOLDER.search(value) or len(set(value)) <= 2:
         return False
-    # A bare word is a field name or prose ("password: required"), not a value.
     return bool(re.search(r"[\d\W_]", value)) or len(value) >= 16
 
 
-#: An attribute reference (``credential.api_key``, ``connections.named``) or a
-#: path (a volume ``worker-secret:/run/...``) assigned to a secret-named key is
-#: code or configuration naming where the secret lives, not the secret.
 _SECRET_REFERENCE = re.compile(r"^(?:[A-Za-z_]+(?:\.[A-Za-z_]+)+|\.{0,2}/\S*|~/\S*)$")
 
 
@@ -179,23 +127,13 @@ class Detector:
     name: str
     category: str
     pattern: re.Pattern[str]
-    #: A substring one of which must be present for the pattern to be tried:
-    #: most text holds none, and a substring test is far cheaper than a scan.
     gate: tuple[str, ...] = ()
-    #: The group holding the value (0: the whole match).
     group: int = 0
     check: Any = None
-    #: Gates compared case-insensitively.
     fold: bool = False
 
 
 _I = re.IGNORECASE
-#: Patterns open with the character they must start with and check the one
-#: before it with a lookbehind (``[3-6](?<![\d-][3-6])`` rather than
-#: ``(?<![\d-])[3-6]``): the same matches, measured identical over the docs
-#: and a fuzzed corpus, at two to nine times the speed, because the regex
-#: engine fails a position on its first character instead of entering an
-#: assertion at every one.
 DETECTORS: tuple[Detector, ...] = (
     Detector(
         "private_key",
@@ -359,18 +297,12 @@ DETECTORS: tuple[Detector, ...] = (
 )
 
 
-# --------------------------------------------------------------------- policy
-
-
 @dataclass(frozen=True)
 class Policy:
     enabled: bool = True
     actions: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_ACTIONS))
-    #: Regular expressions this knowledge base also treats as sensitive.
     custom_patterns: tuple[str, ...] = ()
-    #: Workspace-wide: whether the GTM business-contact exception applies.
     business_contact_exception: bool = True
-    #: Detectors switched off by name (a noisy one on this corpus).
     disabled: tuple[str, ...] = ()
 
     def action(self, category: str) -> str:
@@ -389,9 +321,7 @@ class Policy:
         }
 
 
-#: Keys a pooled knowledge base may set for itself.
 PER_KB = ("enabled", "actions", "custom_patterns", "disabled")
-#: Every key the section holds.
 CHANGEABLE = (*PER_KB, "business_contact_exception")
 
 
@@ -437,8 +367,6 @@ def validate_patterns(patterns: Any) -> list[str]:
 
 
 def policy_from(data: dict[str, Any], base: Policy | None = None) -> Policy:
-    """A policy from a stored overlay, ignoring what does not parse."""
-
     policy = base or Policy()
     actions = dict(policy.actions)
     try:
@@ -482,8 +410,6 @@ def _row(state: Any, kb_id: str) -> dict[str, Any]:
 
 
 def resolve(state: Any, configured: str, kb_id: str, base: Policy | None = None) -> Policy:
-    """The policy in force for ``kb_id``: config, the workspace row, then its own."""
-
     workspace = _row(state, configured)
     policy = policy_from(workspace, base)
     if kb_id != configured:
@@ -495,8 +421,6 @@ def resolve(state: Any, configured: str, kb_id: str, base: Policy | None = None)
 
 
 def config_policy(config: Any) -> Policy:
-    """The policy ``security.content_guard`` sets in the config file, if any."""
-
     settings = getattr(getattr(config, "security", None), "content_guard", None)
     if settings is None:
         return Policy()
@@ -507,9 +431,6 @@ def config_policy(config: Any) -> Policy:
         "business_contact_exception": getattr(settings, "business_contact_exception", True),
     }
     return policy_from(data)
-
-
-# ------------------------------------------------------------------- scanning
 
 
 @dataclass
@@ -533,13 +454,8 @@ class Finding:
 
 @dataclass
 class Verdict:
-    """What the guard decided about one document."""
-
-    #: ``index`` (with any masking applied), ``hold`` or ``block``.
     outcome: str
     findings: list[Finding]
-    #: The document as it may be indexed (masked); the original when nothing
-    #: was. Masked for a held one too, which is what a release indexes.
     parsed: Any
     masked: int = 0
 
@@ -549,8 +465,6 @@ class Verdict:
 
 
 class Scanner:
-    """One policy, compiled, for one source's sync."""
-
     def __init__(self, policy: Policy, *, salt: str, exception: str | None = None) -> None:
         self.policy = policy
         self.salt = salt.encode()
@@ -601,16 +515,12 @@ class Scanner:
     def _scan_text(
         self, text: str, first_line: int | None, found: dict[str, Finding]
     ) -> tuple[str, int, set[str]]:
-        """Masked text, values masked, and the actions this text triggered."""
-
         if not text:
             return text, 0, set()
         spans: list[tuple[int, int, str]] = []
         claimed: list[tuple[int, int]] = []
         actions: set[str] = set()
         for detector, start, end, value in self._matches(text):
-            # Detectors run strongest first, so a phone number inside an IBAN
-            # or a key is part of that finding, not a second one.
             if any(start < c_end and c_start < end for c_start, c_end in claimed):
                 continue
             claimed.append((start, end))
@@ -638,7 +548,7 @@ class Scanner:
         cursor = 0
         masked = 0
         for start, end, name in spans:
-            if start < cursor:  # overlapping detectors: the first wins
+            if start < cursor:
                 continue
             out.append(text[cursor:start])
             out.append(f"[masked:{name}]")
@@ -655,8 +565,6 @@ class Scanner:
         masked = 0
         chunks = []
         changed = False
-        # Chunks overlap, so a value in the overlap is counted twice; the
-        # count is "places it was served from", which is what masking acts on.
         for chunk in parsed.chunks:
             text, n, acts = self._scan_text(chunk.text, chunk.start_line, found)
             actions |= acts
@@ -689,14 +597,10 @@ class Scanner:
             outcome = "hold"
         else:
             outcome = "index"
-        # Masked whatever the outcome: a held document someone releases is
-        # indexed as this, so release never serves a secret either.
         out = replace(parsed, chunks=chunks, headings=new_headings) if changed else parsed
         return Verdict(outcome, findings, out, masked)
 
     def check_text(self, text: str) -> tuple[str, list[Finding]]:
-        """``block``, ``hold`` or ``index`` for one text, with its findings."""
-
         found: dict[str, Finding] = {}
         _text, _n, actions = self._scan_text(text, 1, found)
         outcome = "block" if "block" in actions else "hold" if "hold" in actions else "index"

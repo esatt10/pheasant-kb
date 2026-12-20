@@ -1,5 +1,3 @@
-"""Exercise real HTTP/gRPC OTLP export and correlation, including privacy bounds."""
-
 from __future__ import annotations
 
 import logging
@@ -174,7 +172,7 @@ def test_real_wire_export_has_shared_ids_logs_and_service(monkeypatch, collector
         root = next(s for s in result if s.name == "/search")
         assert root.trace_id.hex() == event.trace_id == "a" * 32
         assert root.span_id.hex() == event.span_id and root.parent_span_id.hex() == "b" * 16
-        assert root.kind == 2  # SERVER -> Application Insights requests.
+        assert root.kind == 2
         tool = next(s for s in result if s.name == "list_sources")
         assert tool.parent_span_id == root.span_id and tool.trace_id == root.trace_id
         dependency = next(s for s in result if s.name == "postgresql.rows")
@@ -315,7 +313,6 @@ def test_http_tracing_independent_of_ledger_and_ui_ingestion(
             spans = flattened(traces)
             assert any(s.name == "list_sources" and s.trace_id.hex() == mcp_trace for s in spans)
 
-            # Named by method and route template; the ledger keeps the segment.
             assert any(s.name == "GET /sources" and s.kind == 2 for s in spans)
             assert (
                 any(
@@ -532,12 +529,6 @@ print("reconfigured")
 
 
 def test_reconfiguring_logging_with_an_exporter_attached_does_not_deadlock(monkeypatch, collector):
-    """`dictConfig` flushed our handler under logging's lock, which the export thread needed.
-
-    Every region with an OTLP endpoint hung before serving its first request.
-    Run in a child, because reconfiguring logging here would remove pytest's
-    own handlers, and bounded, because the failure is a hang.
-    """
     import subprocess
     import sys
 
@@ -552,5 +543,4 @@ def test_reconfiguring_logging_with_an_exporter_attached_does_not_deadlock(monke
     )
     assert done.returncode == 0, done.stderr
     assert "reconfigured" in done.stdout
-    # The record queued before the reconfiguration still reached the collector.
     assert "queued before the reconfiguration" in str(logs)

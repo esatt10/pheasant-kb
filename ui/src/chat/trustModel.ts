@@ -1,9 +1,3 @@
-/**
- * What the chrome around an answer says, as pure functions: the trust line
- * above it, the answer-settings chip under the composer, and the summary of
- * "How this was answered". Kept free of React so `ui/tests` can hold them.
- */
-
 import type { ChatAnswer, Citation } from "../api/types";
 
 export type TrustTone = "plain" | "ok" | "warn" | "gap";
@@ -15,10 +9,8 @@ export interface TrustChip {
   tone: TrustTone;
 }
 
-/** At most this many chips on a phone; the rest wait in "How this was answered". */
 export const MOBILE_TRUST_CHIPS = 4;
 
-/** "12 s ago", "4 min ago", "3 h ago", "5 d ago"; "just now" for a clock ahead of ours. */
 export function ago(iso: string | null | undefined, now: number): string | null {
   if (!iso) return null;
   const at = Date.parse(iso);
@@ -38,13 +30,11 @@ function plural(n: number, word: string): string {
   return `${n} ${n === 1 ? word : many}`;
 }
 
-/** The citations the answer used, else every one it was given. */
 export function evidence(citations: Citation[]): Citation[] {
   const used = citations.filter((citation) => citation.used);
   return used.length ? used : citations;
 }
 
-/** Distinct documents among ``citations``. */
 export function documentCount(citations: Citation[]): number {
   return new Set(
     citations.map((c) => `${c.source_id ?? ""}\u0000${c.relative_path ?? c.title ?? c.node_id ?? c.index}`),
@@ -53,10 +43,6 @@ export function documentCount(citations: Citation[]): number {
 
 const ANSWERED_BY_RETRIEVAL = new Set(["llm", "extractive", "search"]);
 
-/**
- * The chips above an answer, in the order they matter: what it rests on, how
- * fresh that is, who vouched for it, where its sources disagree. Keep explicit gaps visible even with partial citations.
- */
 export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
   const chips: TrustChip[] = [];
   const used = evidence(answer.citations ?? []);
@@ -103,7 +89,6 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       tone: "plain",
     });
   } else if (fresh || chips.length) {
-    // Cited, but nothing cited is in the index yet: say so rather than go quiet.
     chips.push(
       fresh?.live
         ? { key: "freshness", label: "Read live", title: `${plural(fresh.live, "passage")} read from the web as asked, not yet indexed`, tone: "plain" }
@@ -137,7 +122,6 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       tone: "warn",
     });
   }
-  // On narrow screens keep a disagreement visible ahead of verification.
   if (chips.length > MOBILE_TRUST_CHIPS) {
     const verified = chips.findIndex((chip) => chip.key === "verified");
     if (verified >= 0) chips.push(...chips.splice(verified, 1));
@@ -147,12 +131,9 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
 
 export interface SettingsState {
   depth: string | null;
-  /** Sources the next answer is scoped to; empty for all. */
   sources: string[];
-  /** A folder or file scope, when one is set. */
   path?: string | null;
   web: string;
-  /** The answering model's routing, or `null` for the region's default. */
   model: string | null;
 }
 
@@ -170,7 +151,6 @@ const WEB_LABELS: Record<string, string> = {
   off: "no web",
 };
 
-/** The settings chip's label: length · scope · web · model, defaults included. */
 export function settingsLabel(state: SettingsState): string {
   const depth = state.depth ? (DEPTH_LABELS[state.depth] ?? state.depth) : "Auto length";
   const scope = state.path
@@ -185,7 +165,6 @@ export function settingsLabel(state: SettingsState): string {
   return [depth, scope, web, model].join(" · ");
 }
 
-/** One line for the collapsed "How this was answered". */
 export function howSummary(answer: ChatAnswer): string {
   const parts: string[] = [];
   if (answer.workflow) parts.push(answer.workflow);

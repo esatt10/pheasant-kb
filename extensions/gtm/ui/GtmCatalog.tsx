@@ -72,7 +72,6 @@ const FAILURE_REASONS: Record<string, string> = {
   identity_pending: "The company's website was never reached",
 };
 
-/** Why a company failed, in words: the reason, then the last error it hit. */
 export function failureText(failure: NonNullable<GtmCatalogCompanyStatus["failure"]>): string {
   const reason = failure.reason ? FAILURE_REASONS[failure.reason] ?? failure.reason.replace(/_/g, " ") : "Research failed";
   const last = failure.last_errors?.[failure.last_errors.length - 1];
@@ -88,8 +87,6 @@ function researchProgress(row: GtmCatalogCompanyStatus): string | null {
   return null;
 }
 
-/** Companies that failed, were described from little evidence, or were published
- * without a description, and why. */
 function CatalogAttention({ source, companies, pending, retry }: {
   source: string; companies: GtmCatalogCompanyStatus[]; pending: boolean; retry: (company: string) => void;
 }) {
@@ -190,8 +187,6 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
       queryClient.invalidateQueries({ queryKey: ["index-queue"] });
     },
   });
-  // A company's documents (its profile and the pages it was read from) open in
-  // the taxonomy view, where the text, the page and the folder are beside each other.
   const openDocument = (path: string) => {
     dispatch({ type: "open-file", file: { source, path } });
     navigate("/");

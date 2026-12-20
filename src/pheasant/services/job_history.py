@@ -1,5 +1,3 @@
-"""Retention and deletion of operational runs; immutable outputs are untouched."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta

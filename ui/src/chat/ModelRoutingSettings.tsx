@@ -15,7 +15,6 @@ const STRENGTHS: { value: Level | ""; label: string; title: string }[] = [
   { value: "high", label: "Deep", title: "Hard reasoning, code, long detailed answers" },
 ];
 
-/** The maker a catalog entry belongs to, as the routing service reads it. */
 export function seriesOf(model: CatalogModel): string {
   const family = model.family?.trim().toLowerCase();
   if (family) return family;
@@ -25,7 +24,6 @@ export function seriesOf(model: CatalogModel): string {
 
 const FAMILY_LABEL: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic" };
 
-/** What the conversation answers with, in the reader's words. */
 export function routingSummary(policy: ModelRoutingPolicy, catalog: ModelCatalog): string {
   const label = (id: string | null | undefined) =>
     catalog.chat.find((model) => model.id === id)?.label ?? id ?? "the region's model";
@@ -41,15 +39,6 @@ function choiceOf(policy: ModelRoutingPolicy): Choice {
     : "auto";
 }
 
-/**
- * The composer's model control: a button naming what answers this
- * conversation, and the dialog that changes it.
- *
- * Two plain choices, because "which model answers" has only two answers a
- * reader means: one model every time, or let pheasant pick per question. The
- * routing policy underneath (series, custom set, rubric, strengths) is shaped
- * from those choices; nobody has to know its field names.
- */
 export function ModelRoutingSettings({
   catalog,
   value,
@@ -81,8 +70,6 @@ export function ModelRoutingSettings({
         {routingSummary(policy, catalog)}
         {value ? <span className="model-routing__dot" title="Changed for this conversation" /> : null}
       </button>
-      {/* Portalled: rendered in the composer's hint row it inherited that row's
-          muted colour and small type. */}
       {open ? createPortal(
         <ModelRoutingDialog
           catalog={catalog}
@@ -137,7 +124,6 @@ function ModelRoutingDialog({
     onChange(next);
   };
 
-  // Esc closes; focus starts inside and stays there while the dialog is open.
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.querySelector<HTMLElement>("[data-autofocus], button")?.focus();
@@ -160,7 +146,6 @@ function ModelRoutingDialog({
         ? { ...policy, mode: "off", models: [] }
         : { ...policy, mode: "custom", models: [id] },
     );
-  // Automatic starts from the default model's maker, else every available model.
   const pickAuto = () => {
     const family = seriesOf(defaultModel ?? models[0]);
     update(

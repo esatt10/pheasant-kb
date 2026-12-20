@@ -30,9 +30,6 @@ from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_C
 
 logger = logging.getLogger(__name__)
 
-#: The columns both write-path fold lookups read (Phase 1/3). One string so
-#: `find_canonical_record` and `foldable_record` cannot disagree on the
-#: empty-string-is-unset tier corner `MemoryPolicy.sql_predicate` documents.
 _FOLD_COLUMNS = (
     "SELECT record_id, COALESCE(NULLIF(tier, ''), 'hot') AS tier, subsumed_by, valid_until "
     "FROM memory_records"
@@ -40,34 +37,14 @@ _FOLD_COLUMNS = (
 
 
 def _basename(path: str | None) -> str:
-    """Final path segment, for the FTS ``title`` column.
-
-    Deliberately not ``Path(...).name``: these are POSIX-style relative paths
-    recorded at index time, and on Windows ``PurePath`` would also split on
-    backslashes, so an indexed path containing one would produce a different
-    title than the same corpus indexed on Linux.
-    """
     text = str(path or "")
     return text.rsplit("/", 1)[-1] if "/" in text else text
 
 
-# Bump whenever the core DDL or an additive migration changes. Postgres fleet
-# members use the marker to avoid replaying the complete schema at startup.
-# 3: idx_sync_events_source. 4: idx_artifacts_source.
-# 6: durable jobs and immutable artifact publications/source adoption.
 SCHEMA_VERSION = "8"
 
 
 class StateStore:
-    """The region's operational state: one PostgreSQL database.
-
-    Every process of a region (api, graph, indexer, logger) reads and writes
-    it through a pooled :class:`~pheasant.persistence.backends.PostgresBackend`;
-    a preparation worker holds no credential for it. SQL here is written with
-    ``?`` placeholders and compiled for Postgres by
-    :class:`~pheasant.persistence.sql.Dialect`.
-    """
-
     def __init__(
         self,
         *,
@@ -76,41 +53,19 @@ class StateStore:
         lexical_weights: tuple[float, ...] = (8.0, 3.0, 2.0, 1.0),
         keep_tsvector_index: bool = True,
     ):
-        """Open the store.
-
-        ``backend`` defaults to the database ``PHEASANT_DATABASE_URL`` names;
-        :meth:`from_config` builds the one a region's config asks for.
-
-        ``lexical_index`` is ``storage.lexical_index``. ``None`` — every caller
-        that is not :meth:`from_config` — means "not configured here", and
-        :meth:`migrate` then neither creates nor drops the ``pg_textsearch``
-        indexes: a migration tool or a test opening the database must not tear
-        down what the region's own config asked for. ``lexical_weights`` are
-        the configured title/path/heading/text weights the BM25 index is built
-        on (see :func:`~pheasant.persistence.lexical_index.bm25_repeat_counts`).
-        """
-
         if backend is None:
-            # The region's database, from the environment variable every
-            # deployment sets (storage.dsn_env's default).
             backend = PostgresBackend(resolve_dsn(None))
         self.backend = backend
         if lexical_index is not None:
             lexical_index = validate_lexical_index(lexical_index, backend.dialect)
         self.lexical_index = lexical_index
-        #: ``storage.keep_tsvector_index`` (`lexical_index.reconcile_tsvector_index`).
         self.keep_tsvector_index = bool(keep_tsvector_index)
-        #: The repetition counts the BM25 index is built on, or ``None`` when
-        #: this store does not rank with pg_textsearch. The search path uses
-        #: the index only while the ranking in force has these same weights.
         self.bm25_counts = (
             bm25_repeat_counts(tuple(lexical_weights)) if lexical_index == "pg_textsearch" else None
         )
 
     @classmethod
     def from_config(cls, config: Any) -> StateStore:
-        """Build the store the config asks for: ``storage.dsn_env``'s database."""
-
         storage = getattr(config, "storage", None)
         backend_name = str(getattr(storage, "backend", "postgres") or "postgres").lower()
         if backend_name != "postgres":
@@ -119,9 +74,6 @@ class StateStore:
                 "(SQLite was removed in 2.0). Set storage.backend: postgres, or delete the key."
             )
         lexical_index = str(getattr(storage, "lexical_index", "") or "pg_textsearch")
-        # The base weights, before any tuning overlay: the index is built at
-        # boot from what the config says, and a bundle that moves a column
-        # weight later is ranked on tsvector until the config catches up.
         from pheasant.search.ranking import RankingParameters
 
         base = RankingParameters.from_config(config)
@@ -142,23 +94,11 @@ class StateStore:
 
     @property
     def conn(self):
-        """The live connection: a connection-shaped adapter over the pool.
-
-        ``with self.conn:`` holds one connection for a transaction; a bare
-        ``self.conn.execute`` runs on this thread's connection.
-        """
-
         return self.backend.conn
 
     def migrate(self) -> None:
         self._migrate_postgres()
 
-    #: The evaluation run's durable progress columns, added after the table
-    #: shipped. Guarded like every other additive column: `CREATE TABLE IF NOT
-    #: EXISTS` cannot widen a table that already exists, so a `/state` written
-    #: before these would otherwise fail every progress write with a missing
-    #: column -- and progress is the one thing a watcher outside the process
-    #: has to be able to read.
     _EVALUATION_RUN_COLUMNS: tuple[tuple[str, str], ...] = (
         ("phase", "TEXT"),
         ("phase_detail", "TEXT"),
@@ -170,23 +110,11 @@ class StateStore:
         ("error", "TEXT"),
     )
 
-    #: Control columns on ``tuning_experiments``, added after the table
-    #: shipped. Guarded for exactly the reason the evaluation ones are: a
-    #: `/state` written before these existed keeps the old shape, because
-    #: `CREATE TABLE IF NOT EXISTS` cannot widen a table that already exists.
-    #:
-    #: ``cancel_requested`` is a *column* rather than a process flag on
-    #: purpose. A batch runs in a thread inside whichever replica started it,
-    #: and the person cancelling is talking to whichever replica their browser
-    #: reached — usually a different one. A cancel that only set an in-memory
-    #: flag would silently do nothing in a fleet, which is the same lesson
-    #: progress learned when it lived in a job registry.
     _TUNING_EXPERIMENT_COLUMNS: tuple[tuple[str, str], ...] = (
         ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
         ("cancel_requested_by", "TEXT"),
     )
 
-    #: Traceability and retention columns, added after the table shipped.
     _SAVED_ARTIFACT_COLUMNS = (
         ("session_id", "TEXT"),
         ("channel", "TEXT"),
@@ -195,14 +123,6 @@ class StateStore:
     )
 
     def _migrate_chunk_pages(self) -> None:
-        """The pages a chunk's lines fall on (`graph/provenance.py`).
-
-        Both paths, for the reason `_migrate_evaluation_progress` states.
-        Nullable with no default, so on Postgres the ALTER is a catalog change,
-        not a rewrite of every chunk; existing rows read ``NULL`` (no pages)
-        until their document is indexed again.
-        """
-
         columns = self.backend.table_columns("chunks")
         for column in ("page_start", "page_end"):
             if columns and column not in columns:
@@ -214,8 +134,6 @@ class StateStore:
         migrate_saved_artifacts(self)
 
     def _migrate_tuning_control(self) -> None:
-        """Add the control columns to a pre-existing ``tuning_experiments``."""
-
         existing = self.backend.table_columns("tuning_experiments")
         if not existing:
             return
@@ -226,39 +144,18 @@ class StateStore:
                 )
 
     def _migrate_evaluation_progress(self) -> None:
-        """Add the run-progress columns to a pre-existing ``evaluation_runs``.
-
-        Said once here and called from both migration paths, because Postgres
-        returns early from :meth:`migrate` and an additive column stated in only
-        one place exists on exactly one backend -- a mistake this file has
-        already made once, and the reason the comment below the Postgres
-        ``required`` map exists.
-        """
-
         existing = self.backend.table_columns("evaluation_runs")
         if not existing:
             return
         for column, declaration in self._EVALUATION_RUN_COLUMNS:
             if column not in existing:
                 self.conn.execute(f"ALTER TABLE evaluation_runs ADD COLUMN {column} {declaration}")
-        # Only safe once `heartbeat_at` is guaranteed present — either it was in
-        # this database's original CREATE TABLE, or the ALTER above just added
-        # it. Declaring it in the schema script instead fails the whole
-        # migration with "no such column" on any /state written before the
-        # progress columns existed, which is how this was found.
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_evaluation_runs_live "
             "ON evaluation_runs(kb_id, status, heartbeat_at)"
         )
 
     def _migrate_postgres(self) -> None:
-        """Run DDL once across a concurrently starting fleet.
-
-        db-init, API, indexer and short-lived sync children often start
-        together. Replaying schema DDL deadlocks catalogs against chunk writes. The backend's
-        advisory lock elects one migrator; the marker makes later calls cheap.
-        """
-
         from pheasant.persistence.extension_migrations import migrate_extensions
 
         with self.backend.schema_lock():
@@ -275,18 +172,11 @@ class StateStore:
                 "source_leases": "source_id",
                 "sync_fingerprints": "scope",
                 "log_tasks": "id",
-                # The *newest* column, not just the table: a marker written
-                # before these existed would otherwise skip the DDL below and
-                # leave every ledger insert failing on a missing column.
                 "interaction_events": "answer_text",
                 "memory_candidates": "id",
-                # Same rule, newest column: a marker written before the
-                # evaluation plane's progress columns existed must not let this
-                # skip the DDL and leave every progress write failing.
                 "evaluation_runs": "heartbeat_at",
                 "evaluation_replays": "id",
                 "evaluation_requests": "last_error",
-                # A table added after the marker: absent, it must force the DDL.
                 "archived_documents": "acl",
                 "sync_runs": "cancel_reason",
                 "sync_requests": "cancel_reason",
@@ -307,10 +197,7 @@ class StateStore:
                 "watch_notices": "read_at",
                 "change_cursors": "position_id",
                 "source_guides": "guide_json",
-                # A column on a table every region has, so the marker alone
-                # would skip it (CLAUDE.md §6, the first trap).
                 "chunks": "page_end",
-                # The knowledge gaps queue's tables (persistence/gap_store.py).
                 **GAP_REQUIRED_COLUMNS,
                 **QUESTION_COMPANIONS_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
@@ -326,19 +213,12 @@ class StateStore:
             )
             if version and str(version[0]["value"]) == SCHEMA_VERSION and schema_present:
                 migrate_derived_indexes(self)
-                # Outside the schema-version marker on purpose: the marker
-                # says the *tables* are current, and a region switching
-                # `lexical_index` changes no table.
                 migrate_lexical_index(self)
                 migrate_extensions(self)
                 return
             self.backend.executescript(schema_for(self.backend.dialect))
             if "acl" not in self.backend.table_columns("artifacts"):
                 self.conn.execute("ALTER TABLE artifacts ADD COLUMN acl TEXT")
-            # Postgres returns early from `migrate()`, so the guarded column
-            # adds there never run here -- an additive column needs saying
-            # twice or it exists on exactly one backend. `CREATE TABLE IF NOT
-            # EXISTS` above cannot widen a table that already exists.
             interaction_columns = self.backend.table_columns("interaction_events")
             if interaction_columns and "answer_text" not in interaction_columns:
                 self.conn.execute("ALTER TABLE interaction_events ADD COLUMN answer_text TEXT")
@@ -347,9 +227,6 @@ class StateStore:
                     "ALTER TABLE interaction_events ADD COLUMN result_paths_json TEXT"
                 )
             self._migrate_evaluation_progress()
-            # Both paths, for the reason `_migrate_evaluation_progress` states:
-            # Postgres returns early from `migrate`, so an additive column
-            # named in only one place exists on exactly one backend.
             self._migrate_tuning_control()
             self._migrate_saved_artifacts()
             self._migrate_chunk_pages()
@@ -366,14 +243,10 @@ class StateStore:
             migrate_extensions(self)
 
     def get_fingerprint(self, scope: str) -> str | None:
-        """What this scope was last indexed with, or None if never recorded."""
-
         rows = self.rows("SELECT fingerprint FROM sync_fingerprints WHERE scope=?", (scope,))
         return str(rows[0]["fingerprint"]) if rows else None
 
     def set_fingerprint(self, scope: str, fingerprint: str, updated_at: str) -> None:
-        """Record a scope's fingerprint after a successful pass over it."""
-
         with self.conn:
             self.conn.execute(
                 "INSERT INTO sync_fingerprints (scope, fingerprint, updated_at) VALUES (?,?,?) "
@@ -383,18 +256,10 @@ class StateStore:
             )
 
     def clear_fingerprint(self, scope: str) -> None:
-        """Drop a scope's fingerprint row. A no-op if it was never set."""
-
         with self.conn:
             self.conn.execute("DELETE FROM sync_fingerprints WHERE scope=?", (scope,))
 
     def replace_idp_groups(self, mapping: dict[str, list[str]], synced_at: str) -> bool:
-        """Persist one IdP sync pass (Step 32.4). Returns True when rows changed.
-
-        The mapping replace is transactional; ``synced_at`` bumps on every
-        call (an unchanged directory still counts as a fresh heartbeat —
-        that heartbeat is the staleness-SLA clock).
-        """
         desired = {(principal, group) for principal, groups in mapping.items() for group in groups}
         current = {
             (row[0], row[1]) for row in self.rows("SELECT principal, group_name FROM idp_groups")
@@ -412,17 +277,10 @@ class StateStore:
                 ON CONFLICT(key) DO UPDATE SET value=excluded.value""",
                 (synced_at,),
             )
-        # Per-process caches of a principal's groups key on this (security/idp.py).
         self.idp_generation = getattr(self, "idp_generation", 0) + 1
         return changed
 
     def idp_groups_for(self, principals: set[str]) -> set[str]:
-        """Group names the IdP mapping grants any of these principal spellings.
-
-        ``rows``, not ``conn.execute``: this runs on the request path, and see
-        :meth:`artifact_acls` for what routing a read through the write path
-        costs on Postgres.
-        """
         if not principals:
             return set()
         ordered = sorted(principals)
@@ -442,24 +300,6 @@ class StateStore:
         return int(rows[0]["c"]) if rows else 0
 
     def artifact_acls(self, artifact_ids: list[str]) -> dict[str, str | None]:
-        """The stored ACL JSON (or None) for each artifact id (Step 32.2).
-
-        ``rows``, not ``conn.execute``. Under Postgres those are two different
-        paths: ``rows`` returns the pooled connection when the statement leaves
-        nothing pending, while ``conn.execute`` goes through
-        :meth:`~pheasant.persistence.backends.PostgresBackend.statement`, which
-        deliberately holds the connection because it is the *write* path.
-
-        This method is a read, and it runs on every search under
-        ``security.acl_enforced``. Routing it through the write path marked the
-        calling thread dirty with nothing to commit, so its connection was
-        pinned for the life of that thread -- and Starlette serves sync
-        endpoints from a 40-slot threadpool against a pool of ``pool_size``
-        (10). The eleventh thread to serve a search blocked for 30s and got
-        ``PoolTimeout``; every one after it did too. Exactly the failure
-        ``PostgresBackend._conn`` records having fixed once, reached again
-        through a read on the sqlite-shaped connection.
-        """
         if not artifact_ids:
             return {}
         placeholders = ",".join("?" for _ in artifact_ids)
@@ -504,8 +344,6 @@ class StateStore:
         *,
         clear_removal: bool = True,
     ) -> None:
-        # Startup registration must never clear a concurrent removal intent.
-        # Only a deliberate re-registration revives the source.
         if clear_removal:
             self.conn.execute("DELETE FROM removed_sources WHERE source_id=?", (source_id,))
         self.conn.execute(
@@ -551,37 +389,6 @@ class StateStore:
         *,
         fresh: bool = False,
     ) -> None:
-        """Write one artifact and its chunks, replacing whatever was there.
-
-        ``fresh`` says the caller has already cleared this source, so there is
-        nothing to replace. It exists because of a measured O(N²), found by
-        the Phase 35.7 capacity sweep: indexing 500 → 8,000 files took 1.9s →
-        164.7s, tripling for every doubling.
-
-        The cause is that ``chunks_fts.artifact_id`` is an **UNINDEXED** FTS5
-        column, so ``DELETE FROM chunks_fts WHERE artifact_id=?`` is a full
-        scan of a table that grows with the corpus — once per artifact. On a
-        *full* sync `delete_source_artifacts` has already emptied the source's
-        rows before the loop starts, so each of those scans searches an
-        ever-larger table in order to delete **nothing**.
-
-        Same class as the ``graph_nodes_fts`` scan recorded in CLAUDE.md, and
-        the same fix: do not ask an unindexed column a question whose answer
-        is already known.
-
-        **SQLite only.** On Postgres ``chunks_fts`` is an ordinary table with
-        ``idx_chunks_fts_artifact``, so the delete was always indexed — the
-        bug is a property of FTS5's UNINDEXED columns, not of the query.
-
-        A sweep of every remaining FTS5 write (2026-08-16) found no other
-        unmitigated instance: ``delete_source_artifacts`` scans on
-        ``source_id`` but runs **once per sync** rather than once per
-        artifact and has to visit those rows to delete them anyway, and
-        ``graph_nodes_fts``'s batched delete is bounded by
-        ``SyncEngine._INDEX_REBUILD_THRESHOLD``, above which it rebuilds
-        wholesale instead.
-        """
-
         with self.conn:
             commit_fence.check(self)
             self.conn.execute(
@@ -617,13 +424,6 @@ class StateStore:
                 )
             if not chunks:
                 return
-            # One `executemany` per table rather than two `execute`s per chunk.
-            # Same statements, same rows, same order -- but on Postgres the
-            # driver pipelines an `executemany`, so a 30-chunk file is two round
-            # trips instead of sixty, and this runs under the sync mutex on the
-            # sole commit authority. Measured on loopback Postgres, 30 chunks +
-            # 40 terms + 8 symbols per artifact: see
-            # `tests/test_state_store_batching.py` for what it must preserve.
             title = _basename(artifact["relative_path"] or artifact["path"])
             path = artifact["relative_path"] or artifact["path"]
             self.conn.executemany(
@@ -648,10 +448,6 @@ class StateStore:
                         chunk["id"],
                         chunk["source_id"],
                         chunk["artifact_id"],
-                        # title = basename, path = full relative path. Two
-                        # distinct signals so BM25 can weight a filename match
-                        # above a body match (see text_store._BM25_WEIGHTS);
-                        # storing the same string twice made them one.
                         title,
                         path,
                         chunk.get("heading_path") or "",
@@ -695,7 +491,6 @@ class StateStore:
                         json.dumps(term.get("metadata") or {}, default=str),
                     )
                 )
-            # Batched for the reason `replace_artifact_chunks` gives.
             if term_rows:
                 self.conn.executemany(
                     """INSERT INTO artifact_terms(
@@ -821,31 +616,6 @@ class StateStore:
         ]
 
     def replace_memory_records(self, source_id: str, records: list[dict[str, Any]]) -> int:
-        """Rebuild one memory source's projection rows (Step 33.5).
-
-        Transactional and wholesale: the table is a projection of the record
-        files, so rebuilding it is always safe and always correct, and a
-        record archived on disk disappears here without needing its own
-        delete path. Returns the number of rows written.
-
-        ``salience``/``uses``/``last_used_at`` are carried over from the
-        existing row when one is present — they are earned by *use* (Step
-        33.9) and are the one thing here that is not derivable from the file,
-        so a re-sync must not silently reset them to zero.
-
-        ``observations``/``last_seen``/``variants`` (Phase 1) are earned the
-        same way, by a near-duplicate write reinforcing this record instead
-        of creating its own file, and are carried over identically.
-        ``canon_key`` is the opposite: a pure function of the record's own
-        fields (see ``pheasant.artifacts.normalize``), so it is *not* carried
-        over — ``records`` supplies a freshly computed one on every rebuild.
-
-        ``tier``/``subsumed_by`` (Phase 3) are earned by a compaction pass
-        choosing a medoid and demoting the rest — carried over exactly like
-        ``salience``. A record a pass has never seen keeps the column
-        defaults (``tier='hot'``, ``subsumed_by=NULL``), which is exactly
-        the pre-Phase-3 state.
-        """
         with self.conn:
             earned = {
                 str(row["record_id"]): row
@@ -896,13 +666,6 @@ class StateStore:
         return len(records)
 
     def record_memory_use(self, record_ids: list[str], when: str) -> int:
-        """Bump `uses`/`last_used_at` for records retrieval just returned.
-
-        Best-effort and off the critical path (Step 33.9): a counter that fails
-        to increment costs a little ranking signal, never a search. One
-        statement for the whole batch, because this runs on the *read* path and
-        a per-record round trip there would be a real cost for a soft benefit.
-        """
         if not record_ids:
             return 0
         placeholders = ",".join("?" for _ in record_ids)
@@ -919,54 +682,6 @@ class StateStore:
             return 0
 
     def find_canonical_record(self, canon_digest: str, *, now: str) -> str | None:
-        """The record_id a write carrying this canonical key may fold into
-        (Phase 1's write-path near-duplicate lookup), or None.
-
-        **Only ever a record a default query could return**, and that is the
-        whole point rather than a refinement. Reinforcement makes a write
-        return `created=False` with `outcome="reinforced"` — the caller is
-        told "we already hold this". If the row it folded into were one a
-        plain `current_only=True` query filters out, that would be false:
-        the assertion would be unreachable through every default read path
-        while the writer believed it was recorded. Two ways a row gets into
-        that state, both excluded here:
-
-        The validity predicate is spelled exactly as
-        `MemoryPolicy.sql_predicate` spells it —
-        `COALESCE(valid_until,'')=''` rather than `valid_until IS NULL` —
-        because an empty string is falsy to the Python half and is not NULL
-        to SQL, the same corner that halves already documents. A fold that
-        judged validity differently from the query that has to return the
-        record would put the two out of step in exactly the way this method
-        exists to prevent.
-
-        * **Superseded or expired** (`valid_until` at or before `now`). A
-          later record corrected this claim. Re-asserting the old claim is
-          a *new* assertion about the present, not a restatement of history
-          — it must create its own record so retrieval can see the conflict
-          (and `supersedes` can resolve it), not vanish into the record it
-          contradicts. `supersede_retention_days` (Phase 2) keeps such rows
-          queryable for days, which is exactly how long this window would
-          otherwise stay open.
-        * **Demoted** (`tier='cold'`, from a Phase 3 compaction pass). Here
-          the fold is still right, but the *target* is wrong: the cluster's
-          canonical record is what a default query returns, so `subsumed_by`
-          is followed to it and the observation credit lands there. The
-          chain is walked (a canonical record can itself later be subsumed)
-          with a hard step cap, so a cycle written by a future rule cannot
-          hang a write.
-
-        `ORDER BY record_id` makes ties deterministic — a canonical key can
-        in principle match more than one live row only through a race
-        between concurrent writers, and picking the lexicographically first
-        id is arbitrary but always the *same* arbitrary choice, matching the
-        tie-break `memory.salience.rank` already uses elsewhere.
-
-        `COALESCE(NULLIF(tier,''),'hot')` rather than `COALESCE(tier,'hot')`
-        — the empty-string-is-unset corner `MemoryPolicy.sql_predicate`
-        already documents, kept identical here so the two agree on what
-        "hot" means.
-        """
         rows = self.rows(
             f"{_FOLD_COLUMNS} "
             "WHERE canon_key = ? AND (COALESCE(valid_until, '') = '' OR valid_until > ?) "
@@ -975,21 +690,9 @@ class StateStore:
         )
         return self._resolve_fold_target(rows, now) if rows else None
 
-    #: Hard cap on `subsumed_by` hops. A cluster's canonical record can itself
-    #: later be subsumed, so one hop is not always enough; bounded rather than
-    #: "until it resolves" so a cycle written by a future rule cannot hang a
-    #: write.
     _MAX_SUBSUMED_HOPS = 8
 
     def _resolve_fold_target(self, rows: list[Any], now: str) -> str | None:
-        """The record a write may fold into, given a candidate row.
-
-        Shared by :meth:`find_canonical_record` (matched on `canon_key`) and
-        :meth:`foldable_record` (matched on `record_id`) so the two cannot
-        drift on what "foldable" means. `rows` must already be filtered to
-        current records; a hot row folds into itself, a demoted one into the
-        canonical record `subsumed_by` names.
-        """
         record_id = str(rows[0]["record_id"])
         if str(rows[0]["tier"]) == "hot":
             return record_id
@@ -1012,23 +715,6 @@ class StateStore:
         return None
 
     def foldable_record(self, record_id: str, *, now: str) -> str | None:
-        """Where a write that byte-matches `record_id` on disk should fold.
-
-        The exact-digest twin of :meth:`find_canonical_record`, and it exists
-        because the two lookups answer the same question from different
-        starting points: `MemoryStore.append` finds a byte-identical *file*
-        by globbing its digest, which says nothing about whether that record
-        is still current. Folding into a superseded one reports the write as
-        `reinforced` while leaving the assertion unreachable by every default
-        query — the same failure `find_canonical_record` documents, reached
-        through the filesystem instead of through `canon_key`.
-
-        Returns `record_id` itself when the projection has no row for it at
-        all. That case is a cold or absent `/state`, not a judgement that the
-        record is stale, and the pre-Phase-1 behavior (dedup on the file) is
-        the right fallback: a missed *fold* costs a counter, where a missed
-        *dedup* would write a duplicate file for a byte-identical assertion.
-        """
         rows = self.rows(
             f"{_FOLD_COLUMNS} WHERE record_id = ?",
             (record_id,),
@@ -1043,18 +729,6 @@ class StateStore:
     def reinforce_memory_record(
         self, record_id: str, submitted_text: str, when: str, *, max_variants: int = 8
     ) -> None:
-        """Bump `observations`/`last_seen` for a record a new write folded
-        into instead of creating its own file, and remember the submitted
-        surface form as a `variant` if it is new.
-
-        Best-effort and off the write's critical path, the same posture
-        `record_memory_use` takes for `uses`: a counter that fails to update
-        costs ranking signal, never the write the caller already has in
-        hand. Read-then-write rather than a single UPDATE because merging a
-        bounded, deduplicated JSON list needs the current value — an
-        acceptable non-atomic window for a stats sidecar that only ever
-        grows a *count*, not a decision anything else depends on mid-update.
-        """
         try:
             with self.conn:
                 row = self.conn.execute(
@@ -1078,16 +752,8 @@ class StateStore:
             logger.debug("memory reinforcement not recorded", exc_info=True)
 
     def memory_salience_rows(self) -> list[dict[str, Any]]:
-        """Everything the salience formula reads, for a pruning pass."""
         try:
             rows = self.rows(
-                # `kind` is here so capacity pruning can tell a retrieval *rule*
-                # from a recallable fact; see `memory.maintenance`. `last_seen`
-                # and `observations` (Phase 1) are what let the formula
-                # recognize a fact re-observed 10,000 times instead of
-                # decaying it from its original `asserted_at` forever.
-                # `subject` (Phase 5) is what lets a pruning pass group by
-                # entity for `max_records_per_subject`.
                 "SELECT record_id, scope, subject, kind, asserted_at, uses, last_used_at, "
                 "salience, observations, last_seen "
                 "FROM memory_records"
@@ -1097,14 +763,6 @@ class StateStore:
         return [dict(row) for row in rows]
 
     def memory_scope_tier_counts(self) -> list[dict[str, Any]]:
-        """Live record counts grouped by (scope, tier) — Phase 5's
-        `pheasant_memory_records{scope,tier}` gauge. `NULLIF` before
-        `COALESCE`, not `COALESCE` alone: the same empty-string-vs-NULL
-        corner `MemoryPolicy.sql_predicate` already documents — an empty
-        string is falsy in Python's `tier or "hot"` but is not NULL to SQL,
-        so a bare `COALESCE(tier, 'hot')` would undercount 'hot' whenever a
-        row's `tier` was written as `''` rather than left NULL.
-        """
         try:
             rows = self.rows(
                 "SELECT scope, COALESCE(NULLIF(tier, ''), 'hot') AS tier, COUNT(*) AS n "
@@ -1115,7 +773,6 @@ class StateStore:
         return [dict(row) for row in rows]
 
     def set_memory_salience(self, scores: dict[str, float]) -> None:
-        """Persist computed salience so it is visible without recomputing."""
         if not scores:
             return
         with self.conn:
@@ -1125,12 +782,6 @@ class StateStore:
             )
 
     def memory_compaction_rows(self) -> list[dict[str, Any]]:
-        """Everything a clustering pass needs beyond the record text itself
-        (Phase 3) — record text lives only in the `.md` files, so the caller
-        joins these by `record_id` against an already-parsed
-        `MemoryStore.list_records()` (`memory.maintenance` parses the store
-        once per pass, per Phase 0, and hands the same list to every stage).
-        """
         try:
             rows = self.rows(
                 "SELECT record_id, scope, subject, kind, written_by, tier, subsumed_by, "
@@ -1152,24 +803,6 @@ class StateStore:
         params_hash: str,
         op: str = "subsume",
     ) -> int:
-        """Demote `member_ids` to `tier='cold'` pointing at `canonical_id`,
-        credit the canonical record with the cluster's absorbed
-        `observations`, and append one ledger row per member (Phase 3).
-
-        `op` defaults to `"subsume"` (deterministic medoid promotion,
-        Phase 3) but the mechanics are identical for `"synthesize"`
-        (Phase 4's LLM-merged canonical record) — a member is redundant but
-        still true either way, so the same tier/subsumed_by/ledger write
-        applies; only what produced the canonical record differs, and that
-        is exactly what `op` + `rule_id` distinguish.
-
-        Idempotent: the ledger row id is a deterministic hash of
-        `(op, member_id, canonical_id, params_hash)`, so a second pass over
-        an unchanged cluster with unchanged parameters writes the same ids —
-        `INSERT OR IGNORE` makes them no-ops — while the tier/subsumed_by
-        UPDATEs are themselves idempotent (setting the same value twice).
-        Returns the number of members actually demoted this call.
-        """
         ids = [str(i) for i in member_ids if i and i != canonical_id]
         if not ids:
             return 0
@@ -1192,13 +825,6 @@ class StateStore:
                     digest_size=16,
                 ).hexdigest()
                 self.conn.execute(
-                    # `ON CONFLICT (id) DO NOTHING`, not `INSERT OR IGNORE`
-                    # — the latter is SQLite-only syntax with no Postgres
-                    # equivalent `dialect.translate()` handles (a hard
-                    # `SyntaxError`, caught by running this against a real
-                    # Postgres server, CLAUDE.md rule 10). `ON CONFLICT` is
-                    # supported identically by both, the same portable
-                    # idiom every other upsert in this file already uses.
                     "INSERT INTO memory_compactions"
                     "(id, op, member_id, canonical_id, rule_id, params_hash, at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?) "
@@ -1207,22 +833,7 @@ class StateStore:
                 )
         return demoted
 
-    # -- memory candidates (formation) -------------------------------------
-
     def upsert_memory_candidate(self, candidate: dict[str, Any]) -> bool:
-        """Record a proposal, or refresh the counters of one already open.
-
-        Returns True when the row is (still) ``pending`` afterwards --- that
-        is, when this proposal is live and awaiting a decision.
-
-        The ``WHERE`` on the conflict branch is the load-bearing part: it only
-        ever updates a row that is still pending, so **a rejected candidate is
-        never re-proposed** and an admitted one is never reopened. Without it a
-        rule would re-suggest on every beat the very thing a person just said
-        no to, which is the fastest way to make a review queue worthless. Same
-        shape `index_tasks` uses to keep a dead task dead.
-        """
-
         rows = self.execute_returning(
             "INSERT INTO memory_candidates("
             "id, rule_id, params_hash, scope, subject, kind, text, written_by, "
@@ -1260,15 +871,6 @@ class StateStore:
         principal: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
-        """Open proposals, most recently reinforced first.
-
-        ``principal`` narrows to what one caller may see: a candidate carrying
-        a writer is that principal's business alone, because the record it
-        would become is scoped to them. One with no writer is region-wide and
-        is visible to everybody --- the same rule `normalize_acl` applies to
-        the records themselves.
-        """
-
         clauses: list[str] = []
         params: list[Any] = []
         if status:
@@ -1310,13 +912,6 @@ class StateStore:
         record_id: str | None = None,
         when: str,
     ) -> bool:
-        """Mark a candidate admitted or rejected. Returns False if already decided.
-
-        Guarded on ``status='pending'`` so two reviewers racing on one
-        candidate cannot both admit it --- the second gets False and can say
-        so, instead of writing a second identical record.
-        """
-
         rows = self.execute_returning(
             "UPDATE memory_candidates SET status=?, admitted_by=?, record_id=?, "
             "decided_at=? WHERE id=? AND status='pending' RETURNING id",
@@ -1325,13 +920,6 @@ class StateStore:
         return bool(rows)
 
     def expire_memory_candidates(self, *, older_than: str) -> int:
-        """Retire proposals nobody acted on. Rejections are never touched.
-
-        A pending candidate that has gone stale is noise in a review queue; a
-        rejection is a decision, and re-proposing what someone already declined
-        is the thing the upsert guard exists to prevent.
-        """
-
         rows = self.execute_returning(
             "UPDATE memory_candidates SET status='expired', decided_at=? "
             "WHERE status='pending' AND last_seen < ? RETURNING id",
@@ -1348,18 +936,6 @@ class StateStore:
         return counts
 
     def interaction_events_by_id(self, event_ids: list[str]) -> list[dict[str, Any]]:
-        """The ledger rows a proposal was derived from, oldest first.
-
-        What turns a candidate from an assertion with a count attached into
-        something a reviewer can check: the questions that produced it, what
-        came back, and the spans that carried them.
-
-        Rows may be absent --- the hot window is retention-bounded, so
-        evidence can age out from under a proposal that is still pending. The
-        caller gets what survives rather than an error, because a partial
-        trail is more useful than none.
-        """
-
         if not event_ids:
             return []
         placeholders = ",".join("?" for _ in event_ids)
@@ -1381,12 +957,6 @@ class StateStore:
         member_id: str | None = None,
         params_hash: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Ledger rows, optionally filtered by canonical id, member id or
-        params_hash — the audit trail answering "why is this record cold"
-        (Phase 3). `params_hash` (Phase 4) is what a synthesis pass checks
-        *before* calling a model: any row already means this exact cluster
-        was already resolved under this exact model + member set, so the
-        pass costs zero calls on a repeat run over unchanged content."""
         clauses: list[str] = []
         params: list[str] = []
         if canonical_id is not None:
@@ -1418,35 +988,9 @@ class StateStore:
             self.conn.execute("DELETE FROM symbols WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM artifact_terms WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM artifacts WHERE source_id=?", (source_id,))
-        # Deliberately NOT clearing memory_records here. This runs on every
-        # *full* sync (engine.py's rebuild path, which consolidation takes after
-        # each archive), and `replace_memory_records` rebuilds the rows moments
-        # later anyway — so dropping them buys nothing and costs the one thing
-        # in that table that is earned rather than derived: `uses`, `salience`
-        # and `last_used_at`. Wiping those on every consolidation pass would
-        # quietly reset a memory's track record. Genuine removal goes through
-        # `delete_source`, which does clear them.
         return count
 
     def delete_artifacts(self, artifact_ids: list[str]) -> int:
-        """Remove specific artifacts (and their chunks/symbols/terms) by id.
-
-        Phase 0: the targeted counterpart to `delete_source_artifacts`. That
-        method's whole-source `DELETE ... WHERE source_id=?` is cheap because
-        every table involved is indexed on `source_id`; this one is a
-        per-artifact `WHERE id/artifact_id IN (...)` instead, which is the
-        exact shape CLAUDE.md warns against for `chunks_fts` — its
-        `artifact_id` column is UNINDEXED, so this degrades to a table scan
-        per call. It exists anyway because a handful of archived memory
-        records does not justify re-syncing (and re-parsing) an entire
-        source; callers own picking a size where a full sync is cheaper
-        instead (see `memory.maintenance.MEMORY_TARGETED_ARCHIVE_MAX`).
-
-        Like `delete_source_artifacts`, `memory_records` rows are left alone
-        — the caller (memory maintenance) rebuilds that table itself from the
-        record files, which is what keeps `uses`/`salience`/`last_used_at`
-        earned rather than reset.
-        """
         ids = [str(i) for i in artifact_ids if i]
         if not ids:
             return 0
@@ -1489,14 +1033,11 @@ class StateStore:
             self.conn.execute("DELETE FROM memory_records WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM artifacts WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM source_checkpoints WHERE source_id=?", (source_id,))
-            # A source registered later under this name starts with nothing held out.
             self.conn.execute("DELETE FROM archived_documents WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM sources WHERE id=?", (source_id,))
 
     @staticmethod
     def new_sync_event_id() -> str:
-        """An id in write order: it breaks a tie between two events in one second."""
-
         return f"{time.time_ns():020d}{uuid.uuid4().hex[:12]}"
 
     def append_sync_event(
@@ -1534,7 +1075,6 @@ class StateStore:
         limit: int = 100,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
-        """Most-recent-first sync events, by their own times."""
         where = ""
         params: list[Any] = []
         if source_id:
@@ -1656,42 +1196,13 @@ class StateStore:
         return dict(rows[0]) if rows else None
 
     def rows(self, sql: str, params: tuple[Any, ...] = ()) -> list[Any]:
-        """Run raw SQL. The escape hatch 57 call sites across the codebase use.
-
-        Routed through the backend so the statement is compiled for Postgres
-        (``?`` → ``$n``, ``GROUP_CONCAT`` → ``string_agg``).
-        """
-
         return self.backend.rows(sql, params)
 
     def execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
-        """Run a raw write and commit it (Phase 35.5).
-
-        The write counterpart to :meth:`rows`, and it commits because it is
-        used by the durable index queue, whose whole point is that a claim
-        or an ack is visible to another process the moment it returns. A
-        queue operation batched into someone else's open transaction would
-        be a queue that only works inside one process.
-        """
-
         self.backend.execute(sql, params)
         self.backend.commit()
 
     def execute_returning(self, sql: str, params: tuple[Any, ...] = ()) -> list[Any]:
-        """Run a write that returns rows (``UPDATE ... RETURNING``) and commit.
-
-        Not a convenience over :meth:`rows`: routing a write through the read
-        path leaves its transaction **open**, so the claim is not visible to
-        another process, which is the one property the durable queue exists
-        to have.
-        """
-
-        # `statement`, not `rows`: on a pooled backend a read may hand the
-        # connection back, and the commit below would then land on a
-        # different connection — silently discarding the UPDATE. `statement`
-        # returns `(rows, rowcount)` (Phase 5 added the rowcount half for
-        # `subsume_records`/`delete_artifacts`); this caller only ever wants
-        # the `RETURNING` rows.
         result, _rowcount = self.backend.statement(sql, params)
         self.backend.commit()
         return result

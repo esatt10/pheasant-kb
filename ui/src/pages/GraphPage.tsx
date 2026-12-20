@@ -12,26 +12,6 @@ import { useHorizonGraph } from "../graph/useHorizonGraph";
 import { colorForNode } from "../graph/graphStyles";
 import { DEFAULT_DEPTH, useSession } from "../state/session";
 
-/**
- * The graph at full width, with the diagnostics the Notebook's side panel has
- * no room for.
- *
- * The canvas in the Notebook is deliberately small — it sits beside a
- * conversation and answers "what did this answer touch". This page answers a
- * different set of questions, the ones a picture alone cannot:
- *
- *  - *What is this graph made of?* — node and edge type histograms.
- *  - *What is load-bearing?* — hubs ranked by degree; clicking one centres it.
- *  - *What is wrong with it?* — orphan count. On a healthy index this is near
- *    zero; a large number means enrichment did not run or a source indexed
- *    content nothing links to.
- *  - *How are these two things related?* — a shortest-path finder, which is
- *    the one question a canvas structurally cannot answer, because two nodes
- *    six hops apart are never on screen together.
- *
- * It shares the session store with the Notebook, so the centre, depth and
- * hidden types you set here are the ones you come back to there.
- */
 export function GraphPage() {
   const { state, dispatch } = useSession();
   const navigate = useNavigate();
@@ -50,8 +30,6 @@ export function GraphPage() {
     setSearchParams(params, { replace: true });
   };
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
-  // The side panel folds to a spine so the canvas can take the whole width;
-  // remembered for the tab, like the Notebook's panes.
   const [sideCollapsed, setSideCollapsed] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem("pheasant.graph.sideCollapsed") === "1";
@@ -64,7 +42,6 @@ export function GraphPage() {
       try {
         sessionStorage.setItem("pheasant.graph.sideCollapsed", value ? "0" : "1");
       } catch {
-        /* storage unavailable */
       }
       return !value;
     });
@@ -76,8 +53,6 @@ export function GraphPage() {
   const diagnostics = useQuery({
     queryKey: ["graph-diagnostics"],
     queryFn: () => api.graphDiagnostics(20),
-    // This walks the whole graph, so it is not something to poll. One read
-    // per visit, refreshed on demand.
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -212,7 +187,6 @@ export function GraphPage() {
             shapeAlgorithm="node_type"
             onSelect={(id) => {
               dispatch({ type: "select-node", nodeId: id });
-              // Show what was selected; a background tap only deselects.
               if (id) {
                 setTab("node");
                 if (sideCollapsed) toggleSide();
@@ -421,7 +395,6 @@ export function GraphPage() {
                 dispatch({ type: "center-node", nodeId });
               }}
               onPivot={(nodeId) => nodeId && dispatch({ type: "select-node", nodeId })}
-              // The taxonomy view lives in the Notebook, so opening a file goes there.
               onOpenFile={(source, path) => {
                 dispatch({ type: "open-file", file: { source, path } });
                 navigate("/");
@@ -457,7 +430,6 @@ function HubRow({ hub, onSelect }: { hub: GraphHub; onSelect: () => void }) {
   );
 }
 
-/** A count table that shows proportion, so one dominant type is obvious. */
 function Histogram({
   counts,
   colorize = false,

@@ -35,10 +35,6 @@ def _config(tmp_path: Path, *, remote: bool = False) -> PheasantConfig:
             "exports_path": str(tmp_path / "exports"),
         },
         "storage": {"graph_snapshots": False},
-        # Loopback: these tests run the app in-process and bind nothing. A
-        # non-loopback bind with no token is what a fleet role refuses at
-        # startup (tests/test_process_roles.py), and claiming that posture
-        # here would be describing a deployment none of this performs.
         "server": {"host": "127.0.0.1"},
         "sync": {"queue": make_nats_queue_settings()},
         "sources": [
@@ -143,7 +139,6 @@ def test_graph_service_expands_multiple_roots_in_one_bounded_operation(
         json={"operation": "neighbors_many", "parameters": {"node_ids": roots, "depth": 1}},
     ).json()["result"]
     assert many == singles
-    # The answerer's expansion bounds each walk; the service has to honour it.
     bounded = client.post(
         "/internal/graph/query",
         headers=headers,
@@ -221,7 +216,6 @@ def test_remote_graph_keeps_only_bounded_stats_and_nodes() -> None:
     assert graph.number_of_nodes() == 12
     assert graph.number_of_edges() == 18
     assert graph.type_counts() == {"file": 4}
-    # One stats request is cached across all three aggregate reads.
     assert [name for name, _ in client.calls].count("stats") == 1
     assert graph.nodes["file:1"]["type"] == "file"
     assert graph.remote_neighbors(node_id="file:1", depth=1)["neighbors"] == []
@@ -290,13 +284,6 @@ def test_graph_client_round_robins_cached_service_replicas(monkeypatch: Any) -> 
     assert host1 == host2 == "graph:8765"
     assert calls == 1
 
-
-# --- the client's transport, against a real socket --------------------------
-#
-# Each case below scripts what the server does with one request: answer and
-# keep the connection, answer and close it, or answer short. The handler gets
-# the request's ordinal and its headers and returns the raw response bytes and
-# whether to close afterwards.
 
 Reply = tuple[bytes, bool]
 
@@ -367,9 +354,6 @@ def _client(port: int, monkeypatch: Any, retries: int = 1) -> GraphQueryClient:
 
 
 def test_graph_client_keeps_one_connection_open_across_queries(monkeypatch: Any) -> None:
-    # urllib sent `Connection: close` on every call, and over a real network
-    # hop the server's close then cut answers larger than its send buffer
-    # short (65 KB of a 363 KB node_link on Azure Container Apps).
     with _scripted_server(lambda n, _h: (_answer({"call": n}), False)) as server:
         client = _client(server["port"], monkeypatch)
         assert client.query("stats") == {"call": 1}
@@ -383,9 +367,6 @@ def test_graph_client_keeps_one_connection_open_across_queries(monkeypatch: Any)
 def test_graph_client_reopens_a_connection_the_server_dropped_while_idle(
     monkeypatch: Any,
 ) -> None:
-    # uvicorn closes an idle kept-alive connection after a few seconds. The
-    # next call finds a dead socket before any answer exists; that is a
-    # reconnect, not a failure, so it holds even with no retries to spend.
     with _scripted_server(lambda n, _h: (_answer({"call": n}), True)) as server:
         client = _client(server["port"], monkeypatch, retries=0)
         assert client.query("stats") == {"call": 1}
@@ -403,8 +384,6 @@ def test_graph_client_retries_a_truncated_answer(monkeypatch: Any) -> None:
         assert client.query("node_link") == {"nodes": ["a" * 40]}
     assert len(server["requests"]) == 2
 
-    # With nothing left to retry it is the client's own error, not a raw
-    # http.client.IncompleteRead escaping as a 500.
     with _scripted_server(lambda _n, _h: (short, True)) as server:
         client = _client(server["port"], monkeypatch, retries=0)
         with pytest.raises(GraphQueryError, match="could not answer 'node_link'"):
@@ -431,14 +410,6 @@ def test_graph_client_refuses_at_once_on_4xx_and_retries_5xx(monkeypatch: Any) -
 
 
 def test_neighbors_many_walks_its_roots_side_by_side_and_in_order() -> None:
-    """Concurrently, each walk inside the caller's deadline, answers in input order.
-
-    One after another, four walks that each read cold pages off the Azure
-    fleet's database share overran the answerer's 10 s expansion budget
-    together. The barrier only opens when two walks are in flight at once, so
-    a serial loop fails it rather than passing slowly.
-    """
-
     import time
 
     from pheasant.graph.traversal import neighbors_many
@@ -468,12 +439,6 @@ def test_neighbors_many_walks_its_roots_side_by_side_and_in_order() -> None:
 def test_every_graph_request_carries_a_deadline_under_the_callers_timeout(
     monkeypatch: Any,
 ) -> None:
-    """Not only inside an answer's budget, which is off by default.
-
-    The service turns the header into every read's statement timeout; without
-    it a walk this side had abandoned ran on in Postgres until it finished.
-    """
-
     monkeypatch.setenv("TEST_GRAPH_TOKEN", "secret")
     client = GraphQueryClient("http://graph.internal:8765", "TEST_GRAPH_TOKEN", timeout_seconds=10)
     sent: list[dict[str, str]] = []
@@ -493,8 +458,6 @@ def test_every_graph_request_carries_a_deadline_under_the_callers_timeout(
 
 
 def test_a_graph_service_out_of_time_answers_504(tmp_path: Path, monkeypatch: Any) -> None:
-    """A deadline is the caller's to act on, not a crash."""
-
     from pheasant.graph import traversal
     from pheasant.request_budget import DeadlineExceeded
 
@@ -526,8 +489,6 @@ def test_a_graph_service_out_of_time_answers_504(tmp_path: Path, monkeypatch: An
     reason="set PHEASANT_TEST_POSTGRES_DSN to a throwaway database",
 )
 def test_a_read_past_its_deadline_is_stopped_by_postgres(tmp_path: Path) -> None:
-    """The server cancels it, rather than this side merely ceasing to wait."""
-
     import time
 
     from pheasant.request_budget import DeadlineExceeded, activate
@@ -541,7 +502,6 @@ def test_a_read_past_its_deadline_is_stopped_by_postgres(tmp_path: Path) -> None
         with activate(time.monotonic() + 0.3), pytest.raises(DeadlineExceeded):
             engine.state.rows("SELECT pg_sleep(5)")
         assert time.monotonic() - started < 3, "the read ran to the end of its sleep"
-        # And the connection is usable again, with no timeout left behind.
         assert engine.state.rows("SELECT 1 AS one")[0]["one"] == 1
     finally:
         engine.close()
@@ -552,14 +512,6 @@ def test_a_read_past_its_deadline_is_stopped_by_postgres(tmp_path: Path) -> None
     reason="set PHEASANT_TEST_POSTGRES_DSN to a throwaway database",
 )
 def test_a_deadline_bound_read_survives_a_connection_the_server_dropped(tmp_path: Path) -> None:
-    """A database restart drops pooled connections; the next read must reconnect.
-
-    Every graph-service read carries a deadline now, and a read under one on a
-    dropped connection once failed on its way back to the pool (a
-    ``TypeError``) instead of reaching the disconnect ``rows`` retries on.
-    Watched on Azure after a Postgres restart.
-    """
-
     import time
 
     from pheasant.persistence import pg_driver
@@ -570,7 +522,7 @@ def test_a_deadline_bound_read_survives_a_connection_the_server_dropped(tmp_path
     config.storage.dsn_env = "PHEASANT_DATABASE_URL"
     engine = SyncEngine(config)
     try:
-        engine.state.rows("SELECT 1 AS one")  # a pooled connection, now idle
+        engine.state.rows("SELECT 1 AS one")
         with pg_driver.connect(os.environ["PHEASANT_DATABASE_URL"], autocommit=True) as admin:
             admin.query(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
@@ -585,13 +537,6 @@ def test_a_deadline_bound_read_survives_a_connection_the_server_dropped(tmp_path
 def test_readiness_pings_the_graph_service_without_counting_the_graph(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """`/ready` asks "do you answer", not "how many nodes of each type do you hold".
-
-    The probe was a fresh ``stats``, whose type counts are a ``GROUP BY`` over
-    every graph node; on the Azure fleet that ran past readiness's 2 s while
-    a sync wrote, and the api reported a working graph service unreachable.
-    """
-
     from pheasant.graph.query_service import GraphQueryError
     from pheasant.graph.sql import SqlGraph
 
@@ -619,7 +564,6 @@ def test_readiness_pings_the_graph_service_without_counting_the_graph(
     )
     assert answer.status_code == 200 and answer.json()["result"] == {"ok": True}
     assert counted == [], "a ping counted the graph"
-    # And the counter is live: `stats` on the same service does count.
     client.post(
         "/internal/graph/query",
         headers={"Authorization": "Bearer secret"},
@@ -643,7 +587,6 @@ def test_readiness_pings_the_graph_service_without_counting_the_graph(
     current = Client(old=False)
     assert RemoteGraph(current).ping() == {"ok": True}  # type: ignore[arg-type]
     assert current.calls == [("ping", {"timeout_seconds": 2.0, "retries": 0})]
-    # A graph service from before `ping` still answers readiness, the old way.
     older = Client(old=True)
     assert RemoteGraph(older).ping() == {"total_nodes": 3}  # type: ignore[arg-type]
     assert [name for name, _ in older.calls] == ["ping", "stats"]

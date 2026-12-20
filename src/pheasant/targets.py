@@ -1,24 +1,3 @@
-"""Turn anything a user can name into a source entry.
-
-``pheasant up ~/notes https://github.com/me/proj https://docs.example.com``
-should just work, so this module answers one question: given an arbitrary
-string, what source does the user mean? It classifies by shape — scheme,
-git-ness, whether the path exists on disk and what it contains — and hands
-back a ``ResolvedTarget`` the config renderer can write out verbatim.
-
-Two extras make the "folder collection" case a one-liner:
-
-* a glob (``~/clients/*``) expands to one source per matching directory;
-* ``--split`` over a parent directory does the same without a glob,
-
-so a directory of directories becomes a directory of *sources*, each
-independently syncable, rather than one undifferentiated blob.
-
-Remote git repositories are cloned once into ``<state>/sources/<slug>``
-and then indexed as an ordinary local repository — the connector layer
-never learns a new trick.
-"""
-
 from __future__ import annotations
 
 import re
@@ -46,8 +25,6 @@ from pheasant.git_auth import (
 
 GIT_HOSTS = ("github.com", "gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht")
 
-# Explicit override prefixes, so an unusual target is still a one-liner:
-# `pheasant up gdrive:folder` or `pheasant up web:https://…`.
 TYPE_PREFIXES = {
     "repo": SourceType.repository,
     "repository": SourceType.repository,
@@ -69,14 +46,11 @@ MARKDOWN_INCLUDES = ["**/*.md", "**/*.markdown"]
 GIT_COMMAND_TIMEOUT_SECONDS = 600
 
 
-class TargetError(ValueError):
-    """A target string could not be resolved to a source."""
+class TargetError(ValueError): ...
 
 
 @dataclass
 class ResolvedTarget:
-    """One source entry, ready to render into a config."""
-
     name: str
     type: str
     path: str
@@ -84,22 +58,12 @@ class ResolvedTarget:
     include: list[str] | None = None
     urls: list[str] = field(default_factory=list)
     connector: dict | None = None
-    # Remote repos: clone this before the first sync. None for local targets.
     clone_url: str | None = None
-    # GitHub tree URLs clone the repository here, then expose only subpath.
     clone_path: str | None = None
     clone_ref: str | None = None
-    # True when `path` is a real local directory/file that must exist.
     local: bool = True
 
     def renamed(self, name: str) -> ResolvedTarget:
-        """This target under another name, with a checkout of its own.
-
-        A repository's clone directory is named after the source, so a renamed
-        repository moves its clone too; two repositories sharing a directory
-        would each fetch over the other.
-        """
-
         target = replace(self, name=name)
         if self.clone_url and self.clone_path:
             old = Path(self.clone_path)
@@ -138,7 +102,6 @@ def slugify(value: str) -> str:
 
 
 def is_git_url(spec: str) -> bool:
-    """Remote git remotes, in all the shapes people actually paste."""
     if spec.startswith(("git@", "ssh://", "git://")):
         return True
     if spec.endswith(".git"):
@@ -154,32 +117,12 @@ def is_git_url(spec: str) -> bool:
     return False
 
 
-#: Transports a clone URL may name. Everything else — notably git's
-#: ``ext::`` helper, which runs an arbitrary shell command — is refused
-#: before it reaches ``git clone``.
 CLONE_SCHEMES = frozenset({"http", "https", "ssh", "git", "git+ssh"})
 
-#: ``user@host:path``, the scp-like remote form git accepts without a scheme.
 SCP_LIKE = re.compile(r"^[A-Za-z0-9._~+-]+@[A-Za-z0-9.-]+:(?!//).+$")
 
 
 def validate_clone_url(url: str) -> str:
-    """Refuse a clone URL that ``git clone`` must not be handed.
-
-    ``clone_url`` reaches ``git clone`` as an argv element, and the string
-    comes from whatever the caller typed (``pheasant up <x>``, or the
-    unauthenticated ``POST /sources/quick-add``). Two shapes are dangerous
-    regardless of how git happens to be configured on the host:
-
-    * a leading ``-`` is parsed by git as an *option*, not a URL, which turns
-      "clone this" into "run git with flags I chose";
-    * a transport helper such as ``ext::`` names a command for git to run.
-      Current git refuses ``ext`` by default, but that is git's defense, not
-      ours, and it is a configuration flag away from being off.
-
-    So the allowlist is positive: a known remote scheme, or the scp-like
-    ``user@host:path`` form.
-    """
     candidate = url.strip()
     if not candidate:
         raise TargetError("empty clone URL")
@@ -217,7 +160,6 @@ def repo_name_from_url(url: str) -> str:
 
 
 def detect_local_type(path: Path) -> SourceType:
-    """Classify a local path by what it actually holds."""
     if path.is_file():
         return SourceType.single_file
     if (path / ".obsidian").is_dir():
@@ -230,11 +172,6 @@ def detect_local_type(path: Path) -> SourceType:
 
 
 def _is_mostly_markdown(path: Path) -> bool:
-    """A notes folder is markdown-dominant; a mixed folder is not.
-
-    Bounded scan — a shallow sample is enough to pick an include list, and
-    walking a huge tree just to choose a default is not worth the latency.
-    """
     markdown = 0
     other = 0
     try:
@@ -263,11 +200,6 @@ def _local_target(path: Path, *, name: str | None, forced: SourceType | None) ->
     if source_type is SourceType.markdown_folder:
         include = list(MARKDOWN_INCLUDES)
     elif source_type is SourceType.document_folder:
-        # A user who points setup/up at a mixed folder is explicitly asking
-        # pheasant to inspect that folder.  The schema's conservative default
-        # is intentionally code/Markdown-only, so carry an explicit broad
-        # include here; the extractor/captioner/transcriber gates recognize it
-        # and secret-file exclusions still apply at sync time.
         include = ["**/*"]
     elif source_type is SourceType.single_file:
         include = [resolved.name]
@@ -312,10 +244,6 @@ def _web_target(url: str, workspace: Path, *, name: str | None) -> ResolvedTarge
     host = (parsed.hostname or "").lower().removeprefix("www.")
     parts = [part for part in parsed.path.split("/") if part]
     if host == "github.com" and len(parts) >= 3 and parts[2] == "tree":
-        # This is a guardrail as well as an error message. GitHub tree URLs
-        # must go through _git_target; treating one as a web collection later
-        # fails at WebCollectionConnector._require_experimental_enabled and
-        # hides the real classification problem behind a traceback.
         raise TargetError(
             "GitHub /tree/ URLs are repository paths, not web collections; "
             "use https://github.com/<owner>/<repo>/tree/<ref>/<path>"
@@ -324,15 +252,8 @@ def _web_target(url: str, workspace: Path, *, name: str | None) -> ResolvedTarge
     return ResolvedTarget(
         name=label,
         type=SourceType.web_collection.value,
-        # Web sources still carry a path (the cache/anchor dir); the URLs
-        # are what actually gets fetched.
         path=str((workspace / "web" / label).resolve()),
         description=f"Web collection seeded from {url}",
-        # No `include`: the connector admits every listed URL unless one is
-        # chosen, and a glob list here dropped the very URL being added when
-        # it was a .pdf. The experimental opt-in is the user's: naming a URL
-        # on the command line is asking for it to be fetched, and without it
-        # the first sync of the generated config failed.
         urls=[url],
         connector={"allow_experimental": True},
         local=False,
@@ -340,12 +261,6 @@ def _web_target(url: str, workspace: Path, *, name: str | None) -> ResolvedTarge
 
 
 def _plugin_target(kind: str, value: str, workspace: Path, *, name: str | None) -> ResolvedTarget:
-    """A connector-plugin source (gdrive, or any installed plugin) by name.
-
-    Step 31.1 resolves unknown type strings through the entry-point
-    registry at dispatch time, so `up gdrive:my-folder` needs no
-    special-casing here beyond carrying the type through.
-    """
     label = name or slugify(value or kind)
     return ResolvedTarget(
         name=label,
@@ -357,7 +272,6 @@ def _plugin_target(kind: str, value: str, workspace: Path, *, name: str | None) 
 
 
 def expand_specs(specs: list[str], *, split: bool = False) -> list[str]:
-    """Expand globs and, with ``--split``, a parent directory's children."""
     expanded: list[str] = []
     for spec in specs:
         if any(ch in spec for ch in "*?[") and "://" not in spec:
@@ -388,7 +302,6 @@ def resolve_target(
     workspace: Path,
     name: str | None = None,
 ) -> ResolvedTarget:
-    """Classify one target string into a source entry."""
     spec = spec.strip()
     if not spec:
         raise TargetError("empty target")
@@ -399,8 +312,6 @@ def resolve_target(
         forced = TYPE_PREFIXES[prefix.lower()]
         spec = remainder or spec
     elif separator and prefix.lower() not in TYPE_PREFIXES and "//" not in remainder:
-        # `gdrive:folder`-style plugin target; a bare Windows drive
-        # letter (`C:\…`) is one character and never a plugin name.
         if len(prefix) > 1 and re.fullmatch(r"[a-z][a-z0-9_-]*", prefix.lower()):
             local_candidate = Path(spec).expanduser()
             if not local_candidate.exists():
@@ -432,13 +343,6 @@ def resolve_target(
 
 
 def merged_urls(existing: list[str], added: list[str]) -> list[str]:
-    """A web collection's URLs with ``added`` joined on: existing first, each once.
-
-    Order matters beyond tidiness: a URL with no path is stored as
-    ``index-<position>.html``, so appending keeps every page already indexed
-    at the path it was indexed under.
-    """
-
     urls = list(existing)
     for url in added:
         if url not in urls:
@@ -447,22 +351,12 @@ def merged_urls(existing: list[str], added: list[str]) -> list[str]:
 
 
 def joins_collection(target_type: object, existing_type: object) -> bool:
-    """Whether a target joins a same-named source rather than replacing it.
-
-    A web (or API) target is named after its host, so a second page of one
-    site resolves to the name of the first. That is the same collection, and
-    the page belongs in it; anything else with a clashing name is a different
-    source; a SharePoint link (named after its site) joins the same way.
-    """
-
     collections = {SourceType.web_collection.value, SourceType.api.value, "sharepoint"}
     kind = getattr(target_type, "value", target_type)
     return kind in collections and getattr(existing_type, "value", existing_type) == kind
 
 
 def free_name(base: str, taken: Callable[[str], bool]) -> str:
-    """``base``, or the first of ``base-2``, ``base-3`` … nothing holds yet."""
-
     name, suffix = base, 2
     while taken(name):
         name, suffix = f"{base}-{suffix}", suffix + 1
@@ -477,7 +371,6 @@ def resolve_targets(
     split: bool = False,
     name: str | None = None,
 ) -> list[ResolvedTarget]:
-    """Resolve every spec, de-duplicating the source names they produce."""
     expanded = expand_specs(specs, split=split)
     single = len(expanded) == 1
     targets: list[ResolvedTarget] = []
@@ -501,8 +394,6 @@ def resolve_targets(
 
 
 def managed_target(source: SourceConfig) -> ResolvedTarget | None:
-    """Rehydrate the clone recipe persisted under ``sources[].repo``."""
-
     repo = getattr(source, "repo", None)
     clone_url = str(getattr(repo, "clone_url", "") or "").strip()
     if not clone_url:
@@ -527,7 +418,7 @@ def managed_target(source: SourceConfig) -> ResolvedTarget | None:
 def _git_env(clone_url: str | None = None) -> dict[str, str]:
     from pheasant.connections import ConnectionUnavailable
 
-    try:  # signed with the source's connection, which may be one this region lacks
+    try:
         return _signed_git_env(clone_url)
     except ConnectionUnavailable as exc:
         raise TargetError(str(exc)) from exc
@@ -560,7 +451,6 @@ def _run_git(destination: Path, args: list[str], clone_url: str) -> subprocess.C
                 capture_output=True,
                 text=True,
                 timeout=GIT_COMMAND_TIMEOUT_SECONDS,
-                # No URL means _git_env does not inject the configured token.
                 env=_git_env(),
             )
         except subprocess.TimeoutExpired as exc:
@@ -670,8 +560,6 @@ def _fast_forward_target(target: ResolvedTarget, destination: Path, clone_url: s
 
 @_signed_by_target
 def managed_repository_state(target: ResolvedTarget) -> dict[str, object]:
-    """Return local/remote commit evidence after a managed update."""
-
     destination = Path(target.clone_path or target.path)
     local_commit = _git_output(destination, ["rev-parse", "HEAD"], target.clone_url or "")
     remote_ref = _tracking_ref(destination, target.clone_ref)
@@ -690,14 +578,12 @@ def managed_repository_state(target: ResolvedTarget) -> dict[str, object]:
 
 
 def refresh_managed_repository(source: SourceConfig) -> dict[str, object] | None:
-    """Materialize/update a URL-backed source and return freshness evidence."""
-
     target = managed_target(source)
     if target is None:
         return None
     fetch_target(target)
     state = managed_repository_state(target)
-    if not state["fresh"]:  # defensive: _fast_forward_target already enforces this
+    if not state["fresh"]:
         raise TargetError(
             f"managed repository {target.name!r} is not at its fetched remote revision"
         )
@@ -706,17 +592,8 @@ def refresh_managed_repository(source: SourceConfig) -> dict[str, object] | None
 
 @_signed_by_target
 def fetch_target(target: ResolvedTarget) -> str | None:
-    """Materialize a remote target locally. Returns a status line, or None.
-
-    Idempotent: an existing clean clone is fetched and fast-forwarded rather
-    than re-cloned. Dirty, ahead, and divergent checkouts fail visibly rather
-    than being indexed as though they represented the remote.
-    """
     if not target.clone_url:
         return None
-    # Re-check at the boundary: a ResolvedTarget can also be built by hand or
-    # rehydrated from config, so the validation must not live only in the
-    # classifier that usually produces one.
     clone_url = validate_clone_url(target.clone_url)
     if shutil.which("git") is None:
         raise TargetError("git is required to clone a remote repository but was not found on PATH")
@@ -734,9 +611,6 @@ def fetch_target(target: ResolvedTarget) -> str | None:
         "git",
         "clone",
         "--quiet",
-        # Knowledge indexing needs the checked-out tree, not the repository's
-        # entire history. A depth-one clone preserves tracked commit evidence
-        # while avoiding huge history packs.
         "--depth",
         "1",
         "--no-tags",
@@ -747,7 +621,6 @@ def fetch_target(target: ResolvedTarget) -> str | None:
     ]
     try:
         result = subprocess.run(
-            # `--` ends option parsing, so nothing after it can be read as a flag.
             command,
             capture_output=True,
             text=True,
@@ -762,8 +635,6 @@ def fetch_target(target: ResolvedTarget) -> str | None:
         result.returncode != 0
         and _has_credential(clone_url)
         and _github_authentication_error(result)
-        # Git normally removes a failed clone directory. Do not remove an
-        # unexpected path just to attempt the anonymous fallback.
         and not destination.exists()
     ):
         try:
@@ -772,7 +643,6 @@ def fetch_target(target: ResolvedTarget) -> str | None:
                 capture_output=True,
                 text=True,
                 timeout=GIT_COMMAND_TIMEOUT_SECONDS,
-                # No URL means _git_env does not inject the configured token.
                 env=_git_env(),
             )
         except subprocess.TimeoutExpired as exc:

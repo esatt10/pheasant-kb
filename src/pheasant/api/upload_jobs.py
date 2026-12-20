@@ -1,18 +1,3 @@
-"""The drop zone's background half: received files land, register and sync as a job.
-
-``POST /sources/upload`` with ``background=true`` (what the UI sends) answers
-as soon as the request's files are received. They are copied aside -- the
-request's spooled files close when it returns -- and an ``upload`` job lands
-them, registers the source and starts its sync, through the same per-file loop
-the synchronous path runs (``_finish_upload`` in ``ingestion_routes``). So
-the person carries on, the jobs tray shows "Uploading 3 files to uploads" with
-a counter, and a second drop of the same files while it runs returns the same
-job rather than a second copy of the work.
-
-HTTP-only on purpose, like the multipart route it belongs to: an agent submits
-documents with MCP ``submit_documents``, which has its own receipts.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -41,8 +26,6 @@ def start_upload_job(
     *,
     knowledge_base: str | None = None,
 ) -> dict[str, Any]:
-    """Copy the received files aside and land them in a background job."""
-
     scratch = Path(tempfile.mkdtemp(prefix="pheasant-upload-"))
     copies: list[tuple[str | None, int | None, Path, str]] = []
     try:
@@ -52,8 +35,6 @@ def start_upload_job(
             written = 0
             with target.open("wb") as handle:
                 while True:
-                    # One byte past the limit is enough to refuse it; the rest
-                    # of an oversized file is not worth copying.
                     if max_bytes is not None and written > max_bytes:
                         break
                     chunk = upload.file.read(CHUNK)

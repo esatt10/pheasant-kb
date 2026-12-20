@@ -3,16 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { LiveSourceList, LiveSourceRow } from "../api/types";
 
-/**
- * Live sources: other systems (an MCP server like Linear's, or a search API)
- * that pheasant asks at question time instead of copying them in.
- *
- * The same services as MCP's `live_sources` tool and `/live-sources`: register
- * one and it gets an @key the chat, MCP and the API all read; the region's
- * switch turns every live source off at once. Each row says how often it was
- * called in the last day, from the audit rows every call writes.
- */
-
 export function useLiveSources() {
   return useQuery<LiveSourceList>({ queryKey: ["live-sources"], queryFn: api.liveSources, staleTime: 15_000 });
 }

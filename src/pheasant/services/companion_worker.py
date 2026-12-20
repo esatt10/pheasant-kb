@@ -1,5 +1,3 @@
-"""Background service coordinating enrichment with committed document storage."""
-
 from __future__ import annotations
 
 import json
@@ -13,7 +11,6 @@ logger = logging.getLogger(__name__)
 
 
 def content_policy(state, config, kb):
-    """Read and validate the effective guard policy without defaulting on errors."""
     from pheasant.security import content_guard as guard
 
     configured = getattr(config, "knowledge_base_id", None)

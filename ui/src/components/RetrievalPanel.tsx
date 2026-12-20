@@ -3,19 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { RetrievalSettings } from "../api/types";
 
-/**
- * How hard the assistant looks before it answers.
- *
- * These knobs already existed, but only as untyped keys inside
- * `assistant.workflow_options` documented in a Python module's DEFAULTS dict —
- * so they were invisible unless you read the source. They are now typed config
- * (`assistant.retrieval`), which is what makes this panel possible and what
- * lets an agent read the same values over MCP (`describe_retrieval`).
- *
- * Retrieval is query-time only, so saving takes effect on the very next
- * question: no restart, no re-index.
- */
-
 const NUMERIC: { key: keyof RetrievalSettings; label: string; min: number; max: number }[] = [
   { key: "max_rounds", label: "Retrieval rounds", min: 1, max: 6 },
   { key: "per_query_results", label: "Passages per query", min: 1, max: 40 },

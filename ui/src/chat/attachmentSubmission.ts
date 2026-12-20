@@ -1,4 +1,3 @@
-/** Keep the KB selected when a file read starts, even if it changes while reading. */
 export async function submitAttachments<T>(
   files: File[],
   knowledgeBase: string,

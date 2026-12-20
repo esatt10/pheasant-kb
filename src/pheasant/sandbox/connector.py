@@ -1,28 +1,3 @@
-"""Reference sandboxed connector (Synapse Step 34.2).
-
-Ports the canonical third-party connector shape
-(``tests/fixtures/pheasant-connector-example``'s ``StaticDirConnector``) to
-run its per-item content transform inside a :class:`~pheasant.sandbox.
-wasm_runtime.WasmSandbox` guest instead of trusted in-process Python.
-
-**Scope note:** directory listing and the raw file read stay host-side —
-they mirror the native connector exactly and are guarded by
-:func:`pheasant.security.path_policy.resolve_under`, reused rather than
-duplicated. The guest's job is the one per-item operation that is the
-actual threat-model target named in ``docs/SYNAPSE_INTEGRATION.md`` §5
-("bounding execution memory for untrusted parses" — e.g. Confluence's
-in-process BeautifulSoup parse of untrusted remote XHTML): transforming
-already-fetched bytes under a fuel + memory cap. A guest that does its own
-WASI ``fd_readdir``/``path_open`` filesystem syscalls is future work, not
-required to validate the harness (see the Step 34.2 run summary for the
-full rationale).
-
-This is one connector tier, opted into per-source via
-``connector.runtime: sandboxed`` (default stays ``"native"`` —
-``sync/connectors.py:connector_for_source`` routes here only when a source
-asks for it, so an untouched region is byte-identical to pre-34.1).
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -42,9 +17,6 @@ from pheasant.sync.connectors import (
 _GUEST_DIR = Path(__file__).parent / "guests"
 _DEFAULT_GUEST_PATH = _GUEST_DIR / "reference_connector.wat"
 
-# Fixed guest-memory layout for the normalize() ABI: input at offset 0
-# (up to IN_CAP bytes), output at OUT_OFFSET (up to OUT_CAP bytes). The
-# guest module declares 4 pages (256 KiB) of memory, comfortably above both.
 IN_CAP = 65536
 OUT_OFFSET = 65536
 OUT_CAP = 65536
@@ -52,13 +24,10 @@ OUT_CAP = 65536
 
 class SandboxedConnector(SourceConnector):
     connector_type = "sandboxed_staticdir"
-    complete_listing = True  # a walk of the scoped root
+    complete_listing = True
 
     def __init__(self, source: Any, state: Any) -> None:
         super().__init__(source, state)
-        # Scope the readable root exactly like the native connector would —
-        # resolve_under is the one filesystem guard in this codebase, reused
-        # here rather than re-implemented for the sandboxed tier.
         self._root = resolve_under(source.path, [source.path]) if source.path else source.path
         guest_path = source.connector.wasm_module_path
         self._guest_wat = (

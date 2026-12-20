@@ -1,23 +1,3 @@
-"""Answering a question, once — and the assistant's retrieval vocabulary.
-
-``answer`` is the operation behind ``POST /assistant/chat``, its streaming
-twin, and the MCP ``ask_knowledge_base`` tool. Before it lived here the HTTP
-routes and the tool each called ``assistant.chat.answer_question`` directly
-and had already drifted: HTTP refused when ``assistant.enabled`` was off and
-MCP answered anyway, HTTP forwarded the memory policy and the tool had no way
-to, and only HTTP checked for an empty question. Each difference was one line
-on whichever surface had its bug report first.
-
-What stays in the adapters is transport: the session key a browser pasted (an
-HTTP concern — MCP has no session to hold one), the progress callback the
-streaming route feeds into server-sent events, and observation.
-
-``RETRIEVAL_FIELD_HELP`` is one line per retrieval knob, so a UI — or an agent
-reading ``describe_retrieval`` — can explain a setting without going and
-reading the workflow module's docstring. It lived in `api/app.py`, and
-`mcp_server/tools.py` imported it from there; the text is the operation's.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -61,7 +41,6 @@ logger = logging.getLogger(__name__)
 
 
 def create_request_budget(context: ServiceContext, request: AnswerRequest):
-    """Start the configured answer deadline before transport dispatch work."""
     from pheasant.assistant.routing import classify_depth, classify_visual
     from pheasant.request_budget import RequestBudget
 
@@ -79,8 +58,6 @@ def create_request_budget(context: ServiceContext, request: AnswerRequest):
 
 @dataclass(frozen=True)
 class AnswerRequest:
-    """One question, in the vocabulary both surfaces already speak."""
-
     question: str
     knowledge_base: str | None = None
     mode: str = "hybrid"
@@ -94,65 +71,27 @@ class AnswerRequest:
     options: dict[str, Any] | None = None
     memory: Any = None
     artifact_policy: Any = None
-    #: ``include`` (default) / ``exclude`` / ``only``: whether saved
-    #: artifacts are evidence for this answer (`services.artifacts.scope`).
     artifacts: Any = None
-    #: Keep this answer as an artifact (``True``), don't (``False``), or
-    #: follow the region's ``auto_save`` (``None``). Composed answers only.
     save: bool | None = None
-    #: The conversation it belongs to, and the surface it came from: what an
-    #: artifact kept from it is filed and traced under.
     conversation_id: str | None = None
     channel: str | None = None
-    #: Earlier turns of this conversation, oldest first, as the caller holds
-    #: them. The region keeps no conversation state — the MCP transport is
-    #: stateless by design and a browser tab is the only thing that knows
-    #: which turns belong together — so continuity is something the caller
-    #: sends rather than something the server remembers.
     history: list[dict[str, Any]] = field(default_factory=list)
-    #: ``short`` / ``medium`` / ``long``, or ``None``/``"auto"`` to read it off
-    #: the question. See ``assistant.routing``.
     depth: str | None = None
-    #: ``none`` / ``auto`` / ``diagram`` — whether a grounded visual rides
-    #: along with the answer. ``None`` reads it off the question.
     visual: str | None = None
-    #: One file, or everything under one folder, of ``source_name``: every
-    #: retrieval this answer runs stays inside it (the taxonomy view's
-    #: "search only here").
     path_prefix: str | None = None
-    #: Documents to leave out, by name, path or id (`services.scope`); in a
-    #: question an unresolvable one is said in a note rather than refused.
     exclude_documents: list[str] | None = None
-    #: What the caller has open, which ``@current`` and ``@dir`` are read
-    #: against: a document as ``source/path`` or an artifact id, and a folder
-    #: as ``source/path`` (``source`` alone for its root).
     current_document: str | None = None
     current_directory: str | None = None
-    #: Several sources at once (the sources rail's multi-select). One name
-    #: means exactly what ``source_name`` means.
     source_names: list[str] | None = None
-    #: The answer shape, pinned: ``knowledge``, ``procedural`` or ``compose``
-    #: (``@compose`` in a question says the same). ``None``/``auto`` reads it
-    #: off the question.
     intent: str | None = None
-    #: The answering and judgement model, by catalog id (`services.models`,
-    #: ``GET /models``). ``None`` is the region's default of each.
     model: str | None = None
     decision_model: str | None = None
-    #: Ephemeral automatic selection policy; unset follows the saved region default.
     model_routing: dict[str, Any] | None = None
-    #: Receipt ids of files the asker just added (`services.attachments`):
-    #: read now, before they are indexed, and confirmed once they are.
     attachments: list[str] | None = None
-    #: ``include`` / ``exclude`` / ``only`` live sources (`services.live_sources`).
     live: str | None = None
-    #: ``off`` / ``fallback`` / ``always``, or ``None`` for the region's web research.
     web: str | None = None
-    #: ``off`` asks anew; ``auto``/``None`` lets a repeat be served (`answer_reuse`).
     reuse: str | None = None
-    #: Several knowledge bases in one answer (native, composed, or task KBs).
     knowledge_bases: list[str] | None = None
-    #: Negotiated client capability enabling composed and task knowledge bases.
     composition_v1: bool = False
 
 
@@ -166,18 +105,11 @@ def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
 
 
 def admit(context: ServiceContext, request: AnswerRequest) -> None:
-    """Refuse a question this region will not answer, before any work starts.
-
-    Public because the streaming route must refuse with a status code before it
-    opens an event stream; after that, a refusal can only be an event.
-    """
-
     from pheasant.security.authorization import require_permission
 
     require_permission("knowledge.use")
     from pheasant.services import models as model_catalog
 
-    # An Admin's default models, laid over the catalog for this request.
     context = model_catalog.effective(context)
     direct_search = _direct_search(context, request)
     if request.save is True and not direct_search:
@@ -200,7 +132,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         raise AssistantDisabled()
     if not (request.question or "").strip():
         raise EmptyQuestion()
-    require_budget()  # at the month's spend limit, before any model is called
+    require_budget()
     from pheasant.assistant.conversation import HistoryError, normalize_history
 
     if not direct_search:
@@ -211,22 +143,19 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     from pheasant.assistant import chat
     from pheasant.services import artifacts
 
-    # A malformed artifacts toggle is refused before a stream opens.
     artifacts.scope(request.artifacts, request.source_name, request.source_names, None)
     from pheasant.services import models
 
-    # An unknown model is refused here, before a stream opens.
     if not direct_search:
         models.resolve(context.config, request.model, request.decision_model)
     from pheasant.services import model_routing
 
     if not direct_search:
         model_routing.admit(context, request.model_routing, request.model)
-    # A receipt the asker may not read is refused before a stream opens.
     if not direct_search:
         attachments.resolve(context, request.attachments, request.knowledge_base)
     if not direct_search:
-        web_research.request_mode(request.web)  # validate before a stream opens
+        web_research.request_mode(request.web)
     if (
         not direct_search
         and request.intent
@@ -250,22 +179,12 @@ def answer(
     permit: AnswerPermit | None = None,
     request_budget: Any = None,
 ) -> dict[str, Any]:
-    """A grounded answer with citations, facts, the route taken and any visual.
-
-    ``credential`` is a key a browser session supplied and ``on_step`` a
-    progress sink; both are transport-held, which is why they are keyword
-    arguments rather than request fields. ``defer_visual`` returns the answer
-    with ``visual.status == "pending"`` so a streaming caller can send the text
-    first and finish with :func:`render_visual`.
-    """
-
     server_started = time.perf_counter()
     from dataclasses import replace
 
     from pheasant.security.authorization import scoped_principal
     from pheasant.services import models as model_catalog
 
-    # An Admin's default models, laid over the catalog for this request.
     context = model_catalog.effective(context)
     direct_search = _direct_search(context, request)
 
@@ -291,9 +210,6 @@ def answer(
     from pheasant.telemetry import usage as metering
 
     answered = False
-    # The channel is set where the call's ledger row was opened
-    # (`interactions.observe`), so this agrees with it by construction; a
-    # caller with no row (the CLI, a test) names its own surface here.
     ambient = metering.current_channel()
     if ambient and request.channel and ambient != request.channel:
         logger.debug(
@@ -323,14 +239,11 @@ def answer(
                     context, request, env=answer_env, credential=credential, budget=budget
                 )
             )
-            # A request-local config view carries the selection to every workflow.
             config = (
                 context.config
                 if direct_search
                 else models.config_for(context.config, selected_model, request.decision_model)
             )
-            # A routed answer reuses a session key only on its own wire; an answer
-            # that needed no choice (``not_needed``) keeps the caller's as it was.
             routed = routing_trace is not None and routing_trace.get("selected") is not None
             if routed:
                 answer_env = model_routing.credential_environment(config, credential, answer_env)
@@ -416,9 +329,7 @@ def answer(
             attachments.outcome(attached, payload)
             from pheasant.assistant.citation_targets import locate_all
 
-            # After the answer exists: names where each citation can be opened.
             locate_all(payload)
-            # Web research where the knowledge base could not answer, or @web.
             if not direct_search:
                 web_research.augment(
                     context, request, payload, config, answer_env, credential, on_step, routed, live
@@ -452,14 +363,11 @@ def answer(
             )
             if routing_trace is not None:
                 payload["model_routing"] = routing_trace
-            # A watched question someone vouched for says so (never gates access).
             if (
                 not direct_search
                 and (vouched := verification.for_question(context, asked)) is not None
             ):
                 payload["verification"] = vouched
-            # A composed answer is kept as an artifact the moment it exists,
-            # for every surface: `services/artifacts.py`.
             kept = (
                 None
                 if union is not None
@@ -485,7 +393,6 @@ def answer(
             payload["runtime_timings"] = budget.timings()
             payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
             answer_extras.finish(context, kb_id, probe, payload, cost, retain=not direct_search)
-            # Its models, route and steps onto the ledger row: the usage drill-down.
             usage_traces.annotate_answer(request, payload)
             answered = True
             return payload
@@ -502,15 +409,11 @@ def answer(
             owned_permit.release()
 
 
-#: Passages one visual may be drawn from. A diagram of thirty sources is a
-#: diagram of nothing in particular.
 MAX_VISUAL_PASSAGES = 12
 
 
 @dataclass(frozen=True)
 class VisualRequest:
-    """Draw ``request`` from named passages, or from what a search finds for it."""
-
     request: str
     node_ids: list[str] = field(default_factory=list)
     kind: str | None = None
@@ -519,7 +422,7 @@ class VisualRequest:
     principal_groups: list[str] | None = None
     source_name: str | None = None
     max_passages: int = 8
-    conversation_id: str | None = None  # the UI's, so the trace joins its session
+    conversation_id: str | None = None
 
 
 def visualize(
@@ -529,15 +432,6 @@ def visualize(
     credential: Any = None,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """A grounded visual on demand — "visualize this passage", or "draw X".
-
-    With ``node_ids`` the visual is drawn from exactly those passages (a
-    chunk id or an artifact id each, read-checked one by one); without, from
-    what an ordinary search for ``request`` returns, under the same criteria,
-    ACL and memory policy as ``search``. ``kind="image"`` shows the images
-    those passages hold instead of drawing one.
-    """
-
     kb_id = context.knowledge_base(request.knowledge_base)
     settings = getattr(context.config, "assistant", None)
     if settings is not None and not getattr(settings, "enabled", True):
@@ -582,7 +476,7 @@ def visualize(
     figures = answering.number_figures(with_full_captions(context.state, found_figures), citations)
     kind = (request.kind or "").strip().lower() or None
     llm = answering.resolve_llm(context.config, credential, env)
-    with usage_traces.visual_trace(request) as trace:  # the drill-down's row for it
+    with usage_traces.visual_trace(request) as trace:
         visual = answering.visual_for(
             text,
             "image" if kind == "image" else "diagram",
@@ -625,16 +519,9 @@ def render_visual(
     credential: Any = None,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
-    """Finish a deferred visual from the answer payload it belongs to.
-
-    Built from the payload alone — its citations, facts and figures — so the
-    picture is drawn from exactly the evidence the answer was written from.
-    """
-
     from pheasant.assistant.answering import attach_visual, resolve_llm, visual_documents
     from pheasant.services import models
 
-    # Drawn by the model that wrote the answer it belongs to.
     picked = payload.get("models") or {}
     llm = resolve_llm(models.config_for(context.config, picked.get("chat")), credential, env)
     kb_id = context.knowledge_base(payload.get("knowledge_base"))
@@ -655,9 +542,6 @@ def render_visual(
     )
 
 
-#: One line per retrieval knob, so a UI (or an agent reading
-#: ``describe_retrieval``) can explain a setting without the caller having to
-#: go and read the workflow module's docstring.
 RETRIEVAL_FIELD_HELP: dict[str, str] = {
     "max_rounds": "plan → retrieve → grade turns before answering with what is in "
     "hand. 1 disables the re-plan loop.",
@@ -681,22 +565,15 @@ RETRIEVAL_FIELD_HELP: dict[str, str] = {
 }
 
 
-#: How many passages one ``assess_evidence`` call judges, and how much of each.
 MAX_ASSESS_PASSAGES = 24
 ASSESS_PASSAGE_CHARS = 4000
 
 
 @dataclass
 class AssessRequest:
-    """Judge a caller's own evidence (and optionally its answer) for a question."""
-
     question: str
-    #: ``[{"text": ..., "title": ...}]`` — typically ``search_context`` hits the
-    #: caller already holds. Their text is judged as sent; nothing is read
-    #: from the index, so there is no ACL to apply and none to bypass.
     passages: list[Any]
     knowledge_base: str | None = None
-    #: ``knowledge`` or ``procedural``; unset reads it off the question.
     intent: str | None = None
     answer: str | None = None
     relevance: bool = True
@@ -705,16 +582,6 @@ class AssessRequest:
 def assess_evidence(
     context: ServiceContext, request: AssessRequest, *, env: dict[str, str] | None = None
 ) -> dict[str, Any]:
-    """Is this evidence enough to answer the question — and is this answer supported?
-
-    The same typed judgements the agentic workflow's gates ask
-    (``assistant.workflows.decision_gates``), at the same thresholds, over
-    passages the caller supplies: for an agent doing its own retrieval with
-    ``search_context`` that wants the region's "is this enough?" without
-    handing the question over. A probability per judgement, the threshold it
-    was read against, and the verdict.
-    """
-
     from pheasant.assistant import chat, decisions
     from pheasant.assistant.answering import resolve_llm
     from pheasant.assistant.workflows import decision_gates as gates

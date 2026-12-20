@@ -1,5 +1,3 @@
-"""Coalesced job snapshots on a dedicated writer, outside task completion."""
-
 from __future__ import annotations
 
 import logging
@@ -61,8 +59,6 @@ class SnapshotPublisher:
                 self._condition.wait_for(lambda: self._pending or self._closing)
                 if not self._pending:
                     return
-                # Prefer terminal states. Bursts of progress for a running job
-                # replace its pending snapshot; they do not queue file writes.
                 terminal = next((k for k, v in self._pending.items() if not v.get("active")), None)
                 if terminal is None and not self._closing:
                     self._condition.wait_for(
@@ -84,7 +80,7 @@ class SnapshotPublisher:
             failed = False
             try:
                 self.store.write(payload)
-            except Exception:  # Database stores can also fail transiently.
+            except Exception:
                 failed = True
                 logger.debug("could not publish shared job snapshot; retrying", exc_info=True)
             finally:
@@ -97,8 +93,6 @@ class SnapshotPublisher:
                         self._current = None
                         self._condition.notify_all()
                 if discarded:
-                    # Cleanup happens outside the condition: a slow share
-                    # must not block producers submitting other jobs either.
                     try:
                         if hasattr(self.store, "path"):
                             (self.store.path / f"{key}.json").unlink(missing_ok=True)
@@ -160,8 +154,6 @@ def lookup(registry: Any, job_id: str) -> dict | None:
     ):
         return local
     stored = store.get(job_id) if store is not None else None
-    # The store speaks for a finished job, but it cannot speak for one it does
-    # not hold (a write that failed): this process still has the result.
     return stored if stored is not None else local
 
 

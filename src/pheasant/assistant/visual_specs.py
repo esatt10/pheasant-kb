@@ -1,42 +1,3 @@
-"""The visual vocabulary: what shapes a grounded visual can take, and how each is checked.
-
-A visual is a **spec**, never markup (``assistant.visuals`` says why). This
-module is the spec's grammar. One core — ``nodes`` and ``edges``, every one
-carrying the passage numbers that support it — and a few fields that only
-some shapes use:
-
-========== =============================================================
-kind       what it draws, and the fields beyond nodes/edges it reads
-========== =============================================================
-flow       a process or pipeline, left to right (``shape`` per node)
-sequence   actors exchanging messages in order; edges are the messages
-hierarchy  part-of / reports-to / breakdown, as a tree; edges parent→child
-mindmap    one idea radiating out; the first node is the centre
-concept    how ideas relate, as a network; any edges
-cycle      a loop that comes back to its start; node order is the loop
-timeline   dated or ordered events; ``when`` per node
-swimlane   a process across owners; ``groups`` are the lanes
-layers     a stack (architecture, OSI-style); ``groups`` top to bottom
-groups     things sorted into categories; ``groups`` are the categories
-table      a comparison; nodes are rows, ``columns`` + ``cells``
-quadrant   a 2x2 positioning; ``axes`` + ``x``/``y`` (0..1) per node
-chart      numbers from the passages; ``value`` per node, ``chart`` bar|line
-canvas     anything else: ``x``/``y`` (0..100) and ``shape`` per node
-class      UML classes, members and relationships (``assistant.visual_uml``)
-activity   UML activity: actions, decisions, fork/join, guards, partitions
-state      UML state machine: states, pseudo-states, event [guard] / effect
-usecase    UML use cases: actors, use cases, system boundary, include/extend
-========== =============================================================
-
-Every element a reader could take as a claim — a node, an edge, a lane, a
-table cell — carries ``cites``. An element whose citations do not resolve is
-kept and marked ``inferred``; a spec that is mostly inference is declined by
-the caller. Numbers get one check more: a chart value that appears in none of
-its cited passages is not a cited number, whatever the model says it cites.
-
-Pure functions over plain data; no model, no I/O.
-"""
-
 from __future__ import annotations
 
 import re
@@ -59,15 +20,12 @@ KINDS = (
     "quadrant",
     "chart",
     "canvas",
-    # UML (``assistant.visual_uml``): class, activity, state machine, use case.
     "class",
     "activity",
     "state",
     "usecase",
 )
 
-#: The words people use for a shape, mapped onto the vocabulary. A request or
-#: a model reply that names one of these gets the shape it meant.
 ALIASES = {
     "process": "flow",
     "pipeline": "flow",
@@ -142,18 +100,12 @@ MAX_LABEL = 80
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _NUMBER_RE = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
-#: A number standing alone as a token — after a bracket, a comma, a space, a
-#: ``#`` or the start — never the tail of an identifier such as ``n1``.
 _CITE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.])#?(\d{1,4})(?![A-Za-z0-9_.])")
 
-#: What each kind needs at least, beyond the grounding share: a table of one
-#: cell or a chart of one bar is not a picture of anything.
 _MINIMUM = {"table": ("cells", 2), "chart": ("nodes", 2), "class": ("nodes", 1)}
 
 
 def normalize_kind(value: Any) -> str | None:
-    """A vocabulary kind for ``value`` (a kind, an alias, or a phrase), else ``None``."""
-
     text = " ".join(str(value or "").strip().lower().replace("_", " ").split())
     if not text:
         return None
@@ -171,13 +123,6 @@ def check(
     kind: str,
     evidence: dict[int, str] | None = None,
 ) -> dict[str, Any] | str:
-    """The checked diagram for ``spec``, or a reason it cannot be drawn.
-
-    ``valid`` is the set of passage numbers the request was given;
-    ``evidence`` maps a passage number to its text, when the caller has it,
-    for the chart-value check.
-    """
-
     groups, group_ids = _groups(spec.get("groups"), valid)
     nodes = _nodes(spec.get("nodes"), valid, kind=kind, group_ids=group_ids)
     if kind == "chart":
@@ -212,12 +157,6 @@ def check(
 
 
 def elements(diagram: dict[str, Any]) -> list[dict[str, Any]]:
-    """Everything in a checked diagram a reader could take as a claim.
-
-    UML pseudo-nodes (a start dot, a fork bar) and the edges that only say
-    where a flow begins or ends are notation, and are left out.
-    """
-
     return [
         *[node for node in diagram.get("nodes", []) if not node.get("structural")],
         *[edge for edge in diagram.get("edges", []) if not edge.get("structural")],
@@ -233,14 +172,6 @@ def label(value: Any, limit: int = MAX_LABEL) -> str:
 
 
 def cites(value: Any, valid: set[int]) -> list[int]:
-    """The passage numbers ``value`` names that were given, in order, once each.
-
-    Read the ways a model writes them: ``2``, ``"[2]"``, ``"[1][3]"``,
-    ``"1, 3"``, ``"passage 2"``, ``"#2"``. A token that is not a bare number
-    (``"n1"`` — a node id in the wrong field) is not read as one: a
-    citation this check invents is worse than one it misses.
-    """
-
     if not isinstance(value, list):
         value = [value] if value is not None else []
     out: list[int] = []
@@ -257,12 +188,7 @@ def cites(value: Any, valid: set[int]) -> list[int]:
     return out
 
 
-# ------------------------------------------------------------------ parts
-
-
 def _groups(raw: Any, valid: set[int]) -> tuple[list[dict[str, Any]], dict[str, str]]:
-    """Lanes, layers or categories, and a lookup from what a node may name them by."""
-
     groups: list[dict[str, Any]] = []
     lookup: dict[str, str] = {}
     for item in raw if isinstance(raw, list) else []:
@@ -297,8 +223,6 @@ def _nodes(
         node: dict[str, Any] = {"id": node_id, "label": name, "cites": found, "inferred": not found}
         group = label(item.get("group"), 40)
         if group:
-            # A lane or layer the spec declared is referenced by id; a free
-            # label still groups (the renderer makes a band for it).
             node["group"] = group_ids.get(group, group_ids.get(group.lower(), group))
         detail = label(item.get("detail"), 160)
         if detail:
@@ -414,12 +338,6 @@ def _axes(raw: Any) -> dict[str, dict[str, str]]:
 
 
 def _check_values(nodes: list[dict[str, Any]], evidence: dict[int, str] | None) -> None:
-    """A value none of its cited passages states is not a cited value.
-
-    Only when the caller has the passages' text: without it nothing can be
-    checked, and the citation stands as the model gave it.
-    """
-
     if not evidence:
         return
     for node in nodes:

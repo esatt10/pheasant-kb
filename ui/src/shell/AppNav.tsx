@@ -10,15 +10,6 @@ import { usePermissions } from "../state/permissions";
 import { Icon } from "./Icon";
 import { isCurrent, navigation, sections, type Place } from "./places";
 
-/**
- * The one navigation, at every width (`shell/places.ts` says what is in it).
- *
- * The same element is a bottom bar below 600px, a rail from 600px and a rail
- * with a labelled panel from 1240px (`shell.css`); only CSS changes between
- * them, so the places keep one order and one set of names. More holds
- * Quality, Settings, Admin and extension pages: a sheet that opens from its
- * button below 1240px, and part of the panel above it.
- */
 export function AppNav() {
   const extensions = useUiExtensions();
   const { can } = usePermissions();
@@ -37,8 +28,6 @@ export function AppNav() {
 
   const { primary, more } = navigation(extensions, can);
   const activity = badge(items);
-  // New answers to watched questions and unread removal notices: one count,
-  // read once a minute (`GET /watches`), so a person sees it from any page.
   const watched = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), refetchInterval: 60_000, retry: false });
   const watchCount = (watched.data?.unread ?? 0) + (watched.data?.unread_notices ?? 0);
   const watchBadge = watchCount ? { count: watchCount, tone: "accent", noun: "new" } : undefined;
@@ -48,7 +37,6 @@ export function AppNav() {
     try {
       localStorage.setItem("pheasant.nav.collapsed", collapsed ? "1" : "0");
     } catch {
-      /* preference is optional */
     }
   }, [collapsed]);
   useEffect(() => setMoreOpen(false), [location.key]);

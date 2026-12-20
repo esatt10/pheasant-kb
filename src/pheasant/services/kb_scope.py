@@ -1,26 +1,3 @@
-"""Which knowledge base a call is about, and what of the region that lets it see.
-
-A region serves one configured knowledge base and any pooled ones created
-while it runs (``services/knowledge_bases.py``). Every pooled knowledge base
-shares the region's processes, database, queue, indexer and vectors; what
-separates them is *scope*: a pooled knowledge base sees only its own sources,
-and the configured one sees everything except the pooled ones'. That one
-rule, applied where the source scope of a search, an answer and a listing is
-already computed, is what keeps a question in one knowledge base from citing
-another's documents.
-
-The knowledge base is named three ways, in this order:
-
-1. the operation's own ``knowledge_base`` argument (MCP passes it explicitly);
-2. the request's: ``/k/<kb>/...`` or ``X-Pheasant-Knowledge-Base``, which the
-   HTTP middleware binds here (:func:`bind`);
-3. otherwise the configured knowledge base, so every caller written before
-   pooled knowledge bases existed is answered exactly as before.
-
-With no pooled knowledge base the configured one's scope adds no clause at
-all, so a region that never creates one searches byte-identically.
-"""
-
 from __future__ import annotations
 
 import functools
@@ -48,17 +25,10 @@ __all__ = [
     "sources_of",
 ]
 
-#: The knowledge base the request named (``/k/<kb>`` or the header).
 _REQUESTED: ContextVar[str | None] = ContextVar("pheasant_requested_kb", default=None)
-#: The knowledge base the current operation resolved to (usage and spans).
 _CURRENT: ContextVar[str | None] = ContextVar("pheasant_current_kb", default=None)
-#: Knowledge bases a search with none named searches across (the MCP
-#: workspace URL); an empty tuple is every one the caller can see.
 _ACROSS: ContextVar[tuple[str, ...] | None] = ContextVar("pheasant_across_kbs", default=None)
-#: Capabilities the client negotiated (``X-Pheasant-Capabilities``), such as
-#: ``composition_v1``, which lets composed and task knowledge bases be named.
 _CAPABILITIES: ContextVar[frozenset[str]] = ContextVar("pheasant_capabilities", default=frozenset())
-#: MCP endpoint restriction bound by transport (``(kind, allowed_kbs)``).
 _ENDPOINT_BOUNDS: ContextVar[tuple[str, tuple[str, ...]] | None] = ContextVar(
     "pheasant_endpoint_bounds", default=None
 )
@@ -93,9 +63,6 @@ def has_capability(name: str) -> bool:
     return name in _CAPABILITIES.get()
 
 
-#: A placeholder source no knowledge base can own (``~`` twice is never a
-#: qualified name), so an empty pooled knowledge base searches nothing rather
-#: than everything.
 NOTHING = "~none~"
 
 CACHE_SECONDS = 2.0
@@ -121,14 +88,6 @@ def bound(kb_id: str | None) -> Iterator[None]:
 
 
 def binds_request(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Run ``fn(context, request, ...)`` bound to the knowledge base the request names.
-
-    Every setting read along the way (web research, live sources, answer
-    reuse, artifact saving) is then that knowledge base's, whichever surface
-    named it (``setting_scopes``). A request that names none runs exactly as
-    before, under whatever binding its transport set.
-    """
-
     @functools.wraps(fn)
     def wrapper(context: Any, request: Any, *args: Any, **kwargs: Any) -> Any:
         named = (getattr(request, "knowledge_base", None) or "").strip()
@@ -155,8 +114,6 @@ def across() -> tuple[str, ...] | None:
 
 @contextmanager
 def searching_across(knowledge_bases: tuple[str, ...] = ()) -> Iterator[None]:
-    """Let a search that names no knowledge base search across these."""
-
     token = _ACROSS.set(tuple(knowledge_bases))
     try:
         yield
@@ -166,8 +123,6 @@ def searching_across(knowledge_bases: tuple[str, ...] = ()) -> Iterator[None]:
 
 @contextmanager
 def unscoped_across() -> Iterator[None]:
-    """Temporarily clear ``_ACROSS`` so composition actor resolution stays stable."""
-
     token = _ACROSS.set(None)
     try:
         yield
@@ -180,8 +135,6 @@ def current(default: str | None = None) -> str | None:
 
 
 def invalidate() -> None:
-    """Forget cached lookups: a knowledge base or a source just changed here."""
-
     with _cache_lock:
         kb_names.invalidate()
 
@@ -208,14 +161,6 @@ def lifecycle_row(state: Any, kb_id: str) -> dict[str, Any] | None:
 
 
 def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
-    """Whether the caller may see a pooled knowledge base at all.
-
-    ``members`` admits its owner and its members (`services/kb_members.py`),
-    read through the same short cache as the row. A member can be a group
-    (``group:<name>``): anyone in it is admitted, by ``security.groups`` or by
-    the identity provider's group sync (stale mapping admits nobody).
-    """
-
     from pheasant.security.identity import current_identity
     from pheasant.services.local_account import TENANT, allowed_kbs
 
@@ -244,8 +189,6 @@ def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
 
 
 def _caller_groups(state: Any, config: Any, principal: str) -> set[str]:
-    """The caller's ``group:`` identities, lower-cased; none without a config."""
-
     if config is None:
         return set()
     from pheasant.security.acl import expand_principal
@@ -258,8 +201,6 @@ def _caller_groups(state: Any, config: Any, principal: str) -> set[str]:
 
 
 def members_of(state: Any, kb_id: str) -> frozenset[str]:
-    """A pooled knowledge base's members, lower-cased, cached like its row."""
-
     def load() -> frozenset[str]:
         found = state.rows(
             "SELECT email FROM access_grants WHERE kb_id=? AND kind='member'", (kb_id,)
@@ -270,14 +211,11 @@ def members_of(state: Any, kb_id: str) -> frozenset[str]:
 
 
 def resolve(context: Any, requested_kb: str | None = None) -> str:
-    """The knowledge base a call is about, refusing one this region does not serve."""
-
     from pheasant.services.errors import UnknownKnowledgeBase
 
     configured = context.config.knowledge_base_id
     name = (requested_kb or "").strip() or _REQUESTED.get() or configured
     if name == context.config.knowledge_base_alias:
-        # The configured knowledge base by its label (``pheasant.display_name``).
         name = configured
     from pheasant.security.identity import current_identity
     from pheasant.services.local_account import TENANT, allowed_kbs
@@ -291,9 +229,6 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
         if row is None:
             from pheasant.services import fluid_cut
 
-            # A composed or task knowledge base is virtual: the operations that
-            # can read one (search, ask, listings, graph) resolve it through
-            # `fluid_cut` before they get here, so anything else is refused.
             fluid_cut.refuse_native(context, name)
         if (
             row is None
@@ -310,8 +245,6 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
 
 
 def sources_of(state: Any, kb_id: str, configured: str) -> list[str]:
-    """Names of the sources ``kb_id`` owns, removed ones excluded."""
-
     def load() -> list[str]:
         return kb_names.owned_source_names(state, kb_id, configured)
 
@@ -319,8 +252,6 @@ def sources_of(state: Any, kb_id: str, configured: str) -> list[str]:
 
 
 def foreign_sources(state: Any, configured: str) -> list[str]:
-    """Every source a pooled knowledge base owns: what the configured one leaves out."""
-
     def load() -> list[str]:
         return kb_names.pooled_source_names(state, configured)
 
@@ -339,14 +270,6 @@ def scope(
     source_names: list[str] | None,
     exclude_sources: list[str] | None,
 ) -> tuple[str | None, list[str] | None, list[str] | None]:
-    """A search's source scope, narrowed to what ``kb_id`` may see.
-
-    The configured knowledge base drops every pooled one's sources (nothing
-    at all when there are none). A pooled one keeps only its own: a source a
-    caller named that it does not own matches nothing rather than being
-    quietly widened, and with nothing named it is all of its own sources.
-    """
-
     if state is None:
         return source_name, source_names, exclude_sources
     if kb_id == configured:
@@ -370,9 +293,6 @@ def scope(
 
 
 def require_source(context: Any, kb_id: str, source_name: str) -> str:
-    """``source_name``, refused as if it did not exist when another knowledge
-    base owns it."""
-
     from pheasant.services.errors import SourceNotFound
 
     if not owns(context.state, kb_id, source_name, context.config.knowledge_base_id):
@@ -381,12 +301,6 @@ def require_source(context: Any, kb_id: str, source_name: str) -> str:
 
 
 def artifact_clause(context: Any, kb_id: str, column: str = "a.source_id") -> tuple[str, list[Any]]:
-    """An ``AND ...`` clause keeping ``artifacts`` rows to ``kb_id``'s sources.
-
-    Empty for the configured knowledge base when no pooled one exists, so a
-    listing on a region that never created one runs the statement it ran before.
-    """
-
     configured = context.config.knowledge_base_id
     if kb_id == configured:
         if not foreign_sources(context.state, configured):
@@ -404,8 +318,6 @@ def artifact_clause(context: Any, kb_id: str, column: str = "a.source_id") -> tu
 
 
 def visible_rows(context: Any, kb_id: str, rows: list[dict[str, Any]], key: str = "name") -> list:
-    """Source rows (or anything carrying a source name) ``kb_id`` owns."""
-
     configured = context.config.knowledge_base_id
     if kb_id == configured and not foreign_sources(context.state, configured):
         return list(rows)
@@ -413,8 +325,6 @@ def visible_rows(context: Any, kb_id: str, rows: list[dict[str, Any]], key: str 
 
 
 def visible_hits(context: Any, kb_id: str, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Hits the knowledge base may see, for a path that cannot scope its arms."""
-
     from pheasant.search.criteria import source_of
 
     configured = context.config.knowledge_base_id

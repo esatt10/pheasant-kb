@@ -1,5 +1,3 @@
-"""Durable, non-searchable question companions for indexed documents."""
-
 from __future__ import annotations
 
 import hashlib
@@ -36,10 +34,6 @@ def revision(content_hash: str, path: str, chunk_digest: str) -> str:
 
 
 def list_current(state: Any, artifact_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Return only current companions, treating missing and stale rows as pending.
-
-    The caller owns document visibility and must authorize IDs before calling.
-    """
     if not artifact_ids:
         return {}
     placeholders = ",".join("?" for _ in artifact_ids)
@@ -82,16 +76,8 @@ def reconcile(
     expected_revision: str | None = None,
     claim: tuple[str, int] | None = None,
 ) -> int:
-    """Reconcile a bounded batch from committed, searchable chunk rows.
-
-    The conditional upsert prevents a slow worker from overwriting a newer
-    artifact revision. Concurrent workers doing the same work are harmless.
-    """
     from pheasant.companion_rules import VERSION, generate
 
-    # Find new/changed documents without hashing the entire corpus. Once that
-    # backlog is drained, walk a bounded window to detect rechunking of bytes
-    # whose artifact hash did not change.
     backlog = state.rows(
         """SELECT a.id FROM artifacts a
            LEFT JOIN question_companions q ON q.artifact_id=a.id
@@ -177,7 +163,6 @@ def reconcile(
         max_questions = (
             progress.get("max_questions", 128) if progress.get("revision") == rev else 128
         )
-        # Allocate the incarnation while holding the same row lock as removal.
         with state.conn:
             locked = state.conn.execute(
                 "SELECT id FROM artifacts WHERE id=? FOR UPDATE", (artifact_id,)
@@ -267,8 +252,6 @@ def reconcile(
             except Exception:  # noqa: BLE001 - optional provider cannot break reconciliation
                 logger.warning("Question companion enrichment failed", exc_info=True)
         with state.conn:
-            # The indexer locks this row before replacing the chunks, so the
-            # revision check and all derived writes share its commit boundary.
             locked = state.conn.execute(
                 "SELECT id FROM artifacts WHERE id=? FOR UPDATE", (artifact_id,)
             ).fetchall()
@@ -386,7 +369,6 @@ def reconcile(
             )
             if more and (rows or unchanged):
                 if any(len(chunk["text"]) > 65536 for chunk in chunks[:256]):
-                    # Do not advance past a unit the bounded generator skipped.
                     next_offset, next_cap = offset, max_questions
                 elif status == "budget_deferred" and page_count >= max_questions:
                     next_offset, next_cap = offset, min(4096, max_questions * 2)
@@ -469,7 +451,6 @@ def reconcile(
 
 
 def _prune_orphans(state: Any, limit: int) -> None:
-    """Drop payload and lineage only after the committed artifact is gone."""
     orphans = state.rows(
         """SELECT q.artifact_id FROM question_companion_lineages q
            LEFT JOIN artifacts a ON a.id=q.artifact_id WHERE a.id IS NULL
@@ -494,7 +475,6 @@ def _prune_orphans(state: Any, limit: int) -> None:
 
 
 def list_history(state: Any, artifact_id: str) -> list[dict[str, Any]]:
-    """Metadata only. The caller must authorize the current document first."""
     return [
         dict(row)
         for row in state.rows(
@@ -512,7 +492,6 @@ def list_history(state: Any, artifact_id: str) -> list[dict[str, Any]]:
 def request_job(
     state: Any, artifact_ids: list[str], action: str, actor: str, idempotency_key: str
 ) -> dict[str, Any]:
-    """Enqueue an authorized selection with immutable revisions; callers authorize first."""
     if (
         action not in {"retry", "request_more"}
         or not actor
@@ -557,7 +536,6 @@ def get_job(state: Any, job_id: str, actor: str) -> dict[str, Any] | None:
 
 
 def process_job(state: Any, *, enrich: Any = None) -> bool:
-    """Claim one durable job, verify its immutable document revisions, and recheck."""
     now = datetime.now(UTC)
     stale = (now - timedelta(minutes=5)).isoformat()
     rows = state.execute_returning(
@@ -624,7 +602,6 @@ def process_job(state: Any, *, enrich: Any = None) -> bool:
 
 
 def purge_history(state: Any, before: str, limit: int = 1000) -> int:
-    """Remove a bounded batch of metadata older than the retention cutoff."""
     rows = state.execute_returning(
         """DELETE FROM question_companion_history WHERE event_id IN (
              SELECT event_id FROM question_companion_history WHERE observed_at<?
@@ -635,7 +612,6 @@ def purge_history(state: Any, before: str, limit: int = 1000) -> int:
 
 
 def retract_in_transaction(state: Any, artifact_ids: list[str]) -> None:
-    """Forget current payload and lineage inside a confirmed removal transaction."""
     if not artifact_ids:
         return
     marks = ",".join("?" for _ in artifact_ids)
@@ -662,7 +638,6 @@ def list_jobs(state: Any, actor: str, limit: int = 100) -> list[dict[str, Any]]:
 
 
 def cancel_job(state: Any, job_id: str, actor: str) -> bool:
-    """Cancel future targets; a target already being processed may complete."""
     rows = state.execute_returning(
         """UPDATE question_companion_jobs SET status='cancelled', updated_at=?
            WHERE id=? AND actor=? AND status IN ('queued', 'running') RETURNING id""",
@@ -672,7 +647,6 @@ def cancel_job(state: Any, job_id: str, actor: str) -> bool:
 
 
 def retract_source_in_transaction(state: Any, source_id: str) -> None:
-    """Retract a removed source without materializing all its artifact IDs."""
     state.conn.execute("SELECT id FROM artifacts WHERE source_id=? FOR UPDATE", (source_id,))
     _record_removed(state, "a.source_id=?", (source_id,))
     for table in (
@@ -690,7 +664,6 @@ def retract_source_in_transaction(state: Any, source_id: str) -> None:
 
 
 def _record_removed(state: Any, predicate: str, params: tuple) -> None:
-    """Keep metadata of support removal without retaining quoted content."""
     rows = state.conn.execute(
         """SELECT a.id, q.revision, q.questions_json, q.policy_version, l.lineage_id
              FROM artifacts a JOIN question_companions q ON q.artifact_id=a.id

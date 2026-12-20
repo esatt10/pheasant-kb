@@ -1,28 +1,3 @@
-"""Reading a PDF's pages with PDFium: the one implementation.
-
-Split out of `extractor.py` when reading page *ranges* arrived: the native
-extractor reads every page through :func:`pdf_page_texts`, and a preparation
-worker reads one range of a long PDF through the same function
-(`sync/pdf_split.py`), so a PDF split across a fleet is read by exactly the
-code that reads it whole. Kept free of everything else in the extractor so
-that claim is checkable by looking at one small module.
-
-The engine is PDFium (BSD-3-Clause) through ``pypdfium2``. It replaced MuPDF,
-whose terms are AGPL or a commercial licence. What the rest of pheasant sees
-did not change: one text per page, and on a page holding mathematics the
-:class:`~pheasant.ingestion.pdf_regions.Glyph` and
-:class:`~pheasant.ingestion.math_layout.Rule` lists the equation reader takes,
-in the shape MuPDF gave them -- top-left origin, a character's advance as its
-box, its baseline from its origin, the font's own vertical extent, raw codes
-for glyphs a font gives no Unicode, a synthesized space spanning each word gap
-and a line per text line. ``tests/test_document_math.py`` holds the exact TeX
-every committed fixture produces through this reader.
-
-PDFium is not safe to call from two threads at once -- not even on two
-documents -- so every call here holds one process-wide lock. Parallelism is
-the fleet's: separate worker processes read separate ranges.
-"""
-
 from __future__ import annotations
 
 import ctypes
@@ -35,20 +10,10 @@ from typing import Any
 
 from pheasant import cancel_scope
 
-#: PDFium is not re-entrant across documents; one call at a time per process.
 _PDFIUM_LOCK = threading.Lock()
 
-#: Bumped when a change here can change the text a PDF produces. It is part
-#: of :func:`pdf_reader_version`, which a split PDF's workers must match and
-#: which is folded into every document source's fingerprint, so stored text
-#: from an older reader is re-read once (`sync/fingerprint.py`).
 ADAPTER_REVISION = "1"
 
-#: ``(content, relative_path) -> one text per page``: where a PDF's page texts
-#: come from. ``None`` means :func:`pdf_page_texts` here, in this process; the
-#: sync engine supplies one that splits a long PDF across preparation workers
-#: (`sync/pdf_split.py`). Either way the extractor joins and tidies the pages
-#: itself, so the text it returns does not depend on who read them.
 PdfPages = Callable[[bytes, str], list[str]]
 
 _SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
@@ -68,8 +33,6 @@ def _pdfium() -> Any | None:
 
 
 def pdf_reader_name() -> str:
-    """The engine, its build and this adapter's revision, or ``""`` without one."""
-
     pdfium = _pdfium()
     if pdfium is None:
         return ""
@@ -79,12 +42,6 @@ def pdf_reader_name() -> str:
 
 
 def pdf_reader_version(math: bool = False) -> str:
-    """The reader identity a worker must match, or ``""`` without a reader.
-
-    With ``math``, also the equation reader's version: a worker that writes
-    equations differently (or not at all) must not answer for this one.
-    """
-
     version = pdf_reader_name()
     if math and version:
         from pheasant.ingestion.pdf_math import MATH_VERSION
@@ -95,8 +52,6 @@ def pdf_reader_version(math: bool = False) -> str:
 
 @contextmanager
 def _document(content: bytes) -> Iterator[Any]:
-    """An open document for exactly as long as the lock is held."""
-
     pdfium = _pdfium()
     if pdfium is None:
         raise ModuleNotFoundError("pypdfium2")
@@ -109,8 +64,6 @@ def _document(content: bytes) -> Iterator[Any]:
 
 
 def pdf_page_count(content: bytes) -> int:
-    """Pages in a PDF, via PDFium. Raises when PDFium cannot open it."""
-
     with _document(content) as document:
         return len(document)
 
@@ -118,16 +71,6 @@ def pdf_page_count(content: bytes) -> int:
 def pdf_page_texts(
     content: bytes, first: int = 0, stop: int | None = None, math: bool = False
 ) -> list[str]:
-    """The text of pages ``[first, stop)``, one string per page, untidied.
-
-    The one implementation of "read a PDF's pages": the native extractor reads
-    all of them through it and a preparation worker reads its range through
-    it, so a long PDF split across a fleet is read by exactly the code that
-    reads it whole. Raises when PDFium is missing or fails, which the native
-    extractor turns into its builtin fallback. ``math`` writes each page's
-    equations as LaTeX (:func:`pdf_page_math_texts`).
-    """
-
     if math:
         return pdf_page_math_texts(content, first, stop)
     with _document(content) as document:
@@ -136,14 +79,6 @@ def pdf_page_texts(
 
 
 def pdf_page_math_texts(content: bytes, first: int = 0, stop: int | None = None) -> list[str]:
-    """:func:`pdf_page_texts` with each page's equations written as LaTeX.
-
-    A page with no mathematics is the plain text exactly, so turning
-    ``ingestion.extractor.math`` on changes only the pages that hold some.
-    The same function serves the whole-PDF read and a worker's page range,
-    for the reason :func:`pdf_page_texts` does.
-    """
-
     advances = _BuiltinAdvances(content)
     with _document(content) as document:
         end = len(document) if stop is None else min(stop, len(document))
@@ -160,8 +95,6 @@ def pdf_page_math_texts(content: bytes, first: int = 0, stop: int | None = None)
 
 
 def _with_page(document: Any, number: int, read: Callable[[Any, Any], str]) -> str:
-    # One page at a time is the finest grain a long PDF can be stopped at: a
-    # cancelled sync abandons an 8,000-page read here rather than at its end.
     cancel_scope.check()
     page = document[number]
     try:
@@ -175,14 +108,6 @@ def _with_page(document: Any, number: int, read: Callable[[Any, Any], str]) -> s
 
 
 def _plain_text(page: Any, textpage: Any) -> str:
-    """A page's text as PDFium reads it, newline-separated, ending in a newline.
-
-    One call into PDFium per page. ``\\r\\n`` (PDFium's line break) becomes
-    ``\\n``. A code below space that a font shows instead of a character
-    (TeX's extension font) is kept, as MuPDF kept it: it is what
-    :func:`~pheasant.ingestion.pdf_math.page_may_hold_math` looks for.
-    """
-
     text = textpage.get_text_range()
     if not text:
         return ""
@@ -217,8 +142,6 @@ def _font_name(raw: Any, font: Any) -> str:
 
 
 def _objects(raw: Any, container: Any, *, form: bool = False) -> Iterator[tuple[Any, list[Any]]]:
-    """Every page object, descending into form XObjects, with its form chain."""
-
     count = (
         raw.FPDFFormObj_CountObjects(container) if form else raw.FPDFPage_CountObjects(container)
     )
@@ -239,8 +162,6 @@ def _objects(raw: Any, container: Any, *, form: bool = False) -> Iterator[tuple[
 
 
 def _page_fonts(page: Any) -> list[str]:
-    """Base font names of a page's text objects, for the cheap math gate."""
-
     import pypdfium2.raw as raw
 
     names: dict[int, str] = {}
@@ -270,8 +191,6 @@ def _apply(m: tuple[float, ...], x: float, y: float) -> tuple[float, float]:
 def _compose(
     inner: tuple[float, ...], outer: tuple[float, ...]
 ) -> tuple[float, float, float, float, float, float]:
-    """``inner`` then ``outer`` (PDF row-vector convention)."""
-
     a, b, c, d, e, f = inner
     A, B, C, D, E, F = outer
     return (
@@ -285,21 +204,6 @@ def _compose(
 
 
 class _BuiltinAdvances:
-    """Each glyph's advance as the PDF's own font metrics give it, by page.
-
-    PDFium reports a character's box as its advance *or its ink*, whichever
-    reaches further right, and exposes no advance on its own: an italic's
-    overhang, DejaVu's ``∣`` and TeX's zero-width ``\\not`` slash all come
-    out wider than they are set, which moves the gaps the equation reader
-    reads spaces and fences from. The builtin reader
-    (:mod:`pheasant.ingestion.pdf_glyphs`) interprets the content stream and
-    takes each advance from the font's ``/Widths``, exactly as MuPDF did, so a
-    PDFium glyph takes the builtin's advance where the builtin read the same
-    glyph at the same origin. Where it read nothing there (a font it cannot
-    decode, a page it cannot parse), PDFium's width stands. Parsed lazily,
-    once per document, and only for pages that hold mathematics.
-    """
-
     def __init__(self, content: bytes):
         self.content = content
         self._document: Any = None
@@ -335,8 +239,6 @@ class _BuiltinAdvances:
 def _advance(
     known: dict[tuple[float, float], list[tuple[str, float]]], x0: float, baseline: float, char: str
 ) -> float | None:
-    """The builtin's advance for this glyph, if it read one glyph there that is it."""
-
     candidates = known.get((round(x0, 1), round(baseline, 1)))
     if not candidates:
         return None
@@ -353,25 +255,6 @@ def page_glyphs(
     textpage: Any,
     advances: dict[tuple[float, float], list[tuple[str, float]]] | None = None,
 ) -> tuple[list[Any], list[Any]]:
-    """A PDFium page as :mod:`pheasant.ingestion.pdf_math` glyphs and rules.
-
-    Characters come from the text page with their font, size, origin and
-    loose box: the box starts at the origin and its height is the font's, and
-    the advance is the builtin reader's where it has one (``advances``,
-    :class:`_BuiltinAdvances`), else the box's width.
-    They are put back in **content-stream order** -- each character's text
-    object's place among the page's objects, then its place in that object --
-    because PDFium's text page reorders characters that overlap (TeX's ``≠``
-    is a slash drawn over ``=``, and the slash must come first). Lines and the
-    spaces a PDF leaves implicit are then assigned by
-    :func:`pheasant.ingestion.pdf_glyphs._visual_lines`, the rule the builtin
-    reader uses and the one MuPDF applied, so both providers read one page
-    into the same lines. PDFium's own generated spaces and line breaks are
-    not used. A character not set left to right is left to the plain text.
-    Rules are thin horizontal rectangles and line segments from the page's
-    paths, form XObjects included.
-    """
-
     import pypdfium2.raw as raw
 
     from pheasant.ingestion.math_layout import Rule
@@ -401,25 +284,18 @@ def page_glyphs(
     for rank, (obj, _chain) in enumerate(_objects(raw, page.raw)):
         position[ctypes.cast(obj, as_address).value or 0] = rank
 
-    # Font, flags, size and matrix belong to a character's text object, so
-    # they are read once per object rather than once per character.
     per_object: dict[int, tuple[str, bool, float, bool, bool, int]] = {}
     keyed: list[tuple[tuple[int, int], Glyph]] = []
-    # Each glyph's character index, and whether its own character (before a
-    # slanted one is blanked) was a code below space.
     indices: list[tuple[int, bool]] = []
     unmapped = False
     index = 0
     while index < count:
         code = get_unicode(tp, index)
-        # PDFium generates only spaces and line breaks, so a character that is
-        # neither needs no question about it.
         if code in (10, 13) or (code == 32 and is_generated(tp, index)):
             index += 1
             continue
         char = chr(code) if code else "\x00"
         step = 1
-        # A character outside the BMP is two indices, its UTF-16 halves.
         if 0xD800 <= code < 0xDC00 and index + 1 < count:
             low = get_unicode(tp, index + 1)
             if 0xDC00 <= low < 0xE000:
@@ -431,15 +307,9 @@ def page_glyphs(
             length = raw.FPDFText_GetFontInfo(tp, index, font_buffer, 256, flags_ref)
             font = _base_font(font_buffer.raw[: max(0, length - 1)].decode("utf-8", "replace"))
             raw.FPDFText_GetMatrix(tp, index, matrix_ref)
-            # The size MuPDF gave: the font size times the matrix's expansion,
-            # so LibreOffice's parentheses (a 12.3 pt font squeezed to 0.48
-            # width) are the 8.55 pt glyphs they are drawn as.
             size = (float(raw.FPDFText_GetFontSize(tp, index)) or 10.0) * (
                 _math.sqrt(abs(matrix.a * matrix.d - matrix.b * matrix.c)) or 1.0
             )
-            # Set left to right on a horizontal baseline. Not PDFium's
-            # "angle", which also reports a synthetic oblique's skew
-            # (LibreOffice slants DejaVu's vertical bar that way) as rotation.
             upright = matrix.a > 0 and abs(matrix.b) <= 1e-3 * abs(matrix.a)
             skewed = abs(matrix.c) > 1e-3 * abs(matrix.d or 1.0)
             rank = position.get(address, len(position))
@@ -448,10 +318,6 @@ def page_glyphs(
         font, italic, size, upright, skewed, rank = cached
         loose_box(tp, index, loose_ref)
         char_origin(tp, index, origin_x_ref, origin_y_ref)
-        # The box MuPDF gave. PDFium's loose box is the advance box widened to
-        # the glyph's ink; upright text starts at its origin and runs its
-        # advance (the builtin's, from /Widths, when it read this glyph). A
-        # slanted glyph's box is the slanted advance box, which is PDFium's.
         baseline = top - origin_y.value
         x0 = loose.left - left
         x1 = loose.right - left
@@ -479,9 +345,6 @@ def page_glyphs(
         indices.append((index, coded))
         index += step
     if unmapped:
-        # What MuPDF's second, plain reading showed -- and it ran only on a
-        # page holding a code below space: a glyph the font could not map
-        # reads as U+FFFD in the prose, its code being for the equations.
         map_error = raw.FPDFText_HasUnicodeMapError
         for (_key, glyph), (char_index, coded) in zip(keyed, indices, strict=True):
             if coded or map_error(tp, char_index):
@@ -495,8 +358,6 @@ def page_glyphs(
 
 
 def _page_rules(raw: Any, page: Any, left: float, top: float, width: float, rule: Any) -> list[Any]:
-    """Thin horizontal fills and strokes, in the glyphs' coordinates."""
-
     rules: list[Any] = []
     point_x, point_y = ctypes.c_float(), ctypes.c_float()
     for obj, chain in _objects(raw, page.raw):
@@ -541,8 +402,6 @@ def _page_rules(raw: Any, page: Any, left: float, top: float, width: float, rule
 def _as_rect(
     points: list[tuple[float, float]], closed: bool
 ) -> tuple[float, float, float, float] | None:
-    """The axis-aligned rectangle a subpath draws, if it draws one."""
-
     corners = list(points)
     if len(corners) == 5 and corners[0] == corners[-1]:
         corners = corners[:4]

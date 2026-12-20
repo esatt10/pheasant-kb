@@ -19,14 +19,6 @@ const ACTION_LABEL: Record<GuardAction, string> = {
   allow: "Allow, record only",
 };
 
-/**
- * Content guard: what the region does when a document holds a secret, an
- * identifier or personal details, the GTM business-contact exception, and the
- * documents it found. The same operations as MCP `get_guard_policy`,
- * `set_guard_policy`, `list_sensitive_findings`, `resolve_finding` and
- * `scan_for_sensitive_content`, and `/guard/*` over HTTP. No value is ever
- * shown: a finding is a detector, a line and a short salted hash.
- */
 export function ContentGuardPanel({ scope }: { scope?: SettingScope } = {}) {
   return (
     <>

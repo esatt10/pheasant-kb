@@ -1,16 +1,3 @@
-"""The OpenAI-spec embeddings HTTP client, and what one request observes of it.
-
-Split from ``vector_store``, which holds vectors and searches them: this module
-only talks to a provider. ``OpenAISpecEmbedder`` speaks the standard
-``POST {base_url}/embeddings`` shape (OpenAI, Azure AI Foundry's ``/openai/v1``,
-Azure-compatible gateways, vLLM, Ollama's compatibility endpoint) with stdlib
-HTTP and no SDK: a kept-alive connection per thread and origin, bounded retry
-on transient failures, a shared adaptive gate under rate limiting, and a
-request deadline that every wait honours. ``QueryEmbeddingMetrics`` is the
-per-request accounting the assistant reads back (cache hits, provider requests
-and retries) for a query being answered.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -44,8 +31,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class QueryEmbeddingMetrics:
-    """Request-local query vector cache and provider observations."""
-
     cache_hits: int = 0
     fresh_misses: int = 0
     singleflight_waits: int = 0
@@ -89,7 +74,6 @@ _ACTIVE_QUERY_EMBEDDING_METRICS: ContextVar[QueryEmbeddingMetrics | None] = Cont
 
 @contextmanager
 def collect_query_embedding_metrics():
-    """Collect cache and provider outcomes for one assistant request."""
     metrics = QueryEmbeddingMetrics()
     token = _ACTIVE_QUERY_EMBEDDING_METRICS.set(metrics)
     try:
@@ -110,13 +94,8 @@ def _record_embedding_provider_retry() -> None:
         metrics.add("provider_retries", 1)
 
 
-#: HTTP statuses worth trying again: overload, rate limiting, and the gateway
-#: family. Explicitly *not* 400/401/403/404 — a malformed request or a wrong
-#: key fails identically on every retry, so retrying only spends time.
 _RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 
-#: Transport-level failures. `ssl.SSLError` is first because it is the one a
-#: real 12k-file index actually died on.
 _TRANSIENT_ERRORS = (
     ssl.SSLError,
     URLError,
@@ -126,25 +105,13 @@ _TRANSIENT_ERRORS = (
     http.client.HTTPException,
 )
 
-#: Ceiling on locally invented backoff. A provider's explicit Retry-After is
-#: intentionally not capped: waking before its quota resets causes another 429.
 _MAX_BACKOFF_SECONDS = 30.0
 
-#: Kept-alive provider connections, shared by every thread, per origin.
-#: Thread-local first, which on a serving replica meant the request thread a
-#: question landed on -- one of dozens -- rarely held a live connection, and
-#: the first question after a quiet spell paid a fresh TLS handshake: 1.3 s on
-#: the lab, past the 1.0 s query-embedding timeout, so the vector arm answered
-#: nothing. A connection is checked out by one request at a time.
 _POOL: dict[tuple, list[tuple[http.client.HTTPConnection, float]]] = {}
 _POOL_LOCK = threading.Lock()
 
-#: A connection idle longer than this is closed rather than reused: providers
-#: close idle keep-alive sessions after a minute or two, and writing into one
-#: they closed costs a failed request before the reconnect.
 IDLE_REUSE_SECONDS = 50.0
 
-#: Idle connections kept per origin; more are closed on return.
 POOL_IDLE_MAX = 16
 
 
@@ -155,7 +122,7 @@ def _checkout(key: tuple) -> http.client.HTTPConnection | None:
     with _POOL_LOCK:
         idle = _POOL.get(key) or []
         while idle:
-            connection, since = idle.pop()  # the most recently used first
+            connection, since = idle.pop()
             if now - since <= IDLE_REUSE_SECONDS:
                 found = connection
                 break
@@ -176,18 +143,6 @@ def _checkin(key: tuple, connection: http.client.HTTPConnection) -> None:
 
 @instrument("http.embeddings", attributes={"server.service": "embeddings"}, require_parent=True)
 def _transport(request: Request, timeout: float) -> bytes:
-    """Send ``request`` on a kept-alive connection; the response body.
-
-    ``urlopen`` opened a new TCP and TLS session for every call, and a query
-    embedding is one call per question: measured from the lab api tier to
-    api.openai.com, 325 ms p50 per query against 263 ms on a connection kept
-    open between calls. One connection per thread, because an
-    ``HTTPConnection`` serves one request at a time and indexing embeds from
-    several threads. A status of 400 or above raises ``HTTPError`` exactly as
-    ``urlopen`` does, so the retry policy reads the same either way. A proxied
-    origin keeps ``urlopen``, which is what honours the proxy settings.
-    """
-
     from urllib.request import getproxies, proxy_bypass
 
     parts = urlsplit(request.full_url)
@@ -214,11 +169,9 @@ def _transport(request: Request, timeout: float) -> bytes:
             response = connection.getresponse()
             body = response.read()
         except (http.client.RemoteDisconnected, ConnectionError):
-            # Reset, aborted (Windows) or a broken pipe: what writing to a
-            # socket the server already closed looks like on each platform.
             connection.close()
             if reused and attempt == 0:
-                continue  # the server closed an idle connection: once more, on a new one
+                continue
             raise
         except BaseException:
             connection.close()
@@ -236,8 +189,6 @@ def _transport(request: Request, timeout: float) -> bytes:
 
 
 def _embedding_values(item: dict[str, Any]) -> list[float]:
-    """One embedding, sent as a float list or as base64 little-endian float32."""
-
     value = item["embedding"]
     if isinstance(value, str):
         return np.frombuffer(base64.b64decode(value), dtype="<f4").astype(float).tolist()
@@ -245,7 +196,6 @@ def _embedding_values(item: dict[str, Any]) -> list[float]:
 
 
 def _retry_after_seconds(header: str | None, fallback: float) -> float:
-    """Parse a `Retry-After` value, falling back to our own backoff."""
     if not header:
         return fallback
     try:
@@ -262,8 +212,6 @@ _RESET_PART_RE = re.compile(r"([0-9]*\.?[0-9]+)\s*(ms|s|m|h)", re.IGNORECASE)
 
 
 def _reset_after_seconds(header: str | None) -> float | None:
-    """Parse OpenAI-style ``x-ratelimit-reset-*`` duration headers."""
-
     if not header:
         return None
     multipliers = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
@@ -277,8 +225,6 @@ def _reset_after_seconds(header: str | None) -> float | None:
 
 
 class _AdaptiveRateGate:
-    """One shared cooldown and AIMD concurrency gate per embedder/model."""
-
     def __init__(self) -> None:
         self._condition = threading.Condition()
         self._ceiling = 1
@@ -351,15 +297,6 @@ class _AdaptiveRateGate:
 
 
 class OpenAISpecEmbedder:
-    """OpenAI-spec HTTP embedding client (stdlib urllib, no SDK).
-
-    Wire format: ``POST {base_url}/embeddings`` with body
-    ``{"model": ..., "input": [...]}`` (+ optional ``dimensions``);
-    response embeddings are read from ``data[i].embedding`` ordered by
-    ``data[i].index``. The API key is read from the environment variable
-    named by ``api_key_env`` at call time and never persisted.
-    """
-
     def __init__(
         self,
         base_url: str,
@@ -379,7 +316,6 @@ class OpenAISpecEmbedder:
         self.dimensions = int(dimensions) if dimensions else None
         self.batch_size = max(1, int(batch_size or 64))
         self.timeout = timeout
-        # Bounded retry on transient transport failures — see _post_with_retry.
         self.max_retries = max(0, int(max_retries))
         self.retry_backoff_seconds = max(0.1, float(retry_backoff_seconds))
         self.rate_limit_max_wait_seconds = max(0.0, float(rate_limit_max_wait_seconds))
@@ -389,11 +325,6 @@ class OpenAISpecEmbedder:
         self._rate_gate = _AdaptiveRateGate()
 
     def ping(self, timeout: float = 5.0) -> bool:
-        """A token-free ``GET {base_url}/models``, to keep a connection warm.
-
-        Used by `search/keep_warm.py`; True when the provider answered 2xx.
-        """
-
         headers = {"Accept": "application/json"}
         key = secret(self.api_key_env) or ""
         headers.update(foundry.credential_headers(self.base_url, key))
@@ -404,8 +335,6 @@ class OpenAISpecEmbedder:
             return False
 
     def configure_parallelism(self, ceiling: int) -> None:
-        """Share the indexer's requested concurrency across all HTTP threads."""
-
         self._rate_gate.configure(ceiling)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
@@ -415,28 +344,6 @@ class OpenAISpecEmbedder:
         return vectors
 
     def _post_with_retry(self, request: Request) -> dict[str, Any]:
-        """POST with bounded exponential backoff on *transient* failures.
-
-        Refused before anything is sent once the month's model spend has
-        reached its limit (``telemetry/spend.py``): every embedding request,
-        for indexing and for a query, passes here.
-
-        Indexing a large corpus is hundreds of HTTPS calls — 12,667 files of
-        microsoft/vscode took over 200 — and without this a single flaky one
-        aborts the whole sync. That is not hypothetical: a real run died ~45
-        minutes in on
-
-            ssl.SSLError: [SSL: SSLV3_ALERT_BAD_RECORD_MAC]
-
-        which is a corrupted TLS record, i.e. precisely the sort of thing that
-        succeeds on the next attempt. Resuming is cheap (the sha256 pre-read
-        skip means unchanged files are not re-embedded), but a multi-hour index
-        should not need a human to notice and restart it.
-
-        Only *transient* conditions are retried. A 401 is a wrong key and a 400
-        is a malformed request; retrying either burns time and money to fail
-        the same way, so both surface immediately.
-        """
         from pheasant.telemetry.spend import GUARD
 
         GUARD.check()
@@ -574,14 +481,9 @@ class OpenAISpecEmbedder:
         if self.dimensions:
             body["dimensions"] = self.dimensions
         if self._base64:
-            # A quarter of the bytes and no float parsing: 263 -> 208 ms p50 for
-            # one query from the lab. Only where the provider is known to take it;
-            # a compatible server that rejects an unknown field would 400 forever.
             body["encoding_format"] = "base64"
         headers = {"Content-Type": "application/json", "User-Agent": "pheasant/0.1"}
         api_key = secret(self.api_key_env) or ""
-        # `api-key` on a Foundry resource, Bearer everywhere else, and a
-        # managed identity's token for a Foundry resource with no key.
         headers.update(foundry.credential_headers(self.base_url, api_key))
         request = Request(
             f"{self.base_url}/embeddings",

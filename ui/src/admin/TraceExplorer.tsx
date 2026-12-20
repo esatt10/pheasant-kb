@@ -3,7 +3,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { TraceCalls, UsageCall, UsageSelection, UsageSessionSummary } from "../api/admin";
 
-/** What a drill-down follows: a usage row, named the way the reader saw it. */
 export interface TraceTarget {
   kind: "person" | "organization" | "model" | "surface";
   label: string;
@@ -24,13 +23,6 @@ const seconds = (ms: number | null | undefined) =>
 const sessionName = (key: string) =>
   key.startsWith("trace:") ? `Single call ${key.slice(6, 14)}…` : key;
 
-/**
- * The traces behind a usage row: its sessions over the period, then one
- * session's calls with the steps each answer took.
- *
- * Nothing is fetched until it is opened: the sessions when a row is chosen,
- * a session's calls when it is. The period selector above is the depth.
- */
 export function TraceExplorer({
   days,
   target,
@@ -41,11 +33,7 @@ export function TraceExplorer({
   onClose: () => void;
 }) {
   const [session, setSession] = useState<string | null>(null);
-  // Questions by default: on a live region nearly every ledger row is the UI
-  // polling for jobs and status, which would bury the conversations.
   const [calls, setCalls] = useState<TraceCalls>("questions");
-  // What the box says, and the search it settles into a moment after typing
-  // stops (or at once on Enter), so each keystroke is not a ledger query.
   const [typed, setTyped] = useState("");
   const [match, setMatch] = useState("");
   useEffect(() => {
@@ -321,7 +309,6 @@ function SessionView({
   );
 }
 
-/** Polls and admin reads: what the interface did on its own, folded away. */
 const isBackground = (call: UsageCall) => call.kind === "poll" || call.kind === "admin_read";
 
 function BackgroundCalls({ calls }: { calls: UsageCall[] }) {
@@ -340,20 +327,17 @@ function BackgroundCalls({ calls }: { calls: UsageCall[] }) {
   );
 }
 
-/** Phones show a call's question and fold its steps; a wider pane shows them. */
 const stepsOpenByDefault = () =>
   !(typeof window !== "undefined" && window.matchMedia?.("(max-width: 860px)").matches);
 
 function CallCard({ call }: { call: UsageCall }) {
   const [copied, setCopied] = useState(false);
-  // Read once: a phone turned sideways keeps whatever the reader opened.
   const [stepsOpen] = useState(stepsOpenByDefault);
   const trace = call.answer_trace;
   const tokens = trace?.tokens;
   return (
     <li
       className={`trace-call${call.status !== "ok" ? " trace-call--failed" : ""}`}
-      // A job's or a stream's own row sits under the call that started it.
       style={call.depth ? { marginLeft: `${Math.min(call.depth, 4) * 1.5}rem` } : undefined}
     >
       <div className="trace-call__head">

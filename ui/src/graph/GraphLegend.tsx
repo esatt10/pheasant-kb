@@ -1,12 +1,5 @@
 import { ALL_NODE_TYPES, NODE_TYPE_SHAPES, colorForNode } from "./graphStyles";
 
-/**
- * Legend that doubles as the filter.
- *
- * Every entry is a toggle, so hiding the concept haze is one click and the
- * legend never claims to show something the canvas is filtering out. Types
- * absent from the current index are omitted entirely rather than listed dead.
- */
 export function GraphLegend({
   counts,
   hidden,

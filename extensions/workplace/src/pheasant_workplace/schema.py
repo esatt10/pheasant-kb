@@ -1,15 +1,3 @@
-"""Workplace storage. Every table is ``workplace_``-prefixed and created additively.
-
-A *binding* says which knowledge base and sources one chat channel answers
-from. A *link* says which pheasant identity a chat account speaks as; it is
-made only by that person, signed in to pheasant, claiming a one-time code the
-bot sent them privately, so nobody can link an account by matching a name.
-``workplace_events`` is the record that each platform delivery was seen once
-(platforms retry), and ``workplace_deliveries`` that each notice was claimed
-once before it was sent, so a notice reaches a destination at most once even
-with several replicas polling.
-"""
-
 _TABLES = """
 CREATE TABLE IF NOT EXISTS workplace_bindings (
   kb_id TEXT NOT NULL,

@@ -89,7 +89,6 @@ type Props = {
   mutable: boolean;
 };
 
-/** Find and Ask are scoped strictly to the exact files behind the selected node or draft. */
 export function BuilderTopBar({
   draft,
   selection,

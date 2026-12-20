@@ -1,21 +1,3 @@
-"""An operator's kill switch and monthly spend limit over one knowledge base.
-
-Acceptance:
-
-1. This calendar month's chat, judgement and embedding spend is costed at the
-   catalog's stated prices from the ledger plus this process's unwritten calls;
-   last month and unpriced models do not count, and unpriced ones are named.
-2. The limit is ``models.monthly_spend_limit`` (500 by default) unless an
-   operator set another; at it every chat, judgement and embedding call is
-   refused before it is sent, an answer is refused before it starts, and a
-   sync that would embed is skipped rather than failed.
-3. The kill switch refuses every request but an operator admin's, on HTTP and
-   MCP alike, while ``/auth/me`` still answers; turning it off restores access.
-4. Only an operator admin changes either; an Admin a customer granted reads
-   whether access is suspended and the share of the limit used, never amounts.
-5. Both surfaces read the same controls.
-"""
-
 from __future__ import annotations
 
 import json
@@ -41,8 +23,6 @@ PINNED = "aaaaaaaa-0000-0000-0000-000000000001"
 
 
 def _spend_rows(state: Any, *, day: str, model: str, input_tokens: int, output_tokens: int = 0):
-    """Ledger rows worth a known cost: gpt-6-luna is 1.0 in / 4.0 out per million."""
-
     usage_ledger.add(
         state,
         "kb",
@@ -73,8 +53,6 @@ def operator():
 
 
 def _granted_admin(config: Any) -> Any:
-    """An Admin a customer granted: a person, not one the deployment pinned."""
-
     config.security.entra.delegated_access = True
     config.security.entra.tenant_id = TENANT
     config.security.entra.role_assignments = {PINNED: "Admin"}
@@ -109,7 +87,7 @@ def test_the_default_limit_is_500_and_refuses_every_model_call(region, operator)
     assert config.models.monthly_spend_limit == 500.0
     _spend_rows(state, day=TODAY.isoformat(), model="gpt-6-luna", input_tokens=499_000_000)
     spend.GUARD.forget()
-    providers.note_model_call("gpt-6-luna")  # $499 of $500: still allowed
+    providers.note_model_call("gpt-6-luna")
     region_controls.require_budget()
     _spend_rows(state, day=TODAY.isoformat(), model="gpt-6-luna", input_tokens=2_000_000)
     spend.GUARD.forget()
@@ -139,20 +117,14 @@ def test_an_embedding_request_is_refused_before_it_is_sent(region, monkeypatch):
 
 
 def test_this_processs_unwritten_calls_count_at_once(region, monkeypatch):
-    """A call counts from the moment it is metered: while it waits for a flush,
-    while a flush is writing it, and once the ledger holds it, even with a
-    ledger total cached from before. CI caught the middle case: a background
-    flush had taken the rows and not yet written them, and the guard saw
-    them in neither place."""
-
     state = region.state
     METER.bind(state, "kb")
     try:
         _spend_rows(state, day=TODAY.isoformat(), model="gpt-6-luna", input_tokens=499_500_000)
         spend.GUARD.forget()
         assert spend.GUARD.over() is None, "$499.50 of $500, and the total is now cached"
-        monkeypatch.setattr(METER, "_maybe_flush", lambda: None)  # this test drives the flush
-        METER.model_call("chat", "gpt-6-luna", 1_000_000)  # $1, not yet written
+        monkeypatch.setattr(METER, "_maybe_flush", lambda: None)
+        METER.model_call("chat", "gpt-6-luna", 1_000_000)
         assert spend.GUARD.over() is not None, "pending: the guard adds what the meter holds"
 
         seen_while_writing: list[Any] = []
@@ -246,9 +218,6 @@ def test_a_negative_configured_limit_is_refused(tmp_path):
     assert ModelsSettings(monthly_spend_limit=None).monthly_spend_limit is None
 
 
-# ------------------------------------------------------------- over HTTP / MCP
-
-
 @pytest.fixture
 def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from pheasant.api.app import create_app
@@ -335,10 +304,6 @@ def test_an_answer_at_the_limit_is_refused_on_both_surfaces(served):
     )
     text = json.dumps(reply)
     assert "monthly model spend limit" in text and http.json()["detail"][:60] in text
-    # Search spends nothing, so the limit does not refuse it. Whether it finds
-    # the note depends on the app's background startup sync having indexed it
-    # yet (CI's 3.11 leg once searched first), so the claim is the refusal's
-    # absence, not a hit.
     searched = client.post("/search", json={"query": "pheasants roost"}, headers=READER)
     assert searched.status_code == 200, searched.text
     assert "results" in searched.json() and "code" not in searched.json()
@@ -361,9 +326,6 @@ def test_both_surfaces_read_and_set_the_same_controls(served):
     assert "permission required" in json.dumps(refused)
 
 
-# ------------------------------------------- the ledger behind the number
-
-
 def _ledger_rows(state: Any) -> list[dict[str, Any]]:
     return [
         dict(row)
@@ -374,8 +336,6 @@ def _ledger_rows(state: Any) -> list[dict[str, Any]]:
 
 
 def _assert_append_only(state: Any) -> None:
-    """What the spend limit reads can be added to and never taken away."""
-
     day = TODAY.isoformat()
     _spend_rows(state, day=day, model="gpt-6-luna", input_tokens=1000)
     _spend_rows(state, day=day, model="gpt-6-luna", input_tokens=500)
@@ -393,7 +353,7 @@ def _assert_append_only(state: Any) -> None:
             state.execute(statement)
         state.backend.rollback() if hasattr(state.backend, "rollback") else None
     assert _ledger_rows(state) == [{"model": "gpt-6-luna", "requests": 2, "input_tokens": 1500}]
-    state.execute("UPDATE usage_daily SET input_tokens=input_tokens+1")  # raising is allowed
+    state.execute("UPDATE usage_daily SET input_tokens=input_tokens+1")
     usage_ledger.add(
         state,
         "kb",
@@ -419,7 +379,7 @@ def test_the_usage_ledger_is_append_only_even_to_truncate():
     state = StateStore()
     try:
         state.migrate()
-        state.migrate()  # the second boot finds the triggers and leaves them
+        state.migrate()
         _assert_append_only(state)
         with pytest.raises(Exception, match="append-only"):
             state.execute("TRUNCATE usage_daily")
@@ -428,8 +388,6 @@ def test_the_usage_ledger_is_append_only_even_to_truncate():
 
 
 def test_nothing_in_the_code_deletes_or_lowers_usage(tmp_path):
-    """The only statement that writes ``usage_daily`` is the additive upsert."""
-
     import re
 
     from tests.conftest import REPO_ROOT
@@ -449,9 +407,6 @@ def test_nothing_in_the_code_deletes_or_lowers_usage(tmp_path):
 
 
 def test_a_failed_flush_keeps_what_it_did_not_write(region, monkeypatch):
-    """A briefly unreachable database must not make spend disappear, and a
-    retry must not count a row twice."""
-
     state = region.state
     METER.bind(state, "kb")
     try:
@@ -498,9 +453,6 @@ def test_the_fleet_directorys_mirror_is_append_only_too(tmp_path):
         fleet_store.close_all()
 
 
-# ------------------------------------------------ how many answers at once
-
-
 def test_an_operator_sets_the_answer_limit_and_admission_follows_it(region, operator):
     from pheasant.services.assistant import acquire
     from pheasant.services.errors import AssistantBusy
@@ -521,7 +473,7 @@ def test_an_operator_sets_the_answer_limit_and_admission_follows_it(region, oper
 
     reset = region_controls.update(region, {"max_concurrent_answers": None})["answers"]
     assert reset["max_concurrent"] == 0 and not reset["custom_max_concurrent"]
-    held = [acquire(region, wait=0) for _ in range(3)]  # the default again: no limit
+    held = [acquire(region, wait=0) for _ in range(3)]
     for permit in held:
         permit.release()
 

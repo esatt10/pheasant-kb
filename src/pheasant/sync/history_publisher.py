@@ -1,5 +1,3 @@
-"""Single-flight, bounded-memory graph history outside the mutation writer's gate."""
-
 from __future__ import annotations
 
 import logging

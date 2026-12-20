@@ -1,5 +1,3 @@
-"""Opt-in extractive composition Ask HTTP adapter."""
-
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException

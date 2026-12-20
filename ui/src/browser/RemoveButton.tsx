@@ -3,18 +3,6 @@ import { useMutation } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useArchiveRefresh } from "./archive";
 
-/**
- * Remove a source registration, or remove documents from the index.
- * A source can be removed even if it has not indexed any documents.
- * A file or folder within a source uses `POST /documents/archive` (`documents`, or `folders` for every document
- * beneath one), the operation `archive_documents` and `@remove` call. An
- * artifacts folder retires the artifacts in it.
- *
- * Two clicks, because removing is not a view setting: the first arms the
- * button, the second removes. A folder or connector file is archived and
- * listed under **Removed** in the taxonomy view, where it can be reinstated;
- * an uploaded file is deleted.
- */
 export function RemoveButton({
   source,
   path,

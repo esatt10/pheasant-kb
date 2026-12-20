@@ -1,5 +1,3 @@
-"""Replay the evidence-to-profile path with independent, small labeled cases."""
-
 from __future__ import annotations
 
 import ast

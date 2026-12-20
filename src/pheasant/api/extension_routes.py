@@ -1,5 +1,3 @@
-"""Install first-class extension routes on the region's normal HTTP surface."""
-
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 

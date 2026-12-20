@@ -1,5 +1,3 @@
-"""Coherent history survives concurrent commits without blocking mutation completion."""
-
 from __future__ import annotations
 
 import threading
@@ -122,7 +120,6 @@ def test_history_publication_is_single_flight_and_off_the_mutation_path(loaded_c
         graph_history.snapshot_after_sync(engine)
         assert entered.wait(5)
         graph_history.snapshot_after_sync(engine)
-        # The live writer remains free to publish a different generation.
         engine.graph_store.rows.apply_delta(
             engine.config.knowledge_base_id,
             node_upserts=[("another-commit", {"id": "another-commit", "type": "entity"})],

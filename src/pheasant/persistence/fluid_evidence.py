@@ -1,5 +1,3 @@
-"""Durable private current-cut evidence receipts."""
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fluid_evidence_receipts (
   run_id TEXT PRIMARY KEY,

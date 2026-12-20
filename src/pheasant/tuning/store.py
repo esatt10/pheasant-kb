@@ -1,47 +1,3 @@
-"""Where a tuning batch keeps things, and why it is two places.
-
-The split is the same one the whole product is built on -- ``/state`` is
-operational truth, ``/exports`` is regenerable payload -- applied to a workload
-that would otherwise abuse the first.
-
-**What goes in ``/state``**: an experiment, a trial's *scores*, a decision, a
-bundle. Small rows, queried by the UI, the CLI, HTTP and MCP. A trial row stays
-a few hundred bytes however large the cohort is.
-
-**What goes in cold storage**: the per-query ranked lists behind those scores --
-the stage captures, the arm candidates, the fused orders. On a 200-query cohort
-with 400 trials that is 80,000 ranked lists, and they are *derivable*: given the
-corpus, the snapshot and the parameters, the ranking can be recomputed. Keeping
-them is worth doing (they are what makes a decision auditable months later) and
-keeping them in an operational database is not.
-
-Cold storage is ``<exports>/tuning/<kb_id>/<experiment>/*.jsonl.zst``:
-zstd-compressed JSON lines, one object per query, written once and never
-updated. Zstandard is already a core dependency, so this needs no extra;
-JSONL because an audit reads it with ``zstdcat | jq`` and should not need this
-package installed to do so.
-
-Three properties the writes have to keep, each learned somewhere else in this
-repository.
-
-**A batch write must not lose good rows to one bad one.** A queued batch of
-observations once rolled back in full because a single event carried a null
-``trace_id``; the fix was to validate *before* the statement, since a
-rolled-back transaction cannot drop one row and keep the rest. Trials are
-validated by :meth:`Trial.validate` before they are offered to the database,
-for exactly that reason.
-
-**Cold storage is best-effort, and the row is not.** ``/exports`` can be a
-read-only mount, a full volume, or absent entirely. A cold write that fails is
-logged and the trial is still stored with an empty ``cold_ref`` -- losing the
-audit detail is bad, losing the experiment because a volume filled is worse.
-
-**At most one bundle is active, enforced in the write.** Applying a bundle
-supersedes the incumbent in the same transaction that applies the new one. Two
-active overlays would make two replicas rank differently while both reported
-the fleet as converged.
-"""
-
 from __future__ import annotations
 
 import json
@@ -62,10 +18,8 @@ from pheasant.tuning.contracts import (
 
 logger = logging.getLogger(__name__)
 
-#: Subdirectory under ``exports_path``, alongside ``parquet/``.
 COLD_SUBDIR = "tuning"
 
-#: Statuses an experiment row can carry.
 RUNNING = "running"
 COMPLETED = "completed"
 FAILED = "failed"
@@ -78,25 +32,9 @@ def _json(payload: Any) -> str:
 
 
 def _write(state: Any, sql: str, params: tuple[Any, ...] = ()) -> int:
-    """Run a write and return how many rows it changed.
-
-    ``StateStore.execute`` returns nothing, and every claim in this module
-    turns on whether a conditional ``UPDATE`` actually matched -- so the
-    rowcount is the answer, not a diagnostic. Routed through
-    ``backend.statement`` (which returns ``(rows, rowcount)``) and committed
-    here for the same reason ``execute_returning`` commits: on a pooled backend
-    a read may hand the connection back, and a later commit would then land on
-    a different one and silently discard the write.
-    """
-
     _rows, rowcount = state.backend.statement(sql, params)
     state.backend.commit()
     return int(rowcount or 0)
-
-
-# --------------------------------------------------------------------------
-# cold storage
-# --------------------------------------------------------------------------
 
 
 def cold_dir(exports_path: str | Path, kb_id: str, experiment_id: str) -> Path:
@@ -110,15 +48,6 @@ def write_cold(
     name: str,
     records: list[dict[str, Any]],
 ) -> str:
-    """Write one compressed JSONL payload. Returns its ref, or "" on failure.
-
-    Never raises. A cold write is an audit convenience; an experiment that
-    could not write one still produced a valid result, and failing the batch
-    because ``/exports`` is read-only would take a working feature away from
-    every region that mounts it that way -- which is the arrangement
-    ``docker-compose.scale.yml`` recommends.
-    """
-
     if not exports_path or not records:
         return ""
     tmp: Path | None = None
@@ -131,14 +60,6 @@ def write_cold(
         tmp = path.with_suffix(f".{uuid.uuid4().hex}.partial")
         body = "\n".join(_json(record) for record in records).encode("utf-8")
         compressor = zstandard.ZstdCompressor(level=10)
-        # Written to a temporary name and renamed, so a reader never sees a
-        # half-written file: `pheasant export query` and an operator with
-        # `zstdcat` both point at this directory while a batch is running.
-        #
-        # The temp name is unique per writer. A fixed `.partial` collided when
-        # two batches raced: both wrote the same path, the first rename took
-        # it, and the second `os.replace` raised FileNotFoundError on a file
-        # that had just been renamed out from under it.
         tmp.write_bytes(compressor.compress(body))
         os.replace(tmp, path)
         return str(path)
@@ -146,9 +67,6 @@ def write_cold(
         logger.warning(
             "tuning: could not write cold payload %r for %s", name, experiment_id, exc_info=True
         )
-        # A rename that failed leaves the temp file behind, and these are
-        # unique per writer now — so without this a failing volume would
-        # accumulate one orphan per attempt rather than one in total.
         try:
             if tmp is not None:
                 tmp.unlink(missing_ok=True)
@@ -158,8 +76,6 @@ def write_cold(
 
 
 def read_cold(ref: str) -> list[dict[str, Any]]:
-    """Read a cold payload back. Empty on any failure, including absence."""
-
     if not ref:
         return []
     try:
@@ -172,11 +88,6 @@ def read_cold(ref: str) -> list[dict[str, Any]]:
         return []
 
 
-# --------------------------------------------------------------------------
-# experiments
-# --------------------------------------------------------------------------
-
-
 def open_experiment(
     state: Any,
     experiment: Experiment,
@@ -184,15 +95,6 @@ def open_experiment(
     owner: str,
     stale_before: str | None = None,
 ) -> bool:
-    """Claim the experiment row. ``False`` means somebody else holds it.
-
-    The claim is a conditional ``UPDATE`` whose ``WHERE`` the winner's own
-    write falsifies -- not a read-then-write. Under Postgres READ COMMITTED
-    only the *outer* ``WHERE`` is re-evaluated after a blocking update's winner
-    commits, so the predicate has to be one the winner changed: here that is
-    ``status``, which the winner sets to ``running``.
-    """
-
     now = utc_now()
     existing = state.rows(
         "SELECT experiment_id, status, heartbeat_at, attempts FROM tuning_experiments "
@@ -246,8 +148,6 @@ def open_experiment(
     )
     if changed:
         return True
-    # The row was already `running` and its heartbeat was stale: take it over
-    # only if this process wins the race to do so.
     changed = _write(
         state,
         """UPDATE tuning_experiments
@@ -269,8 +169,6 @@ def publish_phase(
     total: int | None = None,
     searches: int | None = None,
 ) -> None:
-    """Move the progress row. The durable half of "the UI can watch this"."""
-
     sets = ["phase = ?", "phase_detail = ?", "heartbeat_at = ?"]
     params: list[Any] = [phase, detail, utc_now()]
     if completed is not None:
@@ -291,16 +189,6 @@ def publish_phase(
 
 
 def request_cancel(state: Any, kb_id: str, experiment_id: str, *, requested_by: str) -> bool:
-    """Ask a running batch to stand down. ``False`` if there was none.
-
-    Sets a column rather than signalling a thread, because the replica serving
-    the cancel is usually not the replica running the batch. The runner reads
-    this between units, so the batch stops at its next checkpoint with its
-    trials already stored — which makes a cancel resumable rather than
-    destructive, the same property standing down under index-queue pressure
-    has.
-    """
-
     changed = _write(
         state,
         """UPDATE tuning_experiments SET cancel_requested = 1, cancel_requested_by = ?
@@ -311,13 +199,6 @@ def request_cancel(state: Any, kb_id: str, experiment_id: str, *, requested_by: 
 
 
 def cancel_requested(state: Any, experiment_id: str) -> str:
-    """Who asked this batch to stop, or "" if nobody has.
-
-    Read between units, so it is one indexed single-row select on the primary
-    key — cheap enough to check often, which is what makes a cancel feel
-    immediate rather than arriving whenever the batch happens to finish.
-    """
-
     try:
         rows = state.rows(
             "SELECT cancel_requested, cancel_requested_by FROM tuning_experiments "
@@ -334,15 +215,6 @@ def cancel_requested(state: Any, experiment_id: str) -> str:
 def prune_experiment(
     state: Any, kb_id: str, experiment_id: str, *, exports_path: str | Path | None = None
 ) -> dict[str, int]:
-    """Delete one experiment and its trials. Returns what it removed.
-
-    Bundles are deliberately **not** removed: a bundle may be the region's live
-    overlay, and deleting the experiment that produced it must not leave the
-    fleet serving a configuration whose provenance has been erased. The bundle
-    keeps its `experiment_id`, which then names a row that is gone — which is
-    honest ("this came from a pruned experiment") rather than misleading.
-    """
-
     with state.conn:
         deleted = state.conn.execute(
             "DELETE FROM tuning_experiments WHERE experiment_id=? AND kb_id=? AND status<>? "
@@ -411,14 +283,6 @@ def close_experiment(
 
 
 def reclaim_stale_experiments(state: Any, kb_id: str, stale_before: str) -> list[str]:
-    """Mark batches whose process died as ``interrupted``. Returns their ids.
-
-    The staleness test lives *in* the ``UPDATE`` rather than in a read before
-    it, so a legitimate successor that started between the read and the write
-    survives. The evaluation plane learned this from a killed container whose
-    run row and lease aged out on two different clocks.
-    """
-
     rows = state.rows(
         """SELECT experiment_id FROM tuning_experiments
             WHERE kb_id = ? AND status = ? AND COALESCE(heartbeat_at, '') <= ?""",
@@ -489,8 +353,6 @@ def _experiment_row(row: Any) -> dict[str, Any]:
         "phase_detail": str(value("phase_detail") or ""),
         "completed_units": completed,
         "total_units": total,
-        # Reported rather than left to each caller: the CLI, the UI and MCP
-        # would otherwise each divide by a total that can legitimately be zero.
         "progress": (completed / total) if total else None,
         "searches": int(value("searches", 0) or 0),
         "started_at": str(value("started_at") or ""),
@@ -503,21 +365,7 @@ def _experiment_row(row: Any) -> dict[str, Any]:
     }
 
 
-# --------------------------------------------------------------------------
-# trials
-# --------------------------------------------------------------------------
-
-
 def save_trial(state: Any, trial: Trial, kb_id: str, *, cold_ref: str = "") -> list[str]:
-    """Store one completed trial. Returns validation problems, if any.
-
-    Validated **before** the statement, not inside the transaction: a batch of
-    trials shares one, and a rolled-back transaction cannot drop the one bad
-    row and keep the rest. That is not a hypothetical shape here -- the
-    observation plane dead-lettered hundreds of good events over one null
-    ``trace_id`` before validation moved ahead of the insert.
-    """
-
     problems = trial.validate()
     if problems:
         logger.warning("tuning: refusing to store trial %s: %s", trial.trial_id, problems)
@@ -559,21 +407,10 @@ def save_trial(state: Any, trial: Trial, kb_id: str, *, cold_ref: str = "") -> l
     return []
 
 
-#: The metric a trial is ranked by. Named once, here, so the strategy, the
-#: gates, the report and the SQL ``ORDER BY`` cannot disagree about what
-#: "best" meant -- which they would, silently, the first time one of them was
-#: changed.
 PRIMARY_METRIC = "known_positive_reciprocal_rank"
 
 
 def load_trials(state: Any, experiment_id: str) -> dict[str, dict[str, Any]]:
-    """Completed trials, keyed ``(point_id, cohort_id)``.
-
-    This is what makes a batch **resume** rather than restart: the experiment
-    id is content-addressed, so a re-run derives the same id, loads these, and
-    evaluates only the points that are missing.
-    """
-
     rows = state.rows(
         "SELECT * FROM tuning_trials WHERE experiment_id = ?",
         (experiment_id,),
@@ -603,11 +440,6 @@ def load_trials(state: Any, experiment_id: str) -> dict[str, dict[str, Any]]:
     return out
 
 
-# --------------------------------------------------------------------------
-# decisions and bundles
-# --------------------------------------------------------------------------
-
-
 def save_decision(state: Any, decision: Decision, kb_id: str) -> None:
     _write(
         state,
@@ -633,13 +465,6 @@ def save_decision(state: Any, decision: Decision, kb_id: str) -> None:
 
 
 def save_bundle(state: Any, bundle: TuningBundle) -> None:
-    """Store a bundle as a *proposal*. Applying it is a separate act.
-
-    Deliberately two steps. Producing a bundle is safe -- it is a file that
-    describes a configuration -- and a batch can do it unattended. Changing
-    what the fleet serves is not, and needs somebody or something to say so.
-    """
-
     _write(
         state,
         """INSERT INTO tuning_bundles
@@ -662,17 +487,6 @@ def save_bundle(state: Any, bundle: TuningBundle) -> None:
 
 
 def apply_bundle(state: Any, kb_id: str, bundle_id: str, *, applied_by: str) -> dict[str, Any]:
-    """Make one bundle the region's active overlay.
-
-    Supersedes the incumbent first and in the same call, so there is never a
-    moment with two active rows: two replicas resolving different overlays
-    would rank differently while both reported the fleet converged.
-
-    Returns the applied bundle's payload, or raises ``KeyError`` if there is no
-    such bundle -- an unknown id must be a refusal a caller can read, not a
-    silent no-op that leaves ranking unchanged and reports success.
-    """
-
     rows = state.rows(
         "SELECT payload_json, parameters_json FROM tuning_bundles "
         "WHERE kb_id = ? AND bundle_id = ?",
@@ -719,22 +533,6 @@ def apply_bundle(state: Any, kb_id: str, bundle_id: str, *, applied_by: str) -> 
 def revert_bundle(
     state: Any, kb_id: str, *, applied_by: str, to: str = "base"
 ) -> dict[str, Any] | None:
-    """Stand the active overlay down. Returns what was reverted, or ``None``.
-
-    ``to`` is ``"base"`` (the default) or an earlier bundle id.
-
-    **Base is the default, deliberately.** The configured parameters are the
-    thing an operator can read in a file and reason about; an earlier bundle
-    is a decision somebody made once and may not remember. A rollback that
-    silently activated an older experiment's output would leave the region
-    serving a configuration nobody chose twice over.
-
-    But stepping back to a *named* earlier bundle is a real need — the last
-    apply made things worse and the one before it was fine — and forcing that
-    through "revert to base, then re-apply" loses the fact that it was a
-    rollback. Naming a target records it as one.
-    """
-
     active = active_overlay(state, kb_id)
     if not active:
         return None
@@ -746,29 +544,11 @@ def revert_bundle(
         (now, applied_by, kb_id, active["bundle_id"]),
     )
     if to and to != "base":
-        # Re-apply the named bundle. `apply_bundle` records what it replaced,
-        # so the lineage reads as a step back rather than as a fresh apply
-        # that happens to use old numbers.
         apply_bundle(state, kb_id, to, applied_by=f"{applied_by} (rollback)")
     return active
 
 
 def lineage(state: Any, kb_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
-    """Every configuration this region has served, newest first.
-
-    The answer to "what changed, when, and what were we serving before". Kept
-    as history rather than derived from the active row, because the question
-    people actually ask after a regression is about a *previous* state, and
-    that is exactly the state the active row no longer holds.
-
-    ``applied_at`` is second-resolution, so two applies inside one second tie
-    — which is not exotic: it is what a rollback immediately after a bad apply
-    looks like, and what a test does. Ties break on the active row first, then
-    on the *later* supersession, which reconstructs the real order: the row
-    still serving is newest, and among retired rows the one retired last was
-    serving most recently.
-    """
-
     rows = state.rows(
         """SELECT bundle_id, experiment_id, decision_id, created_at, applied_at,
                   applied_by, superseded_at, parameters_json, replaces_json
@@ -793,8 +573,6 @@ def lineage(state: Any, kb_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
                 "superseded_at": str(row["superseded_at"] or ""),
                 "active": not row["superseded_at"],
                 "parameters": json.loads(row["parameters_json"] or "{}"),
-                # What this bundle displaced. An empty map means it replaced
-                # the base configuration rather than another bundle.
                 "replaced": json.loads(row["replaces_json"] or "{}"),
             }
         )
@@ -802,12 +580,6 @@ def lineage(state: Any, kb_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
 
 
 def active_overlay(state: Any, kb_id: str) -> dict[str, Any] | None:
-    """The parameters this region is serving, or ``None`` for "the config".
-
-    On the search path (through ``RankingResolver``), so it is one indexed
-    single-row read and it must stay that way.
-    """
-
     rows = state.rows(
         """SELECT bundle_id, parameters_json, applied_at, applied_by, experiment_id,
                   decision_id, replaces_json
@@ -831,8 +603,6 @@ def active_overlay(state: Any, kb_id: str) -> dict[str, Any] | None:
 
 
 def load_bundle_row(state: Any, kb_id: str, bundle_id: str) -> dict[str, Any] | None:
-    """One bundle by id, or ``None``. Used to refuse an unknown rollback target."""
-
     rows = state.rows(
         "SELECT payload_json FROM tuning_bundles WHERE kb_id = ? AND bundle_id = ?",
         (kb_id, bundle_id),

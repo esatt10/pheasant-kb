@@ -1,21 +1,3 @@
-"""Semantic search, configurable from the UI (not just YAML).
-
-Acceptance:
-
-1. ``GET /search/embeddings`` reports enough to render a settings page:
-   provider, model, key presence, vector count and coverage.
-2. ``PUT`` flips embeddings on **in the live process** — an engine that
-   agreed to embed and then didn't would report a successful reindex having
-   written nothing.
-3. ``POST .../reindex`` embeds already-indexed content, and is idempotent:
-   a second run makes zero embedder calls.
-4. Changing model/dimensions is flagged as invalidating, and can drop the
-   now-meaningless vectors.
-5. Persisting writes only the embeddings keys — the rest of the config
-   file, `sources` included, survives byte-for-byte in meaning.
-6. Enabling embeddings makes `mode="vector"` actually return hits.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -77,7 +59,6 @@ def test_reindex_embeds_existing_content_and_is_idempotent(
     assert first["vector_count"] == first["embedded_chunks"]
     assert first["coverage"] > 0
 
-    # Chunk ids are content-addressed, so a second pass has nothing to do.
     second = client.post("/search/embeddings/reindex").json()
     assert second["embedded_chunks"] == 0
     assert second["vector_count"] == first["vector_count"]
@@ -132,7 +113,6 @@ def test_changing_the_model_flags_and_can_drop_stale_vectors(
     )
     client.post("/search/embeddings/reindex")
 
-    # A different dimension means every stored vector is in the wrong space.
     changed = client.put("/search/embeddings", json={"dimensions": 128, "persist": False}).json()
     assert changed["vectors_invalidated"] is True
     assert changed["vectors_dropped"] > 0
@@ -186,14 +166,12 @@ def test_persisting_preserves_the_rest_of_the_config_file(
     raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     assert raw["search"]["embeddings"]["enabled"] is True
     assert raw["search"]["embeddings"]["model"] == "my-embed"
-    # Everything else survives.
     assert raw["pheasant"]["name"] == "keepme"
     assert raw["obsidian"]["note_root"] == "MyNotes"
     assert raw["search"]["default_mode"] == "hybrid"
     assert [s["name"] for s in raw["sources"]] == ["notes"]
     assert raw["sources"][0]["include"] == ["**/*.md"]
 
-    # And the written file is still loadable.
     reloaded = load_config(config_path)
     assert reloaded.search.embeddings.enabled is True
     assert reloaded.search.embeddings.model == "my-embed"
@@ -202,7 +180,6 @@ def test_persisting_preserves_the_rest_of_the_config_file(
 def test_a_bad_provider_is_reported_not_silently_disabled(
     loaded_config, workspace_copy: Path
 ) -> None:
-    """An unusable provider must not look like a successful enable."""
     client = TestClient(_app(loaded_config, workspace_copy))
 
     body = client.put(
@@ -222,12 +199,6 @@ def test_a_bad_provider_is_reported_not_silently_disabled(
 def test_an_uninstalled_vector_store_is_refused_up_front(
     loaded_config, workspace_copy: Path, monkeypatch
 ) -> None:
-    """A backend whose optional extra is missing must fail at enable time.
-
-    Vector backends import lazily, so the indexer for a missing extra builds
-    happily and only explodes on first use. Without an up-front check the
-    caller is told embeddings are on, and then the reindex 500s.
-    """
     app = _app(loaded_config, workspace_copy)
     client = TestClient(app)
     monkeypatch.setattr(
@@ -243,7 +214,6 @@ def test_an_uninstalled_vector_store_is_refused_up_front(
     assert response.status_code == 400
     assert "lancedb" in response.json()["detail"]
     assert "numpy" in response.json()["detail"], "the error must name a working alternative"
-    # Refused before anything was applied: the process is untouched.
     assert app.state.engine.vectors is None
     assert loaded_config.search.embeddings.enabled is False
 
@@ -251,12 +221,6 @@ def test_an_uninstalled_vector_store_is_refused_up_front(
 def test_a_store_that_fails_on_first_touch_reports_inactive_not_500(
     loaded_config, workspace_copy: Path, monkeypatch
 ) -> None:
-    """`active: true` must mean the store actually works.
-
-    The lazy-import failure mode: availability says yes, the store still
-    raises when touched. Enabling has to surface that as a 4xx with the
-    install hint, and status must not claim semantic search is live.
-    """
     app = _app(loaded_config, workspace_copy)
     client = TestClient(app)
 
@@ -281,7 +245,6 @@ def test_a_store_that_fails_on_first_touch_reports_inactive_not_500(
     assert status["active"] is False, "a store that cannot be touched is not active"
     assert status["store_error"] is not None
 
-    # And the reindex the UI would offer next is a 4xx, never a server error.
     reindex = client.post("/search/embeddings/reindex")
     assert reindex.status_code == 400
 
@@ -289,7 +252,6 @@ def test_a_store_that_fails_on_first_touch_reports_inactive_not_500(
 def test_status_marks_which_vector_stores_are_installed(
     loaded_config, workspace_copy: Path
 ) -> None:
-    """The picker can only offer backends this deployment can actually run."""
     client = TestClient(_app(loaded_config, workspace_copy))
 
     stores = client.get("/search/embeddings").json()["store_providers"]

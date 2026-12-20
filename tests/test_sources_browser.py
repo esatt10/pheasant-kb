@@ -1,5 +1,3 @@
-"""Exercise source management in the full browser UI."""
-
 import os
 from pathlib import Path
 
@@ -51,7 +49,6 @@ def _check_menu(browser, url, sync_api):
         menu = page.get_by_role("menu", name="More for source-0")
         sync_api.expect(menu).to_be_visible()
         _wait_for_fit(page, first)
-        # A late status row or a font swap can move the anchor without scrolling.
         first.evaluate("(button) => { button.closest('tr').style.marginTop = '18px'; }")
         _wait_for_fit(page, first)
         page.touchscreen.tap(5, 5)
@@ -61,7 +58,6 @@ def _check_menu(browser, url, sync_api):
         trigger.scroll_into_view_if_needed()
         nav = page.get_by_role("navigation", name="Main", exact=True)
         nav_top = nav.bounding_box()["y"]
-        # Recreate tapping the card near the bottom of the scrollable Sources view.
         trigger.evaluate(
             "(button, y) => { button.closest('.page').scrollTop += "
             "button.getBoundingClientRect().bottom - y; }",

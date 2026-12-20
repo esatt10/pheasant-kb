@@ -1,5 +1,3 @@
-"""Push webhook capture routes for SharePoint/OneDrive Graph and Google Drive."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -19,7 +17,6 @@ def register_push_routes(app: FastAPI, *, services: Any) -> None:
         request: Request,
         validation_token: str | None = Query(default=None, alias="validationToken"),
     ):
-        # Microsoft Graph subscription handshake echoes validationToken as plain text.
         if validation_token is not None:
             return PlainTextResponse(validation_token, status_code=200)
         body = await request.body()

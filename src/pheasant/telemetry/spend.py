@@ -1,46 +1,3 @@
-"""A monthly limit on what a knowledge base spends on models, and its kill switch.
-
-Two controls an operator holds over one knowledge base, kept in one
-``region_settings`` row (``REGION_CONTROLS``) so every process reads the same
-values:
-
-* **The spend limit.** What this calendar month's (UTC) chat, judgement and
-  embedding calls cost at the prices the operator *stated* in the catalog
-  (``models.*.input_price`` ...), against ``models.monthly_spend_limit``
-  (default 500) or the figure an operator set since. At the limit the next
-  model call is refused with ``SPEND_LIMIT_REACHED``; answers stop, a sync
-  that would embed new content is skipped, and the vector arm drops out of
-  search while text search, browsing and reading keep working. The month
-  resets on the 1st.
-* **The kill switch** (``suspended``). Read by the front-door guard
-  (``api/auth.py``): every request is refused with ``ACCESS_SUSPENDED`` except
-  an operator admin's, so the person who turned it on can turn it off.
-
-**Priced when spent.** Each call is costed at the moment it is made, with the
-price in force then: the catalog's (``models.*.input_price`` ...) or an
-operator's runtime override (``PRICES_SECTION``, ``services/model_prices.py``).
-The cost is stored beside the tokens (``usage_daily.cost_micros``), so changing
-a price applies to later calls only and never reprices the month so far.
-
-**Measured from what the meter already counts.** The daily totals
-(``usage_daily``) are written by ``telemetry/usage.py`` at most every 30 s; the
-guard adds this process's not-yet-written calls, so a process sees its own
-spend at once and other processes' within a flush. A limit can therefore be
-passed by what is in flight across the fleet at that moment, never by more.
-
-**Cheap on the call path.** Each model call asks :meth:`SpendGuard.check`,
-which reads the database at most every ``SPEND_TTL_SECONDS`` and the controls
-row every ``CONTROLS_TTL_SECONDS``; in between it is arithmetic.
-
-A model with no stated price costs nothing here and is named in
-:func:`status`, so a total is never read as complete when it is not. With
-usage metering off (``observability.usage``) nothing is counted and the limit
-cannot be enforced; :func:`status` says so.
-
-Layer 1, beside the meter, because the wires that spend (``assistant/providers``,
-``search/embedding_client``) sit there and must not import the service layer.
-"""
-
 from __future__ import annotations
 
 import json
@@ -54,35 +11,18 @@ from pheasant.telemetry import usage as metering
 
 logger = logging.getLogger(__name__)
 
-#: The ``region_settings`` section holding both controls.
 REGION_CONTROLS = "region_controls"
-#: The ``region_settings`` section holding an operator's runtime prices.
 PRICES_SECTION = "model_prices"
-#: The price fields an override may set, per million tokens.
 PRICE_FIELDS = ("input", "output", "cached_input")
-#: Price changes kept in the row's history, newest last.
 MAX_PRICE_HISTORY = 200
-#: The monthly limit when the config names none (``models.monthly_spend_limit``).
 DEFAULT_MONTHLY_LIMIT = 500.0
-#: The largest limit an operator may set: a typo guard, not a business rule.
 MAX_MONTHLY_LIMIT = 10_000_000.0
-#: How stale the database's monthly total may be on the call path.
 SPEND_TTL_SECONDS = 15.0
-#: How stale the controls row may be: how long a kill switch takes to bite.
 CONTROLS_TTL_SECONDS = 5.0
-#: The modes that add content, and so spend on embeddings, as in ``size_limit``.
 GROWING_MODES = frozenset({"incremental", "full"})
 
 
 class SpendLimitReached(ValueError):
-    """The month's model spend has reached the limit; nothing more is spent.
-
-    A ``ValueError`` with the service layer's refusal shape (``status``,
-    ``code``, ``retryable``), so MCP's existing translation forwards its text
-    and HTTP registers it by type. Not retryable: repeating the call cannot
-    help until the month turns or an operator raises the limit.
-    """
-
     status = 402
     code = "SPEND_LIMIT_REACHED"
     retryable = False
@@ -111,12 +51,7 @@ def _money(amount: float, currency: str) -> str:
     return f"${amount:,.2f}" if currency.upper() == "USD" else f"{amount:,.2f} {currency}"
 
 
-# ------------------------------------------------------------------- pricing
-
-
 def prices(config: Any) -> dict[str, tuple[float | None, float | None, float | None]]:
-    """``{wire model or id: (input, output, cached input)}`` per million tokens."""
-
     models = getattr(config, "models", None)
     table: dict[str, tuple[float | None, float | None, float | None]] = {}
     if models is None:
@@ -137,12 +72,6 @@ def prices(config: Any) -> dict[str, tuple[float | None, float | None, float | N
 def effective_prices(
     config: Any, overrides: dict[str, Any] | None
 ) -> dict[str, tuple[float | None, float | None, float | None]]:
-    """The catalog's prices with an operator's runtime overrides laid over them.
-
-    An override is keyed by catalog id and names any of ``input``, ``output``
-    and ``cached_input``; a field it does not name keeps the catalog's.
-    """
-
     table = prices(config)
     models = getattr(config, "models", None)
     if not overrides or models is None:
@@ -169,11 +98,6 @@ def effective_prices(
 
 
 def micros(price: Any, fresh: int, written: int, cached: int) -> int | None:
-    """What one call cost, in millionths of the currency; ``None`` when unpriced.
-
-    Prices are per million tokens, so a price is also micros per token.
-    """
-
     if price is None:
         return None
     p_in, p_out, p_cached = price
@@ -183,8 +107,6 @@ def micros(price: Any, fresh: int, written: int, cached: int) -> int | None:
 
 
 def read_price_overrides(config: Any, state: Any) -> dict[str, Any]:
-    """The operator's runtime prices row, uncached: ``{"prices": {...}, "history": [...]}``."""
-
     if state is None:
         return {}
     try:
@@ -209,8 +131,6 @@ def read_price_overrides(config: Any, state: Any) -> dict[str, Any]:
 
 
 def write_price_overrides(config: Any, state: Any, saved: dict[str, Any], actor: str) -> None:
-    """Replace the runtime prices row, and forget this process's cached prices."""
-
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     body = {k: v for k, v in saved.items() if k not in {"updated_at", "updated_by"}}
     state.execute(
@@ -224,13 +144,6 @@ def write_price_overrides(config: Any, state: Any, saved: dict[str, Any], actor:
 
 
 def cost(row: dict[str, Any], table: dict[str, Any]) -> float | None:
-    """What one totals row cost; ``None`` when unpriced.
-
-    The cost stored when its calls were made (``cost_micros``) where there is
-    one; otherwise the row's tokens at ``table``, which is only ever a row
-    never written since costs started being stored.
-    """
-
     stored = row.get("cost_micros")
     if stored is not None:
         return int(stored) / 1_000_000
@@ -239,8 +152,6 @@ def cost(row: dict[str, Any], table: dict[str, Any]) -> float | None:
         return None
     fresh, written, cached = price
     cached = cached if cached is not None else fresh
-    # int(): Postgres returns a SUM over integers as numeric (a Decimal), which
-    # does not multiply by a float price.
     return (
         int(row["input_tokens"] or 0) * (fresh or 0.0)
         + int(row["output_tokens"] or 0) * (written or 0.0)
@@ -248,19 +159,12 @@ def cost(row: dict[str, Any], table: dict[str, Any]) -> float | None:
     ) / 1_000_000
 
 
-# ------------------------------------------------------------------ controls
-
-
 def month_start(now: datetime | None = None) -> str:
-    """The first day of this calendar month (UTC), as the ledger spells a day."""
-
     now = now or datetime.now(UTC)
     return now.date().replace(day=1).isoformat()
 
 
 def configured_limit(config: Any) -> float | None:
-    """The deployment's monthly limit; ``None`` is no limit."""
-
     models = getattr(config, "models", None)
     if models is None:
         return DEFAULT_MONTHLY_LIMIT
@@ -269,8 +173,6 @@ def configured_limit(config: Any) -> float | None:
 
 
 def read_controls(config: Any, state: Any) -> dict[str, Any]:
-    """The saved controls row, uncached; ``{}`` when none was ever saved."""
-
     if state is None:
         return {}
     try:
@@ -295,8 +197,6 @@ def read_controls(config: Any, state: Any) -> dict[str, Any]:
 
 
 def write_controls(config: Any, state: Any, saved: dict[str, Any], actor: str) -> None:
-    """Replace the controls row, and forget this process's cached copy."""
-
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     body = {k: v for k, v in saved.items() if k not in {"updated_at", "updated_by"}}
     state.execute(
@@ -310,26 +210,15 @@ def write_controls(config: Any, state: Any, saved: dict[str, Any], actor: str) -
 
 
 def effective_limit(config: Any, saved: dict[str, Any]) -> float | None:
-    """The limit in force: an operator's figure, else the deployment's."""
-
     if "monthly_spend_limit" in saved:
         value = saved["monthly_spend_limit"]
         return None if value is None else float(value)
     return configured_limit(config)
 
 
-# --------------------------------------------------------------------- spend
-
-
 def month_spend(
     config: Any, state: Any, *, pending: bool = True, table: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """This month's model spend: the ledger plus this process's unwritten calls.
-
-    Each row's stored cost, priced when its calls were made; a row with none
-    (never written since costs were stored) at ``table``, the prices in force.
-    """
-
     first = month_start()
     if table is None:
         table = effective_prices(config, read_price_overrides(config, state).get("prices"))
@@ -365,8 +254,6 @@ def month_spend(
 
 
 class SpendGuard:
-    """One per process, bound beside the meter. Thread-safe; free when unbound."""
-
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._config: Any = None
@@ -380,9 +267,6 @@ class SpendGuard:
         return self._state is not None
 
     def bind(self, config: Any, state: Any) -> None:
-        """Hold ``config``'s controls. The kill switch works whatever is metered;
-        the spend limit only where the meter counts (``observability.usage``)."""
-
         with self._lock:
             self._config, self._state = config, state
             self._controls = self._prices = self._ledger = None
@@ -397,14 +281,10 @@ class SpendGuard:
             self._controls = self._prices = self._ledger = None
 
     def forget(self) -> None:
-        """Drop the cached controls, prices and total: the next check reads them again."""
-
         with self._lock:
             self._controls = self._prices = self._ledger = None
 
     def prices(self) -> dict[str, Any]:
-        """The prices in force now, at most ``CONTROLS_TTL_SECONDS`` old."""
-
         config, state = self._config, self._state
         if config is None:
             return {}
@@ -418,24 +298,12 @@ class SpendGuard:
         return table
 
     def price_of(self, model: str | None) -> Any:
-        """``(input, output, cached input)`` per million tokens for ``model`` now, or ``None``."""
-
         return self.prices().get(str(model or "")) if self._config is not None else None
 
     def call_micros(self, model: str | None, fresh: int, written: int, cached: int) -> int | None:
-        """What a call made now costs, in micros; ``None`` when unpriced or unbound."""
-
         return micros(self.price_of(model), fresh, written, cached)
 
     def freeze_history(self) -> None:
-        """Price, once, every total recorded before costs were stored.
-
-        Behind a marker, so it runs on the first start of a release that
-        stores costs and never again: a total from before then is fixed at the
-        price in force at that moment, not repriced by every later change.
-        Best-effort: the next start tries again if it fails.
-        """
-
         config, state = self._config, self._state
         marker = "usage_cost_frozen_v1"
         try:
@@ -454,8 +322,6 @@ class SpendGuard:
             logger.warning("could not price the usage totals recorded before costs were stored")
 
     def controls(self) -> dict[str, Any]:
-        """The saved controls, at most ``CONTROLS_TTL_SECONDS`` old."""
-
         config, state = self._config, self._state
         if state is None:
             return {}
@@ -469,8 +335,6 @@ class SpendGuard:
         return saved
 
     def _ledger_spend(self) -> float:
-        """The ledger's total for this month, at most ``SPEND_TTL_SECONDS`` old."""
-
         now, month = time.monotonic(), month_start()
         cached = self._ledger
         if cached is not None and cached[1] == month and now - cached[0] < SPEND_TTL_SECONDS:
@@ -481,11 +345,9 @@ class SpendGuard:
         return spent
 
     def over(self) -> SpendLimitReached | None:
-        """The refusal a model call would get now, or ``None`` to go ahead."""
-
         config, state = self._config, self._state
         if state is None or not config.observability.usage:
-            return None  # nothing is counted, so nothing can be limited
+            return None
         limit = effective_limit(config, self.controls())
         if limit is None:
             return None
@@ -499,32 +361,19 @@ class SpendGuard:
         return SpendLimitReached(spent, limit, currency)
 
     def check(self) -> None:
-        """Refuse a model call once the month's spend has reached the limit."""
-
         refusal = self.over()
         if refusal is not None:
             raise refusal
 
     def suspended(self) -> dict[str, Any] | None:
-        """The kill switch's row when it is on, else ``None``."""
-
         saved = self.controls()
         return saved if saved.get("suspended") else None
 
 
-#: The process's guard, bound where the meter is (``SyncEngine.__init__``).
 GUARD = SpendGuard()
 
 
 def blocks(config: Any, mode: str, source_name: str = "") -> dict[str, Any] | None:
-    """The details of a sync skipped because the month's spend is at its limit.
-
-    Only a sync that would embed: one that adds content, in a region whose
-    embedder is a paid one. Like the size limit, it is a skip rather than a
-    failure, so a queued task finishes instead of retrying, and a sync already
-    running finishes what it began.
-    """
-
     if mode not in GROWING_MODES or not _embeds(config):
         return None
     refusal = GUARD.over()

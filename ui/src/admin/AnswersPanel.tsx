@@ -10,12 +10,6 @@ const REUSE_LABEL: Record<AnswerReuseSettings["mode"], string> = {
   auto: "On: a repeat that finds the same evidence gets the kept answer",
 };
 
-/**
- * Answers: whether a repeated question is served its kept answer, and the
- * disagreements answers found among cited sources. The same operations as MCP
- * `configure_answer_reuse` and `conflicts`, and `/assistant/reuse/settings`
- * and `/conflicts` over HTTP.
- */
 export function AnswersPanel({ scope }: { scope?: SettingScope } = {}) {
   return (
     <>
@@ -25,14 +19,12 @@ export function AnswersPanel({ scope }: { scope?: SettingScope } = {}) {
   );
 }
 
-/** An older server sent a bare count; read either shape, never render the object. */
 function keptCounts(stored: unknown): { answers: number; hits: number } {
   if (typeof stored === "number") return { answers: stored, hits: 0 };
   const value = (stored ?? {}) as { answers?: unknown; hits?: unknown };
   return { answers: Number(value.answers) || 0, hits: Number(value.hits) || 0 };
 }
 
-/** Answer reuse for the workspace default, or one knowledge base's own. */
 function ReusePanel({ scope }: { scope?: SettingScope }) {
   const queryClient = useQueryClient();
   const key = ["answer-reuse", scope?.knowledgeBase ?? null];

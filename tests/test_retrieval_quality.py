@@ -1,16 +1,3 @@
-"""Retrieval quality per knowledge base: one status, scoped questions, durable runs.
-
-The Quality page answered "no report" for every pooled knowledge base and for
-every region that had not yet collected enough questions, so nobody could tell
-"off" from "collecting" from "broken". These tests hold the pieces that fix it:
-
-* the status says one state with a reason and a next step;
-* a pooled knowledge base's questions are the ledger rows tagged with it, and
-  the configured one stops counting them once a pooled one exists;
-* a batch someone asked for is a row the scheduler beat finishes if the
-  process that started it stops.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -70,15 +57,9 @@ def engine(tmp_path: Path):
         retrieval_quality.forget_counts()
 
 
-# --------------------------------------------------------------------------
-# Whose questions are whose
-# --------------------------------------------------------------------------
-
-
 def test_with_no_pooled_knowledge_base_the_ledger_clause_is_unchanged() -> None:
     plain = EvaluationScope(kb_id="kb", configured="kb")
     assert evaluation_scope.ledger_clause("kb", plain) == (["kb_id=?"], ["kb"])
-    # And with no scope active at all, every reader is what it was.
     assert evaluation_scope.ledger_clause("kb") == (["kb_id=?"], ["kb"])
 
 
@@ -91,9 +72,7 @@ def test_a_pooled_knowledge_base_counts_only_its_own_tagged_questions(engine: An
     alone = EvaluationScope(kb_id="kb", configured="kb")
 
     assert evaluation_scope.count_questions(engine.state, pooled) == 2
-    # Once a pooled knowledge base exists, the configured one leaves its rows out.
     assert evaluation_scope.count_questions(engine.state, configured) == 3
-    # With none, it counts every row, as before.
     assert evaluation_scope.count_questions(engine.state, alone) == 5
 
 
@@ -131,15 +110,9 @@ def test_a_replay_merges_the_scope_into_each_variant_exclusions() -> None:
     memory_on = SimpleNamespace(memory_results="on")
     assert replay._excluded(memory_off) == ["team~docs", "artifacts"]
     assert replay._excluded(memory_on) == ["team~docs"]
-    # With no scope, a variant excludes exactly what it always did.
     replay.scope_excludes = []
     assert replay._excluded(memory_off) == ["artifacts"]
     assert replay._excluded(memory_on) is None
-
-
-# --------------------------------------------------------------------------
-# One status, with a reason and a next step
-# --------------------------------------------------------------------------
 
 
 def _context(engine: Any) -> Any:
@@ -201,7 +174,6 @@ def test_a_request_not_yet_started_is_queued_then_failed_after_three_tries(engin
     payload = _status(engine)
     assert payload["state"] == "failed"
     assert "boom" in payload["reason"]
-    # A request that has used its tries is no longer pending for the beat.
     assert evaluation_store.pending_requests(engine.state) == []
 
 
@@ -217,11 +189,6 @@ def test_a_finished_batch_is_ready_and_settles_its_request(engine: Any) -> None:
     assert not outcome.skipped_reason
     assert evaluation_store.pending_request(engine.state, "kb") is None
     assert _status(engine)["state"] == "ready"
-
-
-# --------------------------------------------------------------------------
-# Durable requests
-# --------------------------------------------------------------------------
 
 
 def test_asking_twice_keeps_one_request_with_fresh_tries(engine: Any) -> None:

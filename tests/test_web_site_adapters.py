@@ -1,13 +1,3 @@
-"""A page whose server sends a JavaScript shell is read from its site's API.
-
-Found on a live region: every Terraform Registry doc page indexed as
-"Terraform Registry / Please enable Javascript to use this application",
-because the registry is an Ember app and its HTML holds no documentation.
-The adapter reads the page's Markdown from the registry's own API; a shell
-from a site with no adapter is said to be one. Offline: the registry is a
-dict of URL -> response behind ``web_connector._urlopen``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -158,12 +148,9 @@ def test_a_registry_page_is_indexed_from_its_markdown(tmp_path: Path, requests: 
     foundry = text[sorted(text)[0]]
     assert "quokkahub storage account" in foundry
     assert "enable Javascript" not in foundry
-    # The page's HTML is never asked for, and the provider's listing (every
-    # doc page it has) once for both pages.
     assert PAGE not in requests
     assert requests.count(LISTING) == 1
     hits = engine.search_context("quokkahub storage account", max_results=3)["results"]
-    # Found by its content, and named by the page a person would open.
     assert hits and hits[0]["path"] == PAGE
 
 
@@ -192,7 +179,6 @@ def test_with_adapters_off_the_shell_is_indexed_and_said(
     [(path, text)] = _indexed(engine).items()
     assert path.endswith("ai_foundry.txt")
     assert "enable Javascript" in text
-    # One page request, after the one robots.txt read that sets the site's pace.
     assert requests == ["https://registry.terraform.io/robots.txt", PAGE]
     assert "JavaScript application shell" in caplog.text
     checkpoint = engine.state.get_source_checkpoint("tf")
@@ -205,7 +191,6 @@ def test_registry_urls_map_to_their_docs() -> None:
     assert adapter is not None and adapter.suffix == ".md"
     assert adapter_for("https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs")
     assert adapter_for(PAGE + "?product_intent=terraform")
-    # Not a provider doc page: modules, the provider's landing page, another host.
     assert adapter_for("https://registry.terraform.io/modules/Azure/aks/azurerm/latest") is None
     assert adapter_for("https://registry.terraform.io/providers/hashicorp/azurerm/latest") is None
     assert adapter_for(PAGE.replace("registry.terraform.io", "example.com")) is None
@@ -216,7 +201,6 @@ def test_a_dotted_slug_keeps_its_whole_name(tmp_path: Path, requests: list[str])
     engine = _engine(tmp_path, _source([guide]))
     connector = web_connector.WebCollectionConnector(engine.config.sources[0], engine.state)
     [item] = connector.list_items()
-    # Appended, not substituted: `.0-upgrade-guide` is not a suffix to replace.
     assert item.relative_path.endswith("/guides/3.0-upgrade-guide.md")
 
 
@@ -234,16 +218,13 @@ def test_only_a_collection_listing_an_adapted_url_changes_fingerprint() -> None:
     ("page", "shell"),
     [
         (SHELL, True),
-        # A React root with a bundle and nothing else.
         (b'<html><body><div id="root"></div><script src="/main.js"></script></body></html>', True),
-        # A real page that also loads a script.
         (
             b"<html><body><h1>Field engineering</h1><p>"
             + b"The team embeds with customers and ships integrations. " * 8
             + b'</p><script src="/analytics.js"></script></body></html>',
             False,
         ),
-        # Short, but no script and no ask for one: a short page, not a shell.
         (b"<html><body><p>Moved to /docs.</p></body></html>", False),
     ],
 )

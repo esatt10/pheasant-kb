@@ -1,5 +1,3 @@
-"""Acceptance tests for configuration loading and validation."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -31,8 +29,6 @@ def _source_names(config: object) -> set[str]:
 def test_config_loads_example_yaml_with_expected_sources(
     loaded_config: object, state_path: Path
 ) -> None:
-    """The rendered example config should load and preserve configured paths/sources."""
-
     assert _source_names(loaded_config) == {
         "pheasant-repo",
         "architecture-notes",
@@ -47,8 +43,6 @@ def test_config_loads_example_yaml_with_expected_sources(
 
 
 def test_config_validation_reports_missing_source_path(tmp_path: Path, config_path: Path) -> None:
-    """Invalid configured paths should be rejected or reported clearly."""
-
     bad_config = tmp_path / "missing-source.yaml"
     bad_config.write_text(
         config_path.read_text(encoding="utf-8").replace("/pheasant-repo", "/missing-repo"),
@@ -92,25 +86,12 @@ def test_config_validation_reports_missing_source_path(tmp_path: Path, config_pa
 
 
 def test_cli_validate_accepts_rendered_config(config_path: Path) -> None:
-    """The user-facing `pheasant validate` command should accept the example config."""
-
     result = call_cli(["validate", str(config_path)])
     assert result.returncode == 0, result.stderr or result.stdout
     assert "error" not in result.stderr.lower()
 
 
 def test_graph_section_of_the_yaml_is_actually_applied() -> None:
-    """`PheasantConfig.model_validate` must respect a `graph:` YAML section.
-
-    Regression test: `graph=build(GraphSettings, data.get("graph"))` was
-    missing from `model_validate`'s constructor call, so ANY `graph:`
-    section in a config file — `memory_entity_bridging`,
-    `wasm_cross_source_resolution` — was silently discarded in favor of
-    `GraphSettings()` defaults, with no error and no test catching it.
-    Found live: `docker-compose`-deployed config showed
-    `wasm_cross_source_resolution: false` in the resolved `/config`
-    response despite the mounted YAML setting it `true`.
-    """
     from pheasant.config.schema import PheasantConfig
 
     config = PheasantConfig.model_validate(
@@ -127,16 +108,6 @@ def test_graph_section_of_the_yaml_is_actually_applied() -> None:
 
 
 def test_example_config_has_no_duplicate_top_level_keys() -> None:
-    """`pheasant.example.yaml` must not define the same top-level key twice.
-
-    Regression test for a real defect in the shipped reference config: it had
-    **two** `sync:` blocks. YAML keeps the last occurrence, so the entire
-    documented `sync.limits` guardrail block — the one whose own comments
-    describe stopping "I accidentally indexed my home directory" — was
-    silently discarded, with no error from any parser and no test catching it.
-    A duplicate key here is always a bug: it means a section the file appears
-    to document has no effect.
-    """
     import re
 
     example = Path(__file__).resolve().parents[1] / "pheasant.example.yaml"
@@ -146,7 +117,6 @@ def test_example_config_has_no_duplicate_top_level_keys() -> None:
 
 
 def test_example_config_still_declares_the_sync_guardrails() -> None:
-    """The guardrails must survive as *loaded* config, not just as text."""
     import yaml
 
     example = Path(__file__).resolve().parents[1] / "pheasant.example.yaml"
@@ -168,14 +138,6 @@ def test_example_config_declares_the_document_extractor() -> None:
 
 
 def test_config_with_removed_obsidian_settings_still_loads(tmp_path: Path) -> None:
-    """A pre-removal config must keep loading, not hard-fail.
-
-    The Obsidian projection went away, but the YAML files describing it are
-    user data sitting on real disks. `model_validate` drops unknown keys on
-    its own, so what this pins is that the removal is *reported* rather than
-    silently ignored.
-    """
-
     from pheasant.config.loader import (
         REMOVED_SETTINGS,
         load_config,
@@ -203,7 +165,6 @@ def test_config_with_removed_obsidian_settings_still_loads(tmp_path: Path) -> No
     assert not hasattr(config, "obsidian")
     assert not hasattr(config.pheasant, "vault_path")
 
-    # Both loaders report both removed keys, and every key carries guidance.
     raw = {"pheasant": {"vault_path": "/vault"}, "obsidian": {"enabled": True}}
     assert sorted(warn_on_removed_settings(raw)) == ["obsidian", "pheasant.vault_path"]
     assert all(REMOVED_SETTINGS[key] for key in REMOVED_SETTINGS)
@@ -213,8 +174,6 @@ def test_config_with_removed_obsidian_settings_still_loads(tmp_path: Path) -> No
 
 
 def test_removed_setting_warning_is_logged_once_per_process(tmp_path: Path, caplog: object) -> None:
-    """Config is re-read constantly; a notice that repeats gets filtered out."""
-
     import logging
 
     from pheasant.config import loader as loader_module
@@ -230,15 +189,6 @@ def test_removed_setting_warning_is_logged_once_per_process(tmp_path: Path, capl
     assert "graph workspace" in obsidian_warnings[0].getMessage()
 
 
-#: Keys in ``pheasant.example.yaml`` that no schema field backs, with the
-#: reason each is deliberate. Every entry here is a **decision**, which is the
-#: point of listing them rather than letting the check ignore unknown keys
-#: wholesale — the same idiom ``WIZARD_EXEMPT`` and ``NOT_MIGRATED`` use.
-#:
-#: These four are descriptive: they document behaviour that is not configurable
-#: (the lexical engine *is* FTS5; idempotency is a product guarantee, not a
-#: setting). They predate this check. Adding a fifth without a reason is what
-#: it exists to stop.
 EXAMPLE_ONLY_KEYS = {
     "search.keyword": "documents that the lexical engine is FTS5; not selectable",
     "sync.startup": "descriptive; the real knobs are sources[].sync",
@@ -248,22 +198,6 @@ EXAMPLE_ONLY_KEYS = {
 
 
 def test_the_example_config_has_no_keys_the_schema_silently_drops() -> None:
-    """A documented key that does nothing is worse than an undocumented one.
-
-    ``model_validate`` filters unknown keys, so a stale block in the reference
-    config is invisible: it loads, it validates, and every value in it is
-    ignored. ``search.ranking`` sat that way for three releases — four
-    plausible-looking keys (``prefer_exact_path_matches``,
-    ``prefer_recent_commits``, ``graph_neighbor_boost``,
-    ``max_results_default``) that no field backed, in the block a reader would
-    copy first when they wanted to change ranking.
-
-    It was harmless while nothing read ``search.ranking``. It stopped being
-    harmless the moment that block became the real tuning surface, and the
-    person it would have cost is one who copied the reference config and then
-    could not work out why their ranking never changed.
-    """
-
     import dataclasses
 
     import yaml
@@ -312,13 +246,6 @@ def test_the_example_config_has_no_keys_the_schema_silently_drops() -> None:
 
 
 def test_the_examples_ranking_block_is_the_real_tuning_surface() -> None:
-    """Every tunable parameter appears in the reference config, at its default.
-
-    Stronger than "no unknown keys": the block a reader copies has to be
-    *complete*, because these are the parameters `pheasant tune` proposes and a
-    half-documented surface sends people to read the source.
-    """
-
     import yaml
 
     from pheasant.search.ranking import DEFAULT_RANKING, PARAMETER_STAGES
@@ -342,28 +269,7 @@ def test_the_examples_ranking_block_is_the_real_tuning_surface() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Nesting is derived, not wired
-#
-# `model_validate` used to carry ~90 lines of `if dc is ServerSettings: if
-# "mcp" in raw: raw["mcp"] = build(McpSettings, ...)` — one branch per nested
-# section. Miss a line and the section loaded silently as defaults: no error,
-# no warning, and a config file whose every value was ignored.
-#
-# That edit was the one rule 11's freshness test did not cover, which made it
-# the one that could be forgotten.
-# ---------------------------------------------------------------------------
-
-
 def test_every_nested_section_in_the_schema_actually_loads() -> None:
-    """Derived from the dataclasses, so a new section needs no second edit.
-
-    Walks the whole tree, sets one non-default value on every nested section it
-    finds, and asserts the value survives the round trip. A section that
-    `model_validate` failed to construct would come back as its default —
-    which is exactly the silent failure this replaced.
-    """
-
     import dataclasses
     import typing
     from typing import get_type_hints
@@ -371,15 +277,10 @@ def test_every_nested_section_in_the_schema_actually_loads() -> None:
     from pheasant.config.schema import ModelMixin, PheasantConfig
 
     def probe(dc: type, path: tuple[str, ...] = ()) -> list[tuple[tuple[str, ...], object]]:
-        """(dotted path, a value that is not the default) per nested section."""
-
         found: list[tuple[tuple[str, ...], object]] = []
         hints = get_type_hints(dc)
         for field in dataclasses.fields(dc):
             annotation = hints[field.name]
-            # A *container* of sections is not a section: `list[SourceConfig]`
-            # unwraps to `(SourceConfig,)` too, and walking into it asks for a
-            # dataclass with three required arguments.
             if typing.get_origin(annotation) in {list, tuple, dict, set}:
                 continue
             nested = next(
@@ -392,7 +293,6 @@ def test_every_nested_section_in_the_schema_actually_loads() -> None:
             )
             if nested is None or nested is dc:
                 continue
-            # A bool field is the cheapest probe: flip the default.
             flag = next(
                 (
                     inner
@@ -430,9 +330,6 @@ def test_every_nested_section_in_the_schema_actually_loads() -> None:
 
 @dataclasses.dataclass
 class _Inner(ModelMixin):
-    """A section this file invents. Module level, because that is where every
-    real one lives and where `get_type_hints` can resolve it from."""
-
     enabled: bool = False
     threshold: int = 1
     where: Path | None = None
@@ -445,15 +342,6 @@ class _Outer(ModelMixin):
 
 
 def test_a_new_nested_section_needs_no_wiring() -> None:
-    """The property, stated directly rather than inferred from the sweep above.
-
-    A two-level config this file invents, built by the same `_build` every real
-    section goes through. Nothing in `model_validate` knows these names — and
-    that is the whole change: nesting is read off the annotations, so adding a
-    section is one edit to `schema.py` rather than two, the second of which was
-    invisible when forgotten.
-    """
-
     from pheasant.config.schema import _build
 
     built = _build(
@@ -465,26 +353,14 @@ def test_a_new_nested_section_needs_no_wiring() -> None:
     assert built.label == "set"
     assert isinstance(built.inner, _Inner)
     assert built.inner.enabled is True
-    # Scalar coercion still runs at every level: "7" from YAML is an int here.
     assert built.inner.threshold == 7
-    # …and so does Path coercion, derived from the annotation rather than from
-    # a list of field names somebody kept up to date.
     assert built.inner.where == Path("/state/x")
 
-    # An absent section is its own default, not None: this is what makes every
-    # field's default the single source of truth the wizard reads.
     assert _build(_Outer, {}).inner == _Inner()
     assert _build(_Outer, None).inner == _Inner()
 
 
 def test_an_unknown_key_is_ignored_rather_than_fatal() -> None:
-    """A config written for a newer version must still load.
-
-    The hand-written builder filtered to known fields at every level; the
-    derived one has to keep doing it, or a rolled-back deployment fails to
-    start on a config file it wrote itself.
-    """
-
     from pheasant.config.schema import PheasantConfig
 
     config = PheasantConfig.model_validate(

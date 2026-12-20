@@ -2,8 +2,6 @@ import { useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import { getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 
-/** Restore the initiating control only on history traversal. The scrolling
- * element is the page inside the shell, outside browser scroll restoration. */
 export function useSyncReturn() {
   const { key, pathname } = useLocation();
   const action = useNavigationType();
@@ -40,7 +38,6 @@ export function useSyncReturn() {
         origin.scrollIntoView({ block: "nearest", inline: "nearest" });
         return true;
       };
-      // A cache miss or lazy route can mount the row after this effect.
       if (!restore()) {
         observer = new MutationObserver(() => {
           if (document.activeElement !== document.body || restore()) observer?.disconnect();

@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react";
 
-/**
- * A fenced block in an answer: its language, a copy button, and the code in
- * pheasant's syntax colours -- the source viewer's highlighter
- * (`browser/highlight.ts`), loaded the first time an answer holds code so the
- * chat does not carry it until then. Highlighted output is highlight.js's,
- * which escapes the code; until it arrives the block is plain text.
- */
 export function CodeBlock({ language, code }: { language: string; code: string }) {
   const [html, setHtml] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);

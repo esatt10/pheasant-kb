@@ -1,25 +1,3 @@
-"""What an artifact records about how it was made, and a whole thread as one artifact.
-
-Traceability is the point of keeping generated work: a file nobody can trace
-back to the question, the evidence and the judgement behind it is a file
-nobody can trust. Every kept answer carries a ``trace``:
-
-* **where it came from** -- the conversation, the channel (``ui`` / ``api`` /
-  ``mcp``), the answer and trace ids that join it to the stream, the ledger
-  and the span;
-* **what was asked for** -- the ``@`` keywords, the routed intent, depth and
-  workflow;
-* **how sure it was** -- the judgements the answering loop made
-  (``decisions``: sufficiency, acceptance and their probabilities), whether
-  the answer was degraded, and how it was produced (``answer_mode``);
-* **how it got there** -- the steps the workflow took, each bounded;
-* **what it rests on** -- the citations, kept beside it as the artifact's
-  evidence and drawn into the graph as ``references`` edges by its README.
-
-Bounded throughout: a trace is evidence about an answer, not a second copy
-of it, and a thread of forty turns must still fit in one row.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -29,23 +7,13 @@ from pheasant.services.errors import InvalidRequest
 from pheasant.telemetry.surface import SURFACES, UNATTRIBUTED, parse
 from pheasant.telemetry.usage import current_channel
 
-#: Steps kept per answer, and characters per step detail.
 MAX_STEPS = 60
 MAX_DETAIL = 300
-#: Turns one thread artifact holds.
 MAX_TURNS = 100
 CHANNELS = SURFACES
 
 
 def channel_of(value: Any, default: str | None = None) -> str:
-    """The surface an artifact was kept from, in the one vocabulary
-    (``telemetry/surface.py``).
-
-    Unknown or missing is not quietly ``api`` any more: it is ``default`` when
-    the caller names one, else the surface the meter is attributing the call
-    to, else ``unattributed``.
-    """
-
     surface = parse(value)
     if surface is not None:
         return surface.value
@@ -91,8 +59,6 @@ def trace_of(
     channel: str | None = None,
     answer_id: str | None = None,
 ) -> dict[str, Any]:
-    """The trace a kept answer carries (see the module docstring)."""
-
     route = result.get("route") if isinstance(result.get("route"), dict) else {}
     lineage = result.get("lineage") if isinstance(result.get("lineage"), dict) else {}
     return {
@@ -111,7 +77,6 @@ def trace_of(
     }
 
 
-#: Marks a thread whose evidence carries one numbering (`renumber`).
 THREAD_NUMBERING = "thread"
 
 
@@ -126,28 +91,12 @@ def _source_key(citation: dict[str, Any]) -> tuple[str, ...]:
 
 
 def _remap(text: str, mapping: dict[str, int]) -> str:
-    """``text`` with each ``[n]`` in prose rewritten to ``[mapping[n]]``, in one pass."""
-
     from pheasant.services.artifact_evidence import remap
 
     return remap(text or "", {key: f"[{value}]" for key, value in mapping.items()})
 
 
 def renumber(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One numbering for a whole thread's evidence; the thread's citation list.
-
-    Every answer numbers its own passages from ``[1]``, so ``[2]`` in the first
-    turn and ``[2]`` in the third are usually different documents, and a thread
-    listing both as ``[2]`` attributes one turn's claim to the other's source.
-    Here each distinct source (document and section) gets one thread number,
-    the first time any turn cites it; a source two turns cite keeps one number
-    and lists both turns. Each turn keeps its answer as written and its own
-    numbers (``turn_index``) beside the thread's (``index``), and a
-    ``citation_map`` from one to the other -- which is also how a compose
-    turn's files, whose ``[n]`` comments are code and are never rewritten, map
-    to the thread. Idempotent: it reads only what a turn kept as written.
-    """
-
     numbered: dict[tuple[str, ...], dict[str, Any]] = {}
     for turn in turns:
         mapping: dict[str, int] = {}
@@ -175,12 +124,6 @@ def renumber(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def transcript(turns: list[dict[str, Any]]) -> str:
-    """The thread as Markdown: each question, its answer, and what it rested on.
-
-    The answers' markers are the thread's numbers (`renumber`), so ``[5]``
-    means one source wherever it appears.
-    """
-
     lines: list[str] = []
     for turn in turns:
         trace = turn.get("trace") or {}
@@ -206,8 +149,6 @@ def transcript(turns: list[dict[str, Any]]) -> str:
 
 
 def renumbered(payload: dict[str, Any]) -> dict[str, Any]:
-    """A thread payload with one numbering, its transcript rebuilt (see `renumber`)."""
-
     turns = payload.get("turns") or []
     citations = renumber(turns)
     visual_turn = payload.get("visual_turn")
@@ -217,7 +158,6 @@ def renumbered(payload: dict[str, Any]) -> dict[str, Any]:
         "answer": transcript(turns),
         "citation_numbering": THREAD_NUMBERING,
     }
-    # A diagram cites its own turn's passages by that turn's numbers.
     for turn in turns:
         if turn.get("turn") == visual_turn:
             out["visual_citations"] = [
@@ -229,15 +169,6 @@ def renumbered(payload: dict[str, Any]) -> dict[str, Any]:
 def thread_payload(
     turns: Any, *, conversation_id: str | None, channel: str | None
 ) -> tuple[dict[str, Any], str]:
-    """A whole conversation as an artifact's payload; its title.
-
-    The region keeps no chat state, so the caller sends the turns it holds:
-    ``[{question, answer: <the answer payload>}]``, oldest first. Every turn
-    keeps its own trace and citations, and any files a compose turn wrote are
-    the thread's files too, so the turns before and after a compose stay with
-    what it produced.
-    """
-
     from pheasant.assistant.artifact_files import artifact_payload
 
     if not isinstance(turns, list) or not turns:
@@ -262,8 +193,6 @@ def thread_payload(
             for file in artifact_payload(answer).get("files") or []:
                 turn_files.append(f"turn-{number}-{file['name']}")
                 files.append({**file, "name": turn_files[-1]})
-        # The diagram drawn for this turn after the fact wins over the one it
-        # was answered with; the thread shows the last one drawn.
         answered = answer.get("visual") if isinstance(answer.get("visual"), dict) else None
         turn_visual = kept_visual(turn.get("visual")) or (
             kept_visual(answered)
@@ -297,8 +226,6 @@ def thread_payload(
         "visual": visual,
         "visual_turn": visual_turn,
     }
-    # The transcript is what every viewer and export renders, as a report's
-    # answer is; `turns` keeps each turn's own trace beside it.
     return renumbered(payload), title
 
 

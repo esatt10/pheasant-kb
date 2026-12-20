@@ -1,12 +1,3 @@
-"""A vector query scoped to some sources finds that scope's neighbours.
-
-The arm used to take the whole table's top ``k x overfetch`` and drop what was
-outside the request's sources afterwards, so a scope holding a sliver of the
-table -- a pooled knowledge base -- usually got none of its own chunks back.
-These hold the scoped answer equal to the exact top-k *within* the scope, on
-every path a query can take, and the unscoped path unchanged.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -28,7 +19,6 @@ def _vectors(n: int, seed: int = 0) -> np.ndarray:
 
 
 def _source(i: int) -> str:
-    # One chunk in a hundred belongs to the small source: the pooled case.
     return "kb~small" if i % 100 == 7 else "big"
 
 
@@ -80,7 +70,6 @@ def test_the_numpy_store_answers_the_exact_top_k_inside_the_scope(tmp_path: Path
         got = [cid for cid, _s, _p in store.search(query, 10, scope=SMALL)]
         assert got == _exact_in(ids, vectors, payloads, query, 10, SMALL)
         assert len(got) == 10
-    # Unscoped is what it was.
     assert [c for c, _s, _p in store.search(QUERIES[0], 5)] == [
         c for c, _s, _p in store.search(QUERIES[0], 5, scope=None)
     ]
@@ -171,4 +160,4 @@ def test_an_object_store_uri_is_a_location() -> None:
     assert store.remote and store.directory is None
     store.upsert(*_rows(200))
     assert store.count() == 200
-    assert len(store.search(QUERIES[0], 4, scope=SMALL)) == 2  # only two small rows
+    assert len(store.search(QUERIES[0], 4, scope=SMALL)) == 2

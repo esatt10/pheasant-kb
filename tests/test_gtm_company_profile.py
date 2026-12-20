@@ -1,11 +1,3 @@
-"""A small consultancy's site still yields services, segments, platforms and an industry.
-
-The page below is shaped like a WordPress page builder's output: service names
-in ``h4``, their scope in ``span`` elements, a banner of platform logos with no
-text at all, and an FAQ naming the industries served. Each assertion is one
-thing a thin first-party site states that research had been missing.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -61,10 +53,7 @@ def test_builder_markup_and_logo_banners_are_read():
     lines = doc.text.splitlines()
     for line in ("Supply Chain Advisory", "Warehouse process evaluation", "ERP implementation"):
         assert line in lines
-    # Calls to action are controls, not content.
     assert "Let's chat!" not in lines
-    # The banner has no text; its names are in the file names. The site's own
-    # logo sits in the header, which is not content.
     assert doc.logos[:4] == ["Microsoft Dynamics 365", "boomi", "oracle", "Infios"]
     assert not any("Pathfinder" in label for label in doc.logos)
     assert logo_label("dynamics-365-logo.svg") == "dynamics 365"
@@ -138,9 +127,7 @@ def test_industry_is_inferred_with_a_stated_confidence_and_basis():
     assert inferred["confidence_label"] in {"high", "medium", "low"}
     assert {row["code"] for row in inferred["basis"]} >= {"541512", "541614"}
     assert all(row["evidence_urls"] == [SITE] for row in inferred["basis"])
-    # No activity wording at all is not a guess.
     assert naics.infer([("Contact us", SITE)]) is None
-    # Every rule names a real code.
     assert naics._compiled_rules()
 
 
@@ -201,8 +188,6 @@ challenged on every side at once.</p>
 
 
 def test_a_service_list_ends_where_the_page_moves_on():
-    # A careers page's "what we do" is a pitch to candidates, and the industries
-    # beneath it are markets: neither is an offering.
     careers = parse("https://pathfinder.example/hiring/", "text/html", CAREERS, "official")
     careers.attributed = True
     lines = offerings._phrases(careers)
@@ -213,7 +198,6 @@ def test_a_service_list_ends_where_the_page_moves_on():
     ]
     assert list(offerings._candidate_names(careers, "Pathfinder Advisors", lines)) == []
     assert sales.segment_name("Food and Beverage") and not sales.segment_name("System Selection")
-    # The builder page's methodology steps follow a sentence that ends the list.
     doc = home()
     lines = [doc.title, *doc.text.splitlines()]
     assert "Trailhead" not in [name for name, _ in offerings.listed_services(lines)]
@@ -247,10 +231,6 @@ def test_a_clause_is_not_an_audience_and_every_coordinated_verb_agrees():
 def test_a_low_confidence_industry_guess_is_published_as_a_low_confidence_sector(
     monkeypatch, sector
 ):
-    # Prod, 2026-12-08: a pharma company and a SaaS company published as
-    # colleges and a bank as the postal service, each at 0.36 or below. Such a
-    # guess used to be withheld; it is published as the sector alone, labelled
-    # low confidence and saying why (2026-12-09).
     guess = {
         "code": "611310",
         "sector_code": "61",
@@ -278,8 +258,6 @@ def test_no_industry_is_published_when_no_activity_wording_matched(monkeypatch):
 
 
 def test_a_weak_guess_from_the_vocabulary_shortlist_alone_is_not_published(monkeypatch):
-    # Prod pre.10: Fifth Third Bank published as 48-49 (transportation) at
-    # 0.54, with no activity phrase behind it, only word overlap with titles.
     guess = {
         "code": "491",
         "sector_code": "48-49",
@@ -291,7 +269,6 @@ def test_a_weak_guess_from_the_vocabulary_shortlist_alone_is_not_published(monke
     slots = {"activity": [{"quote": "Banking, mortgages and payment services.", "url": SITE}]}
     assert workflow.inferred_classification({"documents": {}, "website": SITE}, slots) is None
 
-    # The same score with an activity phrase behind it is published, labelled low.
     guess["basis"][0]["phrases"] = ["mail delivery"]
     assert (
         workflow.inferred_classification({"documents": {}, "website": SITE}, slots)[
@@ -312,8 +289,6 @@ def test_a_weak_guess_from_the_vocabulary_shortlist_alone_is_not_published(monke
 def test_an_inferred_code_is_only_as_specific_as_its_confidence(
     monkeypatch, confidence, code, industry_group
 ):
-    # Prod, 2026-12-09: three companies published as 541512 at 0.29-0.44
-    # within sectors read at 0.58-0.73. The sector was right; the code was not.
     from pheasant_gtm import naics
 
     guess = {**naics.classification("541512", "inferred"), "confidence": confidence}
@@ -334,8 +309,6 @@ def test_an_inferred_code_is_only_as_specific_as_its_confidence(
 def test_the_naics_review_reads_the_company_pages_when_no_field_states_its_activity(
     monkeypatch,
 ):
-    # Prod, 2026-12-09: two companies were never asked about, because no
-    # observed field stated their activity, and the rules guessed instead.
     monkeypatch.setattr(workflow, "resolve", lambda *_args: {})
     lines = [
         ("We discover, develop and manufacture pharmaceutical medicines for diabetes.", SITE),

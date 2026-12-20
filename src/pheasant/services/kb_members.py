@@ -1,15 +1,3 @@
-"""Members of a pooled knowledge base: a team space.
-
-A pooled knowledge base with ``visibility: members`` is seen only by its owner,
-its members and the region's Admins (`kb_scope.visible`). A member is an
-``access_grants`` row of kind ``member`` under that knowledge base's id, the
-same table the region's own grants use, so nothing new holds people.
-
-Membership decides who sees a team's space. What a member may do in it is
-still their region role (Reader, Contributor, Admin): a member who is a Reader
-reads, a Contributor adds sources. The owner or an Admin manages members.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -40,8 +28,6 @@ def _shape(row: dict[str, Any], kb_id: str, owner: str | None) -> dict[str, Any]
 
 
 def list_members(context: ServiceContext, kb_id: str) -> dict[str, Any]:
-    """Everyone in a pooled knowledge base, the owner first."""
-
     row = _row(context, kb_id)
     owner = row.get("owner")
     members = [
@@ -71,9 +57,6 @@ def list_members(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def _member_key(member: str) -> str:
-    """A person by sign-in name, or a group as ``group:<name>`` (its people
-    are members while the identity provider or ``security.groups`` says so)."""
-
     key = " ".join((member or "").split()).lower()
     if key.startswith("group:"):
         if len(key) > 6 and len(key) <= 320:
@@ -90,8 +73,6 @@ def _member_key(member: str) -> str:
 def add_member(
     context: ServiceContext, kb_id: str, member: str, display_name: str | None = None
 ) -> dict[str, Any]:
-    """Add one person to a pooled knowledge base. Its owner or an Admin."""
-
     from pheasant.services.knowledge_bases import _actor, _require_manager
 
     row = _row(context, kb_id)
@@ -121,8 +102,6 @@ def add_member(
 
 
 def remove_member(context: ServiceContext, kb_id: str, member: str) -> dict[str, Any]:
-    """Take one person out. They stop seeing a ``members`` space within the cache window."""
-
     from pheasant.services.knowledge_bases import _require_manager
 
     row = _row(context, kb_id)

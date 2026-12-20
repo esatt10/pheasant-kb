@@ -1,28 +1,3 @@
-"""Dictation relayed through the region (``assistant.voice.transport: relay``).
-
-Azure AI Foundry's realtime WebSocket takes a credential only as a header
-(``api-key``, or ``Authorization: Bearer``), and a browser cannot set one on a
-WebSocket, so the composer cannot open it directly. The relay puts the api in
-between. What this holds down, over real sockets -- the region under uvicorn,
-a stand-in provider that admits a credential the way Foundry does
-(``tests/fake_realtime.py``), and a WebSocket client playing the browser:
-
-* ``auto`` relays exactly a Foundry host and leaves OpenAI ``direct``, so the
-  standalone default and every OpenAI region are unchanged;
-* the session call asks the provider for nothing: it returns a one-use ticket
-  and the region's own socket, ``no-store``;
-* a relayed dictation is the whole round trip -- the region's key in a header
-  upstream, the session configured by the region, audio forwarded, deltas and
-  the completed transcript streamed back -- and the ticket never reaches the
-  provider, nor the key the browser;
-* a ticket opens one dictation; a missing, forged, spent or expired one is
-  refused *before* any connection to the provider;
-* a browser cannot reconfigure the session: only audio-buffer events pass;
-* the provider refusing the region, the per-process cap and the time limit
-  each end it cleanly, with the outcome counted;
-* a Foundry relay with no key signs with the process's managed identity.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +18,6 @@ websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
 
 REGION_KEY = "sk-region-relay"
-#: ~100 ms of 24 kHz PCM16 silence, as the composer appends it.
 APPEND = json.dumps(
     {"type": "input_audio_buffer.append", "audio": base64.b64encode(bytes(4800)).decode()}
 )
@@ -85,8 +59,6 @@ def provider():
 
 @pytest.fixture
 def start_region(tmp_path, monkeypatch, provider):
-    """Serve a region (``**voice_settings`` over the relay defaults); its base URL."""
-
     from pheasant.api.app import create_app
 
     monkeypatch.setenv("VOICE_RELAY_KEY", REGION_KEY)
@@ -146,11 +118,6 @@ def _counted(outcome: str) -> float:
     return metrics.REGISTRY.value("pheasant_assistant_voice_relay_total", outcome=outcome) or 0.0
 
 
-# ---------------------------------------------------------------------------
-# which transport
-# ---------------------------------------------------------------------------
-
-
 def test_auto_relays_a_foundry_host_and_leaves_openai_direct() -> None:
     foundry = "https://contoso.cognitiveservices.azure.com/openai/v1"
     assert voice.transport(AssistantVoiceSettings(base_url=foundry)) == "relay"
@@ -170,11 +137,6 @@ def test_the_standalone_default_is_unchanged() -> None:
     assert voice.transport(settings) == "direct"
 
 
-# ---------------------------------------------------------------------------
-# the session call
-# ---------------------------------------------------------------------------
-
-
 def test_a_relay_session_is_a_ticket_for_the_regions_own_socket(start_region, provider) -> None:
     url = start_region()
     minted, headers = _mint(url)
@@ -185,11 +147,6 @@ def test_a_relay_session_is_a_ticket_for_the_regions_own_socket(start_region, pr
     assert headers.get("cache-control") == "no-store"
     assert not provider.minted, "the session call asks the provider for nothing"
     assert REGION_KEY not in json.dumps(minted)
-
-
-# ---------------------------------------------------------------------------
-# the relay
-# ---------------------------------------------------------------------------
 
 
 def test_a_relayed_dictation_is_the_whole_round_trip(start_region, provider) -> None:
@@ -210,12 +167,10 @@ def test_a_relayed_dictation_is_the_whole_round_trip(start_region, provider) -> 
     assert events[-1]["transcript"] == "".join(TRANSCRIPT)
 
     session = provider.sessions[0]
-    # Upstream: the region's own key, in a header, on the transcription socket.
     assert session.headers["authorization"] == f"Bearer {REGION_KEY}"
     assert session.query == "intent=transcription"
     assert not any(ticket in value for value in session.headers.values())
     assert not any(ticket in protocol for protocol in session.protocols)
-    # The region configured the session: the model, PCM at 24 kHz, the language.
     configured = session.updates[0]["session"]
     transcription = configured["audio"]["input"]["transcription"]
     assert configured["type"] == "transcription"
@@ -245,7 +200,7 @@ def test_no_ticket_or_a_forged_one_never_reaches_the_provider(
     start_region, provider, ticket
 ) -> None:
     url = start_region()
-    _mint(url)  # a real ticket exists; it is not the one offered
+    _mint(url)
     before = _counted("refused")
 
     async def attempt() -> None:
@@ -304,7 +259,7 @@ def test_a_browser_cannot_reconfigure_the_session(start_region, provider) -> Non
 
 
 def test_the_provider_refusing_the_region_closes_cleanly(start_region, provider) -> None:
-    provider.header_keys = set()  # the region's key is no longer accepted
+    provider.header_keys = set()
     url = start_region()
     ticket = _mint(url)[0]["client_secret"]
     before = _counted("provider_unreachable")
@@ -328,7 +283,6 @@ def test_the_cap_refuses_rather_than_queues(start_region, provider) -> None:
             with pytest.raises(websockets.InvalidStatus):
                 async with _socket(url, _mint(url)[0]["client_secret"]):
                     pass
-        # The first has gone, so the next is admitted.
         await asyncio.sleep(0.2)
         async with _socket(url, _mint(url)[0]["client_secret"]) as third:
             await _until(third, "session.updated")
@@ -363,11 +317,6 @@ def test_a_dictation_ends_at_its_time_limit(start_region, provider, monkeypatch)
     assert provider.sessions[0].closed or provider.sessions[0].committed is False
 
 
-# ---------------------------------------------------------------------------
-# managed identity
-# ---------------------------------------------------------------------------
-
-
 def test_a_foundry_relay_with_no_key_signs_with_the_managed_identity(tmp_path, monkeypatch) -> None:
     from pheasant.security import entra
 
@@ -395,7 +344,6 @@ def test_a_foundry_relay_with_no_key_signs_with_the_managed_identity(tmp_path, m
         == "wss://contoso.cognitiveservices.azure.com/openai/v1/realtime?intent=transcription"
     )
     assert target.headers == {"authorization": "Bearer mi-token"}
-    # Spent.
     assert voice.open_relay(context, minted["client_secret"], env={}) is None
 
 

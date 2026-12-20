@@ -17,19 +17,6 @@ import { fileIcon, formatBytes } from "./fileIcons";
 
 const PAGE_SIZE = 200;
 
-/**
- * The taxonomy view: a source as a file collection, beside the chat.
- *
- * The left column is one folder at a time — sub-folders with how many
- * documents each holds, then files — walked down by opening a folder and back
- * up by the breadcrumbs, the ↑ button, or ←/Backspace. The top level is the
- * sources themselves. Opening a file shows it on the right, rendered for its
- * format (`FileViewer`). Everything listed is what the index holds
- * (`GET /documents/tree`), so it reads the same on a replica with no mount.
- *
- * It is one of the Notebook's tiles: folded, the tile shows a header strip
- * that keeps the place, and the tile can be dragged to another column.
- */
 export function SourceBrowser({
   onAsk,
   onShowInGraph,
@@ -61,7 +48,6 @@ export function SourceBrowser({
   });
 
   const first = listing.data?.pages[0];
-  // A failed import may be registered without any indexed files to remove.
   const emptySourceRoot = browser.source && !browser.path
     && (first?.totals.documents === 0 || listing.isError);
   const folders = first?.directories ?? [];
@@ -70,14 +56,8 @@ export function SourceBrowser({
   const shownFolders = needle ? folders.filter((f) => f.name.toLowerCase().includes(needle)) : folders;
   const shownFiles = needle ? files.filter((f) => f.name.toLowerCase().includes(needle)) : files;
 
-  // A filter is typed for one folder. Arriving anywhere else -- by a link
-  // from an artifact, a citation, a source or the graph, or by walking --
-  // clears it, or the row a link named could be filtered out of sight.
   useEffect(() => setFilter(""), [browser.source, browser.path, browser.reveal]);
 
-  // A link into the view scrolls it, and the row it named, into sight once
-  // the folder is listed: in a stacked layout the view can be off screen,
-  // and in a long folder the file can be far down the list.
   const sectionRef = useRef<HTMLElement>(null);
   const revealed = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -103,7 +83,6 @@ export function SourceBrowser({
     dispatch({ type: "open-file", file: { source: browser.source, path: file.path }, within: true });
   };
 
-  /** Whether questions are currently answered from exactly this folder or file. */
   const scopes = (source: string | null | undefined, path: string) =>
     path
       ? state.pathScope?.source === source && state.pathScope?.path === path
@@ -345,7 +324,6 @@ export function SourceBrowser({
   );
 }
 
-/** What the right pane says before a file is opened: what this folder holds. */
 function FolderSummary({ listing }: { listing?: BrowseResponse }) {
   if (!listing) return null;
   const { totals } = listing;
@@ -390,7 +368,6 @@ function FolderSummary({ listing }: { listing?: BrowseResponse }) {
   );
 }
 
-/** A file's state: nothing when ok, a mark naming its flags otherwise. */
 function QualityMark({ quality }: { quality?: FileQuality }) {
   if (!quality || quality.status === "ok") return null;
   return (

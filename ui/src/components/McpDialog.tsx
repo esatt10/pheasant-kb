@@ -4,12 +4,6 @@ import { api } from "../api/client";
 import type { McpInfo } from "../api/types";
 import { CopyLine } from "./CopyLine";
 
-/**
- * The smaller tool sets the same server serves: `/mcp/agent` for agents that
- * search, answer and add content, and one URL per installed extension. The
- * full URL above stays what it was; these are for a client that should not
- * load every tool definition before its first question.
- */
 function Profiles({ info }: { info: McpInfo }) {
   const profiles = info.profiles ?? [];
   if (!profiles.length) return null;
@@ -21,8 +15,6 @@ function Profiles({ info }: { info: McpInfo }) {
         The same server, the same sign-in, a smaller tool list: an agent loads fewer
         definitions before it asks anything. Tools outside a list stay on the full URL.
       </p>
-      {/* Stacked, not a table: a copy line must have the dialog's full width,
-          or a long config path pushes its copy button out of view. */}
       {profiles.map((profile) => (
         <div key={profile.name} data-testid={`mcp-profile-${profile.name}`} style={{ marginTop: 10 }}>
           <div className="small" style={{ marginBottom: 4 }}>
@@ -64,11 +56,6 @@ const SCOPES: { id: Scope; label: string; note: string }[] = [
   },
 ];
 
-/**
- * Which knowledge bases an agent reaches: this one, the whole workspace, or
- * a selection, with the full tool list or a smaller one. Remote clients get a
- * URL; a client started on this machine gets the `pheasant mcp` flags.
- */
 function Scopes({ info }: { info: McpInfo }) {
   const urls = info.knowledge_base_urls;
   const stdio = info.stdio_scopes;
@@ -135,10 +122,6 @@ function Scopes({ info }: { info: McpInfo }) {
   );
 }
 
-/**
- * A region reached from another machine: nothing to install, so every client
- * gets the URL, and the dialog says how that client signs in.
- */
 function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
   const auth = info.auth ?? { oauth: false, api_token: false, personal_keys: false };
   const configs = info.client_configs;
@@ -203,13 +186,6 @@ function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
   );
 }
 
-/**
- * The MCP surface, made visible.
- *
- * The same knowledge base the chat panel queries is exposed to coding agents
- * over MCP; this dialog shows the transports, the ready-to-paste client
- * config, and the tool list so it is obvious what an attached agent can do.
- */
 export function McpDialog({ onClose }: { onClose: () => void }) {
   const info = useQuery({ queryKey: ["mcp-info"], queryFn: api.mcpInfo });
 

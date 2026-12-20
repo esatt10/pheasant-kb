@@ -1,14 +1,3 @@
-"""Product Framework Step 31.3 — the Google Drive connector.
-
-The one first-party SaaS connector kept for the initial product (Notion,
-Slack, Confluence and IMAP were removed). It rides the 31.1 SDK exactly as a
-third-party plugin would: a fixture-backed fake at the module's single
-network touchpoint, so every test is offline and deterministic. Acceptance:
-listing with ACL capture, deterministic rendering, per-item incremental
-skip, engine e2e with an idempotent second sync, a ConnectorConformance
-pass, and the pyproject entry-point guard.
-"""
-
 from __future__ import annotations
 
 import json
@@ -55,7 +44,6 @@ def _engine_sync_twice(
     source_path: str = "/unused",
     expected_second_skip: int | None = None,
 ) -> None:
-    """Engine e2e: index `expected` artifacts, then an idempotent second sync."""
     connector_registry.reset_connector_registry()
     connector_registry.register_connector_class(type_name, connector_class)
     try:
@@ -104,14 +92,9 @@ def test_pyproject_declares_only_the_kept_first_party_connectors() -> None:
     assert eps == {
         "gdrive": "pheasant.connectors.gdrive:GDriveConnector",
         "sharepoint": "pheasant.connectors.sharepoint:SharePointConnector",
-        # Live sources list what a person kept from a live answer.
         "live": "pheasant.federation.connector:LiveConnector",
     }
 
-
-# ---------------------------------------------------------------------------
-# Google Drive (31.3)
-# ---------------------------------------------------------------------------
 
 GDRIVE_FILES = {
     "files": [
@@ -163,11 +146,11 @@ def fake_gdrive(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_gdrive_lists_text_files_with_acl_and_renders(tmp_path: Path, fake_gdrive) -> None:
     connector = GDriveConnector(_source("gdrive"), _state(tmp_path))
     items = connector.list_items()
-    assert [i.metadata["file_id"] for i in items] == ["doc-alpha", "txt-beta"]  # png filtered
+    assert [i.metadata["file_id"] for i in items] == ["doc-alpha", "txt-beta"]
     assert items[0].metadata["acl"] == {"owners": ["ada@example.com"], "shared": True}
     payload = connector.read_item(items[0])
     assert payload.content == b"# Team Charter\n\nCharter: we ship small and often."
-    assert connector.read_item(items[0]).content == payload.content  # deterministic
+    assert connector.read_item(items[0]).content == payload.content
 
     cursor, watermark = connector.checkpoint_from_items(items)
     connector.set_checkpoint(cursor, watermark, "healthy")

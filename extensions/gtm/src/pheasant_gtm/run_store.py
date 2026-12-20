@@ -1,5 +1,3 @@
-"""PostgreSQL checkpoints for resumable GTM research."""
-
 from __future__ import annotations
 
 import json

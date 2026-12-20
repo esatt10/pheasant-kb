@@ -1,18 +1,3 @@
-"""Source types that existed once and no longer do.
-
-Configs and the runtime source registry in ``/state`` are user data (CLAUDE.md
-rule 2), so a removed type must neither fail a config load nor vanish without a
-word. Two treatments, by whether a replacement exists:
-
-* an **alias** is rewritten to its replacement at load time, with a one-time
-  notice. ``obsidian_vault`` was a filesystem walk with Markdown chunking;
-  wiki links and ``![[embeds]]`` are resolved from file content, not from the
-  source type, so a vault indexed as ``markdown_folder`` keeps both.
-* a **removed** type still loads (as a plugin type nothing provides) and is
-  refused at sync with the reason, which is what ``connector_for_source``
-  reports instead of "no connector registered".
-"""
-
 from __future__ import annotations
 
 import logging
@@ -35,8 +20,6 @@ _WARNED: set[str] = set()
 
 
 def resolve_source_type(type_name: str) -> str:
-    """The current name for ``type_name``, logging once if it was renamed."""
-
     replacement = SOURCE_TYPE_ALIASES.get(type_name)
     if replacement is None:
         return type_name

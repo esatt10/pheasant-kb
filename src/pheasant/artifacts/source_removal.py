@@ -1,5 +1,3 @@
-"""Retire memories grounded in a corpus source when that source is removed."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,27 +10,18 @@ SOURCE_REMOVAL_MARKER = ".source-removal-pending"
 
 
 def reconcile_after_source_removal(engine: Any, source_name: str) -> None:
-    """Reindex changed memories after graph removal, including on redelivery."""
-
     source = memory_source(engine.config, engine.state)
     if source is None or source.name == source_name:
         return
     pending = Path(source.path) / SOURCE_REMOVAL_MARKER
     if not pending.is_file():
         return
-    # An empty memory tree needs a full sync; incremental skips empty listings.
     mode = "incremental" if MemoryStore(source.path).list_records() else "full"
     engine.sync_source(source.name, mode)
     pending.unlink(missing_ok=True)
 
 
 def retire_source_memories(engine: Any, source_name: str) -> dict[str, int]:
-    """Archive sole-source memories and correct composites before graph removal.
-
-    Only existing memory-to-corpus links count as support. Unlinked memories
-    (including personal notes) are left alone; sharing a word with a source
-    name is not evidence that the memory depends on that source.
-    """
     source = memory_source(engine.config, engine.state)
     if source is None or source.name == source_name:
         return {"archived": 0, "corrected": 0}
@@ -68,8 +57,6 @@ def retire_source_memories(engine: Any, source_name: str) -> dict[str, int]:
     support: dict[str, set[str]] = {}
     members: dict[str, set[str]] = {}
     graph = engine.graph_builder.graph
-    # Removing one source must not materialize the whole corpus just to read
-    # memory provenance. Only memory-origin edges participate in this rule.
     if engine.graph_store.rows is not None and (
         not engine._graph_loaded or getattr(graph, "is_row_working_set", False)
     ):
@@ -117,9 +104,6 @@ def retire_source_memories(engine: Any, source_name: str) -> dict[str, int]:
         )
     }
 
-    # A synthesized or compacted memory also inherits the support of the
-    # records it subsumed. Otherwise a composite can lose its only explicit
-    # links while its member records still identify both corpus sources.
     def sources_for(record_id: str, seen: set[str]) -> set[str]:
         if record_id in seen:
             return set()
@@ -136,9 +120,6 @@ def retire_source_memories(engine: Any, source_name: str) -> dict[str, int]:
     if not affected:
         return {"archived": recovered, "corrected": 0}
 
-    # Keep the intent on disk before changing any record. If the process dies
-    # after archiving but before reindexing, redelivery still knows to reconcile
-    # the memory source even though the removed corpus nodes have disappeared.
     (Path(source.path) / SOURCE_REMOVAL_MARKER).touch(exist_ok=True)
     archived, corrected = recovered, 0
     for record, survivors in affected:

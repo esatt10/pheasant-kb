@@ -33,13 +33,6 @@ logger = logging.getLogger(__name__)
 
 
 def _same_content(existing: dict, candidate: dict) -> bool:
-    """Do these two versions of a node or edge differ only in when they were seen?
-
-    ``updated_at`` is excluded on both sides, and so is nothing else: any
-    other difference is a real change and must move the stamp, or the graph
-    generation would stop tracking the graph.
-    """
-
     return {key: value for key, value in existing.items() if key != "updated_at"} == {
         key: value for key, value in candidate.items() if key != "updated_at"
     }
@@ -50,14 +43,7 @@ class GraphBuilder:
         self.config = config
         self.graph = SimpleMultiDiGraph()
         self.kb_id = config.knowledge_base_id
-        #: Shared enrichment nodes (import stubs, call targets, entities) an
-        #: edited artifact stopped pointing at. Whether anything else still
-        #: does is a question about *incoming* edges, which only a whole-edge
-        #: walk can answer, so it is asked once, in the cross-source pass that
-        #: already makes that walk (see `graph.retraction`).
         self._detached: set[str] = set()
-        #: Canonical entities a removed mention pointed at, to prune if that
-        #: was their last mention (`graph/entity_registry.py`).
         self._canonical_candidates: set[str] = set()
         self.upsert_node(self.kb_id, "knowledge_base", self.kb_id, {})
         self.enrichment_passes = [
@@ -66,23 +52,6 @@ class GraphBuilder:
         ]
 
     def upsert_node(self, node_id: str, node_type: str, label: str, attrs: dict) -> None:
-        """Write a node, moving ``updated_at`` only when something changed.
-
-        The stamp used to move on every upsert, which made it a record of when
-        a sync last *ran* rather than of when the node last changed — and that
-        turned the published graph generation into something that changed on
-        every re-sync of an unchanged corpus. The generation id is
-        content-addressed precisely so it does not (pillar 1, and
-        ``generation_id``'s own docstring), so a timestamp nothing reads was
-        quietly the one input making it move: every replica reloaded a graph
-        identical to the one it held, on every scheduler beat.
-
-        Held on both backends and predated both: the whole-file store digests
-        bytes that contain this stamp, and the row store digests a row that
-        contains it. `tests/test_graph_backends.py` is the first thing to
-        assert the property directly, which is how it surfaced.
-        """
-
         now = utc_now()
         existing = dict(self.graph.nodes[node_id]) if self.graph.has_node(node_id) else None
         merged = {
@@ -93,11 +62,6 @@ class GraphBuilder:
             "knowledge_base_id": self.kb_id,
             **attrs,
         }
-        # Compared against what `add_node` will actually store, which *merges*
-        # over the existing attributes rather than replacing them. Comparing
-        # against the payload alone would call every node changed as soon as
-        # one call site attached an attribute another does not — a false
-        # "changed", which moves the stamp for nothing.
         if existing is not None and _same_content(existing, {**existing, **merged}):
             merged["updated_at"] = existing.get("updated_at", now)
         else:
@@ -116,9 +80,6 @@ class GraphBuilder:
             if data.get("type") == edge_type:
                 before = dict(data)
                 data.update(attrs)
-                # Same rule as `upsert_node`: an edge re-asserted unchanged has
-                # not been updated, and stamping it would move the published
-                # generation id for a graph nobody touched.
                 if _same_content(before, data):
                     data["updated_at"] = before.get("updated_at", before.get("created_at"))
                 else:
@@ -152,28 +113,6 @@ class GraphBuilder:
         return node_id
 
     def add_source_type(self, source_type: str, source_node: str, source_id: str) -> str:
-        """A hub node grouping every source of one kind.
-
-        The type was already an *attribute* of each source node, which meant it
-        could be read but never navigated: nothing in the graph connected the
-        two Confluence spaces to each other, so "show me everything that came
-        out of a wiki" was a question the picture could not answer. A hub makes
-        that a visible structure — one node, one hop from each source of that
-        kind — which is what the graph is for.
-
-        Hung off the knowledge base **alongside** sources rather than between
-        them: `kb contains source` stays exactly as it was, so a source is
-        still one hop from the root and nothing already on screen at the
-        default depth gets pushed past the horizon. The hub is a sibling, not
-        a new tier.
-
-        `contains` rather than a new edge type, because it is the same
-        structural grouping the graph already uses for kb→source,
-        directory→file and section→subsection — and because the assistant's
-        semantic walk deliberately skips the structural edges, which is right:
-        a type hub carries no content to retrieve.
-        """
-
         node_id = f"source_type:{self.kb_id}:{source_type}"
         self.upsert_node(
             node_id,
@@ -224,9 +163,6 @@ class GraphBuilder:
         source_node = self.add_source(source)
         parent_node = self.add_directory_chain(source, artifact.relative_path, artifact.git_branch)
         enrichment = self.enrich_artifact(source, artifact)
-        # How the file was chunked, under `sections`/`auto` only: a `fixed`
-        # source's artifact node carries no new key, so its bytes -- and the
-        # content-addressed generation id over them -- do not move.
         plan = getattr(artifact, "chunk_plan", None)
         self.upsert_node(
             artifact.id,
@@ -234,7 +170,7 @@ class GraphBuilder:
             artifact.relative_path,
             {
                 **({"chunk_plan": plan} if plan else {}),
-                **okf_artifact_attrs(self.graph, artifact),  # same rule, graph/okf.py
+                **okf_artifact_attrs(self.graph, artifact),
                 "source_id": source.name,
                 "hash": f"sha256:{artifact.sha256}",
                 "path": str(artifact.path),
@@ -278,11 +214,6 @@ class GraphBuilder:
                 },
             )
             self.upsert_edge(artifact.id, chunk_id, "has_chunk", {"source_id": source.name})
-        # Each chunk to the next (`graph/provenance.py`). Never retracted by
-        # hand, and never needs to be: a chunk id carries its index and its
-        # hash, so an edge out of a chunk still here points either at its
-        # successor still here or at a stale chunk `drop_stale_chunks` removes
-        # (taking the edge with it).
         for current, following in zip(chunk_ids, chunk_ids[1:], strict=False):
             self.upsert_edge(current, following, NEXT_CHUNK, {"source_id": source.name})
         drop_stale_chunks(self.graph, artifact.id, current_chunks)
@@ -298,27 +229,6 @@ class GraphBuilder:
         return enrichment
 
     def add_memory_edges(self, state: Any, max_targets: int | None = None) -> dict[str, Any]:
-        """Wire memory records into the graph (Step 33.7). Returns a report.
-
-        Three kinds of edge:
-
-        * ``supersedes`` — a documented edge type nothing emitted, so a
-          correction existed only as a frontmatter string and the graph could
-          not answer "what replaced this".
-        * ``subsumes`` (Phase 3) — a near-duplicate cluster's medoid to the
-          records it absorbed. Deliberately drawn straight from
-          ``subsumed_by``, never through the ``about`` ladder below: that
-          ladder is corpus-only by design (a memory must not be matched
-          against symbols/headings/entities extracted from *another
-          memory*), and a subsumption is memory-to-memory by definition.
-        * ``about`` — the record to what it is *about*, by the strongest signal
-          that fires (see :mod:`pheasant.artifacts.bridge`).
-
-        A no-op returning zeros when the region has no memory records, so a
-        graph without agent memory is byte-identical to before. Idempotent via
-        ``upsert_edge``: re-running over unchanged content re-derives the same
-        edges and changes nothing.
-        """
         from pheasant.artifacts.bridge import (
             ABOUT_EDGE,
             DEFAULT_MAX_TARGETS,
@@ -368,9 +278,6 @@ class GraphBuilder:
             )
             report["by_signal"][edge.signal] = report["by_signal"].get(edge.signal, 0) + 1
         report["about"] = len(edges)
-        # Reported, not silent: a corpus where no rung fires is a real outcome
-        # an operator should be able to see, not a feature that quietly does
-        # nothing. Surfaced through describe_retrieval's memory block.
         report["unbridged"] = unbridged
         return report
 
@@ -382,10 +289,6 @@ class GraphBuilder:
                 "FROM memory_records"
             )
         except Exception:
-            # Either a state store older than 33.5 (no memory_records at
-            # all) or one that predates Phase 3's subsumed_by column —
-            # retry without it rather than losing supersedes/about bridging
-            # entirely over one missing column.
             try:
                 rows = state.rows(
                     "SELECT record_id, artifact_id, source_id, supersedes FROM memory_records"
@@ -395,12 +298,6 @@ class GraphBuilder:
         return [dict(row) for row in rows]
 
     def _bridge_inputs(self, state: Any, records: list[dict[str, Any]]) -> Any:
-        """Read the ladder's inputs out of SQLite and the graph.
-
-        Corpus-only on purpose: a memory must not be matched against symbols,
-        headings or entities extracted from *another memory*, or a store of
-        related notes would knit itself together and call that grounding.
-        """
         if getattr(self.graph, "is_row_working_set", False):
             from pheasant.graph.row_enrichment import memory_inputs
 
@@ -432,12 +329,6 @@ class GraphBuilder:
         headings: dict[str, list[str]] = {}
         entities: dict[str, list[str]] = {}
         referenced: dict[str, list[str]] = {}
-        # Targets whose type rung 1 will actually ask about, resolved after the
-        # edge walk rather than during the node walk. The first version built
-        # `node_types` for **every node in the graph** to answer that question
-        # about the handful of targets a memory record's own edges reach — a
-        # whole-graph dict for a bounded lookup, and one of the structures
-        # keeping the indexer resident.
         candidate_targets: dict[str, list[str]] = {}
         with self.graph.reading():
             for node_id, attrs in self.graph.iter_nodes():
@@ -453,26 +344,13 @@ class GraphBuilder:
                     if key:
                         entities.setdefault(key, []).append(node_id)
             for (source, target), edge_map in self.graph.iter_edges():
-                # Rung 1: an explicit link the cross-source pass already
-                # resolved to a real artifact. One pair can carry several edge
-                # types, so the map is what has to be inspected.
                 if source not in memory_artifacts:
                     continue
                 for data in edge_map.values():
                     if data.get("type") not in {"references", "imports"}:
                         continue
-                    # Only the *resolved* artifact, not the `external_reference`
-                    # stub the link itself produced. Both edges exist and both
-                    # are `references`, so taking either spent half the
-                    # per-record cap pointing at a node that stands for the
-                    # link rather than for what the record is about — visible
-                    # on a live run, where one record drew two edges and only
-                    # one of them reached a file.
                     candidate_targets.setdefault(source, []).append(target)
                     break
-            # One pass over the candidates, not over the graph. `node_map()`
-            # is the live mapping under the lock already held, so this is the
-            # same lookup the old dict served — without materializing it.
             nodes = self.graph.node_map()
             for source, targets in candidate_targets.items():
                 for target in targets:
@@ -494,8 +372,6 @@ class GraphBuilder:
         artifact: ParsedArtifact,
         chunk_ids: list[str] | None = None,
     ) -> int:
-        """Emit the artifact's outline as `heading` nodes (`graph/document_structure.py`)."""
-
         return document_structure.add_headings(self, source, artifact, chunk_ids)
 
     def enrich_artifact(
@@ -519,65 +395,19 @@ class GraphBuilder:
         source_name: str | None = None,
         changed_ids: set[str] | None = None,
     ) -> None:
-        """Retired. Kept as a no-op because callers still name it.
-
-        It linked artifacts sharing ``concept_terms`` — and concept extraction
-        was retired (``enrichment._add_concept``), so ``_base_concepts``
-        returns an empty enrichment and no node has carried a ``concept_term``
-        since. The pass therefore built an inverted index over an empty term
-        set and emitted nothing: measured on a real sync, **zero** nodes with
-        `concept_terms` and **zero** `similar_to` edges, which is the same
-        "the live graph contained zero similar_to edges" the concept
-        retirement already recorded as its third justification.
-
-        What it still cost was a walk over every node in the graph **plus a
-        `dict(attrs)` copy of every artifact node**, on every sync, to produce
-        that nothing. A no-op rather than a deletion because ``sync/engine.py``
-        calls it and the signature is the seam a future similarity pass would
-        re-use; deleting the call sites too would make re-introducing one a
-        larger diff than it needs to be.
-        """
-
         return
 
     def add_cross_source_edges(self) -> int:
-        """Resolve references whose targets resolve into a *different* source.
-
-        Synapse 21.6B. A global post-pass over the whole graph (sources sync
-        independently, so a reference can only resolve once both the
-        referencing and the target source are indexed). Python imports resolve
-        ``imports`` edges; markdown/document links resolve ``references`` edges.
-        Edges are upserted, so re-running is idempotent and deterministic.
-        Returns the number of cross-source edges resolved this pass.
-        """
-
         if getattr(self.graph, "is_row_working_set", False):
             from pheasant.graph.row_enrichment import cross_source
 
             return cross_source(self)
         ref_edges: list[tuple[str, str, str, str | None]] = []
-        # Image links resolve separately (`resolve_image_edges`): they target
-        # `image` nodes, which the document resolver and its WASM twin must not
-        # be handed, since neither was measured or specified on them.
         media: list[tuple[str, dict[str, Any]]] = []
         referrers: dict[str, dict[str, Any]] = {}
         ext_nodes: dict[str, dict[str, Any]] = {}
         image_edges: list[tuple[str, str]] = []
-        # One lock hold, no copying: this walks every edge in the graph, so
-        # snapshotting them first (1.5M dict copies on a real index) cost more
-        # than the pass itself.
-        #
-        # The *nodes* are narrowed to the two kinds the resolver reads, which
-        # is what both `resolve_cross_source_edges` and its WASM twin already
-        # filter to on arrival: artifacts carrying a path, and the
-        # `external_reference` stubs a link produces. It used to hand over
-        # `dict(attrs)` for **every node in the graph** — measured 2.26s and
-        # roughly double peak memory at 100k files, to build a list whose
-        # first act was to throw three quarters of it away. Chunks are 55% of
-        # a real graph and symbols 20%; neither is looked at here.
         nodes: list[tuple[str, dict[str, Any]]] = []
-        # Shared nodes an edit detached (`graph.retraction`); the edge
-        # walk below says which of them anything still points at.
         detached, self._detached = self._detached, set()
         still_linked: set[str] = set()
         targets = ARTIFACT_TYPES | MEDIA_NODE_TYPES
@@ -632,15 +462,6 @@ class GraphBuilder:
         nodes: list[tuple[str, dict[str, Any]]],
         ref_edges: list[tuple[str, str, str, str | None]],
     ) -> list[Any]:
-        """Synapse Step 34.5a: optional WASM acceleration, pure-Python default.
-
-        Opt-in via ``graph.wasm_cross_source_resolution`` (default off — see
-        the 34.4 benchmark spike for why this one is conditional rather than
-        a clear win). Any failure — the ``[wasm]`` extra missing, a sandbox
-        error, anything — falls back to the pure-Python function rather than
-        failing the sync; acceleration is a performance path, never a
-        correctness dependency.
-        """
         if not self.config.graph.wasm_cross_source_resolution:
             return resolve_cross_source_edges(nodes, ref_edges)
         try:
@@ -654,19 +475,9 @@ class GraphBuilder:
             return resolve_cross_source_edges(nodes, ref_edges)
 
     def remove_source_content(self, source_name: str) -> None:
-        """Drop everything one source contributed.
-
-        Iterated under ``reading()`` rather than through ``nodes(data=True)``,
-        which materializes ``(node_id, attrs)`` for the **whole graph** before
-        the filter looks at the first one — measured **1.16s** at 100k files,
-        an order of magnitude more than the removal it was preparing for. The
-        live mapping is safe here because the lock is held for the walk and the
-        result is a plain list of ids.
-        """
-
         source_node = f"source:{self.kb_id}:{source_name}"
         by_source = getattr(self.graph, "source_node_ids", None)
-        if by_source is not None:  # the row working set reads its source index
+        if by_source is not None:
             nodes = [*by_source(source_name), source_node]
         else:
             with self.graph.reading():
@@ -679,14 +490,6 @@ class GraphBuilder:
         self.prune_orphan_source_type_hubs()
 
     def prune_orphan_source_type_hubs(self) -> int:
-        """Remove type hubs no remaining source reaches.
-
-        Source-type nodes are shared structural state, so they cannot carry an
-        individual ``source_id``. Pruning them from the surviving source nodes
-        prevents the last removal of a type — and an old interrupted removal —
-        from leaving a misleading graph fragment behind.
-        """
-
         typed = getattr(self.graph, "typed_nodes", None)
         with self.graph.reading():
             active_types: set[str] = set()
@@ -708,29 +511,12 @@ class GraphBuilder:
     def remove_vanished_artifacts(
         self, source_name: str, vanished: list[tuple[str, str, str | None]]
     ) -> None:
-        """Remove files a complete listing no longer contains (`graph.retraction`)."""
-
         self._detached |= remove_vanished_artifacts(self.graph, source_name, vanished)
 
     def remove_artifact_nodes(self, artifact_ids: list[str]) -> None:
-        """Remove specific artifacts' nodes (and anything derived from them)
-        without touching the rest of the source (Phase 0).
-
-        An artifact's own node id *is* its artifact id (`add_artifact`
-        upserts on `artifact.id` directly); a few derived node types
-        (heading, entity) instead carry it as an `artifact_id` attribute.
-        Either match removes the node and, via `remove_nodes_from`, every
-        edge incident to it — the same shape `remove_source_content` uses,
-        narrowed from a whole source to a specific id set so a small batch
-        of archived memory records does not force a whole-source rebuild.
-        """
         ids = set(artifact_ids)
         if not ids:
             return
-        # Same reasoning as `remove_source_content`: under the lock, not
-        # through a whole-graph snapshot. This one is called from memory
-        # maintenance for a handful of archived records, so the snapshot was
-        # the entire cost of the call.
         with self.graph.reading():
             nodes = [
                 node_id
@@ -741,7 +527,5 @@ class GraphBuilder:
 
 
 def _batches(items: list[str], size: int):
-    """Chunk ids so an IN (...) clause stays inside SQLite's parameter limit."""
-
     for start in range(0, len(items), size):
         yield items[start : start + size]

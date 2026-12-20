@@ -1,26 +1,3 @@
-"""Dictation in the composer, in a real browser, end to end.
-
-The real region serving the built web UI, Chromium with a fake microphone,
-and a stand-in for OpenAI's Realtime transcription wire on a real socket
-(``tests/fake_realtime.py``). What it holds down:
-
-* the microphone button sits beside Send and says whether it is on or off
-  (``aria-pressed``, ``data-state``), with the time left while it listens;
-* pressing it mints a session through the region and streams real 16-bit PCM
-  at 24 kHz to it — the stand-in counts the bytes against the clock, so a
-  broken resampler or an empty stream fails here, not in production;
-* transcript deltas stream into the question box **at the caret**, word by
-  word, between text that was already there;
-* pressing it again stops at once (the button is off before the last words
-  arrive) and the final words still land; a new dictation starts with no wait;
-* a dictation stops itself at ``assistant.voice.max_seconds`` and says so;
-* sending the question ends a dictation, and nothing more is written.
-
-Needs the built UI (``ui/dist``, ``npm run build``) and Chromium; skipped
-without either unless ``PHEASANT_REQUIRE_BROWSER=1``, which the CI browser job
-sets after building the UI, so that job cannot go green by testing nothing.
-"""
-
 from __future__ import annotations
 
 import glob
@@ -36,7 +13,6 @@ from tests.fake_realtime import TRANSCRIPT, FakeRealtime, serve, stop
 
 REQUIRED = os.environ.get("PHEASANT_REQUIRE_BROWSER") == "1"
 DIST = Path(__file__).resolve().parents[1] / "ui" / "dist"
-#: Short, so the limit is reached inside a test; the shipped default is 60.
 LIMIT_SECONDS = 4
 CHROMIUM_ARGS = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
 SPOKEN = "".join(TRANSCRIPT)
@@ -86,8 +62,6 @@ def region(tmp_path, monkeypatch) -> Iterator[dict[str, Any]]:
 
 @pytest.fixture
 def relay_region(tmp_path, monkeypatch) -> Iterator[dict[str, Any]]:
-    """A region relaying dictation, to a provider that takes a header only (Foundry's rule)."""
-
     yield from _region(tmp_path, monkeypatch, transport="relay")
 
 
@@ -101,7 +75,6 @@ def _region(tmp_path, monkeypatch, *, transport: str) -> Iterator[dict[str, Any]
     provider_server, provider_thread, provider_url = serve(provider.app())
     monkeypatch.setenv("PHEASANT_UI_DIST", str(DIST))
     monkeypatch.setenv("OPENAI_API_KEY", "sk-region-secret")
-    # One indexed note, so the Notebook shows the chat rather than onboarding.
     notes = tmp_path / "notes"
     notes.mkdir()
     (notes / "sync.md").write_text(
@@ -126,7 +99,6 @@ def _region(tmp_path, monkeypatch, *, transport: str) -> Iterator[dict[str, Any]
                     "include": ["**/*.md"],
                 }
             ],
-            # No chat model: a sent question is answered extractively, offline.
             "assistant": {
                 "provider": "none",
                 "voice": {
@@ -149,8 +121,6 @@ def _region(tmp_path, monkeypatch, *, transport: str) -> Iterator[dict[str, Any]
         stop(provider_server, provider_thread)
 
 
-#: Keeps every microphone stream the page opens, so a test can ask whether
-#: its tracks were released (`readyState === "ended"`).
 TRACK_STREAMS = """
 const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
 window.__streams = [];
@@ -195,8 +165,6 @@ def _wait_state(page: Any, state: str, timeout: float = 10_000) -> None:
 
 
 def _wait_value(page: Any, expected: str, *, prefix: bool = False, timeout: float = 8_000) -> None:
-    """Until the question box holds ``expected`` (or starts with it)."""
-
     page.wait_for_function(
         "([sel, text, prefix]) => { const v = document.querySelector(sel).value;"
         " return prefix ? v.startsWith(text) : v === text; }",
@@ -209,14 +177,12 @@ def test_speech_streams_in_at_the_caret_and_stops_when_asked(browser, region) ->
     page = _page(browser, region["url"])
     box = page.locator(BOX)
     box.fill("Tell me about  please")
-    # The caret between the two spaces: dictation is written there.
     box.evaluate("el => { el.focus(); el.setSelectionRange(14, 14); }")
 
     mic = _mic(page)
     mic.wait_for(state="visible")
     assert mic.get_attribute("aria-pressed") == "false"
     assert mic.get_attribute("data-state") == "off"
-    # Beside Send, in the composer.
     assert page.locator(".composer .composer__mic + .composer__send").count() == 1
 
     mic.click()
@@ -224,7 +190,6 @@ def test_speech_streams_in_at_the_caret_and_stops_when_asked(browser, region) ->
     assert mic.get_attribute("aria-pressed") == "true"
     assert page.locator(".composer__mic-time").inner_text().startswith("0:0")
 
-    # Words arrive one at a time, in place, while the person is still speaking.
     seen: list[str] = []
     deadline = time.monotonic() + 8
     while (
@@ -243,7 +208,6 @@ def test_speech_streams_in_at_the_caret_and_stops_when_asked(browser, region) ->
         assert value.endswith(" please"), value
 
     mic.click()
-    # Off at once — before the last words have arrived.
     assert mic.get_attribute("aria-pressed") == "false"
     _wait_value(page, "Tell me about " + SPOKEN + " please")
     caret = box.evaluate("el => el.selectionStart")
@@ -255,25 +219,16 @@ def test_speech_streams_in_at_the_caret_and_stops_when_asked(browser, region) ->
     assert session.committed
     assert session.query == "intent=transcription"
     assert "realtime" in session.protocols
-    # Real PCM16 at 24 kHz: 48,000 bytes a second of streaming, within slack.
     seconds = session.last_audio_at - session.first_audio_at
     assert session.audio_bytes % 2 == 0
     assert seconds > 0.5
     rate = session.audio_bytes / 2 / seconds
     assert 18_000 < rate < 30_000, f"{rate:.0f} samples/s is not a 24 kHz stream"
-    # The region minted it with its own key, and the browser never saw that key.
     assert provider.minted[0]["headers"]["authorization"] == "Bearer sk-region-secret"
     assert "sk-region-secret" not in page.content()
 
 
 def test_a_relayed_dictation_streams_through_the_region(browser, relay_region) -> None:
-    """The same dictation with ``transport: relay``: the browser talks only to the region.
-
-    The stand-in admits a credential only as a header, as Azure AI Foundry does,
-    so this passes only if the region's relay opened the provider's socket with
-    its own key -- and the page never held that key or a provider secret.
-    """
-
     page = _page(browser, relay_region["url"])
     sockets: list[str] = []
     page.on("websocket", lambda socket: sockets.append(socket.url))
@@ -290,9 +245,7 @@ def test_a_relayed_dictation_streams_through_the_region(browser, relay_region) -
     assert _live_tracks(page) == 0
 
     provider = relay_region["provider"]
-    # The page opened the region's relay and nothing else.
     region_host = relay_region["url"].split("//", 1)[1]
-    # (`/api/…` or `/…`, whichever API base the bundle was built with.)
     assert sockets and all(
         url.startswith(f"ws://{region_host}/") and url.endswith("/assistant/voice/relay")
         for url in sockets
@@ -302,7 +255,6 @@ def test_a_relayed_dictation_streams_through_the_region(browser, relay_region) -
     assert session.headers["authorization"] == "Bearer sk-region-secret"
     assert not any(p.startswith("openai-insecure-api-key.") for p in session.protocols)
     assert session.updates and session.committed
-    # Real PCM16 crossed the relay (it stops at the first word: a few hundred ms).
     assert session.audio_bytes > 4_800 and session.audio_bytes % 2 == 0
     assert "sk-region-secret" not in page.content()
 
@@ -324,7 +276,6 @@ def test_the_limit_turns_it_off_and_another_starts_at_once(browser, region) -> N
     assert f"{LIMIT_SECONDS}-second limit" in page.locator(".composer__mic-note").inner_text()
     _wait_value(page, "Question: " + SPOKEN)
 
-    # No wait between dictations: the next one is live straight away.
     mic.click()
     _wait_state(page, "live", timeout=5_000)
     assert len(region["provider"].minted) == 2
@@ -363,9 +314,6 @@ def test_a_refused_session_turns_off_says_why_and_frees_the_microphone(browser, 
 
 
 def test_a_phone_still_says_why_dictation_stopped(browser, region) -> None:
-    """The phone layout hides the composer's notes to save a row; dictation's
-    is the one place a blocked microphone or a refusal is said, so it stays."""
-
     region["provider"].refuse = (401, "Incorrect API key provided")
     context = browser.new_context(
         permissions=["microphone"], viewport={"width": 390, "height": 760}, is_mobile=True

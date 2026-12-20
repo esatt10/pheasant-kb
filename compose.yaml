@@ -1,47 +1,5 @@
-# pheasant-kb — the flagship stack.
-#
-#   echo "OPENAI_API_KEY=sk-..." > .env && docker compose up -d
-#
-# Then open http://127.0.0.1:8765 and paste the API token printed by
-#
-#   docker compose exec api sh -c 'cat /run/pheasant/secrets/api-token'
-#
-# into "Connect API". Everything is documented, with this file as the
-# reference, in docs/pheasant-kb/ — what each service holds, how to change
-# the configuration, and how to scale each part up or down.
-#
-# The services and why they are separate:
-#
-#   api        serves the UI, HTTP API and MCP; reads /state, never writes it
-#   graph      answers graph queries for the api tier over an internal API
-#   indexer    the one writer: syncs sources, commits chunks, graph, vectors
-#   worker     parses and chunks files for the indexer; holds one secret
-#   logger     drains the observation queue into Postgres and Parquet
-#   postgres   operational state, chunks and the BM25 lexical index
-#   nats       the durable index queue and the observation queue
-#
-# Every size is a variable with the measured default beside it, so scaling a
-# part up or down is a line in `.env` (see deploy/compose/.env.example and
-# docs/pheasant-kb/scale.md). Scale workers for ingest, not indexers: extra
-# indexers are hot standbys, because the graph, vectors and full-text index
-# are one ordered commit stream. Past one indexer's commit rate the answer is a
-# second knowledge base (`pheasant shard plan`), not a second writer.
-#
-# Smaller and larger shapes — one container, no Docker, Kubernetes — are in
-# docs/other-deployments.md. They run the same code; this one is the default.
 name: pheasant-kb
 
-# Four secrets, four boundaries, and deliberately no sharing between them:
-#
-#   api-token        callers -> the API (the UI's "Connect API", MCP clients)
-#   graph-token      api -> the internal graph API, which serves the whole graph
-#   worker-token     indexer -> the preparation workers
-#   ingestion-token  api -> the indexer's landing service (manual uploads)
-#
-# `secrets-init` generates them into volumes on first boot and keeps them
-# after that; a value set in `.env` replaces the stored one. `serve` refuses
-# to start when the graph or ingestion token equals the worker token, because
-# the workers are the least trusted tier and hold theirs by necessity.
 x-kb-env: &kb-env
   PHEASANT_CONFIG: /config/pheasant.yaml
   PHEASANT_DATABASE_URL: postgresql://pheasant:${POSTGRES_PASSWORD:-pheasant}@postgres:5432/pheasant
@@ -49,18 +7,10 @@ x-kb-env: &kb-env
   PHEASANT_GRAPH_SERVICE_TOKEN_FILE: /run/pheasant/secrets/graph-token
   PHEASANT_INDEX_WORKER_TOKEN_FILE: /run/pheasant/secrets/worker-token
   PHEASANT_INGESTION_SERVICE_TOKEN_FILE: /run/pheasant/secrets/ingestion-token
-  # Optional: without it, connect OpenAI on the Sources page (Connections), and
-  # the key is held encrypted in the database instead (docs/pheasant-kb/connections.md).
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   GITHUB_TOKEN: ${GITHUB_TOKEN:-}
   GH_TOKEN: ${GH_TOKEN:-}
 
-# The OAuth clients behind "Sign in with GitHub / Microsoft / GitLab / Google"
-# on the Sources page (docs/pheasant-kb/connections.md). Each is registered once
-# with its service, with this region's callback
-# (http://127.0.0.1:8765/connections/oauth/callback locally). Unset, that
-# sign-in asks for a client instead; tokens and keys work either way. Only the
-# api (which starts a sign-in) and the indexer (which refreshes one) hold them.
 x-oauth-clients: &oauth-clients
   GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
   GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
@@ -71,19 +21,12 @@ x-oauth-clients: &oauth-clients
   GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
   GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
 
-# The configuration every pheasant tier mounts. Generated from
-# deploy/compose/answers/pheasant-kb.json; point PHEASANT_KB_CONFIG at your own
-# copy to change it (docs/pheasant-kb/configure.md).
 x-kb-config: &kb-config ${PHEASANT_KB_CONFIG:-./deploy/compose/pheasant-kb.yaml}:/config/pheasant.yaml:ro
 
 x-kb-secrets: &kb-secrets pheasant-secrets:/run/pheasant/secrets:ro
 
 services:
   postgres:
-    # Postgres 17 with pg_textsearch preloaded and nothing else
-    # (deploy/postgres): the lexical arm ranks with its BM25 index
-    # (storage.lexical_index). Not published on any host port. Pulled from
-    # GHCR, or built from deploy/postgres when the tag is not there yet.
     image: ${PHEASANT_POSTGRES_IMAGE:-ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1}
     build: ./deploy/postgres
     restart: unless-stopped
@@ -94,16 +37,9 @@ services:
       POSTGRES_USER: pheasant
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pheasant}
       POSTGRES_DB: pheasant
-      # Set only for the one start that creates the new cluster a backup is
-      # restored into (deploy/postgres/README.md#upgrading-an-existing-stack).
       PHEASANT_POSTGRES_ALLOW_FRESH: ${PHEASANT_POSTGRES_ALLOW_FRESH:-}
     volumes:
       - pheasant-postgres17:/var/lib/postgresql/data
-      # The database of a stack that ran the TimescaleDB image, read-only and
-      # never written: while this volume holds a cluster and the one above is
-      # empty, the server refuses to start an empty database rather than
-      # bringing the stack up with nothing in it. To move the data across:
-      # deploy/postgres/README.md#upgrading-an-existing-stack.
       - pheasant-pg17:/var/lib/pheasant-previous-postgres:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pheasant"]
@@ -130,8 +66,6 @@ services:
     restart: "no"
     user: "0:0"
     entrypoint: ["sh", "/init-secrets.sh"]
-    # Only this one-shot container ever sees a token from `.env`; every tier
-    # reads its token from the volume.
     environment:
       PHEASANT_API_TOKEN: ${PHEASANT_API_TOKEN:-}
       PHEASANT_GRAPH_SERVICE_TOKEN: ${PHEASANT_GRAPH_SERVICE_TOKEN:-}
@@ -166,8 +100,6 @@ services:
     restart: "no"
     user: "0:0"
     entrypoint: ["sh", "-c"]
-    # Named-volume roots are created root-owned; pheasant runs as 10001. Create
-    # the managed-clone parent so a repository added by URL can be cloned.
     command: ["mkdir -p /workspace/sources && chown 10001:10001 /workspace /workspace/sources && chmod 0755 /workspace /workspace/sources"]
     volumes:
       - ${PHEASANT_FLEET_WORKSPACE_PATH:-pheasant-workspace}:/workspace
@@ -179,14 +111,7 @@ services:
     restart: unless-stopped
     init: true
     stop_grace_period: 30s
-    # No graph is resident here. The budget is result sets, the resident
-    # vector matrix (4 bytes x 1,536 dimensions per chunk) and MCP uploads,
-    # which are parsed in memory up to server.mcp.max_request_body_size_mb.
     mem_limit: ${PHEASANT_API_MEMORY:-4096m}
-    # Two cores: with one, a refresh of the resident vector copy and the
-    # queries it serves shared a single core, and a question landing during
-    # a reload took 19 s instead of 0.4. The refresh also lowers its own
-    # priority and is a delta now (search/vector_resident.py).
     cpus: ${PHEASANT_API_CPUS:-2.0}
     command: ["serve", "--role", "api"]
     depends_on:
@@ -199,13 +124,9 @@ services:
       graph:
         condition: service_healthy
     ports:
-      # Loopback by default even with a token: a token is authentication, not
-      # a perimeter, and Docker's iptables rules bypass most host firewalls.
       - "${PHEASANT_BIND:-127.0.0.1}:${PHEASANT_PORT:-8765}:8765"
     environment:
       <<: [*kb-env, *oauth-clients]
-      # The Builder workspace serves Question Companions. Retrieval and live
-      # result labels are independent, explicit per-KB opt-ins.
       PHEASANT_FLUID_PILOT: ${PHEASANT_FLUID_PILOT:-1}
       PHEASANT_TABLES_PILOT: ${PHEASANT_TABLES_PILOT:-1}
       PHEASANT_FLUID_MAX_ORIGINS: ${PHEASANT_FLUID_MAX_ORIGINS:-500}
@@ -214,21 +135,13 @@ services:
       PHEASANT_LIVE_QUESTION_KBS: ${PHEASANT_LIVE_QUESTION_KBS:-}
       PHEASANT_QUESTION_FANOUT: ${PHEASANT_QUESTION_FANOUT:-8}
       PHEASANT_QUESTION_TIMEOUT_MS: ${PHEASANT_QUESTION_TIMEOUT_MS:-120}
-      # Opens the accounts connected from the UI, MCP or HTTP; only the two
-      # tiers that read with them hold it (`pheasant worker` refuses it).
       PHEASANT_CREDENTIAL_KEY_FILE: /run/pheasant/secrets/credential-key
     volumes:
       - *kb-config
       - *kb-secrets
-      # Read-only: the indexer is the only writer of /state. Uploads are
-      # forwarded to it rather than written here.
       - pheasant-state:/state:ro
       - ${PHEASANT_FLEET_WORKSPACE_PATH:-pheasant-workspace}:/workspace:ro
-      # The deprecated agent-memory source, kept for a stack set up before
-      # 1.6.7: its records stay here. A new stack writes typed records to
-      # /state/artifact-records, through the indexer.
       - pheasant-memory:/memory
-      # Parquet exports, the one volume meant for readers outside pheasant.
       - pheasant-exports:/exports
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8765/ready || exit 1"]
@@ -274,15 +187,6 @@ services:
     restart: unless-stopped
     init: true
     stop_grace_period: 2m
-    # Holds the graph working set the builder mutates and the enrichment
-    # passes walk; it grows with the corpus (docs/pheasant-kb/scale.md).
-    # 6 GiB, up from 2.5 by way of 4.5: a 4,698-page web collection was
-    # OOM-killed at its end-of-sync vector maintenance (compaction, an
-    # IVF_HNSW_SQ rebuild and the resident matrix over ~52k x 1536-d vectors
-    # measured ~2 GiB on their own) on top of the ~1.8 GiB its item loop
-    # reached -- and at 4.5 GiB still, four times, when it overlapped three
-    # other collections (max_parallel_sources: 4). Needs Docker's VM above the
-    # WSL2 default of half the host's RAM (memory=10GB in ~/.wslconfig).
     mem_limit: ${PHEASANT_INDEXER_MEMORY:-6144m}
     cpus: ${PHEASANT_INDEXER_CPUS:-2.0}
     command: ["serve", "--role", "indexer"]
@@ -295,14 +199,11 @@ services:
         condition: service_healthy
     environment:
       <<: [*kb-env, *oauth-clients]
-      # Opens the accounts connected from the UI, MCP or HTTP; only the two
-      # tiers that read with them hold it (`pheasant worker` refuses it).
       PHEASANT_CREDENTIAL_KEY_FILE: /run/pheasant/secrets/credential-key
     volumes:
       - *kb-config
       - *kb-secrets
       - pheasant-state:/state
-      # Repositories added by URL are cloned, fetched and fast-forwarded here.
       - ${PHEASANT_FLEET_WORKSPACE_PATH:-pheasant-workspace}:/workspace
       - pheasant-memory:/memory
       - pheasant-exports:/exports
@@ -320,10 +221,6 @@ services:
     restart: unless-stopped
     init: true
     stop_grace_period: 30s
-    # Holds one batch and one Parquet row group at a time, so it stays flat
-    # rather than growing with a day's traffic. Required while
-    # observability.interactions.queue is on, as it is in pheasant-kb.yaml:
-    # nothing else drains that queue.
     mem_limit: ${PHEASANT_LOGGER_MEMORY:-1024m}
     cpus: ${PHEASANT_LOGGER_CPUS:-1.0}
     command: ["serve", "--role", "logger"]
@@ -337,7 +234,6 @@ services:
       - *kb-config
       - *kb-secrets
       - pheasant-state:/state:ro
-      # The only process that writes cold observation partitions.
       - pheasant-exports:/exports
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8765/health || exit 1"]
@@ -361,11 +257,6 @@ services:
     depends_on:
       secrets-init:
         condition: service_completed_successfully
-    # No ports: only the indexer reaches it, by service name, round-robin
-    # across every replica. Its own environment rather than the shared one:
-    # a worker parses bytes it is handed, so the database URL, model keys and
-    # the other three tokens are things it could only leak, and
-    # `pheasant worker` refuses to start holding any of them.
     environment:
       PHEASANT_CONFIG: /config/pheasant.yaml
       PHEASANT_INDEX_WORKER_TOKEN_FILE: /run/pheasant/secrets/worker-token
@@ -379,14 +270,6 @@ services:
       retries: 5
       start_period: 15s
 
-  # Backup and restore, on demand only (profile `tools`; `up` never starts
-  # them). Both run in the Postgres image so pg_dump matches the server:
-  #
-  #   docker compose run --rm backup
-  #   docker compose run --rm restore <name> [--force]
-  #
-  # See deploy/compose/backup.sh and restore.sh, and
-  # docs/pheasant-kb/operate.md#back-up-and-restore.
   backup:
     image: ${PHEASANT_POSTGRES_IMAGE:-ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1}
     build: ./deploy/postgres
@@ -434,8 +317,6 @@ volumes:
   pheasant-memory:
   pheasant-exports:
   pheasant-postgres17:
-  # The TimescaleDB image's data, kept for the upgrade guard above and for a
-  # rollback; nothing writes it.
   pheasant-pg17:
   pheasant-nats:
   pheasant-secrets:

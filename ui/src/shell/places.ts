@@ -1,21 +1,5 @@
-/**
- * Where a person can go, declared once.
- *
- * The bottom bar on a phone, the rail on a tablet, the rail with its panel on
- * a desktop and the command bar all read this list, so the primary places
- * appear in the same order everywhere and no page draws a second navigation
- * for them. Before this the top bar held nine links that folded into a menu
- * below 860px, and the Notebook drew its own tabs for Graph and Artifacts on
- * a phone: the same places, twice, in different orders.
- *
- * Pure (no React, no imports) so `ui/tests/places.test.mjs` can run it.
- */
-
-/** Layout breakpoints, in CSS pixels. `shell.css` uses the same numbers. */
 export const BREAKPOINTS = {
-  /** Below this, a phone: a bottom bar. */
   compact: 600,
-  /** From this up, a desktop: the rail opens into a panel with labels. */
   expanded: 1240,
 } as const;
 
@@ -25,17 +9,12 @@ export interface Place {
   id: string;
   to: string;
   label: string;
-  /** A glyph name `shell/Icon.tsx` draws. */
   icon: string;
   group: PlaceGroup;
-  /** Heading the place sits under in More (extensions name their own). */
   section?: string;
   order: number;
-  /** Hidden from a person without it, as the page itself is. */
   permission?: string;
-  /** Other paths that light this place up (Quality covers Effectiveness and Tuning). */
   matches?: readonly string[];
-  /** Words the command bar also finds it by. */
   keywords?: readonly string[];
 }
 
@@ -106,8 +85,6 @@ export const CORE_PLACES: readonly Place[] = [
     order: 12,
     keywords: ["unanswered", "missing", "questions", "gaps"],
   },
-  // The region's configuration lives in Admin (its Configuration tab, with the
-  // scope selector); /config still opens it there, so nothing here points at it.
   {
     id: "admin",
     to: "/admin",
@@ -121,7 +98,6 @@ export const CORE_PLACES: readonly Place[] = [
   },
 ];
 
-/** What an extension says about its pages (`UiExtension.nav`). */
 export interface ExtensionNav {
   section?: string;
   icon?: string;
@@ -134,15 +110,6 @@ export interface ExtensionPlaces {
   nav?: ExtensionNav;
 }
 
-/**
- * Every place a person may go, split into primary places and the rest.
- *
- * Extension pages always join More, under the section they name ("Extensions"
- * when they name none): up to six primary places fit the responsive bottom
- * bar, and an installed extension must not push Activity off a phone. Retrieval
- * quality and Tuning are not listed: their routes remain in the app, and the
- * command bar reads this same list, so they are not offered there either.
- */
 export function navigation(
   extensions: readonly ExtensionPlaces[],
   can: (permission: string) => boolean,
@@ -168,19 +135,16 @@ export function navigation(
   return { primary, more, all };
 }
 
-/** What belongs to the open knowledge base, then what spans every one, last. */
 function sectionRank(section: string | undefined): number {
   if (section === "Workspace") return 2;
   return section === "This knowledge base" ? 1 : 0;
 }
 
-/** Whether `place` is the one the path belongs to. */
 export function isCurrent(place: Place, pathname: string): boolean {
   const paths = [place.to, ...(place.matches ?? [])];
   return paths.some((path) => (path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`)));
 }
 
-/** The More sections in order, each with its places. */
 export function sections(places: readonly Place[]): { section: string; places: Place[] }[] {
   const out: { section: string; places: Place[] }[] = [];
   for (const place of places) {

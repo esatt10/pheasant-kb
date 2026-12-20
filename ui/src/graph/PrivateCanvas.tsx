@@ -31,7 +31,6 @@ const idPath = (value: string) => encodeURIComponent(value);
 const title = (card: Card) => card.composition_id || card.knowledge_base || card.assertion?.text.slice(0, 48) || card.evidence?.path || card.id;
 const offlineKey = (boardId: string) => `pheasant.canvas.offline.${boardId}`;
 
-/** A full spatial canvas with semantic zoom (0.55×/1.2×), typed assertions, drag-to-connect, undo/redo, proposals, Stop, offline buffering, and mobile sheets. */
 export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { onExplore: () => void; initialUnion?: string[]; initialQuestion?: string }) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [sharedWorkspace, setSharedWorkspace] = useState(false);
@@ -89,7 +88,7 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
   };
   const saveBuffer = (boardId: string, next: BufferedOp[]) => {
     setBuffered(next);
-    try { localStorage.setItem(offlineKey(boardId), JSON.stringify(next)); } catch { /* quota */ }
+    try { localStorage.setItem(offlineKey(boardId), JSON.stringify(next)); } catch { }
   };
 
   const refreshBoards = async () => {

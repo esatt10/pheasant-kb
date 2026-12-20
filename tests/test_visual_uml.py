@@ -1,23 +1,3 @@
-"""UML visuals: class, activity, state machine and use case diagrams.
-
-They are four more kinds of the grounded spec grammar (``assistant.visual_uml``),
-so everything ``tests/test_visual_shapes.py`` asserts holds for them too. What
-UML adds, and what is asserted here:
-
-* **pseudo-nodes are notation, not claims** — a start dot, an end bullseye, a
-  fork bar or a choice diamond needs no label and no citation, and neither they
-  nor the edges that only say where a flow begins or ends count toward the
-  grounding share, in either direction;
-* class members given as strings share their class's citations, and members
-  given with their own ``cites`` are checked on their own;
-* relationships use UML's names, and the everyday ones ("extends",
-  "implements", "has", "includes") land on them;
-* a state may transition to itself, and nothing else may;
-* each exports as Mermaid's own diagram type, with the arrow pointing the way
-  UML reads it;
-* routing reads "a UML class diagram of", "a state machine of" and the rest.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -31,11 +11,6 @@ CITATIONS = [{"index": i} for i in (1, 2, 3)]
 
 def _check(kind: str, **spec: Any) -> dict:
     return visuals.validate_spec({"kind": kind, "title": kind, **spec}, CITATIONS)
-
-
-# ---------------------------------------------------------------------------
-# grounding
-# ---------------------------------------------------------------------------
 
 
 def test_pseudo_nodes_need_no_label_or_citation_and_do_not_count() -> None:
@@ -65,14 +40,10 @@ def test_pseudo_nodes_need_no_label_or_citation_and_do_not_count() -> None:
     assert nodes["s"]["type"] == "initial" and nodes["e"]["type"] == "final"
     assert nodes["s"]["label"] == "start" and nodes["f"]["label"] == "fork"
     assert all(nodes[i]["structural"] and not nodes[i]["inferred"] for i in "sfje")
-    # 3 actions + the 5 edges between them; the start and end edges are notation.
     assert result["grounding"] == {"cited": 8, "inferred": 0, "ratio": 1.0}
 
 
 def test_notation_cannot_carry_a_diagram_of_guesses() -> None:
-    """With the pseudo-nodes left out, two uncited actions are what is left —
-    and a diagram of those is declined, however much punctuation surrounds it."""
-
     result = _check(
         "activity",
         nodes=[
@@ -189,11 +160,6 @@ def test_a_transition_reads_trigger_guard_effect() -> None:
     assert result["diagram"]["nodes"][0]["do"] == "compare error rate"
 
 
-# ---------------------------------------------------------------------------
-# exports
-# ---------------------------------------------------------------------------
-
-
 def test_a_class_diagram_exports_with_arrows_pointing_the_way_uml_reads() -> None:
     result = _check(
         "class",
@@ -298,11 +264,6 @@ def test_uml_labels_cannot_escape_their_exports() -> None:
         )
         text = result["mermaid"]
         assert "<script>" not in text and "alert(1)" not in text and "|<" not in text, kind
-
-
-# ---------------------------------------------------------------------------
-# routing
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

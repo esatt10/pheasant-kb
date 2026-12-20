@@ -18,8 +18,6 @@ export function canvasRequest(ref:CanvasRef,layout?:Layout,expected?:number) {
   });
 }
 
-// A mounted session owns one canvas. Serialize writes so an older drag never
-// overtakes a newer one, and refuse to overwrite changes from another tab.
 export function useBuilderCanvas(ref:CanvasRef|null,layout:Layout,restore:(data:Layout|null)=>Promise<void>,moving:boolean) {
   const [ready,setReady]=useState(!ref);
   const [status,setStatus]=useState("");

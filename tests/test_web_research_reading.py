@@ -1,11 +1,3 @@
-"""Web research's primitives, and the words that switch it, with no network.
-
-`pheasant.web.search` turns a question into result URLs and `pheasant.web.reader`
-reads one page the way a polite crawler does: public addresses only (each
-redirect checked again), robots.txt obeyed, bounded. Both take the one HTTP
-call as an injected ``getter``, so every case here is a fixture.
-"""
-
 from __future__ import annotations
 
 import json
@@ -34,8 +26,6 @@ ARTICLE = (
 
 
 class Web:
-    """A getter over a dict of ``url -> (status, headers, body)``; records every call."""
-
     def __init__(self, pages: dict[str, tuple[int, dict, bytes]]) -> None:
         self.pages = pages
         self.calls: list[tuple[str, dict]] = []
@@ -53,9 +43,6 @@ def _html(body: bytes = ARTICLE) -> tuple[int, dict, bytes]:
 
 def reader(web: Web) -> PageReader:
     return PageReader.from_settings(AssistantWebSettings(), getter=web)
-
-
-# --------------------------------------------------------------------- reader
 
 
 def test_a_page_is_read_as_text_with_its_title_and_site() -> None:
@@ -94,7 +81,7 @@ def test_an_unreachable_robots_txt_means_stay_out_and_a_missing_one_means_no_rul
     )
     with pytest.raises(PageRefused, match="robots.txt"):
         reader(web).read("https://busy.example.org/a")
-    open_site = Web({"https://open.example.org/a": _html()})  # robots.txt is a 404
+    open_site = Web({"https://open.example.org/a": _html()})
     assert reader(open_site).read("https://open.example.org/a").text
 
 
@@ -154,9 +141,6 @@ def test_the_kept_text_is_cut_at_page_chars() -> None:
     web = Web({"https://example.org/long": _html(b"<p>" + b"word " * 5000 + b"</p>")})
     pages = PageReader.from_settings(AssistantWebSettings(page_chars=500), getter=web)
     assert len(pages.read("https://example.org/long").text) == 500
-
-
-# --------------------------------------------------------------------- search
 
 
 def test_searxng_results_are_parsed_as_data() -> None:
@@ -267,9 +251,6 @@ def test_the_standalone_default_is_off() -> None:
         AssistantWebSettings(mode="sometimes")
 
 
-# ------------------------------------------------------------------- the words
-
-
 def test_web_and_noweb_choose_for_one_answer() -> None:
     read = keywords.read("@web what changed in the latest release")
     assert read.web == "always" and read.web_switch is None
@@ -298,9 +279,6 @@ def test_the_switch_says_what_is_now_in_force() -> None:
     assert text.startswith("Web research is now on: the web is read when the knowledge base cannot")
     assert "PHEASANT_WEB_SEARCH_URL" in text and "web-research source" in text
     assert render({"settings": {"mode": "off"}}, "status").startswith("Web research is off")
-
-
-# ------------------------------------------------------------- the operation
 
 
 @pytest.mark.parametrize(

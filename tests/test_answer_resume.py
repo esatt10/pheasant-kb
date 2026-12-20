@@ -1,12 +1,3 @@
-"""A streamed answer outlives its connection: `services.answer_resume`.
-
-A phone that slept through a two-minute compose dropped the answer's stream,
-the server finished the answer anyway, and the reader -- told it failed --
-asked again. With an ``answer_id`` the answer is kept as it forms, and
-``GET /assistant/chat/answers/{id}`` hands it to whoever asked, including
-after the stream that was carrying it is gone.
-"""
-
 from __future__ import annotations
 
 import http.client
@@ -56,18 +47,10 @@ def _collect(client: TestClient, answer_id: str, until: set[str], seconds: float
 def test_an_answer_whose_reader_left_is_finished_and_kept(
     loaded_config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The case that was lost: the socket closes mid-answer, the answer does not.
-
-    Over a real server, because the test client's stream does not disconnect:
-    leaving it waits for the app to finish, which is the opposite of a phone
-    that went to sleep.
-    """
-
     release = threading.Event()
 
     def slow_answer(_context, request, *, on_step=None, **_kwargs):
         on_step(_Step("plan", "Planned 3 searches"))
-        # The reader is gone by now; the answer goes on regardless.
         assert release.wait(20)
         on_step(_Step("compose", "Wrote the script"))
         return _answer(request.question)
@@ -83,7 +66,7 @@ def test_an_answer_whose_reader_left_is_finished_and_kept(
         while not (line := response.readline().decode()).startswith("data:"):
             pass
         assert json.loads(line[5:])["name"] == "plan"
-        connection.close()  # the screen went to sleep
+        connection.close()
 
         client = _Http(host, port)
         midway = client.collect("phone-slept-0001", {"running"})
@@ -98,8 +81,6 @@ def test_an_answer_whose_reader_left_is_finished_and_kept(
 
 
 class _Served:
-    """The app on a real socket, for a client that really goes away."""
-
     def __init__(self, app: Any) -> None:
         import uvicorn
 
@@ -203,12 +184,10 @@ def test_an_answer_is_read_back_only_by_who_asked_and_only_for_an_hour(
     recorder.answered(_answer("q"))
 
     assert answer_resume.read(context, "owned-answer-1", "ada@example.com")["status"] == "done"
-    # Someone else holding the id learns nothing: the same refusal as no answer.
     for other in ("grace@example.com", None):
         with pytest.raises(AnswerNotFound):
             answer_resume.read(context, "owned-answer-1", other)
 
-    # An hour on, it is gone -- and the next recorder sweeps it out.
     monkeypatch.setattr(answer_resume, "RETENTION_SECONDS", -1)
     with pytest.raises(AnswerNotFound):
         answer_resume.read(context, "owned-answer-1", "ada@example.com")
@@ -220,8 +199,6 @@ def test_an_answer_is_read_back_only_by_who_asked_and_only_for_an_hour(
 def test_a_store_that_cannot_keep_the_answer_costs_the_resume_not_the_answer(
     loaded_config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A read-only state store (an api replica on SQLite) still answers."""
-
     monkeypatch.setattr(
         assistant_service, "answer", lambda _c, request, **_k: _answer(request.question)
     )
@@ -242,8 +219,6 @@ def test_a_store_that_cannot_keep_the_answer_costs_the_resume_not_the_answer(
 
 
 class _Step:
-    """The fields the stream route reads off a workflow step."""
-
     def __init__(self, name: str, detail: str) -> None:
         self.name = name
         self.detail = detail

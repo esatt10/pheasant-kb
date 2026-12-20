@@ -9,7 +9,6 @@ type TaskBinding = { id: string; generation: number };
 const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
 const part = (value: string) => encodeURIComponent(value);
 
-/** Read-only retained evidence, reauthorized by the server on every access. */
 export function EvidenceHistory({ task }: { task?: TaskBinding }) {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [truncated, setTruncated] = useState(false);

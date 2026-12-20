@@ -1,12 +1,3 @@
-"""One message to pheasant in a chat thread, whichever platform it came from.
-
-The platform modules verify the request and say where replies go (an
-*outlet*); this module decides who is asking, what they may read here, and
-answers through the region's own services under that person's identity, so a
-chat answer is the answer the web app would give them, with the same
-citations, access checks and metering.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -21,9 +12,7 @@ from pheasant_workplace import store
 
 logger = logging.getLogger(__name__)
 
-#: Earlier turns of a thread sent with a follow-up question.
 HISTORY_TURNS = 6
-#: Sources listed under an answer; the rest are counted.
 MAX_SOURCES = 8
 HELP = (
     "Ask me a question about what this channel's knowledge base holds, and I'll answer "
@@ -90,8 +79,6 @@ def link_identity(link: store.Link) -> Identity:
 
 @contextlib.contextmanager
 def acting_as(identity: Identity, identity_service: Any = None) -> Iterator[None]:
-    """Bind ``identity`` for the services called inside, re-read against current grants."""
-
     from pheasant.security.authorization import _REFRESH
 
     token = bind_identity(identity)
@@ -107,16 +94,12 @@ def acting_as(identity: Identity, identity_service: Any = None) -> Iterator[None
 
 
 def current_access(identity: Identity, identity_service: Any = None) -> Identity | None:
-    """The linked identity as its grants stand now; ``None`` once access was removed."""
-
     if identity_service is None or not getattr(identity_service, "enforcing", False):
         return identity
     return identity_service.refresh_identity(identity)
 
 
 def handle(services: Any, incoming: Incoming, outlet: Outlet, identity_service: Any = None) -> None:
-    """Answer one message. Every failure becomes a reply, never a silent drop."""
-
     try:
         _handle(services, incoming, outlet, identity_service)
     except Exception as exc:  # noqa: BLE001 - the person is told; the log has the rest
@@ -200,8 +183,6 @@ def _offer_link(services: Any, incoming: Incoming, outlet: Outlet, identity_serv
 
 
 def scope(services: Any, binding: store.Binding | None) -> tuple[str | None, list[str] | None]:
-    """The knowledge base and sources a channel answers from (``None``: all you may read)."""
-
     if binding is None:
         return None, None
     return binding.knowledge_base or None, list(binding.sources) or None
@@ -229,8 +210,6 @@ def format_answer(result: dict[str, Any], sources: list[str] | None) -> str:
     citations = [c for c in result.get("citations") or [] if isinstance(c, dict)]
     kept = [c for c in citations if _in_scope(c, sources)]
     if len(kept) < len(citations):
-        # A second safeguard: retrieval was scoped to the channel's sources,
-        # so a citation outside them is dropped rather than shown here.
         dropped = {str(c.get("index")) for c in citations if c not in kept}
         text = re.sub(
             r"\[(\d+)\]", lambda m: "" if m.group(1) in dropped else m.group(0), text
@@ -314,8 +293,6 @@ def _save(
     if callable(reader):
         messages = [m for m in reader() if m.get("text") and m["text"].lower() != "save"]
     else:
-        # Teams' connector does not read a channel's history; what pheasant
-        # was asked and answered in this conversation is what it can keep.
         messages = []
         for turn in store.turns(services, incoming.platform, incoming.thread_key, 200):
             messages += [

@@ -1,9 +1,3 @@
-"""The vector arm's two speed paths: a resident exact scan, and an optional ANN index.
-
-Both are off by default, and the default path is asserted unchanged: the
-store answers what a plain LanceDB exact search answers, and builds nothing.
-"""
-
 from __future__ import annotations
 
 import time
@@ -39,8 +33,6 @@ def _store(tmp_path: Path, n: int = 600, **settings) -> LanceDBVectorStore:
 
 
 def _exact(store: LanceDBVectorStore, query: list[float], k: int) -> list[tuple]:
-    """What LanceDB itself answers with no index, no projection, no residency."""
-
     table = store._table()
     hits = table.search(query).distance_type("cosine").limit(k).bypass_vector_index().to_list()
     return [(h["chunk_id"], 1.0 - float(h["_distance"])) for h in hits]
@@ -59,7 +51,6 @@ def test_the_default_store_answers_exactly_and_builds_nothing(tmp_path: Path) ->
         assert [(cid, round(sim, 5)) for cid, sim, _ in got] == [
             (cid, round(sim, 5)) for cid, sim in _exact(store, query, 25)
         ]
-        # Projected, not truncated: the payload a caller reads is all there.
         assert set(got[0][2]) == {"source_id", "artifact_id"}
 
 
@@ -93,13 +84,9 @@ def _until(predicate, seconds: float = 10.0) -> None:
 def test_the_first_search_does_not_wait_for_the_load(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first query after a restart used to load the whole table inside the
-    request: 37.9 s on the lab. It is answered from disk now, exactly, while
-    the copy loads behind it."""
-
     load = ResidentVectors._load
 
-    def slow_load(self, table, version):  # a load slower than any query
+    def slow_load(self, table, version):
         time.sleep(1.0)
         load(self, table, version)
 
@@ -125,16 +112,13 @@ def test_a_background_reload_serves_the_held_copy_until_it_lands(
     query = QUERIES[1]
     store.search(query, 5)
     _until(lambda: store._resident._snapshot is not None)
-    first = store.search(query, 5)  # from the held copy
+    first = store.search(query, 5)
     store.upsert(["chunk:new"], [query], [{"source_id": "s0", "artifact_id": "file:new"}])
     _until(lambda: store.search(query, 5)[0][0] == "chunk:new")
     assert first[0][0] != "chunk:new"
 
 
 def test_reloads_are_throttled_while_the_table_keeps_changing(tmp_path: Path) -> None:
-    """An indexing source writes a version every few seconds; one reload per
-    window, serving the held copy in between, rather than one per write."""
-
     store = _store(tmp_path, resident=True)
     query = QUERIES[4]
     store.search(query, 5)
@@ -160,12 +144,10 @@ def test_warm_loads_without_a_query_and_keeps_the_copy_current(
     _until(lambda: store._resident._snapshot is not None)
     before = store._resident._snapshot.version
     store.upsert(["chunk:later"], [QUERIES[5]], [{"source_id": "s0", "artifact_id": "f"}])
-    _until(lambda: store._resident._snapshot.version > before)  # no search needed
+    _until(lambda: store._resident._snapshot.version > before)
 
 
 def _rows_by_id(snapshot) -> dict[str, list[float]]:
-    """What a query can see: each live id's vector (dead rows are not live)."""
-
     return {
         chunk_id: snapshot.matrix[i].round(6).tolist() for chunk_id, i in snapshot.position.items()
     }
@@ -176,10 +158,6 @@ def _payloads_by_id(snapshot) -> dict[str, str]:
 
 
 def test_a_new_version_is_applied_as_a_delta_equal_to_a_full_read(tmp_path: Path) -> None:
-    """Content-addressed ids make an id in both versions the same vector, so
-    added and removed ids are the whole change -- and the result has to be
-    exactly what reading the table again would give."""
-
     from pheasant.search import vector_resident
 
     store = _store(tmp_path, n=300)
@@ -199,15 +177,11 @@ def test_a_new_version_is_applied_as_a_delta_equal_to_a_full_read(tmp_path: Path
     assert set(delta.position) == set(full.position)
     assert _rows_by_id(delta) == _rows_by_id(full)
     assert _payloads_by_id(delta) == _payloads_by_id(full)
-    # Appended, not copied: the kept rows are the very buffer `held` holds.
     assert delta.matrix is held.matrix
     assert delta.n == held.n + 5 and delta.live == held.live - 2 + 5
 
 
 def test_a_removed_row_is_never_returned_while_it_still_has_its_slot(tmp_path: Path) -> None:
-    """A delta marks a removed row dead rather than compacting it away, so the
-    search has to skip it -- even when it is the best match there is."""
-
     from pheasant.search import vector_resident
 
     store = _store(tmp_path, n=200)
@@ -234,7 +208,7 @@ def test_a_delta_that_would_overrun_the_spare_capacity_reads_in_full(tmp_path: P
     held = vector_resident._full(table, int(table.version))
     tight = vector_resident._Snapshot(
         held.version, held.ids, held.payloads, held.matrix[: held.n], held.n
-    )  # no spare rows at all
+    )
     store.upsert(["chunk:one-more"], [QUERIES[0]], [{"source_id": "s0", "artifact_id": "f"}])
     table = store._table()
     assert vector_resident._delta(table, int(table.version), tight) is None
@@ -346,11 +320,9 @@ def test_the_writer_builds_and_drops_the_configured_index(tmp_path: Path, kind: 
     assert len(indexed) == 1
     got = store.search(QUERIES[0], 10)
     assert len(got) == 10
-    # Approximate, but on twelve tight clusters it should find most of the truth.
     truth = {cid for cid, _ in _exact(store, QUERIES[0], 10)}
     assert len(truth & {cid for cid, _, _ in got}) >= 6
 
-    # Switching it off: the next query bypasses the index, the next flush drops it.
     off = LanceDBVectorStore(tmp_path / "vectors", VectorStoreSettings())
     assert [cid for cid, _, _ in off.search(QUERIES[0], 10)] == [
         cid for cid, _ in _exact(off, QUERIES[0], 10)
@@ -383,8 +355,6 @@ def test_an_unknown_index_kind_is_refused_at_construction(tmp_path: Path) -> Non
 
 
 def test_hnsw_is_one_graph_until_training_it_would_not_fit() -> None:
-    # Each partition is a separate graph a query walks; below the per-partition
-    # ceiling one graph was both faster and as accurate (vector_ann's table).
     per = vector_ann.HNSW_ROWS_PER_PARTITION
     for rows, partitions in [(600, 1), (60_000, 1), (per, 1), (per + 1, 2), (10 * per, 10)]:
         options = vector_ann._build_options("ivf_hnsw_sq", rows, 1536)

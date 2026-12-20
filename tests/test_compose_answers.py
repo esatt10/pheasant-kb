@@ -1,11 +1,3 @@
-"""The compose answer shape: a new artifact assembled from documented parts.
-
-What it changes is exactly what assumed the finished thing exists in the
-corpus — the plan (one query per component), the sufficiency question, the
-single-call write, the draft effort and the acceptance rewrite — and nothing
-for the two intents that were already there.
-"""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -41,8 +33,6 @@ def test_compose_plans_one_query_per_component_and_writes_once_at_full_effort(
     monkeypatch,
 ) -> None:
     llm = _LLM([PLAN, '```hcl\nresource "x" "y" {}\n```\n# [1]'])
-    # Sufficient, then an artifact the grounded judge distrusts but which
-    # answers the question: reported, never rewritten.
     wire = _Wire({"sufficient": 0.9}, {"grounded": 0.02, "responsive": 0.95})
 
     result = _run(_search_everything(), llm, _decider(), monkeypatch, wire, intent="compose")
@@ -66,8 +56,6 @@ def test_compose_plans_one_query_per_component_and_writes_once_at_full_effort(
 
 
 def test_the_accept_gate_never_rewrites_an_artifact(monkeypatch) -> None:
-    # A responsive miss on an artifact is reported, not acted on: the rewrite
-    # it used to buy dropped two of the components the question asked for.
     llm = _LLM([PLAN, '```hcl\nresource "x" "y" {}\n```\n# [1]'])
     wire = _Wire({"sufficient": 0.9}, {"grounded": 0.9, "responsive": 0.1})
 
@@ -130,8 +118,6 @@ def _page(path: str, n: int = 0) -> SimpleNamespace:
 def test_each_named_components_own_page_enters_the_window_ahead_of_overviews() -> None:
     from pheasant.assistant.workflows.compose import own_pages_first
 
-    # Two overviews top every per-component query; the components' own pages
-    # rank third and below, and a window of four would hold none of them.
     ranked = [_page("learn/gateway-overview.txt", n) for n in range(3)]
     ranked += [_page("learn/backends.txt"), _page("r/api_management_backend.html.markdown")]
     ranked += [_page("r/api_management.html.markdown", n) for n in (1, 2)]
@@ -157,8 +143,6 @@ def test_a_type_path_or_a_whole_document_name_names_its_page_and_other_words_do_
     assert own_pages_first(ranked, ["a backend pool with a circuit breaker"]) == ranked
     assert own_pages_first(ranked, ["backends pool"])[0].node_id == ranked[1].node_id
 
-
-# ------------------------------------------------------------- the review pass
 
 DOCS = {
     1: SimpleNamespace(
@@ -200,9 +184,6 @@ def test_a_key_no_passage_contains_is_found_without_a_model() -> None:
     from pheasant.assistant.compose_review import review, undocumented_keys
 
     evidence = "\n".join(doc.text for doc in DOCS.values())
-    # The removed argument is in no passage; the one carried across from
-    # another resource is (on that resource) and the declared variable is the
-    # artifact's own — neither is a presence miss.
     assert undocumented_keys(ARTIFACT, evidence) == [
         "enforce_private_link_endpoint_network_policies"
     ]
@@ -213,8 +194,6 @@ def test_a_key_no_passage_contains_is_found_without_a_model() -> None:
 def test_a_key_documented_only_for_another_component_is_a_suspect() -> None:
     from pheasant.assistant.compose_review import suspects
 
-    # Scoped to each block's own type: application_insights_id is documented —
-    # for azurerm_ai_foundry — and not for the cognitive account it is written on.
     assert suspects(ARTIFACT, DOCS) == {
         "enforce_private_link_endpoint_network_policies": "azurerm_subnet",
         "application_insights_id": "azurerm_cognitive_account",
@@ -232,8 +211,6 @@ def test_an_excerpted_own_page_cannot_prove_a_key_absent() -> None:
             truncated=True,
         ),
     }
-    # application_insights_id is in another passage, so on an excerpted page it
-    # is undecidable; the key no passage has anywhere stays a suspect.
     assert suspects(ARTIFACT, excerpt) == {
         "enforce_private_link_endpoint_network_policies": "azurerm_subnet"
     }
@@ -270,7 +247,6 @@ def test_the_reviewer_finds_an_identifier_on_the_wrong_component() -> None:
                 "problem": "documented for azurerm_ai_foundry, not this resource",
                 "fix": "remove",
             },
-            # Not in the artifact: a reviewer citing it must not cost a rewrite.
             {"component": "x", "identifier": "made_up_thing", "problem": "?", "fix": "remove"},
         ]
     }
@@ -280,13 +256,11 @@ def test_the_reviewer_finds_an_identifier_on_the_wrong_component() -> None:
     assert checked.reviewed
     assert [i["identifier"] for i in checked.issues] == ["application_insights_id"]
     assert llm.log[0]["json_mode"] is True
-    # The scoped check's suspects reach the reviewer to decide.
     assert "SUSPECTS" in llm.log[0]["prompt"]
     assert (
         "enforce_private_link_endpoint_network_policies (on azurerm_subnet)"
         in (llm.log[0]["prompt"])
     )
-    # Reported is an issue; neither reported nor cleared stays a suspect.
     assert checked.unknown == ["enforce_private_link_endpoint_network_policies"]
     revision = checked.revision()
     assert "application_insights_id" in revision and "Keep every other line" in revision
@@ -391,8 +365,6 @@ def test_the_rewrite_edits_the_draft_rather_than_writing_a_new_one() -> None:
 def test_an_untyped_suspect_needs_the_reviewer_to_confirm_it() -> None:
     from pheasant.assistant.compose_review import review
 
-    # `required_version` sits outside any labelled block: the language's own
-    # syntax far more often than an argument, so silence does not correct it.
     artifact = '```hcl\nterraform {\n  required_version = ">= 1.6"\n}\n```'
     assert review(None, "q", artifact, DOCS, max_chars=10_000).unknown == ["required_version"]
     assert review(_LLM([{"issues": []}]), "q", artifact, DOCS, max_chars=10_000).unknown == []
@@ -415,8 +387,6 @@ def test_the_passages_outrank_the_reviewer() -> None:
             }
         ]
     }
-    # The subnet's own page documents the argument, so the reviewer's claim
-    # that it is wrong there is contradicted and dropped.
     assert not review(_LLM([wrong]), "q", artifact, DOCS, max_chars=10_000).found()
 
 
@@ -429,7 +399,6 @@ def test_a_variable_referenced_but_never_declared_is_corrected() -> None:
         "  tenant_id = var.tenant_id\n}\n```"
     )
     assert unresolved(artifact) == ["tenant_id"]
-    # A reviewer that sees nothing does not clear a reference that resolves to nothing.
     checked = review(_LLM([{"issues": []}]), "q", artifact, DOCS, max_chars=10_000)
     assert checked.found() and "`var.tenant_id` is referenced but never declared" in (
         checked.revision()
@@ -466,8 +435,6 @@ An `identity` block supports the following:
 def test_a_required_argument_the_block_leaves_out_is_corrected() -> None:
     from pheasant.assistant.compose_review import missing_required, required_arguments
 
-    # Top level only: `type` is required inside the optional-looking nested
-    # block's own list, never on the resource itself.
     assert required_arguments(PROJECT_PAGE) == ["name", "identity"]
     docs = {
         1: SimpleNamespace(title="r/cognitive_account_project.html.markdown", text=PROJECT_PAGE)
@@ -518,8 +485,6 @@ def test_a_components_own_page_outranks_a_stale_example_elsewhere() -> None:
         "enforce_private_link_endpoint_network_policies": "azurerm_subnet"
     }
 
-
-# ------------------------------------------------ proportional document quotas
 
 AUTO = {
     "max_context_passages": 40,
@@ -590,9 +555,6 @@ def test_compose_keyword_pins_the_answer_shape() -> None:
     assert "intent" not in read("@table the ports").as_dict(), "payload unchanged without it"
 
 
-# --------------------------------------------- the planner names what exists
-
-
 class _Artifacts:
     def __init__(self, paths: dict[str, str]) -> None:
         self.paths = paths
@@ -628,8 +590,6 @@ def test_the_planner_is_told_the_documents_in_scope_by_name() -> None:
     assert documents_in_scope(SimpleNamespace()) == "", "a retriever without names adds nothing"
 
 
-# ------------------------------------- the review reads real evidence objects
-
 PROJECT_PAGE = (
     "# azurerm_cognitive_account_project\n\n"
     "## Arguments Reference\n\n"
@@ -638,7 +598,6 @@ PROJECT_PAGE = (
     "An `identity` block supports the following:\n"
 )
 PROJECT = '```hcl\nresource "azurerm_cognitive_account_project" "p" {\n  name = "p"\n}\n```'
-#: Documents the two other types these tests declare, so only what a test means is found.
 KV_PAGE = SimpleNamespace(
     title="r/key_vault.html.markdown",
     text='resource "azurerm_key_vault" "x" {\n  name = ""\n}\n'
@@ -650,8 +609,6 @@ def test_a_hydrated_document_is_found_as_its_components_own_page() -> None:
     from pheasant.assistant.compose_review import missing_required
     from pheasant.assistant.retrieval import Document
 
-    # Hydrated evidence has a path and no title; the checks read only titles,
-    # so no real answer ever had a component's own page.
     page = Document(
         node_id="file:x", text=PROJECT_PAGE, relative_path="r/cognitive_account_project.md"
     )

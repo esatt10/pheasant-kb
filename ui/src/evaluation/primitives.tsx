@@ -7,25 +7,6 @@ import type {
   EvaluationTrendPoint,
 } from "../api/types";
 
-/**
- * The rendering rules that keep an evaluation number honest on screen.
- *
- * Three of them, and each exists because the alternative is a lie a reader
- * cannot see:
- *
- * 1. **`value: null` renders as a gap, never as a zero.** A metric with a
- *    status of `insufficient_evidence` was not measured; drawing it as 0.00
- *    puts a red bar on the dashboard describing an instrumentation gap, and
- *    teaches people to ignore red bars.
- * 2. **A value never appears without its denominator.** "0.89" and "0.89 over
- *    5 of 103 evidenced queries" are different claims, and only the second one
- *    is true.
- * 3. **Classification is always visible.** `demonstrated`, `structural`,
- *    `diagnostic` and `operational` are different kinds of claim; a reader who
- *    cannot see which they are holding will read corpus-relative geometry as
- *    factual accuracy.
- */
-
 export const STATUS_LABEL: Record<EvaluationMetricStatus, string> = {
   pass: "pass",
   warn: "warn",
@@ -43,7 +24,6 @@ export const CLASSIFICATION_HELP: Record<EvaluationClassification, string> = {
   operational: "What this cost: latency, storage, computation.",
 };
 
-/** Metrics where a lower number is the better one. */
 const LOWER_IS_BETTER = new Set([
   "known_negative_exposure_at_5",
   "control_regression",
@@ -51,7 +31,6 @@ const LOWER_IS_BETTER = new Set([
   "generalization_gap",
 ]);
 
-/** Metrics that are a signed change rather than a level. */
 const IS_DELTA = new Set([
   "memory_attributable_gain",
   "future_query_generalization",
@@ -69,11 +48,6 @@ export function denominatorLabel(entry: EvaluationHealthEntry): string | null {
   if (entry.numerator === null || entry.numerator === undefined) {
     return `n=${entry.denominator}`;
   }
-  // A fraction only when the numerator is a genuine count. For a macro-average
-  // the numerator is `mean x n` — a sum of reciprocal ranks, say — and
-  // rendering "2.333335 / 5" states a count of things that were never counted.
-  // The denominator is still the number that matters there, so it is shown on
-  // its own rather than dressed up as a ratio.
   if (!Number.isInteger(entry.numerator)) {
     return `n=${entry.denominator}`;
   }
@@ -98,8 +72,6 @@ export function HealthTile({ name, entry }: { name: string; entry: EvaluationHea
       <div className="eval-tile__name">{name.replace(/_/g, " ")}</div>
       <div className="eval-tile__value">{formatValue(name, entry)}</div>
       <div className="eval-tile__meta">
-        {/* The denominator is not decoration. A score without it is the
-            artifact this whole plane exists to avoid publishing. */}
         {denominator ? <span className="eval-tile__denominator">{denominator}</span> : null}
         <span
           className={`eval-chip eval-chip--${entry.status}`}
@@ -129,14 +101,6 @@ export function GateRow({ gate }: { gate: EvaluationGate }) {
   );
 }
 
-/**
- * A trend line drawn as an inline SVG.
- *
- * Deliberately no charting dependency: this is one series of at most a few
- * dozen points, and the UI bundle is baked into the container image. Points a
- * run could not measure are *breaks* in the line rather than zeros, for the
- * same reason the tiles render them as gaps.
- */
 export function Sparkline({
   points,
   height = 56,
@@ -201,15 +165,6 @@ export function Sparkline({
   );
 }
 
-/**
- * One metric, opened up: the formula, the numbers substituted into it, the
- * operands, and the limitation.
- *
- * This is the whole audit trail the specification asks for, and it is why the
- * UI stores the metric payload rather than just its value — a reader who
- * disagrees with a number needs to see what went into it without leaving the
- * page.
- */
 export function MetricDetail({ metric }: { metric: EvaluationMetricResult }) {
   const { result, calculation, evidence, interpretation } = metric;
   return (

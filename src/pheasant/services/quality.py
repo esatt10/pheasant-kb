@@ -1,22 +1,3 @@
-"""Each file's health and data quality, and the files that need cleaning up.
-
-A source's health score says how much of it reads; this says which files are
-the reason, and why. Every file is ``ok``, ``warning`` or ``error``, with one
-flag per problem and a reason a person can act on (`sync/health.file_quality`):
-a read that failed (``unreadable`` when the index holds nothing for it,
-``stale`` when it serves text from an earlier read), a page whose server sent
-only a JavaScript shell, a file that extracted no text or almost none.
-
-Computed when asked, from what the region already records -- the last sync's
-failures, the connector's checkpoint, the chunk rows -- so it is the same on
-every replica and moves when the file does: a URL removed from a web
-collection or a document archived is no longer flagged, before any sync.
-
-``quality_issues`` (MCP ``list_quality_issues``, ``GET /quality``) lists the
-flagged files for a cleanup pass; ``document_quality`` is the one file's
-answer that ``describe_document`` carries.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -46,14 +27,9 @@ MAX_ISSUES = 500
 
 @dataclass(frozen=True)
 class QualityRequest:
-    """Which flagged files to list, in the vocabulary both surfaces speak."""
-
     knowledge_base: str | None = None
     source_name: str | None = None
-    #: ``warning`` or ``error``; neither lists both.
     severity: str | None = None
-    #: One flag code (``unreadable``, ``stale``, ``script_shell``, ``no_text``,
-    #: ``little_text``, ``sensitive``); none lists every code.
     code: str | None = None
     limit: int = 50
     offset: int = 0
@@ -62,8 +38,6 @@ class QualityRequest:
 
 
 def quality_issues(context: ServiceContext, request: QualityRequest) -> dict[str, Any]:
-    """Every flagged file, worst first, with the totals a cleanup pass starts from."""
-
     kb_id = context.knowledge_base(request.knowledge_base)
     if request.severity and request.severity not in SEVERITIES:
         raise InvalidRequest(
@@ -115,8 +89,6 @@ def source_quality(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """How many of one source's files are ok, warning and error, by flag code."""
-
     files = source_files(context, source, principal, principal_groups)
     statuses = Counter(file["status"] for file in files)
     return {
@@ -130,8 +102,6 @@ def source_quality(
 
 
 def document_quality(context: ServiceContext, row: Any) -> dict[str, Any]:
-    """One indexed file's state and flags, with their reasons."""
-
     name = str(row["source_id"])
     source = context.state.get_source(name) or {"name": name}
     failures = current_failures(context.state, source)
@@ -150,8 +120,6 @@ def document_quality(context: ServiceContext, row: Any) -> dict[str, Any]:
     )
 
 
-#: Extracted text per file in tokens: the chunk's estimate, or its length / 4
-#: for a row written without one.
 _TOKENS = "COALESCE(SUM(COALESCE(c.token_estimate, LENGTH(c.text) / 4)), 0)"
 
 
@@ -184,23 +152,10 @@ def source_files(
     *,
     folder: str = "",
 ) -> list[dict[str, Any]]:
-    """Every file of one source (or of one ``folder`` of it, any depth), with its quality.
-
-    Indexed files and files listed but never read alike; the taxonomy view
-    rolls these up into each folder's health (:func:`summarize`).
-    """
-
     snapshot = _snapshot(context, source)
     prefix = _prefix(folder)
     rows = folder_rows(context, source, principal, principal_groups, folder=folder)
-    # A file committed after the snapshot was taken -- a sync running while
-    # the Syncs page polls -- is in the rows and not yet in the snapshot. It
-    # joins at the next version; looking it up raised KeyError, a 500 about
-    # once in a hundred polls of a running sync.
     files = [snapshot.by_id[key] for row in rows if (key := str(row["id"])) in snapshot.by_id]
-    # Listed and never read: the source's own URL or path and the error. The
-    # index holds nothing for them, so there is no ACL to judge them by, and
-    # the source's listing already shows its URLs to the same callers.
     files += [f for f in snapshot.never_read if not prefix or f["path"].lower().startswith(prefix)]
     return files
 
@@ -213,8 +168,6 @@ def folder_rows(
     *,
     folder: str = "",
 ) -> list[Any]:
-    """The indexed files of ``folder`` (any depth) the caller may read: id and path."""
-
     prefix = _prefix(folder)
     rows = _snapshot(context, source).rows
     if prefix:
@@ -225,22 +178,15 @@ def folder_rows(
 
 @dataclass(frozen=True)
 class _Snapshot:
-    """One source's files and their quality, as of one version of the source."""
-
     rows: list[dict[str, Any]]
     by_id: dict[str, dict[str, Any]]
     never_read: list[dict[str, Any]]
 
 
-#: Sources whose snapshot one process keeps. Navigating the taxonomy reads
-#: every level of one source, so the few being browsed are what matters.
 SNAPSHOTS_KEPT = 16
 
 _SNAPSHOTS_LOCK = threading.Lock()
 
-#: Per state store: (snapshots, views by name). Held weakly, so a store's
-#: caches go with it and no later store can be handed them -- an object id is
-#: reused once its object is collected.
 _CACHES: weakref.WeakKeyDictionary[Any, tuple[OrderedDict, dict[str, OrderedDict]]] = (
     weakref.WeakKeyDictionary()
 )
@@ -255,17 +201,6 @@ def _caches(state: Any) -> tuple[OrderedDict, dict[str, OrderedDict]]:
 
 
 def _snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapshot:
-    """The source's files with their quality, computed once per version of the source.
-
-    Every taxonomy level used to aggregate the chunk table over the whole
-    folder and re-read the connector's checkpoint: 1.5-2.1 s a level on a
-    25,000-page collection, for an answer that changes only when the source
-    does. The version is what can change it -- the artifact count and newest
-    index time (a commit), the latest sync event, the archive and the source's
-    URL list -- read in four indexed statements, so a stale health cannot be
-    served after any of them moves. ACLs are applied per request, after.
-    """
-
     key = _snapshot_key(context, source)
     snapshots, _views = _caches(context.state)
     with _SNAPSHOTS_LOCK:
@@ -283,8 +218,6 @@ def _snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapshot:
 
 
 def _snapshot_key(context: ServiceContext, source: dict[str, Any]) -> tuple:
-    """Which version of the source a snapshot (or a level built on one) is of."""
-
     from pheasant.persistence import archive
 
     name = str(source["name"])
@@ -308,7 +241,6 @@ def _snapshot_key(context: ServiceContext, source: dict[str, Any]) -> tuple:
     return (name, version)
 
 
-#: Taxonomy levels one process keeps: a level is a folder seen by one caller.
 LEVELS_KEPT = 256
 
 
@@ -320,15 +252,6 @@ def cached_level(
     folder: str,
     build: Callable[[], Any],
 ) -> Any:
-    """``build()`` for one folder of one version of a source, as one caller sees it.
-
-    Grouping a level and rolling up its folders' health walks every file
-    beneath it -- 20,000 on a large collection's root, ~150 ms in Python --
-    and the answer moves only with the source's version, so a level comes back
-    from memory until the source changes. The caller is part of the key
-    because an ACL can show two callers two different folders.
-    """
-
     scope = (folder.strip("/").lower(), principal, tuple(sorted(principal_groups or [])))
     return cached_view(context, source, "levels", scope, build, kept=LEVELS_KEPT)
 
@@ -343,14 +266,6 @@ def cached_view(  # noqa: PLR0913 - the cache's name, its key's two halves, its 
     kept: int,
     version: tuple = (),
 ) -> Any:
-    """``build()`` once per version of ``source`` (plus ``version``) for one ``scope``.
-
-    ``view`` names a cache of its own, ``kept`` entries long, so a few large
-    values (a ledger of every document) cannot push out many small ones (the
-    taxonomy's levels). Storing a new version drops the scope's older ones at
-    once, rather than leaving them to age out of the cache holding memory.
-    """
-
     key = (_snapshot_key(context, source), version, scope)
     _snapshots, views = _caches(context.state)
     with _SNAPSHOTS_LOCK:
@@ -399,8 +314,6 @@ def _build_snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapsho
             sensitive=sensitive.get(path),
         )
         by_id[str(row["id"])] = _file(row["id"], name, path, row["last_indexed_at"], quality)
-    # A failing file the index holds is judged by its own ACL; only the ones
-    # it holds nothing for are listed as never read.
     indexed = _paths(rows)
     never_read = [
         {
@@ -416,8 +329,6 @@ def _build_snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapsho
         for path, (uri, error) in failed.items()
         if path not in indexed
     ]
-    # A document the content guard holds back is not indexed and not a
-    # failure: it is listed with its own flag, so cleanup finds it.
     never_read.extend(
         {
             **_file(None, name, path, None, file_quality(held=False, sensitive=found)),
@@ -436,20 +347,12 @@ def _prefix(folder: str) -> str:
 
 @dataclass(frozen=True)
 class Level:
-    """One folder of the taxonomy: what is beneath each sub-folder, and what is here."""
-
-    #: Sub-folder -> documents beneath it that the index holds.
     folders: dict[str, int]
-    #: Sub-folder -> every file beneath it, indexed or never read, with its quality.
     beneath: dict[str, list[dict[str, Any]]]
-    #: The files directly here, in name order: (name, "indexed", id) or
-    #: (name, "never_read", file).
     here: list[tuple[str, str, Any]]
     by_id: dict[str, dict[str, Any]]
 
     def directories(self, prefix: str) -> list[dict[str, Any]]:
-        """Each sub-folder with its document count and its health."""
-
         return [
             {
                 "name": name,
@@ -465,17 +368,10 @@ class Level:
         return {"status": file["status"], "flags": file["flags"]}
 
 
-#: A file the quality pass did not score (it arrived between the two reads).
 UNSCORED: dict[str, Any] = {"status": "ok", "flags": []}
 
 
 def place(rows: list[Any], files: list[dict[str, Any]], depth: int) -> Level:
-    """Group a folder's indexed ``rows`` and its never-read ``files`` one level down.
-
-    A never-read file belongs in the folder its path names, like any other:
-    it counts in that folder's health and is listed among its files.
-    """
-
     by_id = {str(file["id"]): file for file in files if file["id"] is not None}
     folders: dict[str, int] = {}
     beneath: dict[str, list[dict[str, Any]]] = {}
@@ -492,14 +388,11 @@ def place(rows: list[Any], files: list[dict[str, Any]], depth: int) -> Level:
             )
         elif rest:
             here.append((rest[0].lower(), kind, key))
-    # Name order, so a page is stable from one call to the next.
     here.sort(key=lambda entry: (entry[0], entry[1]))
     return Level(folders=folders, beneath=beneath, here=here, by_id=by_id)
 
 
 def never_read_row(file: dict[str, Any]) -> dict[str, Any]:
-    """A file the source lists and the index holds nothing for: no id, no viewer."""
-
     from pathlib import PurePosixPath
 
     from pheasant.services.inventory import extension_of
@@ -521,8 +414,6 @@ def never_read_row(file: dict[str, Any]) -> dict[str, Any]:
 
 
 def source_score(context: ServiceContext, row: Any, name: str) -> dict[str, Any] | None:
-    """A source's percent and status, for the taxonomy's top level."""
-
     from pheasant.sync.health import source_health
 
     health = source_health(context.state, dict(row) if row is not None else {"name": name})
@@ -530,14 +421,6 @@ def source_score(context: ServiceContext, row: Any, name: str) -> dict[str, Any]
 
 
 def summarize(files: list[dict[str, Any]]) -> dict[str, Any]:
-    """The health of a set of files -- a folder's -- in a source's own terms.
-
-    ``percent`` is the share that reads (a file whose last read failed does
-    not, whether or not older text is held), and ``status`` follows the same
-    majority rule as a source's; ``ok`` / ``warning`` / ``error`` count the
-    files by state. ``percent`` is ``None`` for a folder with no files.
-    """
-
     statuses = Counter(file["status"] for file in files)
     failing = sum(1 for file in files if any(f["code"] in _READ_FAILURES for f in file["flags"]))
     score = percent(len(files) - failing, failing)
@@ -550,7 +433,6 @@ def summarize(files: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-#: The flags that mean a file did not read, which is what a folder's percent counts.
 _READ_FAILURES = frozenset({"unreadable", "stale"})
 
 

@@ -1,5 +1,3 @@
-"""Opt-in table inspection and isolated calculation routes."""
-
 from fastapi import HTTPException
 from pydantic import BaseModel
 

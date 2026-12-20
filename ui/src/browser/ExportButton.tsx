@@ -12,37 +12,12 @@ const FORMATS: { value: Format; label: string; hint: string }[] = [
   { value: "parquet", label: "Parquet", hint: "The same rows as one table, for DuckDB or pandas" },
 ];
 
-/**
- * "Export this source": every document of one source as one file to keep.
- *
- * A background job (`POST /sources/{name}/exports`, MCP `start_source_export`):
- * **Download** starts it and returns at once, the panel shows its progress
- * while it is open, and the file downloads when it is ready -- whether the
- * panel is still open or not, because the page (`state/background`) remembers
- * what this tab asked for and the jobs tray, always mounted, fetches it. So the
- * person can close the panel and keep working; the tray says how far it is and
- * offers the file again afterwards. Asking again is idempotent: the server
- * returns the job already running, or the finished file when nothing changed.
- *
- * Reading, not managing: it needs `knowledge.use`, as reading a document or
- * downloading an artifact does, so it carries no `data-permission` gate. The
- * server applies the listing's scope and ACL, so it never holds a document
- * the caller could not open.
- *
- * Two placements, one panel. The taxonomy view's header opens it under an
- * **Export source** pill beside **Search this source** (`ExportButton`), and
- * inside a folder as **Export folder**, which sends that folder as
- * `path_prefix`; the Sources page opens it as a row under the source, the way
- * **outline** opens (`ExportPanel`), because a floating panel is clipped by the
- * table there and runs off a phone's screen.
- */
 export function ExportPanel({
   source,
   path = "",
   onBusy,
 }: {
   source: string;
-  /** A folder (or file) inside the source; empty for the whole source. */
   path?: string;
   onBusy?: (busy: boolean) => void;
 }) {
@@ -57,7 +32,6 @@ export function ExportPanel({
     onSuccess: (job) => {
       setJobId(job.job_id);
       if (job.reused === "ready") {
-        // Finished earlier and nothing changed: the same file, saved now.
         wantExport(key, job.job_id);
         takeExport(job.job_id);
         const ready = job.result as unknown as ExportJobResult | null;
@@ -66,8 +40,6 @@ export function ExportPanel({
         }
         return;
       }
-      // Running (new, or the same request already under way): the tray saves
-      // it when it finishes, wherever the person is by then.
       wantExport(key, job.job_id);
     },
   });
@@ -158,7 +130,6 @@ export function ExportPanel({
   );
 }
 
-/** The taxonomy header's pill: the panel, floating under it. */
 export function ExportButton({ source, path = "" }: { source: string; path?: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);

@@ -1,5 +1,3 @@
-"""Atomic durable quota reservations for question companion enrichment."""
-
 from __future__ import annotations
 
 import hashlib
@@ -9,12 +7,6 @@ from typing import Any
 
 
 def reserve_budget(state: Any, scope: str, request_id: str, limit: int, units: int) -> bool:
-    """Atomically reserve operator-defined units once across all workers.
-
-    Reservations are deliberately not refunded after a crash: whether an
-    external provider was called cannot be established reliably afterward.
-    Scope must include the operator's budget window.
-    """
     if not scope or not request_id or units <= 0 or limit < 0:
         raise ValueError("Invalid budget reservation")
     with state.conn:
@@ -47,7 +39,6 @@ def reserve_budget(state: Any, scope: str, request_id: str, limit: int, units: i
 
 
 def reserve_budgets(state: Any, request_id: str, dimensions: list[tuple[str, int, int]]) -> bool:
-    """Reserve every budget dimension atomically or reserve none."""
     if (
         not request_id
         or not dimensions

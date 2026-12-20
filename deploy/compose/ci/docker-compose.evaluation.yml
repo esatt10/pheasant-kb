@@ -1,21 +1,8 @@
-# The evaluation plane across a container boundary, against a real database.
-#
-# Two things an in-process test cannot show, and both are the whole reason the
-# run's progress is a row rather than an object:
-#
-#   1. An `api` replica that did **not** start a batch can still watch it, and
-#      can close out one whose container has stopped.
-#   2. A batch killed mid-replay resumes from its checkpoints when the
-#      container comes back — rather than starting over, or worse, leaving
-#      `status='running'` forever with nobody to reclaim it.
-#
-# Container-only behaviour has bitten this repository four separate times, and
-# "the process was killed" is not a state a mock reproduces honestly.
 name: pheasant-evaluation-ci
 
 services:
   postgres:
-    image: ${PHEASANT_POSTGRES_IMAGE:-ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1}  # Postgres 17 + pg_textsearch, preloaded
+    image: ${PHEASANT_POSTGRES_IMAGE:-ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1}
     build: ../../postgres
     environment:
       POSTGRES_USER: pheasant
@@ -27,7 +14,6 @@ services:
       timeout: 5s
       retries: 20
 
-  # The work queues are NATS JetStream; this topology publishes to them.
   nats:
     image: nats:2.10-alpine
     command: ["-js", "-m", "8222"]
@@ -39,9 +25,6 @@ services:
       timeout: 3s
       retries: 20
 
-  # One migrator, before anything serves — replaying the schema from several
-  # processes at once deadlocks PostgreSQL catalog locks against ordinary
-  # writes. It indexes the corpus too, because no other service here does.
   db-init:
     image: ${PHEASANT_IMAGE:-pheasant:ci}
     restart: "no"
@@ -51,11 +34,6 @@ services:
     environment: &env
       PHEASANT_CONFIG: /config/pheasant.yaml
       PHEASANT_DATABASE_URL: postgresql://pheasant:pheasant@postgres:5432/pheasant
-      # A role-split stack binds 0.0.0.0, so `serve` refuses to start without
-      # authentication. A literal token is right here and only here: the value
-      # is public, the stack is torn down with the job, and the smoke scripts
-      # send it — which is the point, since it means CI exercises the guard
-      # rather than configuring its way around it.
       PHEASANT_API_TOKEN: ci-smoke-token
       OPENAI_API_KEY: ""
       ANTHROPIC_API_KEY: ""
@@ -66,16 +44,10 @@ services:
         condition: service_healthy
     volumes: &mounts
       - ./pheasant.evaluation.yaml:/config/pheasant.yaml:ro
-      # Shared with the log-tier topology. That one asserts on ledger rows
-      # rather than on retrieval results, so adding documents here for the
-      # evaluation scenario does not affect it — but the sharing is worth
-      # knowing before anyone removes a file.
       - ./corpus:/workspace/corpus:ro
       - state:/state
       - exports:/exports
 
-  # The watcher. Never starts a batch in this test; it only reads
-  # `/evaluation/status`, which is exactly the browser's position.
   api:
     image: ${PHEASANT_IMAGE:-pheasant:ci}
     command: ["serve", "--role", "api"]
@@ -92,9 +64,6 @@ services:
       timeout: 5s
       retries: 30
 
-  # The runner, started and killed by the smoke script. `restart: "no"` because
-  # the script controls its lifecycle: an automatic restart would resume the
-  # batch before the test could observe the interrupted state.
   runner:
     image: ${PHEASANT_IMAGE:-pheasant:ci}
     restart: "no"

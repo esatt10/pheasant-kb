@@ -1,17 +1,3 @@
-"""Connected accounts over HTTP: connect, check, list, remove, sign in.
-
-One router per plane, as `api/app.py`'s ceiling comment asks. Every handler
-parses the request and calls `services.connections`; MCP's
-``list_connections`` / ``connect_service`` / ``test_connection`` /
-``remove_connection`` / ``start_service_sign_in`` call the same functions.
-
-``GET /connections/oauth/callback`` is HTTP only, and says so here: it is where
-a service sends a *browser* back after its sign-in, so it carries no bearer
-token (``auth.AUTH_PUBLIC_PATHS``) and is authenticated by the single-use,
-expiring ``state`` the region minted when the sign-in began. It answers with a
-redirect to the page that started it, never with a secret.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -42,8 +28,6 @@ class SignInStartRequest(BaseModel):
 
 
 def public_url(request: Request, config: Any) -> str:
-    """The address a browser reached this region at, behind a proxy too."""
-
     configured = getattr(getattr(config.security, "entra", None), "public_url", None)
     if configured:
         return str(configured).rstrip("/")
@@ -66,9 +50,6 @@ def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> N
         ),
     )
     def list_connections() -> dict:
-        """Connected accounts (never a secret), what can be connected, and whether
-        this process can hold them (``vault``)."""
-
         return connections.list_connections(services)
 
     @app.post(
@@ -81,11 +62,6 @@ def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> N
         ),
     )
     def connect(req: ConnectRequest, request: Request) -> dict:
-        """Check a token or key with its service and store it as a connection.
-
-        A secret the service rejects is refused (``CONNECTION_REJECTED``) and
-        not stored."""
-
         return connections.connect(
             services,
             connections.ConnectRequest(
@@ -103,8 +79,6 @@ def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> N
         description="Begin a browser sign-in (Google Drive): open ``authorize_url``.",
     )
     def start_sign_in(req: SignInStartRequest, request: Request) -> dict:
-        """Begin a browser sign-in (Google Drive): open ``authorize_url``."""
-
         return connections.start_sign_in(
             services,
             connections.SignInRequest(
@@ -138,8 +112,6 @@ def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> N
         description="Ask the service again whether it accepts this connection.",
     )
     def test_connection(name: str) -> dict:
-        """Ask the service again whether it accepts this connection."""
-
         return connections.check(services, name)
 
     @app.delete(
@@ -147,6 +119,4 @@ def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> N
         description="Remove a connection; refused while a source reads with it unless ``force``.",
     )
     def remove_connection(name: str, force: bool = False) -> dict:
-        """Remove a connection; refused while a source reads with it unless ``force``."""
-
         return connections.remove(services, name, force=force)

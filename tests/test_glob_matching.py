@@ -1,13 +1,3 @@
-"""`_match_any` compiles its globs and must still mean exactly what it meant.
-
-It decides which files every connector, the walker and the watcher take, so a
-difference from the reference is a file silently indexed or silently dropped.
-The reference is the implementation it replaced -- two ``fnmatch`` calls per
-pattern -- run against the shipped include/exclude lists and against globs
-chosen to break a naive translation: unbalanced brackets, regex
-metacharacters, negated classes, ``**``, empty patterns and empty paths.
-"""
-
 from __future__ import annotations
 
 import fnmatch
@@ -89,8 +79,6 @@ def test_random_paths_and_pattern_subsets_agree_with_fnmatch() -> None:
 
 
 def test_any_iterable_of_patterns_is_accepted() -> None:
-    """Callers pass lists, tuples and one-off generators; all mean the same."""
-
     assert _match_any("docs/a.md", ["**/*.md"])
     assert _match_any("docs/a.md", ("**/*.md",))
     assert _match_any("docs/a.md", (pattern for pattern in ["**/*.md"]))

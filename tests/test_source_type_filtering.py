@@ -1,17 +1,3 @@
-"""Source type is surfaceable, and filterable, on every retrieval surface.
-
-A knowledge base is built from *kinds* of source — a git repository, an
-Obsidian vault, Notion, Slack — and until now a search hit said only which
-source it came from, never which kind. That left every caller in the same
-position: to ask "only what came out of our wikis" you first had to list every
-source, read each one's type, and rebuild the question as a list of names.
-
-So the property under test is two-sided. Every hit **reports** its source type
-(`provenance.source_type`), and every surface can **filter** on it with the
-same two criteria — MCP `search_context`, HTTP `POST /search`, the assistant,
-and the Synapse contract that tells a router what a region is built from.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,9 +10,6 @@ from pheasant.config.schema import PheasantConfig
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.search.criteria import apply_retrieval_criteria, criteria_active, type_of
 
-#: Two sources of *different types* holding the same vocabulary, so a query
-#: matches both and only the type can separate them. Same-typed fixtures would
-#: pass whether or not the filter did anything.
 CORPUS = {
     "handbook": ("markdown_folder", "The deployment gateway rotates credentials nightly.\n"),
     "runbooks": ("document_folder", "The deployment gateway rotates credentials nightly.\n"),
@@ -69,11 +52,6 @@ def _tools(tmp_path: Path) -> PheasantTools:
     return tools
 
 
-# --------------------------------------------------------------------------
-# Surfaced: every hit says what kind of source it came from
-# --------------------------------------------------------------------------
-
-
 def test_every_hit_reports_its_source_type(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
     try:
@@ -93,8 +71,6 @@ def test_every_hit_reports_its_source_type(tmp_path: Path) -> None:
 
 
 def test_the_type_is_the_configured_kind_not_the_node_type(tmp_path: Path) -> None:
-    """`type` on a hit is the *node* type (chunk); the source type is separate."""
-
     tools = _tools(tmp_path)
     try:
         hit = tools.search_context(
@@ -106,11 +82,6 @@ def test_the_type_is_the_configured_kind_not_the_node_type(tmp_path: Path) -> No
         tools.engine.close()
 
 
-# --------------------------------------------------------------------------
-# Filterable: MCP
-# --------------------------------------------------------------------------
-
-
 def test_mcp_search_scopes_to_a_source_type(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
     try:
@@ -120,7 +91,6 @@ def test_mcp_search_scopes_to_a_source_type(tmp_path: Path) -> None:
         )
         assert payload["results"], "the filter dropped everything"
         assert {type_of(hit) for hit in payload["results"]} == {"document_folder"}
-        # The echo says what was applied, so a caller can see why it got this.
         assert payload["criteria"]["source_types"] == ["document_folder"]
     finally:
         tools.engine.close()
@@ -142,8 +112,6 @@ def test_mcp_search_excludes_a_source_type(tmp_path: Path) -> None:
 
 
 def test_an_unmatched_type_returns_nothing_rather_than_everything(tmp_path: Path) -> None:
-    """A filter that silently fails open is worse than one that refuses."""
-
     tools = _tools(tmp_path)
     try:
         payload = tools.search_context(
@@ -155,11 +123,6 @@ def test_an_unmatched_type_returns_nothing_rather_than_everything(tmp_path: Path
         assert payload["results"] == []
     finally:
         tools.engine.close()
-
-
-# --------------------------------------------------------------------------
-# Filterable: HTTP — the surface the router and every non-MCP client uses
-# --------------------------------------------------------------------------
 
 
 def test_http_search_takes_the_same_criteria(tmp_path: Path) -> None:
@@ -183,8 +146,6 @@ def test_http_search_takes_the_same_criteria(tmp_path: Path) -> None:
 
 
 def test_mcp_and_http_agree(tmp_path: Path) -> None:
-    """One region must not answer differently depending on which protocol asks."""
-
     config = _config(tmp_path)
     client = TestClient(create_app(config))
     client.post("/sync", json={"mode": "full", "wait": True})
@@ -208,11 +169,6 @@ def test_mcp_and_http_agree(tmp_path: Path) -> None:
     ]
 
 
-# --------------------------------------------------------------------------
-# Discoverable: an agent can find out which types exist before filtering
-# --------------------------------------------------------------------------
-
-
 def test_describe_retrieval_lists_the_types_present_and_the_new_knobs(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
     try:
@@ -224,16 +180,6 @@ def test_describe_retrieval_lists_the_types_present_and_the_new_knobs(tmp_path: 
         tools.engine.close()
 
 
-# --------------------------------------------------------------------------
-# A2A: the contract tells a router what this region is built from
-# --------------------------------------------------------------------------
-
-
-# --------------------------------------------------------------------------
-# The criteria layer itself
-# --------------------------------------------------------------------------
-
-
 def test_criteria_are_post_filters_that_only_ever_remove() -> None:
     rows = [
         {"node_id": "a", "provenance": {"source_id": "x", "source_type": "slack"}},
@@ -241,40 +187,22 @@ def test_criteria_are_post_filters_that_only_ever_remove() -> None:
     ]
     kept = apply_retrieval_criteria(rows, source_types=["slack"])
     assert [row["node_id"] for row in kept] == ["a"]
-    # Order preserved, nothing re-scored, and the originals are untouched.
     assert apply_retrieval_criteria(rows) == rows
 
 
 def test_a_hit_with_no_type_is_dropped_by_an_include_and_kept_by_an_exclude() -> None:
-    """Asymmetric on purpose: 'only slack' cannot admit an unknown, but
-    'anything except slack' has no reason to drop one."""
-
     rows = [{"node_id": "a", "provenance": {"source_id": "x"}}]
     assert apply_retrieval_criteria(rows, source_types=["slack"]) == []
     assert apply_retrieval_criteria(rows, exclude_source_types=["slack"]) == rows
 
 
 def test_the_over_fetch_switch_notices_the_new_criteria() -> None:
-    """Without this, `max_results` degrades to 'whatever survived the filter'."""
-
     assert criteria_active(None, None, None) is False
     assert criteria_active(None, None, None, ["slack"], None) is True
     assert criteria_active(None, None, None, None, ["slack"]) is True
 
 
-# --------------------------------------------------------------------------
-# The assistant: a scoped question must answer only from that kind of source
-# --------------------------------------------------------------------------
-
-
 def test_the_assistant_answers_only_from_the_scoped_source_type(tmp_path: Path) -> None:
-    """The scope is held on the retriever, so it survives a multi-round loop.
-
-    An answering loop issues many searches; a scope threaded per call would be
-    honoured by whichever ones remembered to pass it. This asserts the whole
-    answer — every citation — stayed inside the requested kind of source.
-    """
-
     config = _config(tmp_path)
     client = TestClient(create_app(config))
     client.post("/sync", json={"mode": "full", "wait": True})
@@ -297,9 +225,6 @@ def test_the_assistant_answers_only_from_the_scoped_source_type(tmp_path: Path) 
 
 
 def test_the_assistant_scope_reaches_every_search_in_one_answer(tmp_path: Path) -> None:
-    """Pinned at the retriever, not the route: `multi_search` fans out over
-    (query x mode) pairs and each one has to see the same scope."""
-
     from pheasant.assistant.retrieval import PheasantRetriever
 
     tools = _tools(tmp_path)
@@ -321,24 +246,11 @@ def test_the_assistant_scope_reaches_every_search_in_one_answer(tmp_path: Path) 
         tools.engine.close()
 
 
-# --------------------------------------------------------------------------
-# The graph: source type as a navigable hub, not just an attribute
-# --------------------------------------------------------------------------
-
-
 def _graph_of(tools: PheasantTools):
     return tools.engine.graph_builder.graph
 
 
 def test_each_kind_of_source_gets_one_hub_node(tmp_path: Path) -> None:
-    """Two sources of one kind share a hub; a third kind gets its own.
-
-    The type was already an attribute of each source node — readable, never
-    navigable. Nothing in the graph connected two wikis to each other, so
-    "show me everything that came out of a wiki" was a question the picture
-    could not answer.
-    """
-
     tools = _tools(tmp_path)
     try:
         graph = _graph_of(tools)
@@ -370,21 +282,12 @@ def test_the_hub_links_the_knowledge_base_to_its_sources(tmp_path: Path) -> None
 
         assert ("contains", hub) in edges_between(kb)
         assert ("contains", f"source:{kb}:handbook") in edges_between(hub)
-        # And the original kb -> source edge is untouched, so a source is
-        # still one hop from the root.
         assert ("contains", f"source:{kb}:handbook") in edges_between(kb)
     finally:
         tools.engine.close()
 
 
 def test_the_hub_does_not_push_sources_past_the_default_horizon(tmp_path: Path) -> None:
-    """The canvas walks `depth` hops from the knowledge base, default 3.
-
-    A hub inserted *between* the root and its sources would cost every source
-    a hop and quietly drop the deepest tier off the screen. It is a sibling
-    instead, so the depth of everything that was already drawn is unchanged.
-    """
-
     config = _config(tmp_path)
     client = TestClient(create_app(config))
     client.post("/sync", json={"mode": "full", "wait": True})
@@ -404,14 +307,6 @@ def test_the_hub_does_not_push_sources_past_the_default_horizon(tmp_path: Path) 
 
 
 def test_a_graph_slice_lists_each_node_once(tmp_path: Path) -> None:
-    """The hub gives every source a second path from the root.
-
-    The traversal appended a node once per edge into it rather than once per
-    node, so that second path made `/graph/slice` return duplicate ids — which
-    the canvas rejects as duplicate elements, and which charged the same node
-    to the slice budget twice.
-    """
-
     config = _config(tmp_path)
     client = TestClient(create_app(config))
     client.post("/sync", json={"mode": "full", "wait": True})
@@ -423,8 +318,6 @@ def test_a_graph_slice_lists_each_node_once(tmp_path: Path) -> None:
     ids = [node["id"] for node in payload["nodes"]]
     assert len(ids) == len(set(ids)), "the slice returned the same node twice"
 
-    # Both parents still draw: deduping nodes must not drop an edge, or the
-    # hub would appear unconnected to the sources it groups.
     links = {(link["source"], link["target"]) for link in payload["links"]}
     kb = config.knowledge_base_id
     hub = f"source_type:{kb}:markdown_folder"
@@ -433,8 +326,6 @@ def test_a_graph_slice_lists_each_node_once(tmp_path: Path) -> None:
 
 
 def test_re_syncing_does_not_multiply_the_hubs(tmp_path: Path) -> None:
-    """Rule 1: idempotent indexing. The hub is upserted like every other node."""
-
     tools = _tools(tmp_path)
     try:
         before = _graph_of(tools).number_of_nodes(), _graph_of(tools).number_of_edges()

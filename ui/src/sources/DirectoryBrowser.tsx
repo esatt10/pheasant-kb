@@ -6,11 +6,9 @@ interface DirectoryBrowserProps {
   path: string | null;
   onNavigate: (path: string | null) => void;
   onChoose: (path: string) => void;
-  // When true (single_file sources), files are selectable too, not just dirs.
   allowFiles?: boolean;
 }
 
-// Server-side validation decides which container-visible paths may be opened.
 export function DirectoryBrowser({ path, onNavigate, onChoose, allowFiles = false }: DirectoryBrowserProps) {
   const [manualPath, setManualPath] = useState("");
   const listing = useQuery({

@@ -1,19 +1,3 @@
-"""Each trace step names the model it used.
-
-A region can run three models in one answer — an embedding model for the
-vector arm, a decision model for the judgements, a chat model for the writing
-— and a trace that showed only seconds and tokens could not say which one a
-slow or expensive step was waiting on.
-
-1. The model is recorded where a call is made (the chat wires and the
-   Decider), so a step has it because its node called something, not because
-   the node remembered to copy a name.
-2. An embedding model is named without counting a provider call: the query
-   cache can serve the vectors, and ``provider_calls`` keeps meaning requests.
-3. A node that used several models names them all, in first-use order.
-4. The answer and its stream carry the field through one serializer.
-"""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -69,9 +53,6 @@ def test_the_chat_wire_records_the_model_it_was_asked_for(monkeypatch) -> None:
         )
 
     assert usage.model == "gpt-6-luna"
-
-
-# ------------------------------------------------------------ end to end
 
 
 class _Vector:

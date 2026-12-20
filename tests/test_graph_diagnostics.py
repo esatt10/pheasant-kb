@@ -1,15 +1,3 @@
-"""The full-screen graph workspace's backing data.
-
-Acceptance:
-
-1. Diagnostics report what a picture cannot: hubs by degree, orphans, and the
-   edge/node type histograms.
-2. Path finding follows edges in **both** directions — relatedness is not a
-   question about which way an import points — and is bounded so a miss cannot
-   pin the server.
-3. Both run over a real indexed graph, not a hand-built fixture only.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -30,9 +18,6 @@ def _graph(edges: list[tuple[str, str]], **node_types: str) -> SimpleMultiDiGrap
     return graph
 
 
-# ------------------------------------------------------------ path finding
-
-
 def test_a_direct_path_is_one_hop() -> None:
     graph = _graph([("a", "b")])
     assert _shortest_path(graph, "a", "b") == ["a", "b"]
@@ -44,8 +29,6 @@ def test_a_node_to_itself_is_a_zero_hop_path() -> None:
 
 
 def test_edges_are_followed_in_both_directions() -> None:
-    """`b -> a` still connects a to b: a file and the concept it mentions are
-    related whichever way you walk the edge."""
     graph = _graph([("b", "a")])
     assert _shortest_path(graph, "a", "b") == ["a", "b"]
 
@@ -80,13 +63,9 @@ def test_a_cycle_does_not_loop_forever() -> None:
 
 
 def test_the_visit_budget_bounds_a_miss() -> None:
-    """A hub-heavy graph must not let one bad pair pin the server."""
     graph = _graph([("hub", f"leaf{i}") for i in range(200)])
     graph.add_node("island", type="artifact", label="island")
     assert _shortest_path(graph, "hub", "island", max_visited=10) is None
-
-
-# ------------------------------------------------------------ diagnostics
 
 
 def test_diagnostics_report_hubs_orphans_and_histograms(loaded_config, config_path: Path) -> None:
@@ -100,7 +79,6 @@ def test_diagnostics_report_hubs_orphans_and_histograms(loaded_config, config_pa
     assert body["total_links"] > 0
     assert body["node_types"]
     assert body["edge_types"]
-    # Hubs are ordered by degree, most connected first.
     degrees = [hub["degree"] for hub in body["hubs"]]
     assert degrees == sorted(degrees, reverse=True)
     assert body["hubs"][0]["node_id"]
@@ -112,8 +90,6 @@ def test_orphans_are_counted_and_sampled() -> None:
 
     graph = _graph([("a", "b")])
     graph.add_node("lonely", type="artifact", label="lonely")
-    # Exercised directly: building a real index with a guaranteed orphan is
-    # more machinery than the property needs.
     degree: dict[str, int] = {}
     with graph.reading():
         for (source, target), edge_map in graph.iter_edges():
@@ -121,7 +97,7 @@ def test_orphans_are_counted_and_sampled() -> None:
             degree[target] = degree.get(target, 0) + len(edge_map)
         orphans = [node for node in graph.node_map() if node not in degree]
     assert orphans == ["lonely"]
-    assert _create is not None  # import guard
+    assert _create is not None
 
 
 def test_edge_type_histogram_is_sorted_by_weight(loaded_config, config_path: Path) -> None:
@@ -157,12 +133,7 @@ def test_path_route_404s_an_unknown_node(loaded_config, config_path: Path) -> No
     assert client.get("/graph/path", params={"source": "nope", "target": kb}).status_code == 404
 
 
-# ------------------------------------------------------------ one knowledge base's view
-
-
 def _pooled_graph() -> SimpleMultiDiGraph:
-    """Two sources of one region: the configured ``docs`` and a pooled ``kb~notes``."""
-
     graph = SimpleMultiDiGraph()
     for node, source in (
         ("docs-a", "docs"),

@@ -1,29 +1,3 @@
-"""What a region spent and did: the operator's and the admins' view of usage.
-
-One implementation behind ``GET /usage`` and MCP ``get_usage`` (rule 13). It
-reads the daily totals ``telemetry/usage.py`` keeps and answers the questions
-a person running or selling a hosted region asks:
-
-* **support**: is it being used, by how many people, how long does an answer
-  take, how often does one fail, how big has the knowledge base grown against
-  its ceiling;
-* **cost**: tokens by model, and what they cost at the prices the operator
-  *stated* in the catalog (``models.*.input_price`` ...). A model with no
-  stated price is reported with its tokens and no cost, and named, so a total
-  is never quietly short;
-* **go-to-market**: who uses it (by person and by organization), on which
-  surface, and how that moves by day.
-
-Two audiences, one difference. An application Admin sees everything about
-activity and tokens. **Cost is the operator's**: it is shown to the local
-operator, the shared token and the admins the deployment pinned
-(``security.entra.role_assignments``), and withheld from an Admin a customer
-granted, who has no business knowing the operator's rates.
-
-Latency percentiles are read off a fixed histogram, so they are the upper
-bound of the bucket the percentile falls in, not an exact figure.
-"""
-
 from __future__ import annotations
 
 import math
@@ -42,8 +16,6 @@ from pheasant.telemetry.surface import LABELS as SURFACE_LABELS
 from pheasant.telemetry.surface import SURFACES
 
 MAX_DAYS = 366
-#: People listed by name; the rest are summed as one row, so a very large
-#: region's reply stays a page.
 MAX_PEOPLE = 200
 
 
@@ -56,20 +28,16 @@ class UsageNotEnabled(ServiceError):
 
 
 def is_operator(config: Any) -> bool:
-    """Whether the caller runs the region, rather than having been granted into it."""
-
     identity = current_identity()
     if identity is None or not identity.is_person:
         return identity is None or "Admin" in identity.roles
     settings = config.security.entra
     if not settings.delegated_access:
-        # Every role is the deployment's doing: an Admin is the operator's.
         return "Admin" in identity.roles
     pinned = settings.role_assignments or {}
     return identity.tenant_id == settings.tenant_id and pinned.get(identity.subject) == "Admin"
 
 
-#: One pricing rule for the totals and the spend limit (``telemetry/spend.py``).
 _prices = spend.prices
 _cost = spend.cost
 
@@ -82,7 +50,6 @@ def _percentile(buckets: list[int], fraction: float) -> int | None:
     for index, count in enumerate(buckets):
         seen += count
         if seen >= wanted:
-            # The last bucket has no upper bound: say "more than" its lower one.
             return (
                 metering.BUCKETS_MS[index]
                 if index < len(metering.BUCKETS_MS)
@@ -106,8 +73,6 @@ def _latency(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _size(context: ServiceContext) -> dict[str, Any]:
-    """How big the knowledge base is: what its ceiling is measured against."""
-
     def one(sql: str) -> int:
         try:
             rows = context.state.rows(sql)
@@ -124,12 +89,6 @@ def _size(context: ServiceContext) -> dict[str, Any]:
 
 
 def _ledger_prices(context: ServiceContext) -> dict[str, Any]:
-    """Prices for rows written before costs were stored.
-
-    Each row's cost was fixed when its calls were made; the prices in force now
-    only price a row recorded before then.
-    """
-
     config = context.config
     return spend.effective_prices(
         config, spend.read_price_overrides(config, context.state).get("prices")
@@ -168,24 +127,10 @@ def _add(into: dict[str, Any], row: dict[str, Any], prices: dict[str, Any]) -> N
 
 
 def window_days(hours: float) -> int:
-    """The ledger is daily: the days, today included, that cover ``hours``."""
-
     return max(1, min(MAX_DAYS, math.ceil(float(hours) / 24)))
 
 
 def channel_cost(context: ServiceContext, channel: str, *, hours: float) -> dict[str, Any]:
-    """What one usage channel's model calls cost, priced exactly as ``describe`` prices them.
-
-    For an extension's telemetry: the harness and GTM attribute their model
-    calls to their own channel (``telemetry/usage.channel``), so this is the
-    Usage tab's own arithmetic -- stored costs, the operator's prices for rows
-    that predate them, unpriced models named -- over that channel alone. The
-    ledger is daily, so the window is whole days (``window.days``). Cost is the
-    operator's, as on the Usage tab (``cost_visible``); tokens are every
-    Admin's. With usage metering off nothing is priced, and ``metered`` says so
-    rather than reporting zero. The caller checks its own permission.
-    """
-
     config = context.config
     show_cost = is_operator(config)
     currency = config.models.currency if show_cost else None
@@ -199,7 +144,7 @@ def channel_cost(context: ServiceContext, channel: str, *, hours: float) -> dict
             "counted or priced.",
         }
     days = window_days(hours)
-    metering.METER.flush()  # so a reader sees what this process just counted
+    metering.METER.flush()
     today = datetime.now(UTC).date()
     first = today - timedelta(days=days - 1)
     rows = [
@@ -242,14 +187,11 @@ def channel_cost(context: ServiceContext, channel: str, *, hours: float) -> dict
                 -(m["input_tokens"] + m["output_tokens"] + m["embedding_tokens"]),
             ),
         ),
-        # Named so a cost total is never read as complete when it is not.
         "unpriced_models": sorted(unpriced) if show_cost else [],
     }
 
 
 def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
-    """Usage over the last ``days`` days, today included."""
-
     require_permission("security.manage")
     config = context.config
     if not config.observability.usage:
@@ -260,7 +202,7 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
         raise InvalidRequest(f"days must be a whole number; got {days!r}") from exc
     if not 1 <= days <= MAX_DAYS:
         raise InvalidRequest(f"days must be between 1 and {MAX_DAYS}")
-    metering.METER.flush()  # so a reader sees what this process just counted
+    metering.METER.flush()
     today = datetime.now(UTC).date()
     first = today - timedelta(days=days - 1)
     kb_id = config.knowledge_base_id
@@ -361,10 +303,6 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
         "by_channel": [
             {"channel": name, **shown(entry)} for name, entry in sorted(by_channel.items())
         ],
-        # The same totals keyed by the one surface vocabulary the ledger uses
-        # (`telemetry/surface.py`), each with the drill-down that lists its
-        # rows. Reported beside `by_channel` for one release; before this
-        # vocabulary, `api` held the web app's traffic and the HTTP API's.
         "by_surface": [
             {
                 "surface": name,
@@ -378,7 +316,6 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
         ],
         "people": people[:MAX_PEOPLE],
         "people_omitted": max(0, len(people) - MAX_PEOPLE),
-        # Named so a cost total is never read as complete when it is not.
         "unpriced_models": sorted(unpriced) if show_cost else [],
         "size": _size(context),
     }

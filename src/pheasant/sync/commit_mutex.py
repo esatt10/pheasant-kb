@@ -1,5 +1,3 @@
-"""Time the outermost graph critical section separately from its queueing delay."""
-
 from __future__ import annotations
 
 import threading
@@ -10,12 +8,6 @@ from pheasant.telemetry.sync_trace import current
 
 
 class CommitMutex:
-    """Reentrant. Attribute contention by the holder seen at first contention.
-
-    A waiter can encounter more than one holder. Do not turn source names into
-    metric keys or claim to know the contribution of each intervening holder.
-    """
-
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._depth = 0

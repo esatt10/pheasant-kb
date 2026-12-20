@@ -1,5 +1,3 @@
-"""Integration tests for the live filesystem watcher (Synapse step 21.1)."""
-
 from __future__ import annotations
 
 import threading
@@ -59,7 +57,6 @@ def test_watcher_reindexes_only_the_touched_artifact(
             entry = artifacts.get("README.md") or {}
             return bool(entry.get("sha256")) and entry["sha256"] != before["README.md"]["sha256"]
 
-        # debounce (0.2 s) + 2 s budget per the step contract; poll generously.
         assert _wait_for(touched_artifact_reindexed, timeout=0.2 + 2.0), (
             "touched artifact was not re-indexed within debounce + 2 s"
         )
@@ -71,7 +68,6 @@ def test_watcher_reindexes_only_the_touched_artifact(
                 assert entry["last_indexed_at"] >= before[relative]["last_indexed_at"]
             else:
                 assert entry == before[relative], f"untouched artifact re-indexed: {relative}"
-        # Untouched sources were never synced by the watcher.
         assert not engine.manifests.exists("architecture-notes")
         assert not engine.manifests.exists("product-documents")
     finally:

@@ -1,27 +1,3 @@
-"""WASM host harness (Synapse Step 34.1).
-
-Wraps ``wasmtime`` behind a small, capability-scoped surface so guest code
-(a sandboxed connector, later an accelerated hot loop) never gets ambient
-env/filesystem/network access — only what the host explicitly grants via
-:class:`HostCapabilities`. Two independent limits fail a guest call closed
-instead of hanging or exhausting host memory:
-
-- **Fuel** (``Config.consume_fuel`` + ``Store.set_fuel``): a deterministic,
-  budget-based CPU limit. Preferred over a wall-clock timeout because a
-  fuel budget is reproducible across machines/runs, matching the
-  determinism guarantee the rest of the indexing path holds to (rule 1).
-- **Linear memory cap** (``Store.set_limits``): bounds how much memory one
-  guest instance may grow into. A guest that ignores a denied
-  ``memory.grow`` and keeps writing past its actual (unchanged) memory
-  size hits a host-observable ``MEMORY_OUT_OF_BOUNDS``/
-  ``ALLOCATION_TOO_LARGE`` trap — there is no silent overrun.
-
-Gated import: importing this module never requires ``wasmtime`` to be
-installed; only *using* :class:`WasmSandbox` does
-(``pip install 'pheasant-kb[wasm]'``). A region that never sets
-``connector.runtime: sandboxed`` is byte-identical to pre-34.1.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -41,32 +17,25 @@ except ImportError:  # pragma: no cover - exercised only without the [wasm] extr
 
 
 def wasm_available() -> bool:
-    """Whether the optional ``wasmtime`` dependency is importable."""
     return wasmtime is not None
 
 
-class WasmRuntimeUnavailable(RuntimeError):
-    """Raised when a WASM sandbox is used without the ``[wasm]`` extra installed."""
+class WasmRuntimeUnavailable(RuntimeError): ...
 
 
-class SandboxError(RuntimeError):
-    """Base class for guest-execution failures. The host always fails closed."""
+class SandboxError(RuntimeError): ...
 
 
-class SandboxFuelExhausted(SandboxError):
-    """The guest consumed its entire CPU budget without finishing."""
+class SandboxFuelExhausted(SandboxError): ...
 
 
-class SandboxMemoryLimitExceeded(SandboxError):
-    """The guest hit its per-instance linear-memory cap."""
+class SandboxMemoryLimitExceeded(SandboxError): ...
 
 
-class SandboxCapabilityDenied(SandboxError):
-    """The guest asked the host for something outside its capability grant."""
+class SandboxCapabilityDenied(SandboxError): ...
 
 
-class SandboxTrapped(SandboxError):
-    """Any other WASM trap (e.g. bad guest code) — still fails closed."""
+class SandboxTrapped(SandboxError): ...
 
 
 def _require_wasmtime() -> None:
@@ -79,15 +48,6 @@ def _require_wasmtime() -> None:
 
 @dataclass(frozen=True)
 class SandboxLimits:
-    """Per-instance resource budget.
-
-    Defaults are generous enough for a small deterministic guest (a
-    connector's list/read call, or one hot-loop invocation) while still
-    bounding a runaway or malicious one. Callers doing real work should size
-    ``fuel`` to their guest's expected instruction count, not rely on the
-    default.
-    """
-
     fuel: int = 10_000_000
     max_memory_bytes: int = 64 * 1024 * 1024
 
@@ -97,16 +57,6 @@ HostFetcher = Callable[[str], bytes]
 
 @dataclass
 class HostCapabilities:
-    """The capability-scoped host surface a guest may call.
-
-    No ambient WASI env/filesystem/network: a guest reaches the outside
-    world only through ``host_fetch``, and only for a URL whose hostname is
-    in ``allowed_hosts`` (case-insensitive exact match; an empty allowlist
-    denies every fetch). Secrets (API tokens, etc.) are resolved by
-    ``fetcher`` on the host side — the guest only ever sees a URL string and
-    the fetched bytes, never the credential used to get them.
-    """
-
     allowed_hosts: frozenset[str] = field(default_factory=frozenset)
     fetcher: HostFetcher | None = None
 
@@ -129,7 +79,6 @@ _TRAP_EXCEPTIONS: dict[str, type[SandboxError]] = {}
 
 
 def _trap_exception_map() -> dict[str, type[SandboxError]]:
-    # Built lazily: wasmtime.TrapCode only exists once the optional dep is installed.
     if not _TRAP_EXCEPTIONS and wasmtime is not None:
         _TRAP_EXCEPTIONS.update(
             {
@@ -142,38 +91,12 @@ def _trap_exception_map() -> dict[str, type[SandboxError]]:
 
 
 def guest_failures() -> tuple[type[BaseException], ...]:
-    """Every wasmtime exception a guest call can raise.
-
-    ``Trap`` and ``WasmtimeError`` are **siblings**, not parent and child —
-    ``issubclass(wasmtime.Trap, wasmtime.WasmtimeError)`` is False. So catching
-    only ``Trap`` lets a raw ``wasmtime`` type escape whenever the runtime
-    reports a limit as a ``WasmtimeError`` instead, which is exactly the
-    "raw ``wasmtime._trap.Trap`` escaping ``SandboxFuelExhausted``" recorded
-    in CLAUDE.md on 2026-08-10 and left open since.
-
-    Catching the pair keeps this module's contract — *guest failures are
-    ``SandboxError``* — true regardless of which sibling a given wasmtime
-    version chooses, which is the part a caller depends on.
-    """
-
     if wasmtime is None:  # pragma: no cover - no [wasm] extra installed
         return ()
     return (wasmtime.Trap, wasmtime.WasmtimeError)
 
 
 def translate_trap(trap: Any, export_name: str) -> SandboxError:
-    """Map a wasmtime guest failure onto this module's typed exceptions.
-
-    Shared by :meth:`WasmSandbox.call` and any other host that instantiates a
-    guest directly (e.g. the sandboxed document extractor, which reuses a
-    precompiled module and so cannot go through ``WasmSandbox``). Keeping one
-    mapping means fuel exhaustion and memory-cap overruns surface as the same
-    typed failure whichever host path ran the guest.
-
-    Accepts a ``WasmtimeError`` as readily as a ``Trap``: it has no
-    ``trap_code``, so it falls through to :class:`SandboxTrapped`, which is
-    the honest answer — the guest failed and we cannot say more.
-    """
     code = getattr(trap, "trap_code", None)
     name = code.name if code is not None else None
     exc_type = _trap_exception_map().get(name, SandboxTrapped)
@@ -181,15 +104,6 @@ def translate_trap(trap: Any, export_name: str) -> SandboxError:
 
 
 class WasmSandbox:
-    """One guest module, instantiated under fuel + memory limits.
-
-    ``wasm`` is either WAT text or a compiled wasm binary (``wasmtime``
-    auto-detects the format) — reference and test guests in this repo are
-    hand-authored WAT so no Rust/TinyGo toolchain is required to build or
-    run them; third-party connector authors may still compile from any
-    ``wasm32-wasip1``-targeting language.
-    """
-
     def __init__(
         self,
         wasm: str | bytes,
@@ -198,7 +112,7 @@ class WasmSandbox:
         capabilities: HostCapabilities | None = None,
     ) -> None:
         _require_wasmtime()
-        assert wasmtime is not None  # narrows for type checkers after _require_wasmtime()
+        assert wasmtime is not None
         self.limits = limits or SandboxLimits()
         self.capabilities = capabilities or HostCapabilities()
         self._pending_fetch: bytes | None = None
@@ -230,12 +144,6 @@ class WasmSandbox:
         try:
             self._instance = linker.instantiate(self._store, self._module)
         except wasmtime.WasmtimeError as exc:
-            # No ambient WASI env/filesystem/network is ever wired into the
-            # linker (rule: capability-scoped host surface only), so a guest
-            # that imports e.g. wasi_snapshot_preview1.environ_get fails to
-            # instantiate at all with wasmtime's own "unknown import"
-            # message — proving there is no ambient capability to leak from,
-            # not merely that a call to use one would be refused.
             raise SandboxCapabilityDenied(
                 f"guest module requires a capability this sandbox does not grant: {exc}"
             ) from exc
@@ -268,7 +176,6 @@ class WasmSandbox:
         return len(data)
 
     def call(self, export_name: str, *args: int) -> Any:
-        """Invoke an exported guest function, translating traps to :class:`SandboxError`."""
         exports = self._instance.exports(self._store)
         func = exports.get(export_name)
         if func is None:
@@ -293,5 +200,4 @@ class WasmSandbox:
         memory.write(self._store, data, offset)
 
     def fuel_consumed(self) -> int:
-        """Fuel spent so far — useful for the 34.4 benchmark spike."""
         return self.limits.fuel - self._store.get_fuel()

@@ -1,14 +1,3 @@
-"""Team ready, over HTTP: owners, stewards, sharing refresh, members, verification, audit.
-
-One router per plane, as `api/app.py`'s ceiling comment asks. Each handler
-parses a request and calls one service (`services.team`, `kb_members`,
-`verification`, `audit`); the MCP tools ``set_source_owner`` /
-``refresh_source_permissions`` / ``verify_answer`` / ``list_verifications`` /
-``list_audit_events`` / ``stewardship`` and ``manage_knowledge_base``'s member
-actions call the same functions. Starting the sharing pass is the transport's, as starting any
-sync is, so the app hands in ``start_sync``.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -21,7 +10,6 @@ from pheasant.services import audit, kb_members, stewardship, team, verification
 
 
 class OwnerBody(BaseModel):
-    #: Sign-in name or email; null clears the owner.
     owner: str | None = None
     knowledge_base: str | None = None
 
@@ -32,13 +20,11 @@ class MemberBody(BaseModel):
 
 
 class StewardDecision(BaseModel):
-    #: confirm or dismiss
     action: str
     knowledge_base: str | None = None
 
 
 class VerifyBody(BaseModel):
-    #: 30, 90 or 180 days, or null: until the evidence changes.
     days: int | None = 90
     principal: str | None = None
 
@@ -55,8 +41,6 @@ def register_team_routes(
         description="Hand a source to someone (its current owner, or an Admin).",
     )
     def set_source_owner(name: str, body: OwnerBody) -> dict:
-        """Hand a source to someone (its current owner, or an Admin)."""
-
         return team.set_owner(services, name, body.owner, body.knowledge_base)
 
     @app.get(
@@ -67,9 +51,6 @@ def register_team_routes(
         ),
     )
     def source_stewardship(name: str, knowledge_base: str | None = None) -> dict:
-        """Who added the source's documents, their owners where they came from,
-        and its stewards (suggested, confirmed, dismissed)."""
-
         return stewardship.describe_source(services, name, knowledge_base)
 
     @app.get(
@@ -83,8 +64,6 @@ def register_team_routes(
         principal: str | None = None,
         principal_groups: list[str] | None = Query(default=None),
     ) -> dict:
-        """One document's attribution and its newest contributions."""
-
         return stewardship.document(
             services, source_name, path, knowledge_base, principal, principal_groups
         )
@@ -106,9 +85,6 @@ def register_team_routes(
         ),
     )
     def decide_steward(suggestion_id: str, body: StewardDecision) -> dict:
-        """Confirm or dismiss a suggested steward (the source's owner, or an
-        Admin). A steward is who questions are routed to; it grants nothing."""
-
         return stewardship.decide(services, suggestion_id, body.action, body.knowledge_base)
 
     @app.post(
@@ -119,9 +95,6 @@ def register_team_routes(
         ),
     )
     def refresh_permissions(name: str, knowledge_base: str | None = None) -> dict:
-        """Re-read who may open each file, as a job: an incremental sync, so
-        unchanged files are not read again and only their sharing is rewritten."""
-
         answer = team.permission_refresh(services, name, knowledge_base)
         return {**answer, **start_sync(answer["source"])}
 
@@ -134,8 +107,6 @@ def register_team_routes(
         description="Add a person to a team space (its owner or an Admin).",
     )
     def add_member(kb_id: str, body: MemberBody) -> dict:
-        """Add a person to a team space (its owner or an Admin)."""
-
         return kb_members.add_member(services, kb_id, body.member, body.display_name)
 
     @app.delete("/knowledge-bases/{kb_id}/members/{member}")
@@ -150,9 +121,6 @@ def register_team_routes(
         ),
     )
     def verify(watch_id: str, body: VerifyBody) -> dict:
-        """Vouch for a watched question's answer. It lapses to "needs re-check"
-        when the evidence changes, and never decides who may read it."""
-
         return verification.verify(services, watch_id, body.days, body.principal)
 
     @app.delete("/watches/{watch_id}/verify")
@@ -161,8 +129,6 @@ def register_team_routes(
 
     @app.get("/verifications", description="Verified answers, the ones needing a re-check first.")
     def list_verifications(state: str | None = None, limit: int = 100) -> dict:
-        """Verified answers, the ones needing a re-check first."""
-
         return verification.list_verifications(services, state=state, limit=limit)
 
     @app.get("/audit", description="Who did what, newest first (Admins). ``before`` pages back.")
@@ -179,8 +145,6 @@ def register_team_routes(
         limit: int = 100,
         before: str | None = None,
     ) -> dict:
-        """Who did what, newest first (Admins). ``before`` pages back."""
-
         return audit.list_events(
             services.state,
             limit=limit,
@@ -209,8 +173,6 @@ def register_team_routes(
         since: str | None = None,
         until: str | None = None,
     ) -> Response:
-        """The matching events as one CSV or JSON Lines file."""
-
         answer = audit.export_events(
             services.state,
             format=format,

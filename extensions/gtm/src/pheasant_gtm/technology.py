@@ -1,5 +1,3 @@
-"""Named technologies, usage evidence, and passive website fingerprints."""
-
 import hashlib
 import json
 import re
@@ -14,10 +12,6 @@ def _load(name: str) -> dict:
     return json.loads(files("pheasant_gtm").joinpath(name).read_text(encoding="utf-8"))
 
 
-# The first spelling is the display name. Later spellings normalize common aliases.
-# Two tiers: "core" is curated by hand, with case and context rules per alias;
-# "extended" is built from the O*NET software catalog (its attribution is in
-# the file) and holds every name the core tier does not.
 _CATALOG = _load("technology_catalog.json")
 EXTENDED_CATALOG = _load("technology_catalog_extended.json")
 TIERS = ("core", "extended")
@@ -41,16 +35,10 @@ _EXTENDED_ALIASES = frozenset(
     for item in items
     for alias in item.split("|")
 )
-# Every extended spelling is matched as written: O*NET names products, and a
-# lowercase "concur" or "canvas" is a word.
 _CASE_SENSITIVE = frozenset(_CATALOG["case_sensitive"]) | _EXTENDED_ALIASES
-# Spellings that are also ordinary words or initials are admitted only with
-# corroborating context near the mention (see the catalog's requires_context).
 _REQUIRES_CONTEXT = {
     alias: re.compile(pattern) for alias, pattern in _CATALOG.get("requires_context", {}).items()
 }
-# A one-word extended name ("Concur", "KINGDOM", "Planstone") is a product only
-# where the text is talking about software.
 _SOFTWARE_CONTEXT = re.compile(
     r"(?i:software|platform|\bsuite\b|\btools?\b|application|\bapps?\b|\bSaaS\b|module|"
     r"proficien|experience (?:with|in|using)|knowledge of|familiar|licen[cs]e|"
@@ -75,8 +63,6 @@ SPELLINGS = {
 
 @dataclass(frozen=True)
 class Scope:
-    """The catalogued technologies one run looks for. ``None``: all of them."""
-
     names: frozenset[str] | None = None
     aliases: frozenset[int] | None = None
     digest: str = "all"
@@ -94,16 +80,12 @@ def scope_for(names: frozenset[str]) -> Scope:
     return Scope(names=names, aliases=aliases, digest=digest)
 
 
-# Families whose entries are methods and architectures (data mesh, gradient
-# boosting, retrieval-augmented generation) rather than products a company runs.
 PRACTICE_FAMILIES = frozenset(_CATALOG.get("practice_families", ()))
 TECHNOLOGY_KIND = {
     name: "practice" if family in PRACTICE_FAMILIES else "product"
     for name, family in TECHNOLOGY_CATEGORY.items()
 }
 _WORD = re.compile(r"\w+")
-# Characters that join an alias to a longer word: "enterprise‑scale AI" (a
-# non-breaking hyphen) is not Scale AI.
 JOINERS = r"\w\-‐‑"
 
 
@@ -114,21 +96,11 @@ def _alias_regex(alias: str) -> re.Pattern:
     return re.compile(rf"(?<![{JOINERS}]){pattern}(?![{JOINERS}])")
 
 
-# Aliases keyed by their first word. One alternation over two thousand aliases
-# cost ~0.2 ms per character of text (65 s for 100 pages); looking up each word
-# of a passage and trying only the aliases that start with it is the same
-# answer at a fraction of the cost.
-#
-# The cost is per word of text and per alias sharing that word, never per
-# catalogued alias: ten thousand names cost what two thousand did. Patterns
-# compile on first use, so a process pays only for the words its pages hold.
 _BY_FIRST_WORD: dict[str, list[tuple[int, int, str | None]]] = defaultdict(list)
 for _index, (_alias, _) in enumerate(_ALIASES):
     _first = _WORD.search(_alias)
     if _first is None:
         raise ValueError(f"technology alias without a word character: {_alias!r}")
-    # A case-sensitive alias is a literal: ``startswith`` plus the two joiner
-    # checks is the same test as its pattern, without a regex call per word.
     _literal = _alias if _alias in _CASE_SENSITIVE else None
     _BY_FIRST_WORD[_first[0].lower()].append((_index, _first.start(), _literal))
 _PATTERNS: dict[int, re.Pattern] = {}
@@ -155,13 +127,6 @@ def _match_end(index: int, literal: str | None, passage: str, start: int) -> int
 def _alias_matches(
     passage: str, allowed: frozenset[int] | None = None
 ) -> list[tuple[int, int, int]]:
-    """``(start, end, alias index)`` of every catalogued alias in ``passage``.
-
-    Exactly what one alternation of every alias, longest first, finds: at each
-    position the longest alias wins, and matches never overlap. ``allowed``
-    narrows the alternation to the selected aliases, so a technology left out
-    of a selection neither matches nor hides a shorter one that was kept.
-    """
     best: dict[int, tuple[int, int]] = {}
     for word in _WORD.finditer(passage):
         for index, offset, literal in _BY_FIRST_WORD.get(word[0].lower(), ()):
@@ -218,8 +183,6 @@ _TECHNICAL = re.compile(
     re.I,
 )
 
-# The applicant tracking system serving a verified posting is a technology the
-# employer runs, observed rather than claimed.
 _ATS_TECHNOLOGY = {
     "Workday": "Workday Recruiting",
     "Oracle Recruiting": "Oracle Recruiting Cloud",
@@ -230,7 +193,6 @@ _ATS_TECHNOLOGY = {
 
 
 def hiring_platform(ats: str | None) -> str | None:
-    """Catalogued name of the platform a job posting was served from."""
     if not ats:
         return None
     name = _ATS_TECHNOLOGY.get(ats, ats)
@@ -276,20 +238,16 @@ _SPECIAL_RELATIONS = (
 
 
 def _admissible(passage: str, start: int, end: int, alias: str, window: str) -> bool:
-    """Whether a context-guarded alias is meant as the technology here."""
     if len(alias) == 1:
         before = passage[start - 1] if start else ""
         after = passage[end] if end < len(passage) else ""
-        # R&D, AT&T, initials ("John R. Smith"), registered marks "(R)", "(C)".
         if before == "&" or after in {"&", ".", "'", "’"} or (before, after) == ("(", ")"):
             return False
-    # A ticker symbol, "(NYSE: R)", names a listed company, never a technology.
     if _TICKER.search(passage[max(0, start - 24) : start]):
         return False
     guard = _REQUIRES_CONTEXT.get(alias)
     if guard is None:
         return True
-    # The alias itself must not satisfy its own context requirement.
     surround = window.replace(passage[start:end], " ", 1)
     return bool(guard.search(surround))
 
@@ -350,8 +308,6 @@ def watch_matches(passage: str, index: dict) -> dict:
             if requires_context and not any(
                 words(hint) != label and f" {words(hint)} " in statement for hint in entry.context
             ):
-                # A longer unambiguous alias such as an official product spelling
-                # can link on its own. Short and generic aliases need context.
                 if len(alias) < 2 or label in _AMBIGUOUS or entry.context:
                     continue
             matches[alias][entry.catalog_id or entry.name] = entry
@@ -448,7 +404,6 @@ _WEB_MARKERS = {
     "Cookiebot": ("consent.cookiebot.com/",),
     "Intercom Messenger": ("widget.intercom.io/",),
     "Zendesk Web Widget": ("static.zdassets.com/ekr/",),
-    # Content management and commerce platforms.
     "Adobe Experience Manager": ("/etc.clientlibs/", "/etc/designs/", "/content/dam/"),
     "Sitecore": ("/-/media/", "/sitecore/", "sitecore"),
     "Contentful": ("images.ctfassets.net/", "assets.ctfassets.net/"),
@@ -458,14 +413,12 @@ _WEB_MARKERS = {
     "BigCommerce": ("cdn11.bigcommerce.com/",),
     "Salesforce Experience Cloud": ("/sfsites/",),
     "Vercel": ("/_vercel/",),
-    # Delivery, security and front-end libraries.
     "Cloudflare": ("/cdn-cgi/",),
     "Akamai": ("akamaihd.net/", "/akam/13/"),
     "Google reCAPTCHA": ("google.com/recaptcha/", "gstatic.com/recaptcha/"),
     "hCaptcha": ("hcaptcha.com/1/api.js",),
     "jQuery": ("jquery.min.js", "/jquery-", "code.jquery.com/"),
     "Bootstrap": ("bootstrap.min.css", "bootstrap.min.js", "bootstrap.bundle"),
-    # Analytics, experimentation and session replay.
     "Adobe Analytics": ("appmeasurement", "/b/ss/"),
     "Tealium": ("tags.tiqcdn.com/",),
     "Microsoft Clarity": ("clarity.ms/tag/",),
@@ -478,7 +431,6 @@ _WEB_MARKERS = {
     "Amplitude": ("cdn.amplitude.com/",),
     "Crazy Egg": ("script.crazyegg.com/",),
     "Qualtrics": ("siteintercept.qualtrics.com/",),
-    # Advertising and account-based marketing.
     "Meta Pixel": ("/fbevents.js",),
     "LinkedIn Insight Tag": ("snap.licdn.com/li.lms-analytics/",),
     "Microsoft Advertising UET": ("bat.bing.com/bat.js",),
@@ -487,7 +439,6 @@ _WEB_MARKERS = {
     "Demandbase": ("tag.demandbase.com/",),
     "ZoomInfo WebSights": ("ws.zoominfo.com/", "js.zi-scripts.com/"),
     "Clearbit Reveal": ("tag.clearbitscripts.com/",),
-    # Marketing automation, forms, chat and in-app guidance.
     "HubSpot Forms": ("js.hsforms.net/",),
     "Salesforce Account Engagement": ("pi.pardot.com/", "cdn.pardot.com/"),
     "Oracle Eloqua": ("img.en25.com/", "elqcfg.min.js"),
@@ -502,16 +453,12 @@ _WEB_MARKERS = {
     "Osano": ("cmp.osano.com/",),
     "Vidyard": ("play.vidyard.com/",),
     "Wistia": ("fast.wistia.com/", "fast.wistia.net/"),
-    # Real-user monitoring shows the observability vendor.
     "Datadog RUM": ("datadoghq-browser-agent.com/",),
     "New Relic Browser": ("js-agent.newrelic.com/",),
     "Sentry Browser SDK": ("browser.sentry-cdn.com/",),
     "Dynatrace RUM": ("/ruxitagentjs",),
 }
 WEB_TECHNOLOGY = frozenset(_WEB_MARKERS)
-# Exact spelling first: "React" (a framework) and "ReAct" (an agent pattern)
-# differ only in case. A spelling with no exact entry takes the first alias
-# that folds to it, products before practices.
 _EXACT = {alias: label for alias, label in _ALIASES}
 _EXACT.update((name, name) for name in WEB_TECHNOLOGY)
 _CANONICAL: dict[str, str] = {}
@@ -526,10 +473,6 @@ def canonical_name(value: str) -> str:
 
 
 def logo_technology(label: str) -> str | None:
-    """The catalogued product a logo names, only when the whole label is one
-    of its spellings: a banner of platform logos is an explicit statement
-    with no words to read, and a partial match on a filename is a guess."""
-
     key = " ".join(label.split()).casefold()
     name = _CANONICAL.get(key)
     if (

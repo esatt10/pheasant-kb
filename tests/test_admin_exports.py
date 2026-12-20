@@ -1,18 +1,3 @@
-"""A diagram request is traced, and the Admin page's measures leave as files.
-
-Acceptance:
-
-1. A diagram asked for on its own (``POST /assistant/visual``, MCP
-   ``create_visual``) leaves a ledger row carrying the request as its
-   question, its conversation, the model and tokens that drew it and its
-   steps, so the Usage drill-down's Questions view shows it.
-2. ``export_usage`` writes the Usage tab's measures and this month's spend as
-   a ZIP of CSV tables or as one JSON document, identically over HTTP and MCP,
-   with the operator's amounts withheld from anyone else.
-3. ``export_usage_traces`` pages the same JSON lines HTTP downloads.
-4. All of it is an Admin's.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -44,8 +29,6 @@ def _mcp_json(client: Any, name: str, arguments: dict) -> Any:
 
 
 def _unreadable_drawing(url, payload, headers, timeout):
-    """A model that answers but draws nothing usable: the graph's edges stand in."""
-
     return {
         "choices": [{"message": {"content": "no diagram here"}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 900, "completion_tokens": 40},
@@ -88,9 +71,6 @@ def test_a_diagram_request_is_traced_as_a_question(roles, monkeypatch):
 
 
 def test_the_annotation_keeps_a_question_already_set():
-    """MCP fills ``query_text`` from an argument named ``query``; a row that
-    already has its question keeps it."""
-
     from pheasant.telemetry import interactions
 
     event = _event(70)
@@ -172,7 +152,6 @@ def test_the_measures_export_as_csv_tables_and_json(usage_on):
     as_json = client.get("/usage/export", params={"days": 7, "format": "json"}, headers=ADMIN)
     document = as_json.json()
     live = client.get("/usage", params={"days": 7}, headers=ADMIN).json()
-    # `size` moves while the region's startup sync indexes; every measure is the same.
     assert {k: v for k, v in document["usage"].items() if k != "size"} == {
         k: v for k, v in live.items() if k != "size"
     }

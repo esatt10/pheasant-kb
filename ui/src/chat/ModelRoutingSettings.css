@@ -1,4 +1,3 @@
-/* The composer's model button: what answers this conversation, at a glance. */
 .model-routing__trigger {
   display: inline-flex;
   align-items: center;
@@ -20,7 +19,6 @@
   background: var(--accent);
 }
 
-/* The dialog itself rides `.modal`; these lay out its sections. */
 .model-routing {
   width: min(560px, 100%);
   display: flex;
@@ -199,7 +197,6 @@ button.model-routing__model:disabled {
   }
 }
 
-/* The one line under each choice says what it does: never below 12px. */
 .model-routing .radio-card__sub,
 .model-routing__model-note {
   font-size: max(12px, calc(13px * var(--fs)));
@@ -219,15 +216,11 @@ button.model-routing__model:disabled {
   font-size: max(12.5px, calc(13.5px * var(--fs)));
 }
 
-/* At the desktop density a segmented button came out 23px tall: under the
-   24px a pointer target needs. */
 .model-routing__trigger,
 .model-routing .segmented button {
   min-height: 26px;
 }
 
-/* On a touch screen every control in the dialog, and the button that opens
-   it, is a finger's height. */
 @media (pointer: coarse) {
   .model-routing__trigger {
     min-height: 40px;
@@ -239,7 +232,6 @@ button.model-routing__model:disabled {
     min-height: 40px;
   }
 
-  /* The label is the target; the box inside it is a finger's width too. */
   .model-routing__include input {
     width: 20px;
     height: 20px;

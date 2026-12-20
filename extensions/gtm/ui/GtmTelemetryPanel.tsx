@@ -6,14 +6,6 @@ import { gtmApi } from "./api";
 import { gtmLocation } from "./GtmCatalog";
 import type { GtmTelemetry } from "./types";
 
-/**
- * The Admin page's GTM tab: research runs by phase, the issues they recorded by
- * stage, the pages and model tokens they used, each catalog's companies by
- * state, and the latest runs -- from the GTM tables, so every replica shows the
- * same thing. Where the spans and metrics go is the Telemetry tab's; model cost
- * is the Usage tab's, under the gtm channel. Adapter over `GET /gtm/telemetry`.
- */
-
 const WINDOWS = [
   [24, "Last 24 hours"],
   [168, "Last 7 days"],

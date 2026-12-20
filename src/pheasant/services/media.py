@@ -1,18 +1,3 @@
-"""Serving an indexed image's bytes, once, for both surfaces.
-
-``GET /media`` and the MCP ``get_image`` tool call :func:`get_media`. It
-answers only for ``image`` artifacts, under the same read check as every
-other content operation (``graph.require_readable``): search already filters
-images a principal may not see, and serving their bytes by id would undo it.
-
-Bytes come from the media store (``ingestion.media``), which the indexer fills
-as it prepares each image. An image indexed before the store existed has no
-stored copy; if its indexed path is still readable here — a standalone
-container, whose sources are mounted — the file is read directly. That path
-comes from the region's own artifact row, never from the caller, so there is
-nothing for a caller to traverse. A full re-sync fills the store for good.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -34,11 +19,6 @@ class MediaRequest:
 
 
 def get_media(context: ServiceContext, request: MediaRequest) -> dict[str, Any]:
-    """``{node_id, mime_type, sha256, relative_path, caption, content}``.
-
-    ``content`` is bytes; each adapter encodes it for its transport.
-    """
-
     context.knowledge_base(request.knowledge_base)
     rows = context.state.rows(
         "SELECT id, type, path, relative_path, sha256, size_bytes, source_id "
@@ -48,8 +28,6 @@ def get_media(context: ServiceContext, request: MediaRequest) -> dict[str, Any]:
     if not rows or rows[0]["type"] != "image":
         raise MediaNotFound(request.node_id)
     row = dict(rows[0])
-    # Before the bytes are even looked up: a principal that may not read the
-    # artifact must not learn from a 404-versus-403 whether it was stored.
     require_readable(context, row["id"], request.principal, request.principal_groups)
     relative = str(row.get("relative_path") or "")
     mime = mime_for(relative)
@@ -85,8 +63,6 @@ def _from_indexed_path(row: dict[str, Any]) -> bytes | None:
         content = path.read_bytes()
     except OSError:
         return None
-    # The file may have changed since it was indexed; serving different bytes
-    # under the indexed id would show a picture nobody's caption describes.
     from pheasant.ingestion.pipeline import sha256_bytes
 
     return content if sha256_bytes(content) == row.get("sha256") else None

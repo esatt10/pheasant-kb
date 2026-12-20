@@ -1,22 +1,3 @@
-"""One canonical entity as the caller may see it: the entity card.
-
-`graph.entity_registry` links every ``entity`` mention to a
-``canonical_entity`` node by a ``refers_to`` edge. A card is that node read
-back through the caller: the mentions that refer to it, the documents that
-mention those, the spellings and sources they come from.
-
-Everything on a card is derived from what the caller may read. A mention
-counts only when at least one document the caller may read (and that this
-knowledge base owns) mentions it, and the label, aliases and sources are read
-off those mentions alone, so a spelling that appears only in a withheld
-document does not leak through the card. An entity with no such mention is
-**404**, never 403: "it exists and you may not see it" names it.
-
-Found by id (the canonical node's, or any mention's, which is followed to its
-canonical entity) or by name, which is resolved with the registry's own rules
-(`entity_registry.resolve`), so ``The Terraform`` finds ``Terraform``.
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -37,7 +18,6 @@ from pheasant.services.inventory_detail import (
 )
 from pheasant.services.visibility import catching_up
 
-#: Documents and aliases a card lists of each; ``total`` says how many there are.
 MAX_CARD_ITEMS = 50
 
 
@@ -50,8 +30,6 @@ def card(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """The entity card for ``entity_id`` or ``name``, filtered by the caller."""
-
     kb_id = context.knowledge_base(knowledge_base)
     wanted = str(entity_id or "").strip()
     asked = str(name or "").strip()
@@ -90,8 +68,6 @@ def card(
         if kb_scope.owner_of(str(row["source_id"]), configured) == kb_id
     }
     visible = {mention for mention, docs in named_by.items() if docs & readable.keys()}
-    # A regional entity can be public even when the requested spelling occurs
-    # only in a private document. Do not confirm that mention's identity.
     if not visible or (wanted in mentions and wanted not in visible):
         raise EntityNotFound(wanted or asked)
     attrs = _node_attributes(graph, sorted(visible))
@@ -139,7 +115,6 @@ def card(
 
 
 def _visible_type(attrs: dict[str, Any]) -> str:
-    """Classify from visible mentions only, without regional seed metadata."""
     signals = {
         match.signal
         for node in attrs.values()
@@ -152,7 +127,6 @@ def _visible_type(attrs: dict[str, Any]) -> str:
 
 
 def _related(graph: Any, target: str, documents: list[str]) -> list[dict[str, Any]]:
-    """Rank by distinct readable co-mentions. Never read a global alias or degree."""
     if not documents:
         return []
     support: dict[str, set[str]] = {}
@@ -180,8 +154,6 @@ def _related(graph: Any, target: str, documents: list[str]) -> list[dict[str, An
 
 
 def _canonical(context: ServiceContext, graph: Any, wanted: str, asked: str) -> str | None:
-    """The canonical entity an id or a name addresses, if the graph holds one."""
-
     if wanted:
         node = _node_attributes(graph, [wanted]).get(wanted)
         if not node:
@@ -193,8 +165,6 @@ def _canonical(context: ServiceContext, graph: Any, wanted: str, asked: str) -> 
         for _src, tgt, types in _outgoing(graph, [wanted]):
             if REFERS_TO in types:
                 return tgt
-        # A mention its source has not linked yet (the registry links a
-        # source on its next full sync) still opens the entity of its name.
         asked = str(node.get("label") or "").strip()
         if not asked:
             return None

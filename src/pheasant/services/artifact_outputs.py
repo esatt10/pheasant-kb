@@ -1,9 +1,3 @@
-"""Evaluation and ranking outputs as artifacts, kept independently of run rows.
-
-These are inspectable and exportable, but never indexed as evidence for their
-own evaluation. Operational IDs in the receipt may refer to deleted jobs.
-"""
-
 from __future__ import annotations
 
 import json

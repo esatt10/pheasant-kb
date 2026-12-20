@@ -1,30 +1,3 @@
-"""What each knowledge base costs the region to hold, for the admin overview.
-
-Pooled knowledge bases share one database, one vector store and one indexer,
-so the operator's question "which one is filling the region?" had no answer:
-the overview counted documents and their bytes, and nothing else. This adds
-the measures a bill is made of, per knowledge base, in a few scans:
-
-* ``chunks`` -- the passages it holds, one ``GROUP BY`` over ``chunks``;
-* ``vector_bytes`` -- on disk (float32, as LanceDB stores them) and resident
-  (what ``search.vector_store.resident`` holds in every serving process: 1
-  byte a dimension under ``int8``, 4 under ``float32``, nothing when off);
-* ``postgres_bytes`` -- the content tables' size on disk shared out by chunk
-  count. An *estimate*, and labelled one: Postgres does not attribute pages
-  to a knowledge base, and a deleted row's space stays until it is reused;
-* ``reused_embeddings_30d`` -- vectors its syncs copied from equal text
-  already embedded instead of asking the model (`search/embedding_reuse.py`),
-  read off the sync events' details;
-* ``limit`` -- its own ceiling (``knowledge_bases.pooled_limit_gb``) and how
-  much of it is used.
-
-Model cost stays region-wide on the Usage tab: the usage ledger is keyed by the
-stack's knowledge base, and the monthly spend limit reads it that way, so
-splitting it per pooled knowledge base is a separate change with its own
-evidence. Every figure is best-effort: one that cannot be read is ``None``,
-never a confident zero.
-"""
-
 from __future__ import annotations
 
 import json
@@ -37,8 +10,6 @@ from pheasant.services import ServiceContext
 
 logger = logging.getLogger(__name__)
 
-#: Native widths of the embedding models a region is likely to run when the
-#: config names no ``dimensions`` (the provider then returns its own size).
 NATIVE_DIMENSIONS = {
     "text-embedding-3-small": 1536,
     "text-embedding-3-large": 3072,
@@ -46,14 +17,11 @@ NATIVE_DIMENSIONS = {
 }
 STUB_DIMENSIONS = 64
 FLOAT32_BYTES = 4
-#: The tables a knowledge base's content lives in, shared out by chunk count.
 CONTENT_TABLES = ("chunks", "chunks_fts", "artifacts", "graph_nodes", "graph_edges")
 REUSE_WINDOW_DAYS = 30
 
 
 def dimensions(config: Any) -> int | None:
-    """The width of the vectors the region stores, or ``None`` with embeddings off."""
-
     settings = config.search.embeddings
     if not settings.enabled:
         return None
@@ -76,8 +44,6 @@ def _chunks(context: ServiceContext, key: Any) -> dict[str, int]:
 
 
 def _content_bytes(context: ServiceContext) -> int | None:
-    """The content tables' size on disk, indexes and TOAST included."""
-
     try:
         rows = context.state.rows(
             "SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0) AS bytes FROM pg_class c "
@@ -115,8 +81,6 @@ def _reused(context: ServiceContext, key: Any) -> dict[str, int]:
 
 
 def per_knowledge_base(context: ServiceContext, key: Any) -> dict[str, dict[str, Any]]:
-    """Storage measures per knowledge base id, ``key`` mapping a row's id to an entry's."""
-
     config = context.config
     try:
         chunks = _chunks(context, key)
@@ -164,8 +128,6 @@ def per_knowledge_base(context: ServiceContext, key: Any) -> dict[str, dict[str,
 
 
 def attach(context: ServiceContext, entries: list[dict[str, Any]], key: Any) -> dict[str, Any]:
-    """Add ``storage`` to each overview entry; the region's totals of the same."""
-
     measures = per_knowledge_base(context, key)
     configured = context.config.knowledge_base_id
     pooled_limit = size_limit.pooled_limit_gb(context.config)

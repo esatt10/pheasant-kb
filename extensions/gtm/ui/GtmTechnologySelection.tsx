@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { gtmApi } from "./api";
 import type { GtmTechnologyKind, GtmTechnologySelection as Selection, GtmTechnologyTier } from "./types";
 
-/** The whole catalog, which a request leaves unset. */
 export const allTechnologies: Selection = {
   tiers: ["core", "extended"], kinds: ["product", "practice"],
   families: [], exclude_families: [], include: [], exclude: [],
@@ -14,7 +13,6 @@ export function technologySelection(value: unknown): Selection {
   return { ...allTechnologies, ...given };
 }
 
-/** ``null`` when nothing is narrowed, so the request keeps the default. */
 export function selectionPayload(value: Selection): Selection | null {
   const narrowed = value.tiers.length < 2 || value.kinds.length < 2 || value.families.length > 0
     || value.exclude_families.length > 0 || value.include.length > 0 || value.exclude.length > 0;

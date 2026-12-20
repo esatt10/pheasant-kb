@@ -1,10 +1,3 @@
-"""Recoverable Google Drive Changes API delta collector.
-
-Stages each page durably via ``save_stage`` and returns a complete candidate
-snapshot without mutating the committed cursor. The caller promotes
-``changes_page_token`` only after the source sync commits cleanly.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -32,12 +25,6 @@ def collect(
     stage: dict[str, Any] | None,
     save_stage: Callable[[dict[str, Any] | None], None],
 ) -> dict[str, Any]:
-    """Advance Drive's changes feed from ``committed.page_token`` into a staged view.
-
-    Returns ``{"requires_reconcile": True}`` when no prior committed token exists
-    or when Drive reports an invalid/expired token, so the caller can perform a
-    complete ``/files`` walk and record a fresh ``startPageToken``.
-    """
     base = deepcopy(committed or {})
     page_token = base.get("page_token")
     if not page_token:
@@ -122,7 +109,6 @@ def collect(
 def fetch_start_token(
     request_fn: Callable[[str, str, int], Any], base_url: str, token: str, timeout: int
 ) -> str | None:
-    """Read Drive's current startPageToken before/after a full walk."""
     try:
         payload = request_fn(f"{base_url}/changes/startPageToken", token, timeout)
     except Exception:  # noqa: BLE001 - delta cursor is an optimization over full walk

@@ -1,12 +1,3 @@
-"""Rows to attributes and back, and the digest that names a generation.
-
-The translation half of the row-backed graph, split from
-:mod:`pheasant.persistence.graph_rows` when that module outgrew the size
-budget: this is a codec — pure functions over one row — and the store is a
-reader and writer. They change for different reasons, and only this half is
-what :mod:`pheasant.graph.sql` and the tests reach for directly.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -17,51 +8,24 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: Attributes promoted out of ``attrs`` into their own column. Chosen because
-#: something filters or joins on each of them — not to make rows look tidy.
-#: They are stored once: :func:`node_row` removes them from the JSON and
-#: :func:`node_attrs` merges them back, so the projection lives in one place.
 PROMOTED_NODE_KEYS = ("type", "label", "source_id", "relative_path", "artifact_id")
 
-#: Same, for an edge. ``type`` and ``seq`` are part of the primary key.
 PROMOTED_EDGE_KEYS = ("type", "source_id")
 
-#: The composite key of ``graph_edges``, in its declared order. Named once
-#: because it is both the primary key and the order every streaming read
-#: pages by, and those two agreeing is what makes the paging a range scan.
 EDGE_KEY = ("source", "target", "type", "seq")
 
-#: Rows per statement. The same figure ``persistence/migrate.py`` uses, for the
-#: same reason: a million-row table should not be a million round trips, and a
-#: parameter list should not be measured in gigabytes.
 BATCH = 1_000
 
-#: Endpoint *sources* per statement when addressing edges by exact pair.
-#:
-#: Group the exact targets under each source and cap the number of indexable
-#: branches in one statement.
 PAIR_GROUP_BATCH = 100
 
-#: Targets per source group. Caps the size of each bound array.
 PAIR_TARGET_BATCH = 400
 
-#: Hex digits of SHA-256 kept per row. 128 bits is far past what a collision
-#: between two versions of one region's node needs, and the fold is stored as
-#: text so it reads in a `SELECT` and survives both dialects without a bytea
-#: round trip.
 DIGEST_HEX = 32
 
 _ZERO_FOLD = "0" * DIGEST_HEX
 
 
 def _canonical(payload: dict[str, Any]) -> str:
-    """Deterministic JSON for hashing and for the ``attrs`` column.
-
-    Key-sorted and separator-compact, exactly as the file backend serialized
-    the whole graph — so a node's bytes here are the bytes it had there, and
-    the digest of an unchanged node does not depend on which backend wrote it.
-    """
-
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
 
 
@@ -74,12 +38,6 @@ def _digest(*parts: str) -> str:
 
 
 def fold(current: str, *digests: str) -> str:
-    """XOR ``digests`` into ``current``.
-
-    Its own inverse, which is the whole reason the id can be maintained
-    incrementally: folding a digest in twice is folding it out.
-    """
-
     value = int(current or _ZERO_FOLD, 16)
     for item in digests:
         value ^= int(item, 16)
@@ -87,8 +45,6 @@ def fold(current: str, *digests: str) -> str:
 
 
 def node_row(kb_id: str, node_id: str, attrs: dict[str, Any]) -> tuple:
-    """One ``graph_nodes`` row, with its digest, from a node's attributes."""
-
     rest = {key: value for key, value in attrs.items() if key not in PROMOTED_NODE_KEYS}
     encoded = _canonical(rest)
     promoted = [_text(attrs.get(key)) for key in PROMOTED_NODE_KEYS]
@@ -97,21 +53,6 @@ def node_row(kb_id: str, node_id: str, attrs: dict[str, Any]) -> tuple:
 
 
 class _LazyAttrs(MutableMapping):
-    """A row's attributes, with the JSON column parsed only if something asks.
-
-    The promoted columns — a node's ``type``/``label``/``source_id``, an edge's
-    ``type`` — are exactly the ones the hot paths read, and they are *not* in
-    the JSON blob. So parsing it up front is work done for nothing on every
-    traversal hop and every scored edge, and a hub node makes that enormous: a
-    depth-3 walk over one ``source`` node that indexes 8,000 artifacts ran
-    **8,040 `json.loads` calls, 42% of the walk**, to read `type` 8,040 times.
-
-    Behaves as a complete mapping — anything that iterates, expands with
-    ``**`` or mutates gets the parsed dict, because those callers genuinely
-    need all of it. Only the point lookups the walks and the scorer make stay
-    cheap, which is the whole difference.
-    """
-
     __slots__ = ("_promoted", "_encoded", "_parsed")
 
     def __init__(self, promoted: dict[str, Any], encoded: str | None) -> None:
@@ -153,38 +94,11 @@ class _LazyAttrs(MutableMapping):
 
 
 def node_attrs(row: Any) -> Any:
-    """Rebuild a node's attribute dict from its row, lazily.
-
-    The inverse of :func:`node_row`, and the *only* inverse: a caller that
-    reads ``row["attrs"]`` directly gets a node missing its type and label.
-    Promoted columns win over the JSON so a row written by an older schema
-    cannot shadow them — which is also why they can be served without parsing
-    it at all. See :class:`_LazyAttrs`.
-
-    For a caller that is going to read *every* attribute, use
-    :func:`node_attrs_dict` instead — laziness is a cost there, not a saving.
-    """
-
     promoted = {key: row[key] for key in PROMOTED_NODE_KEYS if row[key] is not None}
     return _LazyAttrs(promoted, row["attrs"])
 
 
 def node_attrs_dict(row: Any) -> dict[str, Any]:
-    """The same attributes, materialized in one step.
-
-    :class:`_LazyAttrs` pays off for point reads — a traversal hop reads
-    ``type`` and nothing else. It is a *loss* for a caller that reads all of
-    them, and the loss is not the JSON parse (which such a caller owes
-    anyway): it is that ``dict(lazy)`` goes through the mapping protocol, one
-    Python-level ``__getitem__`` per key. The graph search arm does exactly
-    that for every candidate — measured **8.0µs per node against 3.75µs**, and
-    1,836 candidates a query, so 15ms of a query spent converting a mapping
-    into the dict it was already holding.
-
-    Same result as ``dict(node_attrs(row))``, asserted in
-    ``tests/test_graph_backends.py``; this is the shape, not a shortcut.
-    """
-
     merged: dict[str, Any] = json.loads(row["attrs"] or "{}")
     for key in PROMOTED_NODE_KEYS:
         value = row[key]
@@ -194,8 +108,6 @@ def node_attrs_dict(row: Any) -> dict[str, Any]:
 
 
 def edge_row(kb_id: str, source: str, target: str, seq: int, attrs: dict[str, Any]) -> tuple:
-    """One ``graph_edges`` row, with its digest."""
-
     rest = {key: value for key, value in attrs.items() if key not in PROMOTED_EDGE_KEYS}
     encoded = _canonical(rest)
     edge_type = _text(attrs.get("type")) or "related"
@@ -205,8 +117,6 @@ def edge_row(kb_id: str, source: str, target: str, seq: int, attrs: dict[str, An
 
 
 def edge_attrs(row: Any) -> Any:
-    """Rebuild an edge's attribute dict from its row. See :class:`_LazyAttrs`."""
-
     promoted = {"type": row["type"]}
     if row["source_id"] is not None:
         promoted["source_id"] = row["source_id"]
@@ -214,13 +124,6 @@ def edge_attrs(row: Any) -> Any:
 
 
 def edge_attrs_dict(row: Any) -> dict[str, Any]:
-    """The same attributes, materialized in one step. See :func:`node_attrs_dict`.
-
-    ``dict(edge_attrs(row))`` goes through the mapping protocol per key, and
-    a whole-graph load does it 761k times: ~8 s of the indexer's working-set
-    load at 123k nodes, for the dict it was already holding.
-    """
-
     merged: dict[str, Any] = json.loads(row["attrs"] or "{}")
     merged["type"] = row["type"]
     source_id = row["source_id"]
@@ -241,17 +144,6 @@ def _batched(items: list, size: int = BATCH) -> Iterator[list]:
 
 
 def _pair_clauses(kb_id: str, pairs: Iterable[tuple[str, str]]) -> Iterator[tuple[str, list[Any]]]:
-    """``(sql, params)`` fragments addressing an exact set of endpoint pairs.
-
-    Grouped by source and capped twice — see :data:`PAIR_GROUP_BATCH`. Yields
-    nothing for an empty set, which is what lets both callers skip the
-    statement entirely rather than build ``WHERE ... AND ()``.
-
-    Each branch carries the primary-key prefix ``(kb_id, source)`` and
-    binds that source's exact targets as one array. This keeps the parameter
-    count below the driver's limit even when every group is full.
-    """
-
     grouped: dict[str, list[str]] = {}
     for source, target in sorted(pairs):
         grouped.setdefault(source, []).append(target)
@@ -268,12 +160,6 @@ def _pair_clauses(kb_id: str, pairs: Iterable[tuple[str, str]]) -> Iterator[tupl
 
 
 def _endpoint_clauses(kb_id: str, node_ids: list[str]) -> Iterator[tuple[str, list[Any]]]:
-    """``(sql, params)`` fragments for every edge touching one of ``node_ids``.
-
-    Each batch has an outgoing branch on the primary key and an incoming
-    branch on ``idx_graph_edges_target``.
-    """
-
     for batch in _batched(node_ids, PAIR_GROUP_BATCH):
         placeholders = ",".join("?" for _ in batch)
         clause = (

@@ -1,9 +1,3 @@
-"""An artifact rendered for a reader: a pheasant-styled view, or a file to save.
-
-Split from :mod:`pheasant.services.artifacts`, which re-exports these names,
-so the store and its renderings can change apart.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -23,8 +17,6 @@ def _load(context: ServiceContext, artifact_id: str, principal: str | None):
 
 @dataclass(frozen=True)
 class Rendered:
-    """A document or an archive, and what a transport needs to send it."""
-
     content: str | bytes
     media_type: str
     filename: str
@@ -39,8 +31,6 @@ def view(
     mode: str = "code",
     theme: str | None = None,
 ) -> Rendered:
-    """The artifact, or one file of it, as a pheasant-styled HTML document."""
-
     record = _load(context, artifact_id, principal)
     if file:
         chosen = render.find_file(record, file)
@@ -61,8 +51,6 @@ def export(
     format: str = "html",  # noqa: A002 - the public parameter's name
     file: str | None = None,
 ) -> Rendered:
-    """Something to save: the HTML report, the Markdown, a .zip, or one file as written."""
-
     record = _load(context, artifact_id, principal)
     name = render.slug(record["title"])
     if file:

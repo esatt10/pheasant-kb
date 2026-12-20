@@ -1,5 +1,3 @@
-"""Additive GTM storage. Existing tables retain their names and rows."""
-
 MIGRATIONS = (
     tuple(
         statement.strip()
@@ -44,8 +42,6 @@ CREATE TABLE IF NOT EXISTS gtm_catalog_publications (
 """.split(";")
         if statement.strip()
     ),
-    # Point-in-time page evidence (pheasant_gtm.observations): one row per
-    # admitted page version, kept after the page changes or disappears.
     tuple(
         statement.strip()
         for statement in """
@@ -73,12 +69,7 @@ CREATE INDEX IF NOT EXISTS idx_gtm_observations_status
 """.split(";")
         if statement.strip()
     ),
-    # A company with no refresh interval is researched only when asked
-    # (registration, a refresh request, or a full sync). Existing rows keep
-    # the interval they were registered with.
     ("ALTER TABLE gtm_catalog_companies ALTER COLUMN refresh_seconds DROP NOT NULL",),
-    # Each description question's search wording, embedded once per embedding
-    # space and reused for every company (`native_description.seed_vectors`).
     (
         """
 CREATE TABLE IF NOT EXISTS gtm_query_vectors (
@@ -88,9 +79,6 @@ CREATE TABLE IF NOT EXISTS gtm_query_vectors (
   PRIMARY KEY (space, query)
 )""",
     ),
-    # What each catalog company's research and descriptions cost, by UTC day,
-    # priced by the region's meter. Additive, so a sync child and the follow-up
-    # pass both land; read only by the operator (`telemetry.overview`).
     (
         """
 CREATE TABLE IF NOT EXISTS gtm_catalog_costs (
@@ -105,8 +93,6 @@ CREATE TABLE IF NOT EXISTS gtm_catalog_costs (
 )""",
     ),
     ("ALTER TABLE gtm_catalog_companies ADD COLUMN IF NOT EXISTS removed_at DOUBLE PRECISION",),
-    # What catalog research is doing now (`catalog_activity`): each company's
-    # latest research, the pass it belongs to, and a stop asked for.
     (
         """
 CREATE TABLE IF NOT EXISTS gtm_catalog_activity (

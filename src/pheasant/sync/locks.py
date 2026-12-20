@@ -28,9 +28,6 @@ def _pid_is_running(pid: int) -> bool:
     except PermissionError:
         return True
     except OSError as exc:
-        # Windows reports a PID that no longer exists as ERROR_INVALID_PARAMETER,
-        # rather than ESRCH/ProcessLookupError. A supervised writer killed
-        # between requests must be able to reclaim that dead owner's lease.
         if getattr(exc, "winerror", None) == 87:
             return False
         raise
@@ -38,7 +35,6 @@ def _pid_is_running(pid: int) -> bool:
 
 
 def _windows_pid_is_running(pid: int) -> bool:
-    """Query a process handle: Windows ``os.kill(pid, 0)`` terminates it."""
     import ctypes
     from ctypes import wintypes
 
@@ -49,19 +45,19 @@ def _windows_pid_is_running(pid: int) -> bool:
     kernel.GetExitCodeProcess.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
-    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    handle = kernel.OpenProcess(0x1000, False, pid)
     if not handle:
         error = ctypes.get_last_error()
-        if error == 87:  # ERROR_INVALID_PARAMETER: no such PID
+        if error == 87:
             return False
-        if error == 5:  # ERROR_ACCESS_DENIED: a live protected process
+        if error == 5:
             return True
         raise ctypes.WinError(error)
     try:
         code = wintypes.DWORD()
         if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
             raise ctypes.WinError(ctypes.get_last_error())
-        return code.value == 259  # STILL_ACTIVE
+        return code.value == 259
     finally:
         kernel.CloseHandle(handle)
 
@@ -71,13 +67,6 @@ def _lock_is_active(lock: Path) -> bool:
         payload = json.loads(lock.read_text(encoding="utf-8"))
     except Exception:
         return False
-    # A PID only means something inside the namespace that recorded it. A lock
-    # left behind by a killed container names a PID — usually 1 — that is very
-    # much alive in the *next* container, so a purely PID-based check declared
-    # the source locked forever and bricked every restart. A lock written by
-    # anything other than this host/container is stale by definition; live
-    # cross-process writers are excluded by ``SourceLease`` (heartbeat-based),
-    # not by this file. Legacy locks carry no hostname and are treated the same.
     if payload.get("hostname") != socket.gethostname():
         logger.warning(
             "Clearing stale source lock %s from another host (hostname=%s, pid=%s)",
@@ -91,16 +80,12 @@ def _lock_is_active(lock: Path) -> bool:
 
 
 def _unlink_lock(lock: Path, *, retry_seconds: float = 0.5) -> None:
-    """Remove a lock, riding out a concurrent Windows reader briefly."""
-
     deadline = time.monotonic() + max(0.0, retry_seconds)
     while True:
         try:
             lock.unlink(missing_ok=True)
             return
         except PermissionError:
-            # On Windows, Path.read_text() in a waiting contender can deny the
-            # owner's unlink for the few microseconds its handle is open.
             if time.monotonic() >= deadline:
                 raise
             time.sleep(0.01)
@@ -144,32 +129,14 @@ def source_lock(
         _unlink_lock(lock)
 
 
-class SourceLeaseError(RuntimeError):
-    """Another live writer holds this source's lease."""
+class SourceLeaseError(RuntimeError): ...
 
 
-#: How often a holder refreshes its lease, and how stale one must be before
-#: another process may take it. The gap between them is deliberate: a writer
-#: that misses two heartbeats in a row has almost certainly died, while one
-#: that is merely slow has three chances to prove otherwise.
 SOURCE_HEARTBEAT_SECONDS = 10.0
 SOURCE_STALE_SECONDS = 45.0
 
 
 class SourceLease:
-    """A per-**source** write lease, held in the state database (Phase 35.4).
-
-    With several indexers available, two different *sources* have no reason
-    to wait for each other, so the unit of exclusion is the source. Two
-    indexers can commit ``docs`` and ``code`` concurrently; two indexers can
-    never both commit ``docs``, because a source's artifacts, chunks, graph
-    nodes and manifest are one consistent set.
-
-    Exclusion is a single conditional ``UPDATE``: a row is claimed only if it
-    is unheld, already ours, or provably stale. The database decides, so two
-    processes racing cannot both win — a read-then-write would let them.
-    """
-
     def __init__(
         self,
         state: Any,
@@ -181,8 +148,6 @@ class SourceLease:
     ):
         self.state = state
         self.source_id = source_id
-        # Two engine instances can write in the same process. Each lease must
-        # have its own identity so it cannot claim or release the other's row.
         self.owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex}"
         self.heartbeat_interval_s = heartbeat_interval_s
         self.stale_after_s = stale_after_s
@@ -200,24 +165,7 @@ class SourceLease:
         return (datetime.now(UTC) - timedelta(seconds=self.stale_after_s)).isoformat()
 
     def try_acquire(self) -> bool:
-        """Claim the lease if it is free, ours, or dead. One statement."""
-
         now = self._now()
-        # One statement, and `RETURNING` is what makes it safe. An earlier
-        # version ran the conditional INSERT and then a separate SELECT to see
-        # who owned the row; between those two statements another writer can
-        # take the lease, so both callers could observe themselves as the
-        # owner. A concurrency test caught exactly that — six threads, two
-        # winners.
-        #
-        # With RETURNING there is no window: the row comes back only if *this*
-        # statement wrote it. A conflicting row that fails the WHERE produces
-        # no row at all, which is the loss signal.
-        #
-        # The WHERE clause is the whole exclusion: an existing lease yields
-        # only if it is already ours or its heartbeat has aged out. ISO-8601
-        # strings compare lexicographically in chronological order, which is
-        # why every timestamp in this codebase is written that way.
         result = self.state.conn.execute(
             "INSERT INTO source_leases(source_id, owner, acquired_at, heartbeat_at) "
             "VALUES(?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET "
@@ -255,8 +203,6 @@ class SourceLease:
             time.sleep(0.25)
 
     def release(self) -> None:
-        """Drop the lease so the next writer need not wait it out."""
-
         was_held = self._held
         if not was_held and self._heartbeat is None:
             return
@@ -265,13 +211,8 @@ class SourceLease:
             self._heartbeat = None
         self._held = False
         if not was_held:
-            # A conditional heartbeat discovered that ownership was lost.
-            # Never delete the row now: it belongs to the successor.
             return
         try:
-            # Only ever delete our own row: a lease we already lost to a
-            # takeover belongs to someone else now, and removing it would
-            # hand a third process a source two writers are using.
             self.state.conn.execute(
                 "DELETE FROM source_leases WHERE source_id=? AND owner=?",
                 (self.source_id, self.owner),
@@ -281,9 +222,6 @@ class SourceLease:
             logger.warning("Could not release lease for %s: %s", self.source_id, exc)
 
     def _start_heartbeat(self) -> None:
-        # Its own connection (`persistence.heartbeat`), so a sync that holds
-        # every pooled connection cannot starve the proof that its writer is
-        # alive -- and three starved beats would hand the source to a second.
         self._heartbeat = Heartbeat(
             self.state,
             f"source-lease-{self.source_id}",
@@ -306,10 +244,6 @@ class SourceLease:
     def _missed(self, failures: int) -> bool:
         if failures < 3:
             return True
-        # Continuing to orchestrate after three missed heartbeats risks
-        # overlapping a successor that correctly took the stale lease. The
-        # supervisor observes this and stops all leader-only services before
-        # trying to reacquire.
         self._held = False
         logger.error(
             "Lease heartbeat failed three times for %s; relinquishing leadership", self.source_id
@@ -325,25 +259,6 @@ class SourceLease:
 
 
 def release_stale_lease(state: Any, source_id: str, *, stale_before: str) -> bool:
-    """Drop a lease whose holder is provably gone. Returns whether one went.
-
-    A lease is normally released by the process that took it. A process that
-    was *killed* releases nothing, and the row it left behind keeps saying a
-    writer is at work until the staleness window runs out.
-
-    That window is the right answer when nobody knows whether the holder is
-    alive. It is the wrong answer once something else has independently
-    established that it is dead -- reclaiming its heartbeat-expired run row,
-    for instance -- because then the region is refusing work it has already
-    concluded nobody is doing.
-
-    The staleness predicate stays in the ``DELETE`` rather than in a read
-    before it: the caller's evidence concerns the holder it knew about, and
-    between that conclusion and this statement a successor may legitimately
-    have taken the lease. Only a row nobody is beating is removable, so a live
-    successor survives this call whatever the caller believed.
-    """
-
     try:
         result = state.conn.execute(
             "DELETE FROM source_leases WHERE source_id=? AND heartbeat_at < ? RETURNING owner",

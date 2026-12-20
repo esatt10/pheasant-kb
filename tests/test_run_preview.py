@@ -1,5 +1,3 @@
-"""A sync preview never starts work and Run rechecks its source."""
-
 from types import SimpleNamespace
 
 import pytest

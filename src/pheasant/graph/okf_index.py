@@ -1,27 +1,3 @@
-"""What a document's nearest OKF index says about it, read at retrieval.
-
-An OKF bundle's ``index.md`` files list what each folder holds (OKF §8), and a
-curator records there what a frontmatter edit has not caught up with: an entry
-filed under *Deprecated*, "replaced by …", "needs review", "updated
-2026-07-01". The **nearest** index is the one that speaks for a document: the
-closest ``index.md`` in its own folder or above, inside its bundle.
-
-* **At indexing** (``graph/okf.py``), every Markdown document in a bundle gets
-  one ``indexed_by`` edge to its nearest index, carrying whether that index
-  lists it and the entry's own words: title, description, section, and the
-  statement :func:`classify` reads in them. No model and no clock, so the edge
-  is a pure function of the files and the graph generation stays put.
-* **At retrieval** (:func:`annotate`), a hit on such a document follows that one
-  edge (a one-hop traversal) and gains an ``okf`` block: the index, what it
-  says, the document's own status and ``stale_after``, and a verdict. The
-  clock is read here, never stored. The index is the authority when the two
-  disagree, and the disagreement is said, not hidden. Answers carry the block
-  into the prompt beside the passage (``assistant/chat.build_prompt``).
-
-Only hits on ``.md`` files are looked up, which is all OKF defines, so a region
-without bundles pays nothing; one batched read serves every hit of a search.
-"""
-
 from __future__ import annotations
 
 import posixpath
@@ -29,13 +5,10 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-#: The edge from a bundle document to its nearest index.
 EDGE_TYPE = "indexed_by"
 RELATION = "nearest_index"
-#: The entry text a block quotes, and so what it adds to a prompt.
 MAX_QUOTE = 160
 
-#: What an index can say about an entry, strongest first.
 _STATEMENTS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "superseded",
@@ -71,14 +44,6 @@ _DATE = re.compile(
 
 
 def classify(title: str | None, description: str | None, section: str | None) -> dict[str, Any]:
-    """What an index entry states about its target: deterministic, no model.
-
-    The description is read first, then the section heading it sits under,
-    then the link text; the strongest statement any of them makes wins
-    (superseded, deprecated, stale, draft, current). ``stated_date`` is a date
-    the entry gives for the target's last update or review.
-    """
-
     found: str | None = None
     phrase: str | None = None
     for text in (description, section, title):
@@ -107,8 +72,6 @@ def edge_attrs(
     entry: dict[str, Any] | None,
     listed_via: str | None,
 ) -> dict[str, Any]:
-    """The ``indexed_by`` edge's attributes, from the entry that names the document."""
-
     entry = entry or {}
     words = classify(entry.get("title"), entry.get("description"), entry.get("section"))
     return {
@@ -124,9 +87,6 @@ def edge_attrs(
     }
 
 
-# ------------------------------------------------------------------ reading
-
-
 def _parse_time(value: Any) -> datetime | None:
     text = str(value or "").strip()
     if not text:
@@ -139,8 +99,6 @@ def _parse_time(value: Any) -> datetime | None:
 
 
 def _last_reviewed(okf: dict[str, Any]) -> str | None:
-    """The document's own latest generated/verified date, as written."""
-
     dates = [str((okf.get("generated") or {}).get("at") or "")]
     dates += [str(v.get("at") or "") for v in okf.get("verified") or [] if isinstance(v, dict)]
     dates = [d for d in dates if d]
@@ -150,8 +108,6 @@ def _last_reviewed(okf: dict[str, Any]) -> str | None:
 def freshness(
     edge: dict[str, Any], okf: dict[str, Any] | None, now: datetime | None = None
 ) -> dict[str, Any]:
-    """The ``okf`` block a hit carries: what its nearest index says, and the verdict."""
-
     okf = okf or {}
     now = now or datetime.now(UTC)
     says = edge.get("statement")
@@ -220,12 +176,6 @@ def freshness(
 
 
 def collect(graph: Any, artifact_ids: list[str], now: datetime | None = None) -> dict[str, Any]:
-    """``{artifact id: okf block}`` for the ids that have a nearest index.
-
-    One batched read of the artifacts' out-edges and attributes on a resident
-    or row-backed graph; one call on the graph service's proxy.
-    """
-
     ids = sorted({str(i) for i in artifact_ids if i})
     if graph is None or not ids:
         return {}
@@ -257,8 +207,6 @@ def collect(graph: Any, artifact_ids: list[str], now: datetime | None = None) ->
 
 
 def prompt_note(block: dict[str, Any] | None) -> str:
-    """The line an answer's prompt carries under a passage, or ``""``."""
-
     if not block:
         return ""
     note = block.get("note") or ""
@@ -266,8 +214,6 @@ def prompt_note(block: dict[str, Any] | None) -> str:
 
 
 def artifact_of(hit: dict[str, Any]) -> str | None:
-    """The file a hit belongs to: its ``artifact_id``, or itself when it is one."""
-
     artifact = hit.get("artifact_id") or (hit.get("provenance") or {}).get("artifact_id")
     if artifact:
         return str(artifact)
@@ -276,11 +222,6 @@ def artifact_of(hit: dict[str, Any]) -> str | None:
 
 
 def annotate(hits: list[dict[str, Any]], graph: Any) -> list[dict[str, Any]]:
-    """Give each hit inside an OKF bundle its nearest index's ``okf`` block.
-
-    In place, and returns ``hits``. Best-effort: retrieval never fails for it.
-    """
-
     wanted = {}
     for hit in hits:
         if not str(hit.get("relative_path") or "").lower().endswith(".md"):
@@ -300,23 +241,9 @@ def annotate(hits: list[dict[str, Any]], graph: Any) -> list[dict[str, Any]]:
     return hits
 
 
-# ----------------------------------------------------------------- planning
-
-
 def plan_edges(
     members: list[Any], reserved: list[Any], resolve: Any, bundle_root: str
 ) -> list[tuple[str, str, dict[str, Any]]]:
-    """Every bundle document's edge to its nearest ``index.md``, with what it says.
-
-    The nearest index is the closest ``index.md`` in the document's own folder
-    or above it, inside the bundle: the listing that speaks for it. The edge
-    carries whether that index names the document (by file, or by a folder it
-    sits in) and the entry's words, classified by :func:`classify`. Every
-    Markdown member gets one, concept or not, except the reserved files and
-    repository boilerplate (``README.md`` ...), which the bundle does not speak for.
-    ``resolve(target, document)`` is the planner's in-bundle link resolver.
-    """
-
     from pheasant.graph.okf_detect import (
         BOILERPLATE_FILENAMES,
         _ancestors,
@@ -369,7 +296,7 @@ def plan_edges(
         if name in {INDEX_FILENAME, LOG_FILENAME} and role in {"index", "log"}:
             continue
         if name in BOILERPLATE_FILENAMES:
-            continue  # a repository's README is not the bundle's to speak for
+            continue
         directory = posixpath.dirname(path)
         chain = [d for d in reversed(_ancestors(directory)) if _within(d, bundle_root)]
         nearest = next((d for d in chain if d in indexes), None)

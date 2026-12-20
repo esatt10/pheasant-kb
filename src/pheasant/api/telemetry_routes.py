@@ -1,5 +1,3 @@
-"""Authenticated, bounded first-party browser telemetry ingestion."""
-
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 

@@ -1,16 +1,3 @@
-# Optional: GTM's page renderer, on top of the GTM overlay.
-#
-#   docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml \
-#     -f deploy/compose/docker-compose.gtm-render.yml up -d --build
-#
-# A research run reads a page whose content is built by script (a "javascript
-# shell") through this Chromium instead of recording it as a coverage gap; the
-# rendered HTML then goes through the same networkless parser as any page
-# (docs/how-to/gtm-research.md, Rendering script-built pages). The renderer is
-# the one GTM component that runs publisher code, so it holds only its own
-# token, sits on a network of its own (it cannot address Postgres, NATS or the
-# graph service), and its browser reaches the internet only through a proxy
-# that admits TLS to public addresses.
 services:
   gtm-renderer:
     image: ${PHEASANT_GTM_RENDERER_IMAGE:-pheasant-gtm-renderer:local}

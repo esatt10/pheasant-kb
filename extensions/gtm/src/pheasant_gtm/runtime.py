@@ -1,5 +1,3 @@
-"""Isolated parser process launcher and bounded JSON protocol."""
-
 from __future__ import annotations
 
 import json
@@ -23,9 +21,6 @@ _PARSER_REVISION = 11
 _IMAGE = "pheasant-gtm-sandbox:local"
 
 
-# Parser processes running at once. Companies are researched in parallel, so a
-# busy parser is waited for (up to _SLOT_WAIT seconds) rather than treated as
-# an unavailable sandbox.
 def _slot_count() -> int:
     try:
         return max(1, min(16, int(os.environ.get("PHEASANT_GTM_PARSER_SLOTS") or 4)))
@@ -39,12 +34,10 @@ _TIMEOUT = 18
 _CACHE: ContextVar[tuple[dict, dict] | None] = ContextVar("gtm_parser_cache", default=None)
 
 
-class IsolationUnavailable(RuntimeError):
-    """No usable sandbox. The checkpoint may be resumed after setup."""
+class IsolationUnavailable(RuntimeError): ...
 
 
-class IsolatedInputRejected(ValueError):
-    """The parser rejected or exhausted its budget on this publisher input."""
+class IsolatedInputRejected(ValueError): ...
 
 
 def _invocation() -> tuple[list[str], dict[str, str]]:
@@ -138,7 +131,6 @@ def _sidecar(path: str, request: bytes) -> tuple[int, bytes]:
         channel.sendall(request)
         channel.shutdown(socket.SHUT_WR)
         with channel.makefile("rb") as incoming:
-            # One status byte precedes the normal bounded subprocess response.
             result = incoming.read(MAX_RESPONSE + 2)
     if not result:
         raise IsolationUnavailable("GTM parser sidecar returned no response")
@@ -164,7 +156,6 @@ def _parse(operation: str, payload: dict) -> Any:
     if not _SLOTS.acquire(timeout=_SLOT_WAIT):
         raise IsolationUnavailable("GTM parser sandbox is busy; retry the checkpoint")
     try:
-        # JSON escaping can expand publisher bytes. Cap the actual wire payload.
         request = json.dumps(
             {"protocol": _PROTOCOL, "operation": operation, **payload}, ensure_ascii=False
         ).encode("utf-8", errors="replace")

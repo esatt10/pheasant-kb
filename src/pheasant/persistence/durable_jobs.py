@@ -1,14 +1,3 @@
-"""Shared job history with a time lifetime independent of published outputs.
-
-**Clearing a job dismisses it; it does not delete it.** The jobs tray's Clear
-(``DELETE /jobs``) used to delete every finished row, and a finished row is
-what an agent reads its result from: a person clearing their notifications
-while an agent's ``compose_artifact`` had just finished turned the agent's
-next ``get_job`` into "Unknown job", its result gone (found on production,
-the clear 14 s after the job ended). A cleared row is now hidden from every
-listing and still returned by its id until retention (``prune``) removes it.
-"""
-
 from __future__ import annotations
 
 import errno
@@ -40,8 +29,6 @@ class DurableJobStore:
         self.legacy = legacy
 
     def write(self, payload: dict[str, Any]) -> None:
-        # The upsert leaves dismissed_at alone: a progress write never
-        # un-dismisses, and a dismissed job is terminal, so none arrives.
         finished = payload.get("finished_at")
         if finished:
             finished = datetime.fromisoformat(str(finished).replace("Z", "+00:00")).isoformat()
@@ -88,9 +75,6 @@ class DurableJobStore:
             return False
 
     def list(self, *, limit: int | None = None) -> list[dict]:
-        """Every job not dismissed: the active ones, and with ``limit`` that
-        many of the most recently finished."""
-
         visible = "kb_id=? AND dismissed_at IS NULL"
         fence, params = "", ()
         if limit is not None:
@@ -113,8 +97,6 @@ class DurableJobStore:
         return list(records.values())
 
     def clear_finished(self, job_id: str | None = None) -> set[str]:
-        """Dismiss finished jobs: gone from listings, still read by their id."""
-
         suffix, values = (" AND id=?", (job_id,)) if job_id else ("", ())
         with self.state.conn:
             rows = self.state.conn.execute(
@@ -128,8 +110,6 @@ class DurableJobStore:
             "SELECT id FROM durable_jobs WHERE kb_id=? AND id=? AND dismissed_at IS NULL",
             (self.kb_id, job_id),
         ):
-            # The serving replica may already have deleted the shared row.
-            # Its notification still lets the writable indexer tidy the copy.
             migrated.add(job_id)
         self._remove_migrated(migrated)
         if self.legacy is not None:
@@ -142,15 +122,12 @@ class DurableJobStore:
         for identifier in identifiers:
             if "/" in identifier or "\\" in identifier:
                 continue
-            # These are redundant imported snapshots, never artifact originals.
             path = self.legacy.path / f"{identifier}.json.migrated"
             try:
                 path.unlink(missing_ok=True)
             except OSError as exc:
                 if exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
                     raise
-                # PostgreSQL is authoritative. NFS may report EROFS even for
-                # an absent file; cleanup belongs to the writable indexer.
 
     def reap_stale(self, keep: set[str]) -> None:
         for row in self.state.rows(
@@ -184,8 +161,6 @@ class DurableJobStore:
 
 
 def migrate_durable_jobs(state: Any) -> None:
-    """Add ``dismissed_at`` to a ``durable_jobs`` created before it existed."""
-
     existing = state.backend.table_columns("durable_jobs")
     if existing and "dismissed_at" not in existing:
         state.conn.execute("ALTER TABLE durable_jobs ADD COLUMN dismissed_at TEXT")

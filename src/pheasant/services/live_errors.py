@@ -1,10 +1,3 @@
-"""Live sources' refusals, re-exported by ``services/errors.py``.
-
-Kept beside it because that module is at its size ceiling; the readiness
-contract reads every refusal from ``services.errors``, so these are in its
-code table all the same.
-"""
-
 from __future__ import annotations
 
 from pheasant.services.errors import ServiceError
@@ -13,8 +6,6 @@ __all__ = ["LiveSourcesOff", "LiveSourceUnavailable", "LiveKeyTaken", "LiveToolN
 
 
 class LiveSourcesOff(ServiceError):
-    """Live search is switched off for the region, and the call asked for it."""
-
     status = 409
     code = "LIVE_SOURCES_OFF"
 
@@ -26,8 +17,6 @@ class LiveSourcesOff(ServiceError):
 
 
 class LiveSourceUnavailable(ServiceError):
-    """The live source could not be reached or did not answer in time."""
-
     status = 502
     code = "LIVE_SOURCE_UNAVAILABLE"
     retryable = True
@@ -38,8 +27,6 @@ class LiveSourceUnavailable(ServiceError):
 
 
 class LiveKeyTaken(ServiceError):
-    """The @key a live source would take is a keyword or another source's key."""
-
     status = 409
     code = "LIVE_KEY_TAKEN"
 
@@ -49,8 +36,6 @@ class LiveKeyTaken(ServiceError):
 
 
 class LiveToolNotAllowed(ServiceError):
-    """A named tool changes the far system, or is not on the source's allow-list."""
-
     status = 422
     code = "LIVE_TOOL_NOT_ALLOWED"
 

@@ -1,23 +1,3 @@
-"""Model prices an operator sets at runtime, applying to future calls only.
-
-Acceptance:
-
-1. Each call is costed when it is made, at the price in force then, and the
-   cost is stored with its tokens: changing a price never reprices what was
-   already spent, in the spend limit, the Usage report or anything read from
-   the ledger, and a call metered before a change and written after keeps
-   the old price.
-2. Totals recorded before costs were stored are priced once (at the first
-   start, or the first write to the row), at the price in force then, and
-   stay so.
-3. An override is set by catalog id, per field, cleared with null, kept with
-   a history; refused for an unknown id or an impossible figure, and for
-   anyone but an operator admin.
-4. A stored cost can be added to and never lowered or cleared, on SQLite and
-   on a real Postgres.
-5. Both surfaces read and set the same prices.
-"""
-
 from __future__ import annotations
 
 import json
@@ -72,16 +52,16 @@ def _stored(state: Any) -> dict[str, Any]:
 def test_a_price_change_applies_to_later_calls_only(region, operator, monkeypatch):
     state = region.state
     monkeypatch.setattr(METER, "_maybe_flush", lambda: None)
-    METER.model_call("chat", "gpt-6-luna", MILLION)  # $1 at the catalog's 1.0
+    METER.model_call("chat", "gpt-6-luna", MILLION)
     METER.flush()
     assert _stored(state)["gpt-6-luna"] == 1 * MILLION
 
-    METER.model_call("chat", "gpt-6-luna", MILLION)  # metered at $1 ...
+    METER.model_call("chat", "gpt-6-luna", MILLION)
     model_prices.update(region, {"prices": {"gpt-6-luna": {"input": 10}}})
-    METER.flush()  # ... and written after the change: still $1
+    METER.flush()
     assert _stored(state)["gpt-6-luna"] == 2 * MILLION
 
-    METER.model_call("chat", "gpt-6-luna", MILLION)  # $10 now
+    METER.model_call("chat", "gpt-6-luna", MILLION)
     METER.flush()
     assert _stored(state)["gpt-6-luna"] == 12 * MILLION
     assert spend.month_spend(region.config, state)["spent"] == pytest.approx(12.0)
@@ -96,11 +76,8 @@ def test_a_price_change_applies_to_later_calls_only(region, operator, monkeypatc
 
 
 def test_totals_from_before_costs_were_stored_are_priced_once(region, operator):
-    """A row with no stored cost is priced at the first start, at the price
-    then, and a later change leaves it alone."""
-
     state, config = region.state, region.config
-    usage_ledger.add(  # as a release before this one wrote it: no cost
+    usage_ledger.add(
         state,
         "kb",
         {(DAY, "chat", "gpt-6-luna", "", "a", "ui"): Totals(requests=1, input_tokens=3 * MILLION)},
@@ -112,7 +89,7 @@ def test_totals_from_before_costs_were_stored_are_priced_once(region, operator):
     )
     assert _stored(state) == {"gpt-6-luna": None, "gpt-6-sol": None}
     state.execute("DELETE FROM pheasant_schema_meta WHERE key='usage_cost_frozen_v1'")
-    spend.GUARD.bind(config, state)  # the first start of this release
+    spend.GUARD.bind(config, state)
     assert _stored(state) == {"gpt-6-luna": 3 * MILLION, "gpt-6-sol": None}, (
         "unpriced stays unpriced"
     )
@@ -122,8 +99,6 @@ def test_totals_from_before_costs_were_stored_are_priced_once(region, operator):
 
 
 def test_the_first_write_to_an_unpriced_row_prices_what_it_held(region):
-    """The same freeze, inside the upsert, for a row nothing priced at start."""
-
     state = region.state
     usage_ledger.add(
         state,
@@ -147,8 +122,8 @@ def _assert_cost_only_grows(state: Any) -> None:
     usage_ledger.add(
         state, "kb", {(DAY, "embedding", "e", "", "c", "ui"): Totals(requests=1, input_tokens=10)}
     )
-    state.execute("UPDATE usage_daily SET cost_micros=5 WHERE model='e'")  # pricing a NULL row
-    state.execute("UPDATE usage_daily SET cost_micros=6 WHERE model='e'")  # raising
+    state.execute("UPDATE usage_daily SET cost_micros=5 WHERE model='e'")
+    state.execute("UPDATE usage_daily SET cost_micros=6 WHERE model='e'")
     for statement in (
         "UPDATE usage_daily SET cost_micros=1 WHERE model='e'",
         "UPDATE usage_daily SET cost_micros=NULL WHERE model='e'",

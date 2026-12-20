@@ -139,11 +139,7 @@ import type {
   UploadResponse,
 } from "./types";
 
-// The standalone UI and Vite dev server call `/api/*`, which their proxy
-// forwards to pheasant. The single-container image explicitly builds with an
-// empty base because it serves the UI and API from the same origin.
 const API_BASE = import.meta.env.VITE_PHEASANT_API_BASE ?? "/api";
-/** The API prefix, for an extension that must send a multipart body itself. */
 export const apiBase = (): string => API_BASE;
 
 const API_TOKEN_KEY = "pheasant.api.token";
@@ -151,11 +147,6 @@ const API_AUTH_REQUIRED_EVENT = "pheasant:api-auth-required";
 const API_AUTH_CHANGED_EVENT = "pheasant:api-auth-changed";
 const ACCESS_SUSPENDED_EVENT = "pheasant:access-suspended";
 
-/**
- * The fleet's front-door token belongs to the browser session, not durable
- * storage. The UI cannot read a container environment variable, and baking a
- * shared bearer secret into the bundle would expose it to every visitor.
- */
 export function getApiToken(): string {
   try {
     return sessionStorage.getItem(API_TOKEN_KEY) ?? "";
@@ -170,7 +161,6 @@ export function setApiToken(value: string): void {
     if (token) sessionStorage.setItem(API_TOKEN_KEY, token);
     else sessionStorage.removeItem(API_TOKEN_KEY);
   } catch {
-    /* session storage may be unavailable */
   }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(API_AUTH_CHANGED_EVENT));
@@ -180,13 +170,6 @@ export function setApiToken(value: string): void {
 const KNOWLEDGE_BASE_KEY = "pheasant.knowledge-base";
 const KNOWLEDGE_BASE_CHANGED_EVENT = "pheasant:knowledge-base-changed";
 
-/**
- * The knowledge base this browser works in, when it is not the region's own.
- * Every request carries it as `X-Pheasant-Knowledge-Base`, which the server
- * binds for the request (`api/knowledge_base_routes.py`), so no page needs to
- * know which knowledge base it is showing. Kept per browser, not per tab: a
- * reload lands where the person left off.
- */
 export function getActiveKnowledgeBase(): string {
   try {
     return localStorage.getItem(KNOWLEDGE_BASE_KEY) ?? "";
@@ -200,7 +183,6 @@ export function setActiveKnowledgeBase(id: string | null): void {
     if (id) localStorage.setItem(KNOWLEDGE_BASE_KEY, id);
     else localStorage.removeItem(KNOWLEDGE_BASE_KEY);
   } catch {
-    /* local storage may be unavailable */
   }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(KNOWLEDGE_BASE_CHANGED_EVENT));
@@ -212,11 +194,6 @@ export function onKnowledgeBaseChanged(listener: () => void): () => void {
   return () => window.removeEventListener(KNOWLEDGE_BASE_CHANGED_EVENT, listener);
 }
 
-/**
- * A browser sign-in comes back as `#pheasant_session=<credential>` (the
- * fragment never reaches a server log or a Referer). Adopt it as this tab's
- * bearer, exactly like a pasted token, and drop it from the address bar.
- */
 export function adoptSignInSession(): boolean {
   if (typeof window === "undefined") return false;
   const match = /(?:^#|&)pheasant_session=([^&]+)/.exec(window.location.hash);
@@ -226,7 +203,6 @@ export function adoptSignInSession(): boolean {
   return true;
 }
 
-/** What a client may know before it holds a credential (`GET /auth/config`). */
 export interface AuthConfig {
   telemetry?: { ui_enabled: boolean; sample_ratio: number };
   shared_token: boolean;
@@ -234,7 +210,6 @@ export interface AuthConfig {
   login_url: string | null;
 }
 
-/** Who this tab's credential names, and how it was proven (`GET /auth/me`). */
 export interface AuthIdentity {
   principal: string | null;
   auth_method: string | null;
@@ -263,8 +238,6 @@ export function onApiAuthRequired(listener: () => void): () => void {
   return () => window.removeEventListener(API_AUTH_REQUIRED_EVENT, handler);
 }
 
-/** The kill switch refused this tab (`ACCESS_SUSPENDED`): the listener gets
- * the region's own sentence, which carries the operator's reason. */
 export function onAccessSuspended(listener: (message: string) => void): () => void {
   if (typeof window === "undefined") return () => undefined;
   const handler = (event: Event) => listener((event as CustomEvent<string>).detail);
@@ -285,17 +258,12 @@ function signalApiAuthRequired(): void {
   }
 }
 
-/** The conversation under way, sent as `x-pheasant-session` with every
- * request but a background poll (`state/session.tsx` keeps it current). */
 let activeConversation: string | null = null;
 
 export function setActiveConversation(id: string | null): void {
   activeConversation = id || null;
 }
 
-/** Reads the app repeats on a timer. Marked `x-pheasant-poll` so the ledger
- * samples them rather than recording each one, and never given the
- * conversation: a poll is not something the person asked. */
 const POLLED_PATHS = new Set([
   "/activity",
   "/activity/stream",
@@ -326,7 +294,6 @@ export function requestHeaders(initial?: HeadersInit, json = true, poll = false)
   const headers = new Headers(initial);
   if (json && !headers.has("accept")) headers.set("accept", "application/json");
   if (json && !headers.has("content-type")) headers.set("content-type", "application/json");
-  // Kept artifacts and the ledger record the channel: this is the web UI.
   if (!headers.has("x-pheasant-modality")) headers.set("x-pheasant-modality", "ui");
   if (poll) {
     headers.set("x-pheasant-poll", "1");
@@ -357,20 +324,9 @@ function numericEnv(value: unknown, fallback: number): number {
 const GRAPH_NODE_LIMIT = numericEnv(import.meta.env.VITE_PHEASANT_GRAPH_NODE_LIMIT, 1200);
 const GRAPH_LINK_LIMIT = numericEnv(import.meta.env.VITE_PHEASANT_GRAPH_LINK_LIMIT, 3600);
 
-/**
- * A failed request, carrying the HTTP status alongside the server's detail.
- *
- * The status matters where two failures read identically as text but mean
- * opposite things to whoever is looking: a 404 on a content-addressed id is
- * "the index moved on from this", a 403 is "this is not yours to read".
- * Callers that only render `String(error)` are unaffected --- `name` stays
- * "Error", so the text is byte-identical to what a plain Error produced.
- */
 export class ApiError extends Error {
   readonly status: number;
-  /** The service layer's stable refusal code (`REGION_BUSY`, …), when it sent one. */
   readonly code: string | null;
-  /** Whether retrying the same call can succeed — `REGION_BUSY` yes, `SNAPSHOT_DRIFTED` no. */
   readonly retryable: boolean;
 
   constructor(message: string, status: number, code: string | null = null, retryable = false) {
@@ -381,12 +337,9 @@ export class ApiError extends Error {
   }
 }
 
-/** The region's own refusal, sent as a stream event: not a lost stream. */
 class AnswerRefused extends Error {}
 
-/** A page hidden this long has probably lost its stream; collect the answer. */
 const RESUME_AFTER_HIDDEN_MS = 3000;
-/** How often a kept answer is asked for, and for how long before giving up. */
 const COLLECT_EVERY_MS = 1500;
 const COLLECT_FOR_MS = 20 * 60 * 1000;
 
@@ -398,13 +351,6 @@ interface KeptAnswer {
   error: string | null;
 }
 
-/**
- * Collect an answer the region kept under `answerId` (`GET
- * /assistant/chat/answers/{id}`), reporting the steps a reader has not seen
- * and the text as soon as it exists, until the answer is done. A network
- * error is retried — the phone that dropped the stream may still be
- * reconnecting — and a 404 means the answer is gone.
- */
 export async function collectAnswer(
   answerId: string,
   {
@@ -434,8 +380,6 @@ export async function collectAnswer(
       if (error instanceof ApiError && error.status === 404) {
         throw new Error("The connection dropped and the region no longer holds this answer. Ask again.");
       }
-      // A refusal about the request will not change; anything else is the
-      // network or a waking region, and is asked again.
       if (error instanceof ApiError && error.status < 500 && error.status !== 429) throw error;
     }
     if (kept) {
@@ -453,7 +397,6 @@ export async function collectAnswer(
   }
 }
 
-/** Turn FastAPI's structured validation detail into text a person can act on. */
 export function errorDetail(body: unknown, fallback: string): string {
   if (!body || typeof body !== "object") return fallback;
   const detail = (body as { detail?: unknown }).detail;
@@ -487,13 +430,6 @@ function invalidJsonResponse(requestPath: string, contentType: string | null): s
   );
 }
 
-/**
- * Where a setting is read and changed: `undefined` follows the open knowledge
- * base, as every other request does; `{ knowledgeBase: null }` is the
- * workspace (the region's own row, which every knowledge base inherits); a
- * pooled knowledge base's id reads and writes that knowledge base's overrides
- * (`services/setting_scopes.py`).
- */
 export type SettingScope = { knowledgeBase: string | null } | undefined;
 
 function scopedInit(scope: SettingScope): RequestInit | undefined {
@@ -515,9 +451,6 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let requestPath = `${API_BASE}${path}`;
   let response = await fetch(requestPath, fetchInit);
   const isGet = !requestInit.method || requestInit.method.toUpperCase() === "GET";
-  // A bundle built for same-origin hosting may be served by a static UI proxy
-  // instead. If that proxy returns its SPA shell for an API GET, retry through
-  // the conventional /api proxy before surfacing the configuration error.
   if (
     !API_BASE &&
     isGet &&
@@ -550,9 +483,6 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (code === "ACCESS_SUSPENDED" && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(ACCESS_SUSPENDED_EVENT, { detail }));
     }
-    // The knowledge base this browser remembered was removed (or is not this
-    // person's to see): go back to the region's own rather than failing every
-    // request until somebody clears local storage.
     if (code === "UNKNOWN_KNOWLEDGE_BASE" && fetchInit.headers.get("x-pheasant-knowledge-base")) {
       setActiveKnowledgeBase(null);
     }
@@ -565,8 +495,6 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-/** Fetch a download with this tab's credential and hand it to the browser to
- * save under the name the server gave it. Returns that name. */
 async function saveDownload(path: string, fallback: string): Promise<string> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: requestHeaders(undefined, false),
@@ -589,7 +517,6 @@ async function saveDownload(path: string, fallback: string): Promise<string> {
   return name;
 }
 
-/** Deliberately export a reviewed Builder composition as one question package. */
 export async function downloadQuestionExport(compositionId:string,purpose:"okf"|"training"|"evaluation"):Promise<string> {
   const response=await fetch(`${API_BASE}/builder/question-exports`,{
     method:"POST",
@@ -609,20 +536,12 @@ export async function downloadQuestionExport(compositionId:string,purpose:"okf"|
   return name;
 }
 
-/** Where each uploaded file sits within the folder it came from. */
 const UPLOAD_PATHS = new WeakMap<File, string>();
 
-/** Remember a dropped file's path inside its folder (``acme/metrics/index.md``). */
 export function setUploadPath(file: File, path: string): void {
   UPLOAD_PATHS.set(file, path);
 }
 
-/**
- * The name an upload is sent under: its path inside the folder it was picked
- * or dropped from, so a collection lands as a tree. An Open Knowledge Format
- * bundle needs that: its `index.md` files and relative links only mean
- * something in place. A loose file is sent under its own name.
- */
 export function uploadPath(file: File): string {
   const picked = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
   return UPLOAD_PATHS.get(file) || picked || file.name;
@@ -647,19 +566,12 @@ export interface GraphQueryOptions {
   source?: string;
 }
 
-/** The drill-down's person filter is `person` on the wire: on MCP a parameter
- *  named `principal` is always the caller, so neither surface uses it here. */
 function personFilter({ principal, ...rest }: UsageSelection): Record<string, string | undefined> {
   return { ...rest, person: principal };
 }
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
-  /**
-   * `/ready` answers 503 *with a body that says why* (draining, standby, an
-   * unreachable store), and that body is the whole point of asking — so this
-   * reads it whatever the status, rather than throwing it away as an error.
-   */
   ready: async (): Promise<ReadyStatus> => {
     const response = await fetch(`${API_BASE}/ready`, { headers: requestHeaders(undefined, true, true) });
     try {
@@ -668,34 +580,22 @@ export const api = {
       return { status: "not_ready", reason: `${response.status} ${response.statusText}` };
     }
   },
-  /**
-   * What is still waking after the region scaled up. Read whatever the status
-   * code, like `ready`: while the database starts, the wake gate answers the
-   * api's own calls with a 503 whose body carries the same status.
-   */
   regionStatus: async (): Promise<RegionStatus | null> => {
     const response = await fetch(`${API_BASE}/region/status`, {
       headers: requestHeaders(undefined, true, true),
     });
-    if (response.status === 404) return null; // a server that predates it
-    // Anything else that is not a status -- the platform's own 503 in the
-    // seconds between the wake gate exiting and the server listening -- is an
-    // error, so the banner keeps the last status it had rather than vanishing
-    // mid-wake and coming back.
+    if (response.status === 404) return null;
     const body = await response.json();
     if (!body || typeof body !== "object" || !("status" in (body.region ?? body))) {
       throw new Error(`no region status (HTTP ${response.status})`);
     }
     return (body.region ?? body) as RegionStatus;
   },
-  /** Index-queue tasks: what a `queued` sync is doing before an indexer claims it. */
   indexQueue: () => request<IndexQueueStatus>("/queue"),
-  /** How long a change takes to become searchable, per stage and per source. */
   indexingTimings: (hours = 24, recent = 20) =>
     request<IndexingTimings>(`/indexing/timings?hours=${hours}&recent=${recent}`),
   overview: () => request<Overview>("/overview"),
 
-  // Graph
   graph: (options: GraphQueryOptions = {}) =>
     request<NodeLinkGraph>(
       `/graph${qs({
@@ -706,11 +606,6 @@ export const api = {
         source: options.source,
       })}`,
     ),
-  /**
-   * The sub-graph within `depth` hops of a node. `limit` caps how many
-   * neighbours come back (BFS order, so nearest first) — the canvas asks for
-   * far more than the API default, which exists for one-hop lookups.
-   */
   graphSlice: (
     nodeId: string,
     depth = 1,
@@ -744,33 +639,23 @@ export const api = {
   nodeContent: (nodeId: string) =>
     request<{ node_id: string; content: string | null }>(`/nodes/content${qs({ node_id: nodeId })}`),
 
-  /**
-   * The extracted outline of each document in a source with taxonomy on.
-   * Read from the emitted `heading` nodes, so it reflects what was indexed
-   * rather than re-parsing the file.
-   */
   taxonomy: (options: { source?: string; path?: string } = {}) =>
     request<TaxonomyResponse>(`/taxonomy${qs({ source: options.source, path: options.path })}`),
 
-  // Sources
   sources: () => request<SourceRecord[]>("/sources"),
-  /** Every type this deployment accepts — built-ins plus installed plugins. */
   sourceTypes: () => request<SourceTypeCatalog>("/sources/types"),
-  /** One-field source creation: a path, URL, glob or connector name. */
   quickAdd: (body: {
     target: string;
     name?: string;
     split?: boolean;
     sync_now?: boolean;
     wait?: boolean;
-    /** A connected account the new sources read with. */
     connection?: string;
   }) =>
     request<QuickAddResponse>("/sources/quick-add", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  // Connected accounts
   connections: () => request<ConnectionsResponse>("/connections"),
   connect: (body: {
     provider: string;
@@ -823,8 +708,6 @@ export const api = {
       `/sources/${encodeURIComponent(name)}/promote`,
       { method: "POST", body: JSON.stringify({ write }) },
     ),
-  /** `wait: false` (the UI's default for interactive use) returns as soon as the
-   * sync is handed to a background thread; poll `sources()` for `syncing`/`sync_error`. */
   syncSource: (name: string, mode = "incremental", wait = false) =>
     request<SyncResult | { status: string; source_id: string; request_id?: string }>(
       `/sync/${encodeURIComponent(name)}`,
@@ -840,8 +723,6 @@ export const api = {
     request<{ status: string; job_id?: string | null; queued_tasks?: string[] }>("/activity/sync-run", {
       method: "POST", body: JSON.stringify({ source_name, mode, preview_token }),
     }),
-  /** Stop a source's sync, running or still queued; what it indexed is kept.
-   * 409 `SYNC_NOT_RUNNING` when there is nothing to stop. */
   cancelSync: (name: string, reason?: string) =>
     request<CancelSyncResult>(`/sources/${encodeURIComponent(name)}/cancel`, {
       method: "POST",
@@ -853,10 +734,8 @@ export const api = {
       body: JSON.stringify({ mode, wait }),
     }),
 
-  // Filesystem (allowlist-scoped)
   fsList: (path?: string) => request<FsListing>(`/fs/list${qs({ path })}`),
 
-  // Search
   search: (
     query: string,
     mode: SearchMode = "hybrid",
@@ -868,7 +747,6 @@ export const api = {
       body: JSON.stringify({ query, mode, max_results: maxResults, ...criteria }),
     }),
 
-  // Administration (`pages/AdminPage.tsx`): access, usage, the fleet.
   access: () => request<AccessList>("/access"),
   grantAccess: (body: { email: string; role: string; organization?: string | null }) =>
     request<{ status: string; grant: AccessPerson; sign_in_url: string | null }>("/access/grants", {
@@ -894,7 +772,6 @@ export const api = {
       `/access/organizations/${encodeURIComponent(tenantId)}`,
       { method: "DELETE" },
     ),
-  /** People whose access is withdrawn, and the session limits (security.manage). */
   disabledPeople: () => request<DisabledList>("/access/disabled"),
   disablePerson: (body: { person: string; display_name?: string | null }) =>
     request<{ status: string; key: string; credentials_revoked: number }>("/access/disabled", {
@@ -908,29 +785,22 @@ export const api = {
   setSessionPolicy: (body: { session_hours?: number; session_idle_minutes?: number }) =>
     request<SessionPolicy>("/access/sessions", { method: "PUT", body: JSON.stringify(body) }),
   usage: (days: number) => request<UsageReport>(`/usage${qs({ days })}`),
-  /** Each model's price per million tokens, override and history (operator admin). */
   modelPrices: () => request<ModelPrices>("/models/prices"),
-  /** Set or clear prices by catalog id, from now on (operator admin). */
   setModelPrices: (prices: Record<string, Partial<ModelPrice> | null>) =>
     request<ModelPrices>("/models/prices", { method: "PUT", body: JSON.stringify({ prices }) }),
-  /** The kill switch and this month's model spend against its limit (Admin). */
   regionControls: () => request<RegionControls>("/region/controls"),
-  /** Suspend or restore access, or set the monthly limit (operator admin). */
   setRegionControls: (change: RegionControlsChange) =>
     request<RegionControls>("/region/controls", {
       method: "PUT",
       body: JSON.stringify(change),
     }),
-  /** Where the region's telemetry goes, what it records, each extension's (Admin). */
   telemetry: (windowHours = 24) =>
     request<TelemetryStatus>(`/telemetry?window_hours=${encodeURIComponent(windowHours)}`),
-  /** Send one test span to a telemetry destination (operator admin). */
   testTelemetry: (destination: string) =>
     request<TelemetryTestResult>("/telemetry/test", {
       method: "POST",
       body: JSON.stringify({ destination }),
     }),
-  /** The sessions behind a usage row (Admin), read only when asked for. */
   usageSessions: (
     days: number,
     selection: UsageSelection,
@@ -940,12 +810,10 @@ export const api = {
     request<UsageSessions>(
       `/usage/sessions${qs({ days, calls, match: match || undefined, ...personFilter(selection) })}`,
     ),
-  /** One session's calls, with each answer's steps and a KQL query. */
   usageSession: (session: string, days: number, calls: TraceCalls = "questions", match?: string) =>
     request<UsageSession>(
       `/usage/sessions/${encodeURIComponent(session)}${qs({ days, calls, match: match || undefined })}`,
     ),
-  /** Save a selection's ledger rows as JSON lines (Admin). Returns the file name. */
   downloadUsageTraces: async (
     days: number,
     selection: UsageSelection & { session?: string; calls?: TraceCalls; match?: string },
@@ -957,7 +825,6 @@ export const api = {
       : `/usage/traces/export${qs({ days, calls, match: searched, ...personFilter(filter) })}`;
     return saveDownload(path, "pheasant-traces.jsonl");
   },
-  /** Save the Usage tab's measures as a file (Admin): a ZIP of CSVs, or JSON. */
   downloadUsageExport: (days: number, format: "csv" | "json") =>
     saveDownload(`/usage/export${qs({ days, format })}`, `pheasant-usage.${format === "csv" ? "zip" : "json"}`),
   fleet: () => request<FleetReport>("/fleet"),
@@ -979,15 +846,12 @@ export const api = {
       { method: "PATCH", body: JSON.stringify(body) },
     ),
 
-  /** The models this region offers, and the default of each kind. */
   models: () => request<ModelCatalog>("/models"),
   saveModelRouting: (configuration: ModelRoutingPolicy) =>
     request<ModelRoutingSettings>("/models/routing", {
       method: "PUT",
       body: JSON.stringify(configuration),
     }),
-  /** Switch the region's embedding model (application Admin); re-embeds everything. */
-  /** Choose the region's default answering / judgement model (Admin); null restores the deployment's. */
   setDefaultModels: (defaults: { chat?: string | null; decision?: string | null }) =>
     request<ModelCatalog>("/models/defaults", {
       method: "PUT",
@@ -999,19 +863,15 @@ export const api = {
       body: JSON.stringify({ embedding }),
     }),
 
-  // Assistant (grounded chat)
   assistantStatus: (sessionId?: string | null) =>
     request<AssistantStatus>(`/assistant/status${qs({ session_id: sessionId ?? undefined })}`),
-  /** Whether the composer may offer dictation (live transcription). */
   voiceStatus: (sessionId?: string | null) =>
     request<VoiceStatus>(`/assistant/voice${qs({ session_id: sessionId ?? undefined })}`),
-  /** A short-lived secret for one dictation; the region's own key never leaves it. */
   voiceSession: (sessionId?: string | null) =>
     request<VoiceSession>("/assistant/voice/session", {
       method: "POST",
       body: JSON.stringify({ session_id: sessionId ?? null }),
     }),
-  /** Hand a key to the server for this session only — it is never persisted. */
   assistantKey: (body: {
     provider: string;
     api_key: string;
@@ -1026,9 +886,7 @@ export const api = {
     request<{ revoked: boolean }>(`/assistant/key${qs({ session_id: sessionId })}`, {
       method: "DELETE",
     }),
-  /** Every question-answering workflow this deployment can run. */
   workflows: () => request<WorkflowCatalog>("/assistant/workflows"),
-  /** One page of an inventory listing, from the endpoint the answer named. */
   inventoryPage: (
     endpoint: InventoryPage["endpoint"],
     params: InventoryPage["params"],
@@ -1042,14 +900,12 @@ export const api = {
         limit,
       })}`,
     ),
-  /** Add files to ask about; the receipt ids go with the next question. */
   attach: (documents: { relative_path: string; text: string }[], knowledgeBase = getActiveKnowledgeBase()) =>
     request<AttachResult>("/assistant/attachments", {
       method: "POST",
       headers: { "x-pheasant-knowledge-base": knowledgeBase },
       body: JSON.stringify({ documents, content_encoding: "base64", knowledge_base: knowledgeBase || null }),
     }),
-  /** Whether an answer read before indexing stands, once the files are indexed. */
   confirmAttachments: (body: {
     question: string;
     attachments: string[];
@@ -1061,7 +917,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  /** Starter questions from each source's guide, each checked by a search. */
   suggestions: () =>
     request<{ knowledge_base: string; questions: SuggestedQuestion[] }>("/assistant/suggestions"),
   chat: (body: {
@@ -1083,17 +938,6 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  /**
-   * The same answer, with each workflow step delivered as it completes.
-   *
-   * The agent loop can run for a while over a large index, so `onStep` fires
-   * per stage (plan, retrieve, grade, …) and the promise resolves with the
-   * finished answer. With an `answer_id` the region keeps the answer as it
-   * forms, so a stream that breaks — a phone that slept, a page that sat in
-   * the background — is not a failure: the answer the server went on writing
-   * is collected instead (`collectAnswer`). Without one, a broken stream
-   * fails like any other request.
-   */
   chatStream: async (
     body: {
       question: string;
@@ -1101,65 +945,39 @@ export const api = {
       mode?: string;
       max_results?: number;
       source_name?: string | null;
-      /** Several sources at once (the rail's "+ scope"); one means `source_name`. */
       source_names?: string[] | null;
-      /** Several knowledge bases at once (native, composed, or task KBs). */
       knowledge_bases?: string[] | null;
-      /** Negotiated capability enabling composed and task knowledge bases. */
       composition_v1?: boolean;
-      /** The answer shape, pinned: knowledge, procedural or compose. */
       intent?: "knowledge" | "procedural" | "compose" | null;
-      /** One file, or everything under one folder, of `source_name`. */
       path_prefix?: string | null;
-      /** Live sources: null for the region's default, "exclude" or "only". */
       live?: "include" | "exclude" | "only" | null;
-      /** Documents to leave out: names, `source/path`s or artifact ids. */
       exclude_documents?: string[] | null;
-      /** What `@current` and `@dir` mean: the open file and folder, as `source/path`. */
       current_document?: string | null;
       current_directory?: string | null;
-      /** Scope the answer to these kinds of source (repository, gdrive, …). */
       source_types?: string[] | null;
       exclude_source_types?: string[] | null;
       workflow?: string | null;
       options?: Record<string, unknown>;
       memory?: string | null;
       artifact_policy?: string | null;
-      /** Saved artifacts as evidence: include (default), exclude, only. */
       artifacts?: string | null;
-      /** Web research for this answer: auto (the region's default), fallback, always, off. */
       web?: string | null;
-      /** Keep a composed answer as an artifact; unset follows the region's auto-save. */
       save?: boolean | null;
-      /** The conversation this question belongs to: what a kept artifact is filed under. */
       conversation_id?: string | null;
-      /** Earlier turns, oldest first: the region keeps no chat state. */
       history?: HistoryTurn[];
       depth?: AnswerDepth | null;
       visual?: "none" | "diagram" | "image" | null;
-      /** Keep the answer under this id for an hour (8-64 of `A-Za-z0-9_-`). */
       answer_id?: string | null;
-      /** Receipt ids from `attach`: files read now, before they are indexed. */
       attachments?: string[] | null;
-      /** The answering and judgement model, by `GET /models` id; unset is the default. */
       model?: string | null;
       decision_model?: string | null;
       model_routing?: Partial<ModelRoutingPolicy> | null;
     },
     onStep: (step: WorkflowStep) => void,
     signal?: AbortSignal,
-    /**
-     * Called with the answer the moment its text exists, and again when a
-     * visual the route asked for has been drawn — the server sends the text
-     * first and the picture after, so the reader is not kept waiting for it.
-     */
     onAnswer?: (answer: ChatAnswer) => void,
-    /** Provisional answer text; the final answer event replaces this preview. */
     onDraft?: (delta: string) => void,
   ): Promise<ChatAnswer> => {
-    // The stream's own abort, separate from the caller's: coming back to a
-    // page that sat hidden ends a stream that may have silently died, and
-    // collects the kept answer instead.
     const stream = new AbortController();
     const cancel = () => stream.abort();
     signal?.addEventListener("abort", cancel);
@@ -1175,8 +993,6 @@ export const api = {
     try {
       const response = await fetch(`${API_BASE}/assistant/chat/stream`, {
         method: "POST",
-        // This body is JSON, so keep its content type. `requestHeaders` also
-        // attaches the browser session's bearer token.
         headers: requestHeaders(),
         body: JSON.stringify(body),
         signal: stream.signal,
@@ -1187,7 +1003,6 @@ export const api = {
         try {
           detail = errorDetail(await response.json(), detail);
         } catch {
-          /* response had no JSON body */
         }
         throw new ApiError(detail, response.status);
       }
@@ -1199,8 +1014,6 @@ export const api = {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        // SSE frames are separated by a blank line; a frame may arrive split
-        // across chunks, so only complete ones are consumed.
         const frames = buffer.split("\n\n");
         buffer = frames.pop() ?? "";
         for (const frame of frames) {
@@ -1222,13 +1035,10 @@ export const api = {
           } else if (event.type === "error") throw new AnswerRefused(event.error);
         }
       }
-      // A visual still pending when the stream closed was cut off with it.
       const pending = answer !== null && (answer as ChatAnswer).visual?.status === "pending";
       if (answer && !(pending && answerId)) return answer;
       if (!answerId) throw new Error("the answer stream closed before an answer arrived");
     } catch (error) {
-      // The caller's own cancel, a refusal the region sent, and a request the
-      // region turned away before streaming are answers, not lost streams.
       if (signal?.aborted || error instanceof AnswerRefused || error instanceof ApiError || !answerId) {
         throw error;
       }
@@ -1239,25 +1049,18 @@ export const api = {
     return collectAnswer(answerId, { onStep, onAnswer, signal, steps, answer });
   },
 
-  /** A grounded diagram of named passages, or the images they hold. */
   visualize: (body: {
     request: string;
     node_ids?: string[];
     kind?: string | null;
     session_id?: string | null;
     source_name?: string | null;
-    /** The conversation it was asked in, so the usage trace files it there. */
     conversation_id?: string | null;
   }) =>
     request<VisualResponse>("/assistant/visual", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  /**
-   * An indexed image as an object URL. Fetched rather than put in an `<img
-   * src>` because an `<img>` cannot carry the API token a secured region
-   * requires; the caller revokes the URL when it is done with it.
-   */
   mediaObjectUrl: async (nodeId: string): Promise<string> => {
     const response = await fetch(`${API_BASE}/media${qs({ node_id: nodeId })}`, {
       headers: requestHeaders(),
@@ -1266,7 +1069,6 @@ export const api = {
     if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
     return URL.createObjectURL(await response.blob());
   },
-  /** The artifacts the region keeps: newest day first, then person. */
   artifacts: (params: { archived?: boolean; conversation_id?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.archived) query.set("archived", "true");
@@ -1275,21 +1077,17 @@ export const api = {
     return request<{ artifacts: ArtifactSummary[] }>(`/artifacts${suffix ? `?${suffix}` : ""}`);
   },
   artifactSettings: () => request<ArtifactSettingsView>("/artifacts/settings"),
-  /** The region's web research: off, fallback (when the knowledge base is thin) or always. */
   webResearch: (scope?: SettingScope) => request<WebResearchSettings>("/research/settings", scopedInit(scope)),
   configureWebResearch: (changes: Partial<WebResearchSettings["settings"]>, scope?: SettingScope) =>
     request<WebResearchSettings>("/research/settings", scopedWrite(changes, scope)),
-  /** Which settings are workspace-wide and which a knowledge base may set for itself. */
   settingScopes: (knowledgeBase?: string | null) =>
     request<SettingScopes>(`/settings/scopes${qs({ knowledge_base: knowledgeBase ?? undefined })}`, {
       headers: { "x-pheasant-knowledge-base": "" },
     }),
-  /** Disagreements answers found among cited sources (`GET /conflicts`). */
   conflicts: (params: { status?: "open" | "resolved" | "all"; limit?: number; offset?: number } = {}) =>
     request<ConflictPage>(`/conflicts${qs(params)}`),
   resolveConflict: (id: string, body: { action: "prefer" | "archive" | "dismiss"; side?: "a" | "b"; note?: string }) =>
     request<EvidenceConflict>(`/conflicts/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify(body) }),
-  /** The sensitive content guard: policy, findings and decisions (`/guard/*`). */
   guardPolicy: (scope?: SettingScope) => request<GuardPolicy>("/guard/policy", scopedInit(scope)),
   configureGuard: (changes: Partial<Pick<GuardPolicy, "enabled" | "actions" | "disabled" | "business_contact_exception">>, scope?: SettingScope) =>
     request<GuardPolicy>("/guard/policy", scopedWrite(changes, scope)),
@@ -1305,11 +1103,9 @@ export const api = {
   clearAnswerReuse: () => request<{ knowledge_base: string; cleared: number }>("/assistant/reuse", { method: "DELETE" }),
   configureArtifacts: (changes: Partial<ArtifactSettings>) =>
     request<ArtifactSettingsView>("/artifacts/settings", { method: "PUT", body: JSON.stringify(changes) }),
-  /** Delete, archive or restore several artifacts at once, by id. */
   artifactsBulk: (action: "delete" | "archive" | "restore", ids: string[]) =>
     request<Record<string, unknown>>(`/artifacts/${action}`, { method: "POST", body: JSON.stringify({ ids }) }),
   artifact: (id: string) => request<Artifact>(`/artifacts/${encodeURIComponent(id)}`),
-  /** Questions people keep asking that the knowledge base does not answer. */
   gaps: (params: { status?: string; cause?: string; sort?: string; limit?: number; offset?: number } = {}) =>
     request<KnowledgeGapList>(`/gaps${qs(params)}`),
   gap: (id: string) => request<KnowledgeGapDetail>(`/gaps/${encodeURIComponent(id)}`),
@@ -1321,19 +1117,16 @@ export const api = {
       `/gaps/${encodeURIComponent(id)}/actions`,
       { method: "POST", body: JSON.stringify(body) },
     ),
-  /** Ask a gap's question again now; it closes only if a new document answers it. */
   recheckGap: (id: string) =>
     request<{ closed: boolean; document: { source?: string; path?: string } | null; gap: KnowledgeGapDetail }>(
       `/gaps/${encodeURIComponent(id)}/recheck`,
       { method: "POST" },
     ),
-  /** Say an answer did not answer the question; it joins (or opens) a gap at once. */
   markUnanswered: (interactionId: string, body: { question: string; session_id?: string; reason?: string }) =>
     request<{ recorded: boolean; feedback_id: string; gap: KnowledgeGap | null; new_gap?: boolean }>(
       `/interactions/${encodeURIComponent(interactionId)}/feedback`,
       { method: "POST", body: JSON.stringify({ verdict: "not_answered", ...body }) },
     ),
-  /** Keep an answer the stream kept (by its `answer_id`) as a report. */
   saveArtifact: (body: {
     answer_id?: string;
     title?: string;
@@ -1341,18 +1134,15 @@ export const api = {
     kind?: string;
     conversation_id?: string;
     turns?: { question: string; answer: unknown; answer_id?: string; visual?: unknown }[];
-    /** A diagram drawn after the answer, kept in its place, and its own citations. */
     visual?: unknown;
     citations?: unknown[];
   }) =>
     request<Artifact & { visibility?: VisibilityToken }>("/artifacts", { method: "POST", body: JSON.stringify(body) }),
-  /** Watch a question, the answer kept under `answer_id`, or an artifact (`services/watches.py`). */
   watch: (body: { question?: string; answer_id?: string; artifact_id?: string; conversation_id?: string | null }) =>
     request<Watch>("/watches", { method: "POST", body: JSON.stringify(body) }),
   watches: (state?: "active" | "paused") =>
     request<WatchList>(`/watches${state ? `?state=${state}` : ""}`),
   watchChanges: (id: string) => request<WatchChanges>(`/watches/${encodeURIComponent(id)}/changes`),
-  /** Mark what is shown as seen, or pause and resume re-checking. */
   updateWatch: (id: string, changes: { state?: "active" | "paused"; seen?: boolean }) =>
     request<Watch>(`/watches/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(changes) }),
   unwatch: (id: string) =>
@@ -1360,7 +1150,6 @@ export const api = {
   watchNotices: () => request<{ notices: WatchNotice[]; unread: number }>("/watches/notices"),
   readWatchNotices: (ids?: string[]) =>
     request<{ unread: number }>("/watches/notices/read", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) }),
-  /** Vouch for a watched answer for 30, 90 or 180 days, or until its evidence changes (null). */
   verifyWatch: (id: string, days: number | null) =>
     request<{ artifact_id: string; verification: Verification }>(`/watches/${encodeURIComponent(id)}/verify`, {
       method: "POST",
@@ -1368,12 +1157,10 @@ export const api = {
     }),
   unverifyWatch: (id: string) =>
     request<{ removed: boolean }>(`/watches/${encodeURIComponent(id)}/verify`, { method: "DELETE" }),
-  /** Who did what in this region, newest first (Admins; `services/audit.py`). */
   audit: (filters: AuditFilters, before?: string) =>
     request<AuditPage>(`/audit${qs({ ...filters, before, limit: 100 })}`),
   downloadAudit: (filters: AuditFilters, format: "csv" | "jsonl") =>
     saveDownload(`/audit/export${qs({ ...filters, format })}`, `audit-events.${format}`),
-  /** The people in a pooled knowledge base (`services/kb_members.py`). */
   knowledgeBaseMembers: (kb: string) =>
     request<{ knowledge_base: string; visibility: string; members: KnowledgeBaseMember[]; count: number }>(
       `/knowledge-bases/${encodeURIComponent(kb)}/members`,
@@ -1388,13 +1175,11 @@ export const api = {
       `/knowledge-bases/${encodeURIComponent(kb)}/members/${encodeURIComponent(member)}`,
       { method: "DELETE" },
     ),
-  /** Hand a source to its owner (an email), or clear it with null. */
   setSourceOwner: (name: string, owner: string | null) =>
     request<{ source: string; owner: string | null }>(`/sources/${encodeURIComponent(name)}/owner`, {
       method: "PUT",
       body: JSON.stringify({ owner }),
     }),
-  /** Re-read who each document is shared with, without re-reading its text. */
   refreshSourcePermissions: (name: string) =>
     request<{ source: string; job_id?: string; status?: string }>(
       `/sources/${encodeURIComponent(name)}/permissions/refresh`,
@@ -1402,11 +1187,6 @@ export const api = {
     ),
   deleteArtifact: (id: string) =>
     request<{ deleted: string; visibility?: VisibilityToken }>(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  /**
-   * A rendered, pheasant-styled document of the artifact or one file, as text
-   * for a sandboxed `srcdoc` frame: fetched rather than put in an `src`,
-   * because a frame cannot carry the API token.
-   */
   artifactDocument: async (
     id: string,
     options: { file?: string | null; mode?: "code" | "preview"; theme?: "light" | "dark" } = {},
@@ -1423,13 +1203,6 @@ export const api = {
     if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
     return response.text();
   },
-  /**
-   * Save a whole source to disk (`GET /sources/{name}/export?download=true`),
-   * as one file holding the whole tree. Only a selection past the server's
-   * one-file ceiling comes back in more than one, and `X-Pheasant-Next-Offset`
-   * names where the next one starts.
-   * `onPart` reports each part as it lands, so the control can say how far it is.
-   */
   downloadSourceExport: async (
     source: string,
     options: { format: "zip" | "jsonl" | "parquet"; includeChunks?: boolean; path?: string },
@@ -1474,11 +1247,6 @@ export const api = {
     }
     return { files, documents: done };
   },
-  /**
-   * Start exporting a source (or one folder) as a background job:
-   * `POST /sources/{name}/exports`. Idempotent: the same request over unchanged
-   * content returns the job already running, or the finished one (`reused`).
-   */
   startSourceExport: (
     source: string,
     options: { format: "zip" | "jsonl" | "parquet"; includeChunks?: boolean; path?: string },
@@ -1491,7 +1259,6 @@ export const api = {
         path_prefix: options.path || null,
       }),
     }),
-  /** Save a finished export job's file (`GET /jobs/{id}/download?part=n`). */
   downloadJobFile: async (jobId: string, part: number, fallbackName: string): Promise<string> => {
     const response = await fetch(
       `${API_BASE}/jobs/${encodeURIComponent(jobId)}/download${qs({ part })}`,
@@ -1517,7 +1284,6 @@ export const api = {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
     return link.download;
   },
-  /** Save an export to disk: `zip`, `html`, `markdown`, or one `file` as written. */
   downloadArtifact: async (
     id: string,
     options: { format?: "zip" | "html" | "markdown"; file?: string | null } = {},
@@ -1542,7 +1308,6 @@ export const api = {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   },
-  /** An indexed image as MCP image content (`{data, mimeType}`), for the app bridge. */
   mediaBase64: async (nodeId: string): Promise<{ data: string; mimeType: string }> => {
     const response = await fetch(`${API_BASE}/media${qs({ node_id: nodeId })}`, {
       headers: requestHeaders(),
@@ -1558,7 +1323,6 @@ export const api = {
     });
     return { data: dataUrl.slice(dataUrl.indexOf(",") + 1), mimeType: blob.type || "image/png" };
   },
-  /** One folder of a source, or with no source the sources themselves. */
   browse: (options: { source?: string | null; path?: string; offset?: number; limit?: number }) =>
     request<BrowseResponse>(
       `/documents/tree${qs({
@@ -1568,7 +1332,6 @@ export const api = {
         limit: options.limit,
       })}`,
     ),
-  /** Every source's sync pipeline (`/sync/pipelines`): the Syncs page. */
   pipelines: () => request<PipelineList>("/sync/pipelines"),
   pipeline: (name: string) => request<PipelineDetail>(`/sync/pipelines/${encodeURIComponent(name)}`),
   configurePipeline: (name: string, settings: Partial<PipelineSettings>, syncNow = false) =>
@@ -1576,7 +1339,6 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ ...settings, sync_now: syncNow }),
     }),
-  /** The region's default cadence for every source that sets none (null: every beat). */
   setPipelineDefaults: (seconds: number | null) =>
     request<PipelineDefaults>("/sync/pipelines/defaults", {
       method: "PUT",
@@ -1604,11 +1366,8 @@ export const api = {
       `/sync/pipelines/${encodeURIComponent(name)}/documents/recheck`,
       { method: "POST", body: JSON.stringify({ paths, when }) },
     ),
-  /** Activity's ingest monitor: lanes, freshness, link lag, unreadable items with fixes. */
   ingestMonitor: () => request<IngestMonitor>("/ingest/monitor"),
-  /** An entity's card, filtered by the caller; 404 when none of it is visible. */
   entity: (params: { id?: string; name?: string }) => request<EntityCard>(`/entities${qs(params)}`),
-  /** Live sources: other systems (an MCP server, a search API) asked at question time. */
   liveSources: () => request<LiveSourceList>("/live-sources"),
   registerLiveSource: (body: {
     name: string;
@@ -1618,31 +1377,24 @@ export const api = {
     description?: string | null;
     live?: Record<string, unknown>;
   }) => request<{ source: LiveSourceRow }>("/live-sources", { method: "POST", body: JSON.stringify(body) }),
-  /** Turn live sources on or off, or set whether an unscoped search asks them. */
   updateLiveSettings: (changes: { enabled?: boolean; default?: "include" | "exclude" }) =>
     request<Record<string, unknown>>("/live-sources/settings", { method: "PUT", body: JSON.stringify(changes) }),
-  /** Read one live result whole and index it as a document of its source. */
   keepLiveItem: (name: string, itemId: string) =>
     request<{ kept: { item_id: string; title?: string }; relative_path: string; source: string }>(
       `/live-sources/${encodeURIComponent(name)}/keep`,
       { method: "POST", body: JSON.stringify({ item_id: itemId }) },
     ),
-  /** Add or remove a web collection's pages, keeping the rest. */
   editSourceUrls: (name: string, change: { add?: string[]; remove?: string[] }) =>
     request<{ status: string; urls: string[] }>(`/sources/${encodeURIComponent(name)}/urls`, {
       method: "POST",
       body: JSON.stringify(change),
     }),
-  /** Remove documents from the index; they stay out of every sync until reinstated. */
   archiveDocuments: (documents: string[]) =>
     request<ArchiveResult>("/documents/archive", { method: "POST", body: JSON.stringify({ documents }) }),
-  /** Remove whole folders (`source/path`): every document beneath each one. */
   archiveFolders: (folders: string[]) =>
     request<ArchiveResult>("/documents/archive", { method: "POST", body: JSON.stringify({ folders }) }),
-  /** Let archived documents back in; their sources sync to index them again. */
   reinstateDocuments: (documents: string[]) =>
     request<ArchiveResult>("/documents/reinstate", { method: "POST", body: JSON.stringify({ documents }) }),
-  /** The documents held out of the index, of one source (and folder). */
   archivedDocuments: (options: { source?: string | null; pathPrefix?: string | null }) =>
     request<ArchivedListing>(
       `/documents/archived${qs({
@@ -1650,7 +1402,6 @@ export const api = {
         path_prefix: options.pathPrefix || undefined,
       })}`,
     ),
-  /** One document's content, classified for the viewer. */
   documentContent: (options: { source?: string | null; path: string; chunkId?: string | null }) =>
     request<DocumentContent>(
       `/documents/content${qs({
@@ -1659,13 +1410,6 @@ export const api = {
         chunk_id: options.chunkId ?? undefined,
       })}`,
     ),
-  /**
-   * A binary document's original bytes as an object URL (a PDF, an image, a
-   * recording), for the browser's own viewer. Fetched, not linked, for the
-   * same reason as `mediaObjectUrl`: an `<iframe>` cannot send the API token.
-   * The blob is re-typed to the type the region declared, so the browser
-   * never sniffs it into something else. The caller revokes the URL.
-   */
   documentRawObjectUrl: async (options: {
     source?: string | null;
     path: string;
@@ -1680,13 +1424,6 @@ export const api = {
     const bytes = await response.arrayBuffer();
     return URL.createObjectURL(new Blob([bytes], { type: options.mimeType }));
   },
-  /**
-   * Where pdf.js reads a document's bytes itself: the URL and the headers
-   * that authenticate it. pdf.js then asks for the byte ranges it needs while
-   * the rest streams in, so a long PDF shows its first page (and the cited
-   * one) once those ranges arrive rather than only after the whole file --
-   * which on a phone was most of the wait.
-   */
   documentRawSource: (options: { source?: string | null; path: string }) => ({
     url: new URL(
       `${API_BASE}/documents/raw${qs({ path: options.path, source_name: options.source ?? undefined })}`,
@@ -1694,10 +1431,6 @@ export const api = {
     ).href,
     headers: Object.fromEntries(requestHeaders(undefined, false).entries()),
   }),
-  /**
-   * A fetched web page's HTML as it was indexed, as text for a sandboxed
-   * frame's `srcDoc`. Decoded as UTF-8, which is how the extractor read it.
-   */
   documentPageHtml: async (options: { source?: string | null; path: string }): Promise<string> => {
     const response = await fetch(
       `${API_BASE}/documents/page${qs({ path: options.path, source_name: options.source ?? undefined })}`,
@@ -1707,7 +1440,6 @@ export const api = {
     if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
     return new TextDecoder("utf-8").decode(await response.arrayBuffer());
   },
-  /** The MCP App view, to host in a sandboxed frame exactly as an MCP host would. */
   knowledgeView: async (): Promise<string> => {
     const response = await fetch(`${API_BASE}/assistant/apps/knowledge-view`, {
       headers: requestHeaders(),
@@ -1716,7 +1448,6 @@ export const api = {
     return response.text();
   },
 
-  // Semantic search (embeddings)
   embeddings: () => request<EmbeddingsStatus>("/search/embeddings"),
   updateEmbeddings: (body: {
     enabled?: boolean;
@@ -1724,7 +1455,6 @@ export const api = {
     model?: string;
     base_url?: string;
     api_key_env?: string;
-    /** `null` clears the override back to the model's own native size. */
     dimensions?: number | null;
     batch_size?: number;
     store_provider?: string;
@@ -1735,16 +1465,13 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  /** Embed already-indexed content without re-reading the sources. */
   rebuildVectors: (dropExisting = false) =>
     request<EmbeddingsStatus>(`/search/embeddings/reindex${qs({ drop_existing: dropExisting })}`, {
       method: "POST",
     }),
 
-  // MCP
   mcpInfo: () => request<McpInfo>("/mcp/info"),
 
-  // Identity: the shared token, or sign-in with Microsoft and personal keys.
   authConfig: () => request<AuthConfig>("/auth/config"),
   uiTelemetry: (events: unknown[]) => request<void>("/telemetry/ui", { method: "POST", body: JSON.stringify({ events }) }),
   me: () => request<AuthIdentity>("/auth/me"),
@@ -1758,7 +1485,6 @@ export const api = {
   revokePersonalKey: (id: string) =>
     request<{ revoked: boolean }>(`/auth/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  // Config
   getConfig: () => request<ConfigResponse>("/config"),
   putConfig: (body: { config?: Record<string, unknown>; yaml_text?: string }) =>
     request<{ status: string; restart_required: boolean }>("/config", {
@@ -1766,9 +1492,6 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  // Uploads — supported files and ZIP archives become a real source.
-  // Not `request()`: that sets a JSON content-type, and a multipart body
-  // needs the browser to set its own boundary header.
   uploadDocuments: async (files: File[], sourceName = "uploads", knowledgeBase = getActiveKnowledgeBase()): Promise<UploadResponse> => {
     const form = new FormData();
     for (const file of files) form.append("files", file, uploadPath(file));
@@ -1778,8 +1501,6 @@ export const api = {
     form.append("wait", "false");
     const response = await fetch(`${API_BASE}/sources/upload`, {
       method: "POST",
-      // Do not set Content-Type here: FormData needs the browser-generated
-      // multipart boundary. The bearer token is still added by this helper.
       headers: requestHeaders({ "x-pheasant-knowledge-base": knowledgeBase }, false),
       body: form,
     });
@@ -1789,18 +1510,12 @@ export const api = {
       try {
         detail = errorDetail(await response.json(), detail);
       } catch {
-        /* no JSON body */
       }
       throw new Error(detail);
     }
     return (await response.json()) as UploadResponse;
   },
 
-  /**
-   * Upload in the background: an XHR, so the bytes' progress can be reported,
-   * with `background=true`, so the server answers as soon as they are received
-   * with an `upload` job that lands, registers and syncs them.
-   */
   uploadInBackground: (
     files: File[],
     sourceName: string,
@@ -1826,7 +1541,6 @@ export const api = {
         try {
           body = JSON.parse(xhr.responseText);
         } catch {
-          /* not JSON */
         }
         if (xhr.status >= 200 && xhr.status < 300) resolve(body as UploadAccepted);
         else reject(new Error(errorDetail(body, `${xhr.status} ${xhr.statusText}`)));
@@ -1835,15 +1549,12 @@ export const api = {
       xhr.send(form);
     }),
 
-  // A write's second receipt: searchable once its source's watermark passes it.
   waitVisible: (token: string, timeoutSeconds = 10, knowledgeBase = getActiveKnowledgeBase()) =>
     request<VisibilityAnswer>(`/visibility/wait${qs({ token, timeout_seconds: timeoutSeconds })}`,
       { headers: { "x-pheasant-knowledge-base": knowledgeBase } }),
 
-  // Host paths — "can pheasant see this, and if not, exactly how do I fix it".
   hostPath: (path: string) => request<HostPathReport>(`/fs/host-path${qs({ path })}`),
 
-  // Jobs
   jobs: (activeOnly = false) =>
     request<{ jobs: JobRecord[]; active_count: number }>(`/jobs${qs({ active: activeOnly })}`),
   job: (jobId: string, knowledgeBase = getActiveKnowledgeBase()) =>
@@ -1854,7 +1565,6 @@ export const api = {
   clearExtensionActivity: (itemId?: string) =>
     request<{ cleared: number }>(`/activity/extensions${qs({ item_id: itemId })}`, { method: "DELETE" }),
 
-  // Retrieval tuning
   retrieval: () => request<RetrievalResponse>("/assistant/retrieval"),
   updateRetrieval: (body: Partial<RetrievalSettings> & { persist?: boolean }) =>
     request<RetrievalResponse & { changed: string[]; wrote_config: boolean }>(
@@ -1862,7 +1572,6 @@ export const api = {
       { method: "PUT", body: JSON.stringify(body) },
     ),
 
-  // Live config sections + knowledge-base identity
   configSections: () => request<{ sections: ConfigSection[] }>("/config/sections"),
   patchConfigSection: (section: string, values: Record<string, unknown>, persist = true) =>
     request<ConfigSectionResult>(`/config/section/${encodeURIComponent(section)}`, {
@@ -1876,8 +1585,6 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  // Agent memory (Step 33.10). These endpoints have existed since 33.1;
-  // nothing in the UI had ever called them.
   artifactRecords: (params: { scope?: string; current_only?: boolean } = {}) =>
     request<MemoryListResponse>(`/artifacts/records${qs(params)}`),
   recordArtifact: (body: {
@@ -1892,23 +1599,14 @@ export const api = {
   }) => request<MemoryWriteResponse>("/artifacts/records", { method: "POST", body: JSON.stringify(body) }),
   consolidateArtifacts: () =>
     request<MemoryConsolidateResponse>("/artifacts/consolidate", { method: "POST" }),
-  // `type: memory` is deliberately absent from the generic source picker, so
-  // this is the one way a person can turn memory on from the UI.
   enableArtifactRecords: () =>
     request<{ status: string; source: SourceRecord }>("/artifacts/records/enable", {
       method: "POST",
       body: JSON.stringify({}),
     }),
 
-  // Formation candidates. These are NOT memories: nothing listed here is
-  // retrievable, and nothing becomes retrievable until somebody promotes it.
-  // That review step is what lets a region learn from how it is used without
-  // a session's traffic quietly turning into knowledge.
   artifactCandidates: (params: { status?: string; rule_id?: string } = {}) =>
     request<MemoryCandidateListResponse>(`/artifacts/candidates${qs(params)}`),
-  // Layers 2 and 3 of the review: the calls a proposal came from, and their
-  // spans. Fetched per candidate, only when one is opened -- a hundred
-  // proposals must not be a hundred evidence queries nobody asked for.
   artifactCandidateEvidence: (id: string) =>
     request<MemoryCandidateEvidence>(
       `/artifacts/candidates/${encodeURIComponent(id)}/evidence`,
@@ -1924,15 +1622,11 @@ export const api = {
       { method: "POST" },
     ),
 
-  // Graph diagnostics + path finding (the full-screen workspace)
   graphDiagnostics: (top = 20) =>
     request<GraphDiagnostics>(`/graph/diagnostics${qs({ top })}`),
   graphPath: (source: string, target: string, maxDepth = 8) =>
     request<GraphPath>(`/graph/path${qs({ source, target, max_depth: maxDepth })}`),
 
-  // The evaluation plane. `evaluationStatus` reads `/state` rather than a
-  // process, which is why it keeps answering for a batch this replica did not
-  // start and for one whose container has since been restarted.
   evaluationStatus: (runId?: string) =>
     request<EvaluationStatus>(`/evaluation/status${qs({ run: runId })}`),
   evaluationRun: (body: { mode?: string; as_of?: string | null; force?: boolean } = {}) =>
@@ -1977,9 +1671,6 @@ export const api = {
       defaults: Record<string, boolean>;
     }>("/evaluation/taxonomy"),
 
-  // The tuning plane. Same shape as the evaluation calls above, and for the
-  // same reason: `tuningStatus` reads `/state`, so it keeps answering for a
-  // batch this replica did not start and one whose container was restarted.
   tuningStatus: (experiment?: string) =>
     request<TuningStatus>(`/tuning/status${qs({ experiment })}`),
   tuningRun: (body: { force?: boolean; apply?: boolean; diagnose_only?: boolean } = {}) =>
@@ -2004,9 +1695,6 @@ export const api = {
       "/tuning/bundles/rollback",
       { method: "POST", body: JSON.stringify({ to }) },
     ),
-  // Experiment observability, served from /state rather than from a tracking
-  // server: the parameter point, the score, the stage and the rationale are
-  // already rows, so the sweep a reader wants is a query and not an export.
   tuningTrials: (experiment?: string) =>
     request<TuningTrials>(`/tuning/trials${qs({ experiment })}`),
   tuningHealth: (since?: string) => request<TuningHealth>(`/tuning/health${qs({ since })}`),

@@ -1,28 +1,3 @@
-"""The MCP App view, expanded: full size, rearrangeable, and back again.
-
-``ui/request-display-mode`` is how an MCP Apps view asks its host for the whole
-window. What this holds down, in a real browser against the real view file and
-the real spec validator (a jsdom would not lay out an SVG, and the whole point
-is where the nodes end up):
-
-* the Expand button exists only where the host says it can give the view
-  ``fullscreen`` — a host that never advertised the mode is never asked;
-* expanded, a node can be dragged and **every edge that touches it follows**,
-  for each of the twelve shapes whose nodes are free to move; Reset puts the
-  drawn layout back exactly, and collapsing keeps the layout that was made;
-* a shape whose nodes sit on something (a lifeline, an axis, a table) expands
-  but is not draggable, rather than letting a drag detach a node from what it
-  is a node *of*;
-* a click on a node is still "tell me more" inline, and is *not* once expanded
-  — that message would land in a conversation the frame is covering;
-* Escape and the Collapse button both leave the mode, and tell the host.
-
-Skipped where Playwright or a Chromium build is absent (like lancedb and
-wasmtime, a runtime the suite cannot assume). ``PHEASANT_REQUIRE_BROWSER=1`` —
-set by the CI job that installs one — turns that skip into a failure, so the
-job cannot go green by testing nothing.
-"""
-
 from __future__ import annotations
 
 import glob
@@ -39,10 +14,8 @@ from tests.test_visual_shapes import CITATIONS, SPECS
 
 REQUIRED = os.environ.get("PHEASANT_REQUIRE_BROWSER") == "1"
 
-#: How long the stand-in host takes to grant a display mode (see HOST).
 HOST_LAG_MS = 120
 
-#: Nodes free to move: every edge is drawn between the boxes, so it can follow.
 MOVABLE = (
     "flow",
     "hierarchy",
@@ -57,13 +30,8 @@ MOVABLE = (
     "state",
     "usecase",
 )
-#: Nodes that sit on a lifeline, an axis, a grid or in a table.
 FIXED = ("sequence", "timeline", "groups", "table", "quadrant", "chart")
 
-#: A stand-in host: the half of the protocol that matters here. It answers
-#: ``ui/initialize`` with the modes it can give, grants ``ui/request-display-mode``
-#: by restyling the same frame (as pheasant's UI does) and logs everything the
-#: view sends so a test can say what did and did not reach the host.
 HOST = """<!doctype html><meta charset=utf-8>
 <style>
   body { margin: 0; font: 14px sans-serif; }
@@ -142,7 +110,6 @@ def browser() -> Iterator[Any]:
 
 
 def _visual(kind: str) -> dict:
-    """The real validator's verdict on one representative spec of this kind."""
     visual = visuals.validate_spec({"kind": kind, "title": kind, **SPECS[kind]}, CITATIONS)
     assert visual["status"] == "ok", visual
     return visual
@@ -160,7 +127,6 @@ def _open(browser: Any, kind: str, *, modes: tuple[str, ...] = ("inline", "fulls
             "modes": json.dumps(list(modes)),
             "lag": HOST_LAG_MS,
             "result": json.dumps(payload).replace("</", "<\\/"),
-            # `</script>` inside a script element ends it, whatever string it is in.
             "view": json.dumps(app_html()).replace("</", "<\\/"),
         }
     )
@@ -178,7 +144,6 @@ def _edge_paths(frame: Any) -> list[str]:
 
 
 def _biggest_node(frame: Any) -> Any:
-    """The largest node: a tiny UML start marker is a poor thing to aim at."""
     nodes = frame.locator("svg g.node")
     best, area = None, -1.0
     for i in range(nodes.count()):
@@ -199,13 +164,6 @@ def _drag(page: Any, node: Any, dx: float, dy: float) -> None:
 
 
 def _host_in(page: Any, mode: str) -> None:
-    """Wait until the *host* is in ``mode`` and has restyled its frame to match.
-
-    The view leaves fullscreen the moment Collapse is pressed — it must not be
-    stranded by a host that never answers — so "the view says inline" and "the
-    host has resized the frame" are different instants. A click or a read in
-    between lands on a frame that is still moving.
-    """
     page.wait_for_function(
         "(mode) => window.__mode === mode && "
         "document.getElementById('f').classList.contains('full') === (mode === 'fullscreen')",
@@ -226,12 +184,6 @@ def _collapse(page: Any, frame: Any) -> None:
 
 
 def _messages(page: Any, count: int) -> list[dict]:
-    """Wait for ``count`` ``ui/message`` posts to reach the host, and no more.
-
-    A post crosses a frame boundary asynchronously, so reading the host's log
-    straight after a click reads what had arrived, not what was sent. A count
-    that must *not* grow is given a moment to prove it.
-    """
     if count:
         try:
             page.wait_for_function(
@@ -269,7 +221,6 @@ def test_a_dragged_node_carries_its_edges_and_reset_puts_them_back(browser: Any,
         assert frame.locator("svg [transform^='translate']").count() == 0
         assert _edge_paths(frame) == drawn, "reset restores the layout's own paths"
 
-        # Move again and leave: the inline picture keeps the layout that was made.
         _drag(page, _biggest_node(frame), -90, 60)
         _collapse(page, frame)
         assert frame.locator("svg g.node[transform]").count() >= 1
@@ -381,28 +332,18 @@ def test_a_new_result_leaves_the_mode_rather_than_stranding_the_host(browser: An
             " structuredContent:r}}, '*')",
             {"visual": _visual("concept"), "citations": []},
         )
-        # A new result replaces the page's contents, so the mode is left rather
-        # than stranding the host in fullscreen on nothing.
         frame.locator("body:not(.fs)").wait_for()
         _host_in(page, "inline")
     finally:
         page.close()
 
 
-# --------------------------------------------------------------------------
-# Zoom, pan and fit: the viewBox is the camera, inline and expanded
-# --------------------------------------------------------------------------
-
-
 def _view(frame: Any) -> list[float]:
     raw = frame.locator(".diagram svg").first.get_attribute("viewBox")
-    # The browser serializes a viewBox through float32; compare what it means.
     return [round(float(part), 2) for part in raw.split()]
 
 
 def test_zoom_in_and_out_then_fit_restores_the_framing(browser: Any) -> None:
-    """Available on every diagram whether or not the host can expand it."""
-
     page, frame = _open(browser, "flow", modes=("inline",))
     try:
         home = _view(frame)
@@ -425,7 +366,6 @@ def test_dragging_the_background_pans_and_asks_nothing(browser: Any) -> None:
         frame.locator("button.tool[aria-label^='Zoom in']").click()
         before = _view(frame)
         box = frame.locator(".diagram svg").first.bounding_box()
-        # A corner of the canvas: background, not a node.
         x, y = box["x"] + 6, box["y"] + 6
         page.mouse.move(x, y)
         page.mouse.down()
@@ -440,8 +380,6 @@ def test_dragging_the_background_pans_and_asks_nothing(browser: Any) -> None:
 
 
 def test_ctrl_wheel_zooms_inline_and_a_plain_wheel_does_not(browser: Any) -> None:
-    """Inline, a plain wheel must still scroll the conversation past the diagram."""
-
     page, frame = _open(browser, "flow")
     try:
         home = _view(frame)

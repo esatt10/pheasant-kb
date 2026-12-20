@@ -1,12 +1,3 @@
-"""Kept artifacts over HTTP: `services.artifacts`, one adapter per operation.
-
-The same operations MCP's artifact tools call. What is HTTP's own is how a
-document leaves: ``view`` sends a rendered page with a sandbox policy (opened
-directly it runs in an opaque origin, never the API's), and ``export`` sends
-a file to save. And the channel: a call is ``ui`` when the web UI says so
-(``X-Pheasant-Modality``), ``api`` otherwise.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -20,8 +11,6 @@ from pheasant.services import artifacts as artifact_service
 
 
 class SaveArtifactBody(BaseModel):
-    """Keep an answer the stream kept (``answer_id``), given content, or a thread."""
-
     model_config = ConfigDict(
         json_schema_extra={
             "description": (
@@ -31,7 +20,6 @@ class SaveArtifactBody(BaseModel):
     )
 
     title: str | None = None
-    #: ``files`` / ``report`` / ``thread``; unset reads it off the content.
     kind: str | None = None
     answer_id: str | None = None
     markdown: str | None = None
@@ -39,9 +27,7 @@ class SaveArtifactBody(BaseModel):
     summary: str | None = None
     principal: str | None = None
     conversation_id: str | None = None
-    #: ``kind: thread``: ``[{question, answer, answer_id?}]``, oldest first.
     turns: list[dict[str, Any]] | None = None
-    #: A diagram drawn after the answer, and its own citations.
     visual: dict[str, Any] | None = None
     citations: list[dict[str, Any]] | None = None
     published: bool = True
@@ -50,8 +36,6 @@ class SaveArtifactBody(BaseModel):
 
 
 class SelectionBody(BaseModel):
-    """Artifacts by ids, or by a filter; ``dry_run`` says what a delete would take."""
-
     model_config = ConfigDict(
         json_schema_extra={
             "description": (
@@ -79,13 +63,6 @@ class SelectionBody(BaseModel):
 
 
 def channel(request: Request) -> str:
-    """The surface this request arrived on, as its ledger row records it.
-
-    Read off the observed row when there is one, else resolved the same way
-    (``telemetry.surface.resolve_http``): a ``ui`` header from a script is
-    ``api``, never the web app.
-    """
-
     from pheasant.api.app import observed
     from pheasant.telemetry.surface import resolve_http
 
@@ -108,8 +85,6 @@ def _send(rendered: artifact_service.Rendered, *, attachment: bool) -> Response:
 
 
 def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
-    # Retention runs on the scheduler beat wherever this app's process runs
-    # one; `cli.py` adds it to the beat (`services/artifact_lifecycle.py`).
     from pheasant.services.job_history import retain
 
     app.state.scheduler_upkeep = [
@@ -133,8 +108,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         archived: bool = False,
         principal: str | None = None,
     ) -> dict:
-        """Transport adapter. The operation is `services.artifacts.list_artifacts`."""
-
         return artifact_service.list_artifacts(
             services,
             principal,
@@ -149,8 +122,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         "/artifacts", description="Transport adapter. The operation is `services.artifacts.save`."
     )
     def save_artifact(body: SaveArtifactBody, request: Request) -> dict:
-        """Transport adapter. The operation is `services.artifacts.save`."""
-
         return artifact_service.save(
             services,
             artifact_service.SaveRequest(
@@ -177,8 +148,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         description="Transport adapter. The operation is `services.artifact_settings.describe`.",
     )
     def get_artifact_settings(knowledge_base: str | None = None) -> dict:
-        """Transport adapter. The operation is `services.artifact_settings.describe`."""
-
         return artifact_settings.describe(services, knowledge_base)
 
     @app.put(
@@ -188,8 +157,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
     def configure_artifacts(
         body: dict[str, Any], principal: str | None = None, knowledge_base: str | None = None
     ) -> dict:
-        """Transport adapter. The operation is `services.artifact_settings.update`."""
-
         return artifact_settings.update(
             services, body, artifact_service.owner(principal), knowledge_base
         )
@@ -199,8 +166,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         description="Bulk delete (`services.artifact_lifecycle.delete_many`); ``dry_run`` first.",
     )
     def delete_artifacts(body: SelectionBody) -> dict:
-        """Bulk delete (`services.artifact_lifecycle.delete_many`); ``dry_run`` first."""
-
         return artifact_lifecycle.delete_many(
             services, body.selection(), principal=body.principal, dry_run=body.dry_run
         )
@@ -210,8 +175,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         description="Transport adapter. The operation is `services.artifact_lifecycle.archive`.",
     )
     def archive_artifacts(body: SelectionBody) -> dict:
-        """Transport adapter. The operation is `services.artifact_lifecycle.archive`."""
-
         return artifact_lifecycle.archive(services, body.selection(), principal=body.principal)
 
     @app.post(
@@ -219,8 +182,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         description="Transport adapter. The operation is `services.artifact_lifecycle.restore`.",
     )
     def restore_artifacts(body: SelectionBody) -> dict:
-        """Transport adapter. The operation is `services.artifact_lifecycle.restore`."""
-
         return artifact_lifecycle.restore(services, body.selection(), principal=body.principal)
 
     @app.get(
@@ -228,8 +189,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         description="Transport adapter. The operation is `services.artifacts.get`.",
     )
     def get_artifact(artifact_id: str, principal: str | None = None) -> dict:
-        """Transport adapter. The operation is `services.artifacts.get`."""
-
         return artifact_service.get(services, artifact_id, principal)
 
     @app.delete(
@@ -237,8 +196,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         description="Transport adapter. The operation is `services.artifacts.delete`.",
     )
     def delete_artifact(artifact_id: str, principal: str | None = None) -> dict:
-        """Transport adapter. The operation is `services.artifacts.delete`."""
-
         return artifact_service.delete(services, artifact_id, principal)
 
     @app.get(
@@ -254,8 +211,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         theme: str | None = None,
         principal: str | None = None,
     ) -> Response:
-        """The artifact, or one file, as a pheasant-styled page (`services.artifacts.view`)."""
-
         rendered = artifact_service.view(
             services, artifact_id, principal, file=file, mode=mode, theme=theme
         )
@@ -273,8 +228,6 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         file: str | None = None,
         principal: str | None = None,
     ) -> Response:
-        """A file to save: ``html``, ``markdown`` or ``zip``, or one ``file`` as written."""
-
         rendered = artifact_service.export(
             services, artifact_id, principal, format=format, file=file
         )

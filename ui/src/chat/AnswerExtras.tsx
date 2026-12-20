@@ -1,6 +1,5 @@
 import type { AnswerReceipt, ChatAnswer, ConflictSide, EvidenceConflict, ResearchPlan } from "../api/types";
 
-/** "3 minutes", "2 hours": how long ago a kept answer was written. */
 export function ageText(seconds: number): string {
   if (seconds < 90) return `${Math.max(1, Math.round(seconds))} seconds`;
   const minutes = Math.round(seconds / 60);
@@ -21,11 +20,6 @@ export function sideName(side: ConflictSide): string {
   return path.split("/").pop() || path;
 }
 
-/**
- * The cited sources that disagree, both sides with their dates. Checked by the
- * region after the answer was written (`services.conflicts`); decided in
- * Admin → Answers, over MCP `conflicts` or `POST /conflicts/{id}/resolve`.
- */
 export function ConflictCard({
   pairs,
   onCite,
@@ -70,7 +64,6 @@ export function ConflictCard({
   );
 }
 
-/** "Reused · same 4 sources as 3 minutes ago", with a way to ask anew. */
 export function ReuseNote({ answer, onAsk }: { answer: ChatAnswer; onAsk: (text: string) => void }) {
   const reuse = answer.reuse;
   if (!reuse?.hit) return null;
@@ -92,7 +85,6 @@ export function ReuseNote({ answer, onAsk }: { answer: ChatAnswer; onAsk: (text:
   );
 }
 
-/** What this answer took; cost appears only for an operator (the server decides). */
 export function ReceiptPopover({ receipt }: { receipt?: AnswerReceipt }) {
   if (!receipt) return null;
   const tokens = receipt.input_tokens + receipt.output_tokens;
@@ -147,12 +139,6 @@ function counted(entries: Record<string, number>): string {
     .join(", ");
 }
 
-/**
- * The answer's research in one expandable line: the searches and pages the web
- * gave it, the live sources asked, each step's time and calls, and anything
- * held back or cooling off. Shown only when the web was searched inside the
- * answer; the same object is `research_plan` over HTTP and MCP.
- */
 export function ResearchPlanCard({ plan }: { plan?: ResearchPlan }) {
   if (!plan) return null;
   const liveCalls = plan.live.reduce((sum, source) => sum + source.calls, 0);

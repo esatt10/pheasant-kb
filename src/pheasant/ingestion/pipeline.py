@@ -62,26 +62,9 @@ class ParsedArtifact:
     git_branch: str | None
     git_commit: str | None
     chunks: list[TextChunk]
-    #: Structural outline detected for this artifact, in document order.
-    #: Empty unless the source enables `taxonomy` — see
-    #: `pheasant.ingestion.taxonomy`. The graph builder turns these into
-    #: `heading` nodes; `chunks[*].heading_path` is derived from them.
     headings: list[SectionHeading] = field(default_factory=list)
-    #: How this file was chunked, when its source's ``chunking.strategy`` is
-    #: ``sections`` or ``auto`` (`ingestion/chunk_plan.py`); ``None`` for
-    #: ``fixed``, so a fixed source's artifacts are byte-identical to before.
     chunk_plan: dict[str, Any] | None = None
-    #: What this file says as an Open Knowledge Format document -- a concept,
-    #: an ``index.md`` listing or a ``log.md`` -- or ``None`` when it carries
-    #: no OKF structure (`ingestion/okf.py`). Per file only: whether its
-    #: directory is a *bundle* is decided once the whole source is indexed
-    #: (`graph/okf.py`), because no single file can say so.
     okf: dict[str, Any] | None = None
-    #: The line each page starts on (``page_lines[n]`` is page ``n + 1``,
-    #: ``None`` for a page with no text), for a document read with its pages
-    #: (`ingestion.extractor.PagedText`); ``None`` for everything else. The
-    #: chunks already carry their pages; the graph builder reads this for the
-    #: headings' (`graph/provenance.py`).
     page_lines: list[int | None] | None = None
     extension_provenance: list[dict[str, Any]] = field(default_factory=list)
     extension_inputs: dict[str, list[str]] = field(default_factory=dict)
@@ -104,18 +87,6 @@ def sha256_bytes(content: bytes) -> str:
 
 
 def _match_any(relative: str, patterns: Iterable[str]) -> bool:
-    """Does ``relative`` (or ``"/" + relative``) match any glob in ``patterns``?
-
-    Exactly ``any(fnmatch(relative, p) or fnmatch("/" + relative, p))``, but
-    with the pattern list compiled once into one alternation. That form ran
-    two ``fnmatch`` calls per pattern per path, and this is called four times
-    per listed file against the default include/exclude lists (58 globs):
-    636,000 ``fnmatch`` calls on a 3,000-file unchanged re-sync, a pass whose
-    whole job is to do nothing. Measured over those 3,000 paths: 0.49s
-    against 0.14s.
-    `tests/test_glob_matching.py` holds the equivalence.
-    """
-
     matcher = _compiled_globs(patterns if isinstance(patterns, tuple) else tuple(patterns))
     if matcher is None:
         return False
@@ -125,14 +96,6 @@ def _match_any(relative: str, patterns: Iterable[str]) -> bool:
 
 @functools.lru_cache(maxsize=256)
 def _compiled_globs(patterns: tuple[str, ...]) -> Callable[[str], Any] | None:
-    """One ``re.match`` for a whole glob list; ``None`` for an empty one.
-
-    ``fnmatch.fnmatch`` is ``fnmatchcase(normcase(name), normcase(pattern))``
-    and ``translate`` anchors each pattern with ``\\Z``, so the alternation
-    of the translated, normcased patterns accepts exactly the names one of
-    them does.
-    """
-
     if not patterns:
         return None
     alternation = "|".join(
@@ -149,13 +112,6 @@ def within_max_depth(relative: str, max_depth: int | None) -> bool:
 
 
 def discover_files(source: SourceConfig) -> list[Path]:
-    """Files a source would index, via the shared pruning walk.
-
-    Delegates to :func:`pheasant.ingestion.walk.walk_source` so there is one
-    traversal implementation rather than two that drift — this used to
-    ``rglob("*")`` the whole tree and filter afterwards, which meant exclude
-    patterns never pruned the walk.
-    """
     from pheasant.ingestion.walk import WalkBudget, walk_source
 
     report = walk_source(
@@ -192,13 +148,6 @@ def git_state(root: Path) -> tuple[str | None, str | None, bool]:
 
 
 def read_text(path: Path, extractor: DocumentExtractor | None = None) -> str:
-    """Read a file's indexable text.
-
-    ``.pdf``/``.docx`` (and, when the extractor is configured for it, HTML)
-    are binary or markup containers whose text has to be extracted rather
-    than decoded. With no extractor these return ``""`` — the long-standing
-    behavior, kept so a region with no document source is unchanged.
-    """
     suffix = path.suffix.lower()
     if suffix in DOCUMENT_EXTENSIONS or (extractor is not None and suffix in HTML_EXTENSIONS):
         if extractor is None:
@@ -211,7 +160,6 @@ def read_text(path: Path, extractor: DocumentExtractor | None = None) -> str:
 def read_text_bytes(
     content: bytes, relative_path: str, extractor: DocumentExtractor | None = None
 ) -> str:
-    """Decode connector payload bytes to indexable text (see :func:`read_text`)."""
     suffix = Path(relative_path).suffix.lower()
     if suffix in DOCUMENT_EXTENSIONS or (extractor is not None and suffix in HTML_EXTENSIONS):
         if extractor is None:
@@ -231,39 +179,24 @@ def extract_to_text(
     relative_path: str,
     sidecar: bytes | None,
 ) -> str:
-    """Extract document bytes into indexable text.
-
-    Mirrors :func:`caption_to_text` / :func:`transcribe_to_text`, including the
-    duck-typed ``sidecar=`` tolerance, so all three modality handlers stay in
-    lock-step. Extraction never raises into the sync: a document that cannot
-    be read contributes no text, exactly as before this path existed.
-    """
-
     if extractor is None:
         return ""
     try:
         try:
             return extractor.extract(content, relative_path, sidecar=sidecar)  # type: ignore[call-arg]
         except TypeError:
-            # An extractor without the optional ``sidecar`` kwarg (duck-typed).
             return extractor.extract(content, relative_path)
     except Exception as exc:
-        # A malformed document must never abort a whole sync — it just
-        # contributes no text, which is the pre-extraction behavior anyway.
         logger.warning("document extraction failed for %s: %s", relative_path, exc)
         return ""
 
 
 def _pages_of(text: str) -> list[int | None] | None:
-    """The page map a :class:`~pheasant.ingestion.extractor.PagedText` carries."""
-
     lines = getattr(text, "page_lines", None)
     return list(lines) if lines else None
 
 
 def _with_pages(chunks: list[TextChunk], page_lines: list[int | None] | None) -> list[TextChunk]:
-    """Each chunk with the pages its first and last lines fall on."""
-
     if not page_lines:
         return chunks
     from pheasant.graph.provenance import chunk_pages, page_starts
@@ -281,26 +214,6 @@ def _with_pages(chunks: list[TextChunk], page_lines: list[int | None] | None) ->
 def _chunks_and_headings(
     source: SourceConfig, text: str, relative_path: str = ""
 ) -> tuple[list[TextChunk], list[SectionHeading], dict[str, Any] | None]:
-    """Detect headings and cut chunks, minus any agent-memory frontmatter.
-
-    Both parse entry points route through here so normalization cannot be applied
-    on one and forgotten on the other. That is not hypothetical: the first
-    version of Step 33.5 patched only ``parse_file``, while the sync engine
-    goes through ``parse_connector_payload`` — so record frontmatter went on
-    being indexed as prose everywhere it actually mattered.
-
-    Line numbers are corrected back to absolute afterwards, because
-    ``chunk_text`` derives them from offsets into the text it is handed and
-    strips each slice; without the correction every memory chunk would claim
-    to start at line 1.
-
-    PostgreSQL deliberately rejects NUL in text values. A repository can still
-    contain one in a file whose extension looks textual (binary fixtures are a
-    common example), so remove it before chunking rather than failing the whole
-    source during persistence. SQLite accepts NUL, but applying this at the
-    ingestion boundary keeps both backends' indexed corpus identical.
-    """
-
     page_lines = _pages_of(text)
     text = text.replace("\x00", "")
     text, line_offset = _strip_memory_frontmatter(source, text)
@@ -337,14 +250,6 @@ def _chunks_and_headings(
 
 
 def okf_for_source(source: SourceConfig, relative_path: str, text: str) -> dict[str, Any] | None:
-    """The file's OKF reading, for every source type that can hold a bundle.
-
-    Memory sources are excluded: a record's frontmatter is pheasant's own
-    schema, stripped before indexing and projected into ``memory_records``,
-    and reading it as an OKF concept would describe the same file twice.
-    Only ``.md`` is considered, which is the only suffix OKF defines.
-    """
-
     if getattr(source.type, "value", source.type) in {"memory", "artifact"}:
         return None
     if not relative_path.lower().endswith(".md"):
@@ -353,20 +258,6 @@ def okf_for_source(source: SourceConfig, relative_path: str, text: str) -> dict[
 
 
 def _strip_memory_frontmatter(source: SourceConfig, text: str) -> tuple[str, int]:
-    """Drop an agent-memory record's frontmatter before it is indexed.
-
-    Returns ``(text, lines_removed)``; a no-op for every other source type, so
-    no existing index shifts. Scoped this narrowly on purpose: stripping YAML
-    frontmatter from *all* Markdown would change chunk boundaries — and
-    therefore ``chunk:{...}:sha256={text_hash}`` ids — for every notes and
-    docs folder already indexed, which is a re-index nobody asked for.
-
-    For memory records it is a straight win. The frontmatter is machine-written
-    bookkeeping (`record_id`, `schema_version`, ISO timestamps) that no one
-    would ever search for, and Step 33.5 puts every one of those fields in the
-    `memory_records` table where it can actually be queried. Leaving it in the
-    text only diluted BM25 with high-cardinality tokens.
-    """
     if getattr(source.type, "value", source.type) not in {"memory", "artifact"}:
         return text, 0
     from pheasant.artifacts.store import strip_frontmatter
@@ -379,19 +270,6 @@ def chunks_for_source(
     text: str,
     headings: list[SectionHeading] | None = None,
 ) -> list[TextChunk]:
-    """Chunk ``text``, labelling each chunk with the section it falls inside.
-
-    ``heading_path`` has existed on :class:`TextChunk`, in the ``chunks``
-    table and in ``chunks_fts`` (at BM25 weight 2.0) since long before this
-    function could produce one — it was ``NULL`` for every chunk ever
-    indexed. Passing ``headings`` fills it.
-
-    With ``taxonomy.split_on_sections`` (the default once taxonomy is on),
-    chunks are cut at section boundaries so one chunk is one section; see
-    :func:`_section_aligned_chunks` for why that matters. Otherwise the
-    original boundaries are kept and each chunk is merely *labelled* with the
-    section its first line falls in.
-    """
     if not text:
         return []
     if headings and _split_on_sections(source) and source.chunking.enabled:
@@ -425,30 +303,11 @@ def _section_aligned_chunks(
     text: str,
     headings: list[SectionHeading],
 ) -> list[TextChunk]:
-    """One chunk per section, subdivided only when a section is oversized.
-
-    This is what turns the taxonomy from a label into a retrieval unit. With
-    the default 4000-char chunking, a whole contract lands in a single chunk,
-    so labelling alone gives it one ``heading_path`` (its first heading) and
-    tells a searcher nothing; worse, a chunk that straddles three sections is
-    labelled with only the first, which is misleading rather than merely
-    coarse. Cutting on the boundaries the document itself declares makes
-    "what does § 12.3 say" retrieve § 12.3.
-
-    ``chunking.max_chars`` is still respected: a section longer than the limit
-    is split into several chunks that all share its ``heading_path``, so one
-    enormous section cannot produce one enormous chunk.
-
-    Line numbers stay absolute (offset back onto the original text) so
-    provenance keeps pointing at the real file, and chunk indices stay a
-    single ascending run so ``chunk:{...}:chunk={index}`` IDs remain stable.
-    """
     lines = text.splitlines()
     total = len(lines)
     spans: list[tuple[int, int, str | None]] = []
     first = headings[0].line
     if first > 1:
-        # Front matter before the first heading is still content.
         spans.append((1, first, None))
     for position, heading in enumerate(headings):
         end = headings[position + 1].line if position + 1 < len(headings) else total + 1
@@ -489,20 +348,12 @@ def caption_to_text(
     relative_path: str,
     sidecar: bytes | None,
 ) -> str:
-    """Caption image bytes into indexable text (architecture §8).
-
-    With no captioner configured we fall back to the file name so an
-    image-bearing source still produces *some* deterministic indexable text
-    rather than an empty (skipped) artifact.
-    """
-
     if captioner is None:
         stem = Path(relative_path).stem.replace("_", " ").replace("-", " ").strip()
         return f"Image {stem}." if stem else "Image."
     try:
         return captioner.caption(content, relative_path, sidecar=sidecar)  # type: ignore[call-arg]
     except TypeError:
-        # A captioner without the optional ``sidecar`` kwarg (duck-typed).
         return captioner.caption(content, relative_path)
 
 
@@ -512,20 +363,12 @@ def transcribe_to_text(
     relative_path: str,
     sidecar: bytes | None,
 ) -> str:
-    """Transcribe audio bytes into indexable text (architecture §8).
-
-    The audio twin of :func:`caption_to_text`. With no transcriber configured
-    we fall back to the file name so an audio-bearing source still produces
-    *some* deterministic indexable text rather than an empty (skipped) artifact.
-    """
-
     if transcriber is None:
         stem = Path(relative_path).stem.replace("_", " ").replace("-", " ").strip()
         return f"Audio {stem}." if stem else "Audio."
     try:
         return transcriber.transcribe(content, relative_path, sidecar=sidecar)  # type: ignore[call-arg]
     except TypeError:
-        # A transcriber without the optional ``sidecar`` kwarg (duck-typed).
         return transcriber.transcribe(content, relative_path)
 
 
@@ -663,7 +506,6 @@ def parse_connector_payload(
     )
 
 
-#: How :func:`payload_text` read a file: what turned its bytes into text.
 TEXT_FROM = ("caption", "transcript", "extractor", "html", "notebook", "text")
 
 
@@ -677,18 +519,6 @@ def payload_text(
     extractor: DocumentExtractor | None = None,
     sidecar: Callable[[str], bytes | None] | None = None,
 ) -> tuple[Any, str]:
-    """The text indexing reads from one file's bytes, and what read it.
-
-    The single dispatch by content type every connector payload goes through
-    (:func:`parse_connector_payload`), exposed so something that holds bytes
-    outside a sync -- an extension's attachment -- reads them exactly as the
-    index would: images captioned, audio transcribed, documents and HTML
-    extracted, notebooks as their cells, everything else as text. ``sidecar``
-    returns an authored ``.caption.txt`` / ``.transcript.txt`` / extract
-    sidecar when the caller has one. Whether a file is read at all is
-    :func:`indexable`.
-    """
-
     suffix = Path(relative_path).suffix.lower()
     find = sidecar or (lambda _suffix: None)
     if suffix in IMAGE_EXTENSIONS:
@@ -703,18 +533,11 @@ def payload_text(
             "transcript",
         )
     if suffix in DOCUMENT_EXTENSIONS or (extractor is not None and suffix in HTML_EXTENSIONS):
-        # Connector-backed documents get the same sidecar courtesy as local
-        # ones when the payload carries a filesystem path.
         return (
             extract_to_text(extractor, content, relative_path, find(EXTRACT_SIDECAR_SUFFIX)),
             "html" if suffix in HTML_EXTENSIONS else "extractor",
         )
     if extractor is not None and _is_html(mime_type):
-        # A page served as HTML from a URL with no extension (``/blog/post``)
-        # has a ``.txt`` relative path - the artifact id is built from it, so
-        # it stays - and the suffix alone would index its raw markup, script
-        # and style bodies included. The extractor picks its reader by
-        # suffix, so it is told the format the server declared.
         return (
             extract_to_text(
                 extractor, content, f"{relative_path}.html", find(EXTRACT_SIDECAR_SUFFIX)
@@ -728,8 +551,6 @@ def payload_text(
 
 
 def indexable(relative_path: str, mime_type: str | None = None) -> bool:
-    """Whether indexing reads this file at all (:func:`parse_connector_payload`'s gate)."""
-
     suffix = Path(relative_path).suffix.lower()
     return bool(
         is_text_file(relative_path)
@@ -743,8 +564,6 @@ def indexable(relative_path: str, mime_type: str | None = None) -> bool:
 def _sidecar_for_payload(
     payload: ConnectorPayload, suffix: str = CAPTION_SIDECAR_SUFFIX
 ) -> bytes | None:
-    """Read an authored caption/transcript sidecar for a filesystem payload."""
-
     path = payload.metadata.get("path")
     if not path:
         return None

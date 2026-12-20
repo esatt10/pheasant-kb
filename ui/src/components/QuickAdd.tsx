@@ -14,28 +14,10 @@ const EXAMPLES = [
   { label: "Every subfolder", value: "/workspace/clients/*" },
 ];
 
-/**
- * One field, anything in it.
- *
- * This is the UI half of `pheasant up <target>`: the server does the same
- * detection (folder vs vault vs repo vs URL vs bucket vs connector), clones
- * what needs cloning, registers the source and syncs it. The user picks
- * nothing — no type dropdown, no include globs, no wizard steps.
- *
- * Registration waits for the response; the first sync does not
- * (`wait: false`) — a repo the size of, say, mlflow can take minutes to
- * clone and index, comfortably longer than a browser or reverse proxy is
- * willing to hold a request open (that showed up as a 504 even though the
- * sync went on to succeed server-side). So this form closes the moment the
- * source is registered; indexing continues in the background and its
- * progress shows up on the Sources page/rail (`SourceRecord.syncing`),
- * which now polls while anything is syncing.
- */
 export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => void; onAdded: () => void; inline?: boolean }) {
   const [target, setTarget] = useState("");
   const [name, setName] = useState("");
   const [split, setSplit] = useState(false);
-  // The connected account a private repository or Drive is read with.
   const [connection, setConnection] = useState<string | null>(null);
 
   const add = useMutation({
@@ -60,10 +42,6 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
     },
   });
 
-  // Check a filesystem-looking target against the container's mount table
-  // *before* the user submits it. The failure this prevents is the single most
-  // common first-run one: a real host path that simply is not mounted, which
-  // otherwise surfaces as "path does not exist" — true, and useless.
   const looksLikePath = /^([a-zA-Z]:[\\/]|[\\/~])/.test(target.trim());
   const hostPath = useQuery({
     queryKey: ["host-path", target.trim()],
@@ -223,7 +201,6 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
   );
 }
 
-/** A hint only; the server owns source detection and naming. */
 function inferTarget(value: string): { type: string; name: string } | null {
   const target = value.trim();
   if (!target) return null;

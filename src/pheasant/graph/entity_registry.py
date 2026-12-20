@@ -1,42 +1,3 @@
-"""Canonical entities over the mention nodes, matched by rule.
-
-Entity extraction mints one ``entity`` node per (source, spelling):
-``entity:<kb>:<source>:<slug>``. So one company, product or system is a node
-per source that names it, and per way of writing it -- ``ServicePrincipal``
-and ``Service Principal``, ``The Terraform`` and ``Terraform``, ``APIs`` and
-``API`` -- and nothing says they are one thing.
-
-This adds that, without touching a mention node or its id: each mention gets
-one ``refers_to`` edge to a ``canonical_entity`` node, and the canonical node
-is the registry entry. Matching is deterministic (rule 1) and conservative,
-strongest signal first:
-
-1. an id an extension stamped on the mention (``company_id``: GTM's catalog);
-2. an email address (the mention's ``email``, or a label that is one);
-3. a web domain (``domain``/``url``, or a label that is one);
-4. the normalized name: NFKC, CamelCase split, case folded, punctuation and
-   spacing dropped, a leading article or preposition dropped, a trailing
-   legal suffix (Inc, Corp, GmbH ...) dropped, an acronym's plural
-   (``APIs``) made singular, dotted initials closed up (``J.P.``), and the
-   last word of a name of several words made singular (``Logic Apps``). A
-   one-word name keeps its number (``Window`` is not ``Windows``), and one
-   word in capitals keeps its case (``CHECK`` is a keyword or a heading,
-   ``Check`` a word).
-
-Extensions may contribute **seeds** (`Extension.entity_seeds`): a known
-entity with its names, domains and emails, so a mention spelled like a
-catalog company's name or domain joins the company's entry. A name two seeds
-share is ambiguous and joins neither.
-
-Canonical nodes are bookkeeping, not content: their search text is empty
-(`graph.simple.UNSEARCHED_NODE_TYPES`) and ``refers_to`` is never ranked
-(`graph.provenance.UNRANKED_EDGE_TYPES`), so retrieval is unchanged. A
-canonical entity is named by the best spelling among everything that refers
-to it now (`settle`), and removed once nothing does: when its last mention is
-retracted by a sync that runs this pass, or by the next full one. A read of
-one in between finds no mention and answers 404.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -52,15 +13,8 @@ from pheasant.graph.provenance import REFERS_TO
 CANONICAL_TYPE = "canonical_entity"
 MENTION_TYPE = "entity"
 PASS_NAME = "entity_registry"
-#: Recorded per source once every one of its mentions has been linked. A
-#: source indexed before the registry existed (or under an older revision)
-#: links all of its mentions on its next sync, of any mode, then only what
-#: each commit changes. "2": a pass that linked without indexing anything
-#: recorded "1" and never saved what it drew, so no "1" can be trusted.
-#: "3" removes old name-only links when multiple seeds claim the same alias.
 REVISION = "3"
 
-#: Dropped from the front of a name: they are how a sentence led into it.
 LEADING_WORDS = frozenset(
     {
         "the", "a", "an", "in", "on", "at", "for", "to", "from", "with", "by", "of",
@@ -68,7 +22,6 @@ LEADING_WORDS = frozenset(
         "its", "my", "via", "per",
     }
 )  # fmt: skip
-#: Dropped from the end of an organization's name.
 LEGAL_SUFFIXES = frozenset(
     {
         "inc", "incorporated", "corp", "corporation", "llc", "ltd", "limited", "co",
@@ -76,7 +29,6 @@ LEGAL_SUFFIXES = frozenset(
     }
 )  # fmt: skip
 
-#: A run of letters or digits in any script, or of ``&``, ``+``, ``#`` (AT&T, C++).
 _TOKEN = re.compile(r"(?:[^\W_]|[&+#])+")
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$")
 _DOMAIN = re.compile(
@@ -86,16 +38,12 @@ _DOMAIN = re.compile(
 
 
 def name_key(label: str) -> str | None:
-    """The spelling-independent key of a name, or None for a name with none."""
-
     text = unicodedata.normalize("NFKC", str(label or "")).strip()
     if not text:
         return None
-    text = re.sub(r"[’']s\b", "", text)  # possessive
-    text = re.sub(r"\b([A-Z]{2,})s\b", r"\1", text)  # APIs -> API
-    text = re.sub(
-        r"\b(?:[A-Za-z]\.){2,}", lambda m: m.group(0).replace(".", ""), text
-    )  # J.P. -> JP, S.A. -> SA
+    text = re.sub(r"[’']s\b", "", text)
+    text = re.sub(r"\b([A-Z]{2,})s\b", r"\1", text)
+    text = re.sub(r"\b(?:[A-Za-z]\.){2,}", lambda m: m.group(0).replace(".", ""), text)
     raw = _TOKEN.findall(text)
     while raw and raw[0].casefold() in LEADING_WORDS:
         raw.pop(0)
@@ -104,16 +52,12 @@ def name_key(label: str) -> str | None:
     if not raw:
         return None
     if len(raw) == 1 and raw[0].isupper():
-        # One word in capitals is an acronym, a keyword or a heading: CHECK
-        # is not Check, and an acronym is spelled in capitals everywhere.
         return "^" + raw[0] if len(raw[0]) >= 2 else None
     spaced = " ".join(raw)
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", spaced)  # ServicePrincipal
-    spaced = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", spaced)  # HTTPServer
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", spaced)
+    spaced = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", spaced)
     words = _TOKEN.findall(spaced.casefold())
     if len(words) > 1 and not raw[-1].isupper():
-        # A name of several words names one thing in either number: Logic
-        # Apps, LogicApp. One word does not: Windows is not a window.
         words[-1] = _singular(words[-1])
     key = "".join(words)
     return key if len(key) >= 2 else None
@@ -130,8 +74,6 @@ def _singular(word: str) -> str:
 
 
 def domain_key(value: Any) -> str | None:
-    """``microsoft.com`` from a URL, a bare host or ``www.`` form; else None."""
-
     text = str(value or "").strip()
     if not text or " " in text or "@" in text:
         return None
@@ -145,9 +87,6 @@ def email_key(value: Any) -> str | None:
 
 
 def display_label(label: str) -> str:
-    """A spelling without the words a sentence led into it with: ``The Kestrel
-    Gateway`` reads ``Kestrel Gateway``."""
-
     words = str(label or "").split()
     while len(words) > 1 and words[0].casefold() in LEADING_WORDS:
         words.pop(0)
@@ -155,14 +94,6 @@ def display_label(label: str) -> str:
 
 
 def label_rank(label: str) -> tuple:
-    """Which of two spellings names an entity better: smaller wins.
-
-    Total, so the canonical label does not depend on which source synced
-    first: not shouted, written as words rather than run together
-    (``Kestrel Gateway`` before ``KestrelGateway``), shortest, then
-    alphabetical.
-    """
-
     text = str(label)
     shouted = text.isupper() and len(text) > 3
     joined = " " not in text and bool(re.search(r"[a-z][A-Z]", text))
@@ -176,8 +107,6 @@ def best_label(labels: Iterable[str]) -> str | None:
 
 @dataclass
 class Seeds:
-    """Known entities from extensions, indexed by each way of naming them."""
-
     labels: dict[str, str] = field(default_factory=dict)
     names: dict[str, str | None] = field(default_factory=dict)
     domains: dict[str, str | None] = field(default_factory=dict)
@@ -206,22 +135,19 @@ class Seeds:
         if not alias:
             return
         held = index.get(alias, key)
-        # Two seeds sharing an alias: it identifies neither.
         index[alias] = key if held == key else None
 
 
 @dataclass(frozen=True)
 class Match:
-    key: str  #: the canonical key, e.g. ``name:serviceprincipal``
-    signal: str  #: company_id | email | domain | name | seed:<signal>
+    key: str
+    signal: str
     seed_label: str | None = None
 
 
 def resolve(
     label: str, attrs: Mapping[str, Any] | None = None, seeds: Seeds | None = None
 ) -> Match | None:
-    """The canonical key a mention belongs to, strongest signal first."""
-
     attrs = attrs or {}
     seeds = seeds or Seeds()
     company = str(attrs.get("company_id") or "").strip()
@@ -259,13 +185,6 @@ def resolve(
 
 
 def canonical_id(kb_id: str, key: str) -> str:
-    """The canonical node's id: readable, and one per key.
-
-    Node ids slug their parts (lowercase, anything else a dash), which is not
-    one-to-one on keys: ``c++`` and ``c#``, ``^CHECK`` and ``check``, would
-    share an id. A value the slug would change carries a digest of itself.
-    """
-
     kind, _, value = key.partition(":")
     part = _slug_part(value)
     if part != value:
@@ -274,13 +193,8 @@ def canonical_id(kb_id: str, key: str) -> str:
 
 
 def _mentions(graph: Any, source_name: str, artifact_ids: Iterable[str] | None) -> dict[str, dict]:
-    """The source's mention nodes: every one, or those its changed artifacts name."""
-
     if artifact_ids is None:
         typed = getattr(graph, "typed_nodes", None)
-        # The row working set reads one type off the rows; the resident graph
-        # holds every node already, so a snapshot of it is the read (other lanes
-        # write the same graph, so never its live mapping).
         everything = typed({MENTION_TYPE}) if callable(typed) else graph.nodes(data=True)
         return {
             str(node): dict(attrs)
@@ -311,22 +225,11 @@ def link_source(
     artifact_ids: Iterable[str] | None = None,
     seeds: Seeds | None = None,
 ) -> dict[str, int]:
-    """Give each of ``source_name``'s mentions its ``refers_to`` edge.
-
-    ``artifact_ids`` None reads every mention of the source (a full sync);
-    otherwise only those the changed artifacts name. Idempotent: an
-    unchanged mention re-asserts an unchanged edge, which writes nothing.
-    Every canonical entity the pass touched is then settled: its label read
-    again off everything that refers to it, or removed when nothing does.
-    """
-
     graph = builder.graph
     linked = moved = 0
     touched: set[str] = set(getattr(builder, "_canonical_candidates", ()) or ())
     builder._canonical_candidates = set()
     if artifact_ids is None:
-        # A full pass rebuilt the source's mentions: any canonical entity may
-        # have lost its last one, or the spelling it was named by.
         touched |= _canonicals(graph)
     matches = {
         node_id: (
@@ -362,12 +265,8 @@ def link_source(
 
 
 def _warm(graph: Any, kb_id: str, matches: dict[str, tuple[str, Match | None]]) -> None:
-    """Read what the loop below asks of the row working set in a few batched
-    statements, not three per mention: 1,612 statements for one full sync's
-    pass, about 50 s at the hosted region's round trips, under the commit mutex."""
-
     if not callable(getattr(graph, "prefetch_pairs", None)):
-        return  # the resident graph holds it all already
+        return
     mentions = sorted(matches)
     targets = {
         node: canonical_id(kb_id, match.key)
@@ -387,8 +286,6 @@ def _canonicals(graph: Any) -> set[str]:
 
 
 def note_removed(builder: Any, node_ids: Iterable[str]) -> None:
-    """Remember the canonical entities ``node_ids`` (about to go) refer to."""
-
     graph = builder.graph
     found = getattr(builder, "_canonical_candidates", None)
     if found is None:
@@ -416,18 +313,10 @@ def _referrers(graph: Any, targets: set[str]) -> dict[str, set[str]]:
 
 
 def settle(builder: Any, candidates: Iterable[str]) -> int:
-    """Name each canonical entity among ``candidates`` by its referrers' best
-    spelling, and remove the ones nothing refers to. Returns how many went.
-
-    The label is a function of what refers to the entity now, never of the
-    order sources were synced in, so an incremental sync names it exactly as
-    a full one would. A seeded entity keeps its seed's name.
-    """
-
     graph = builder.graph
     candidates = sorted({str(c) for c in candidates})
     if callable(getattr(graph, "prefetch_nodes", None)):
-        graph.prefetch_nodes(candidates)  # one read, not one per candidate
+        graph.prefetch_nodes(candidates)
     wanted = {c for c in candidates if graph.has_node(c)}
     if not wanted:
         return 0
@@ -459,14 +348,10 @@ def linked_scope(kb_id: str, source_name: str) -> str:
 
 
 def owes_whole(state: Any, kb_id: str, source_name: str) -> bool:
-    """Whether ``source_name`` has mentions this revision never linked."""
-
     return state.get_fingerprint(linked_scope(kb_id, source_name)) != REVISION
 
 
 def seeds_for(state: Any, kb_id: str) -> Seeds:
-    """Every installed extension's seeds for ``kb_id``; a failing one is skipped."""
-
     from pheasant.extensions import installed_extensions
 
     entries: list[Mapping[str, Any]] = []

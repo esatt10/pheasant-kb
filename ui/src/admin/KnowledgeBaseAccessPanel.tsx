@@ -8,16 +8,6 @@ import {
   type Visibility,
 } from "../api/knowledgeBases";
 
-/**
- * Who can open what, on one screen (`GET /knowledge-bases/access`, MCP
- * `list_knowledge_bases(access=true)`). Each knowledge base says in words who
- * can open it and warns when a setting locks out more people than intended
- * (members-only with no members, owner-only owned by the shared token). Its
- * visibility, owner and members change in one call (`PUT
- * /knowledge-bases/{kb}/access`, MCP `manage_knowledge_base(set_access)`),
- * applied whole or not at all. An Admin also sees each person and group and
- * what they can open, so "can Dana see kb-shared?" is one look.
- */
 export function KnowledgeBaseAccessPanel() {
   const access = useQuery({ queryKey: ["knowledge-bases", "access"], queryFn: knowledgeBases.access, retry: false });
   if (access.isLoading) return <p className="muted small">Loading…</p>;
@@ -136,7 +126,6 @@ function AccessCard({
             className="team-members__row"
             onSubmit={(event) => {
               event.preventDefault();
-              // Several at once: commas or spaces between them.
               const added = member.split(/[\s,;]+/).filter(Boolean);
               if (added.length) change.mutate({ add_members: added }, { onSuccess: () => setMember("") });
             }}

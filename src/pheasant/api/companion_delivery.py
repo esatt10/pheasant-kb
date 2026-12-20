@@ -1,5 +1,3 @@
-"""Current evidence packages and explicit rights-checked downloads."""
-
 from typing import Literal
 
 from fastapi import HTTPException, Response

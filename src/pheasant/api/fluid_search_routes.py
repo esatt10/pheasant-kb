@@ -1,5 +1,3 @@
-"""Opt-in composition-scoped search transport."""
-
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException

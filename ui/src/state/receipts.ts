@@ -2,22 +2,9 @@ import { useSyncExternalStore } from "react";
 import { api, getActiveKnowledgeBase } from "../api/client";
 import { advance, received, type Receipt, type VisibilityToken } from "../activity/receipt";
 
-/**
- * The receipts of writes made from this tab: "Received" when the server
- * answers, "Searchable now" once the source's watermark passes the write's
- * token (`activity/receipt.ts` decides; this only asks).
- *
- * Page-level like `state/background.ts`, so a receipt outlives the dialog
- * that made the write, and Activity draws it whichever page is open. Each
- * receipt waits with one bounded `GET /visibility/wait` at a time, and stops
- * asking once it is searchable (or after `GIVE_UP_MS`: Activity's own item
- * still shows the sync).
- */
-
 const WAIT_SECONDS = 10;
 const GIVE_UP_MS = 30 * 60_000;
 const KEEP = 12;
-/** How long a searchable receipt keeps asking whether its links caught up. */
 const LINKS_MS = 2 * 60_000;
 
 let receipts: Receipt[] = [];
@@ -42,7 +29,6 @@ function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Record a write the server just answered, and follow it to searchable. */
 export function trackWrite(write: {
   label: string;
   source: string | null;
@@ -80,7 +66,6 @@ async function tokenFromJob(id: string, jobId: string): Promise<VisibilityToken 
         return token;
       }
     } catch {
-      /* a lost poll is retried */
     }
     await pause(1000);
   }

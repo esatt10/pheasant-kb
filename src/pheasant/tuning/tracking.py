@@ -1,40 +1,3 @@
-"""Experiment tracking, with MLflow as a mirror rather than a dependency.
-
-MLflow is the right tool for the human half of this job: comparing runs,
-plotting a parameter against a metric, and keeping a registry of packaged
-configurations. It is the wrong tool to make load-bearing here, for reasons
-that are specific to what pheasant is rather than to MLflow.
-
-A region is **local-first, offline by default, and its state is user data**.
-The suite is network-free by construction. A default install carries no
-tracking server, and pillar 4 says operational truth lives in ``/state``. A
-tracking store that had to exist for a batch to run would put a region's
-retrieval configuration behind a service that most deployments will not have.
-
-So the relationship is inverted from the usual one. **``/state`` is the source
-of truth and MLflow is a projection of it.** Every experiment, trial, decision
-and bundle is written to the database first; the sink then mirrors it. Losing
-the mirror loses a UI, not a result -- and a region can turn tracking on later
-and backfill, because the rows are all still there.
-
-Three sinks, and the composite is what the runner actually holds:
-
-``StateSink``   always on, writes the durable rows. Not optional.
-``MlflowSink``  behind the ``[tuning]`` extra and ``tuning.tracking.backend:
-                mlflow``. Defaults to a **local file store** under
-                ``/exports/tuning/mlruns`` -- no server, no network, no
-                credentials -- and accepts a ``tracking_uri`` for regions that
-                do run one.
-``NullSink``    the default. Named, rather than represented by ``None``, so
-                every call site is unconditional and there is no ``if sink``
-                sprinkled through the runner.
-
-Every sink method swallows its own failures. A tracking backend that is down,
-misconfigured, or mid-upgrade must not fail a tuning batch: the numbers are in
-the database either way, and losing an experiment because a mirror was
-unreachable would be the tail wagging the dog.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -45,15 +8,10 @@ from pheasant.tuning.store import PRIMARY_METRIC
 
 logger = logging.getLogger(__name__)
 
-#: Where a file-store MLflow run tree lands, alongside the cold payloads. Both
-#: are regenerable projections of `/state`, so they belong on the same volume
-#: and under the same retention.
 MLRUNS_SUBDIR = "mlruns"
 
 
 class TrackingSink:
-    """The interface. Every method is best-effort and returns nothing."""
-
     name = "null"
 
     def start_experiment(self, experiment: Experiment, space: dict[str, Any]) -> None: ...
@@ -69,20 +27,10 @@ class TrackingSink:
     def finish(self, experiment: Experiment, status: str) -> None: ...
 
 
-class NullSink(TrackingSink):
-    """Tracking off. The default, and a complete implementation."""
+class NullSink(TrackingSink): ...
 
 
 class StateSink(TrackingSink):
-    """The durable sink: rows in ``/state``. Always present.
-
-    Deliberately a *sink* rather than direct calls from the runner. It makes
-    the runner's write path uniform, and it makes the ordering explicit: this
-    sink is always first in the composite, so the database write happens before
-    any mirror sees the object. A mirror that raised could otherwise prevent
-    the durable write it was supposed to be describing.
-    """
-
     name = "state"
 
     def __init__(self, state: Any, kb_id: str, exports_path: Any = None):
@@ -107,20 +55,6 @@ class StateSink(TrackingSink):
 
 
 class MlflowSink(TrackingSink):
-    """Mirror an experiment into MLflow. Optional, and never load-bearing.
-
-    One MLflow *experiment* per knowledge base and one *run* per trial, nested
-    under a parent run for the batch. That shape is chosen so the thing MLflow
-    is genuinely good at -- "plot ``rrf_k`` against the primary metric across
-    every trial" -- is one click rather than a query.
-
-    The packaged configuration is logged as an artifact on the parent run, so
-    an MLflow-shaped workflow can retrieve a bundle the same way it retrieves a
-    model. It is a JSON document, not a pickled estimator: what this plane
-    produces is a configuration set, and dressing it as a model artifact would
-    invite somebody to try to ``mlflow.pyfunc.load_model`` it.
-    """
-
     name = "mlflow"
 
     def __init__(
@@ -150,10 +84,6 @@ class MlflowSink(TrackingSink):
 
             from pheasant.tuning.store import COLD_SUBDIR
 
-            # A local file store, which is what makes this usable in a region
-            # with no network: mlflow writes a run tree of plain files, and
-            # `mlflow ui --backend-store-uri` opens it later with nothing
-            # running in between.
             root = Path(exports_path) / COLD_SUBDIR / MLRUNS_SUBDIR
             root.mkdir(parents=True, exist_ok=True)
             uri = root.resolve().as_uri()
@@ -194,9 +124,6 @@ class MlflowSink(TrackingSink):
     def log_diagnosis(self, experiment: Experiment, diagnosis: Diagnosis) -> None:
         def run() -> None:
             self._mlflow.log_dict(diagnosis.as_dict(), "diagnosis.json")
-            # The histogram as metrics too, not just an artifact: "how many
-            # misses were in fusion" is the number an operator wants on the
-            # same axis as the trial scores, and an artifact cannot be plotted.
             for stage, count in (diagnosis.histogram.get("counts") or {}).items():
                 self._mlflow.log_metric(f"diagnosis.{stage}", float(count))
 
@@ -213,9 +140,6 @@ class MlflowSink(TrackingSink):
                         "pheasant.motivating_stage": trial.proposal.motivating_stage,
                         "pheasant.generation": str(trial.proposal.generation),
                         "pheasant.delta": trial.proposal.point.describe_delta(),
-                        # The audit trail's outbound link: the mirror points
-                        # back at the cold payload, so a plot that raises a
-                        # question resolves to the ranked lists behind it.
                         "pheasant.cold_ref": cold_ref,
                         "pheasant.rationale": trial.proposal.rationale[:480],
                     }
@@ -270,15 +194,6 @@ class MlflowSink(TrackingSink):
 
 
 class CompositeSink(TrackingSink):
-    """Several sinks as one, in order, each isolated from the others.
-
-    Order is the contract: :class:`StateSink` is first, so the durable write
-    always happens before any mirror is offered the object. And one sink's
-    failure never reaches the next -- a mirror that raises must not prevent a
-    second mirror from recording, and neither may prevent the batch from
-    continuing.
-    """
-
     name = "composite"
 
     def __init__(self, sinks: list[TrackingSink]):
@@ -311,13 +226,6 @@ class CompositeSink(TrackingSink):
 
 
 def sink_for(config: Any, state: Any) -> CompositeSink:
-    """The sink stack a runner should hold, from ``tuning.tracking``.
-
-    Always includes the state sink. An unknown or unavailable backend degrades
-    to state-only with a warning rather than raising: a typo in a tracking URI
-    should cost an operator their dashboard, not their tuning pass.
-    """
-
     kb_id = str(getattr(config, "knowledge_base_id", "") or "")
     exports = getattr(getattr(config, "pheasant", None), "exports_path", None)
     sinks: list[TrackingSink] = [StateSink(state, kb_id, exports_path=exports)]

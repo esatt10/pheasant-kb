@@ -4,13 +4,6 @@ import { useSearchParams } from "react-router-dom";
 import { KIND_LABEL, PLATFORM_LABEL, workplaceApi } from "./api";
 import type { Destination, Link } from "./api";
 
-/**
- * Where a person meets @pheasant in Slack and Teams. The bot's private link
- * lands here with `?code=`, so the first thing shown is "is this you?";
- * below it are the accounts already linked, which notices reach each, and
- * the channels an Admin bound (and to which sources).
- */
-
 function ConfirmLink({ code, onDone }: { code: string; onDone: () => void }) {
   const client = useQueryClient();
   const info = useQuery({ queryKey: ["workplace-code", code], queryFn: () => workplaceApi.describeCode(code), retry: false });

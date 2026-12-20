@@ -1,5 +1,3 @@
-"""Bounded Builder question listing from current, span-verified PostgreSQL rows."""
-
 from __future__ import annotations
 
 import json
@@ -17,8 +15,6 @@ def page(
     *,
     fingerprint_only: bool = False,
 ) -> dict:
-    """Return only one result page; check every citation in PostgreSQL before counting it."""
-    # Each path is already selected by the caller's current access scope.
     paths = []
     for doc in documents:
         permitted = doc.get("permitted_paths", [doc])

@@ -1,5 +1,3 @@
-"""Cross-region Pheasant federation adapter with cycle detection and deadline propagation."""
-
 from __future__ import annotations
 
 import json
@@ -29,7 +27,6 @@ def search_peer(
     max_results: int = 8,
     timeout_seconds: float = 2.5,
 ) -> dict[str, Any]:
-    """Query a peer Pheasant region over HTTP while preventing cyclic federation."""
     me = local_region_id()
     seen = {v.strip() for v in visited if v.strip()}
     if me in seen or (region_id and region_id in seen):

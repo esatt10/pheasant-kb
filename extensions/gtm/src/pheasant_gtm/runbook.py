@@ -1,5 +1,3 @@
-"""Private, deterministic passage retrieval for deep company research."""
-
 from __future__ import annotations
 
 import re
@@ -172,8 +170,6 @@ class Passage:
 
 
 class PassageIndex:
-    """Inverted index owned by one run. Normalized documents are checkpointed separately."""
-
     def __init__(self, documents: list[Document]):
         self.documents = [doc for doc in documents if doc.attributed and not doc.quarantined]
         self.passages: list[Passage] = []
@@ -207,7 +203,6 @@ class PassageIndex:
         *,
         limit: int | None = None,
     ) -> list[dict]:
-        # Field terms drive matching. Track phrases improve ranking among matches.
         field_terms = tuple(dict.fromkeys([*terms, *_FIELD_QUERIES.get(spec.key, ())]))
         matches: set[int] = set()
         for phrase in field_terms:
@@ -216,8 +211,6 @@ class PassageIndex:
         ranked = []
         profile_field = spec.key in PROFILE_FIELDS
         if profile_field:
-            # Descriptive product and developer documentation often has a concrete
-            # product name as its title and no generic field terms in the lead.
             matches.update(self.profile_leads)
         for index in matches:
             row = self.passages[index]
@@ -253,8 +246,6 @@ class PassageIndex:
             )
         ranked.sort(key=lambda entry: entry[0], reverse=True)
         if profile_field:
-            # Take each URL's best passage before repeating a URL, so the packet
-            # can describe several activities even when one document ranks highly.
             primary_urls = set()
             primary, secondary = [], []
             for entry in ranked:
@@ -286,7 +277,6 @@ class PassageIndex:
 
 
 def allocate_excerpts(ranked: dict[str, list[dict]], limit: int) -> dict[str, list[dict]]:
-    """Select each excerpt once company-wide while covering different fields."""
     queues = {key: deque(rows) for key, rows in ranked.items() if rows}
     preferred = [key for key in queues if key in PROFILE_FIELDS]
     order = [*preferred, *(key for key in queues if key not in PROFILE_FIELDS), *(preferred * 2)]
@@ -329,7 +319,6 @@ def discovery_score(target: str, terms: tuple[str, ...]) -> int:
 
 
 def company_statements(index: PassageIndex, name: str | None, website: str) -> list[dict]:
-    """Read literal first-party statements from official corporate pages."""
     found: dict[str, tuple[tuple, dict]] = {}
     for doc in index.documents:
         path = urlsplit(doc.url).path

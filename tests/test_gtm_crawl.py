@@ -1,5 +1,3 @@
-"""Offline lifecycle and acquisition regressions for the GTM planner."""
-
 from __future__ import annotations
 
 import json
@@ -51,7 +49,6 @@ def drive(run, reader=sources.fetch, renderer=None, *, env=None):
 
 @pytest.fixture
 def publisher(monkeypatch):
-    """Replay the bounded HTTP and parser interfaces without external services."""
     calls = []
     pages = {}
 
@@ -574,10 +571,8 @@ def test_pages_in_another_language_are_not_read_for_the_company_profile():
     assert not crawl.other_language(SITE + "gb-en/services", home)
     assert not crawl.other_language(SITE + "no-en/services", home)
     assert not crawl.other_language(SITE + "us-en/services", home)
-    # Ordinary paths that happen to be two letters stay readable.
     assert not crawl.other_language(SITE + "it/managed-services", home)
     assert not crawl.other_language(SITE + "ai/platform", home)
-    # A site in its own language keeps it, and English beside it.
     assert not crawl.other_language(SITE + "de/leistungen", SITE + "de-de")
     assert not crawl.other_language(SITE + "en/services", SITE + "de-de")
     assert crawl.other_language(SITE + "fr/services", SITE + "de-de")
@@ -600,8 +595,6 @@ def test_pages_in_another_language_are_not_read_for_the_company_profile():
 
 @pytest.mark.parametrize("status", [401, 403, 404, 410, 451])
 def test_an_unavailable_robots_file_is_no_rules(publisher, status):
-    # RFC 9309 2.3.1.3: a bot wall answering 403 for robots.txt said nothing
-    # about the pages, and the first version read it as "disallow everything".
     calls, pages = publisher
     pages[SITE + "robots.txt"] = (status, {}, "Access Denied")
     pages[SITE + "about"] = response(page())
@@ -621,7 +614,6 @@ def test_an_unreachable_robots_file_reads_no_page(publisher, status):
 
 
 def drive_clock(run, *, start=100.0):
-    """Drive a run whose waits pass: the clock moves to each retry window."""
     now = start
     for _ in range(400):
         workflow.advance(run, reader=sources.fetch, renderer=None, env={}, now=now)
@@ -634,7 +626,6 @@ def drive_clock(run, *, start=100.0):
 
 @pytest.fixture
 def clocked(monkeypatch, publisher):
-    """The publisher fixture, with the run's clock recorded beside each request."""
     calls, pages = publisher
     timed = []
     original = sources._request
@@ -662,7 +653,6 @@ def test_crawl_delay_is_read_from_the_group_that_names_this_crawler(robots, dela
     from pheasant_gtm import robots as policy
 
     assert policy.crawl_delay(robots) == delay
-    # The delay line is not a rule: what it sits beside still decides access.
     assert policy.allowed(robots, SITE + "private/x") is ("/private" not in robots)
 
 
@@ -702,7 +692,6 @@ def test_a_refused_page_is_asked_again_carefully_from_the_page_that_linked_it(cl
     assert len(asked) == 2
     (first, refused_at), (second, again_at) = asked
     assert "Referer" not in first and "User-Agent" not in first
-    # A person's second look: a minute later, arriving from the home page.
     assert again_at - refused_at >= workflow.CAREFUL_COOLDOWN_SECONDS
     assert second["Referer"] == SITE
     assert second["Accept-Language"].startswith("en")
@@ -710,7 +699,6 @@ def test_a_refused_page_is_asked_again_carefully_from_the_page_that_linked_it(cl
     task = next(task for task in run["tasks"] if task["url"] == about)
     assert task["outcome"] != "publisher refused"
     assert "example-power.test" not in run.get("refused_hosts", {})
-    # The host stays careful: whatever it is asked next is spaced like a reader.
     later = [at for address, _h, at in timed if at > again_at and "robots" not in address]
     assert all(at - again_at >= workflow.CAREFUL_GAP_SECONDS[0] for at in later)
 
@@ -740,7 +728,6 @@ ARTICLE = (
 
 
 def registry_network(monkeypatch, entities, *, article=ARTICLE):
-    """Wikidata and Wikipedia answering beside a publisher fixture."""
     from urllib.parse import parse_qs, urlsplit
 
     publisher = sources._request
@@ -787,11 +774,6 @@ def wikidata(label, site=SITE, article=None):
 def test_a_site_that_refuses_crawlers_is_identified_and_read_from_its_registries(
     clocked, monkeypatch
 ):
-    """Prod pre.10: Caterpillar, Chevron and Mayo Clinic answered 403, C.H.
-    Robinson's robots.txt disallowed the crawler, and each was left
-    unresolved and described from nothing. Wikidata says whose official
-    website the domain is; its Wikipedia article is the page to read."""
-
     timed, pages = clocked
     pages.update({SITE: (403, {}, "")})
     asked = registry_network(
@@ -819,7 +801,6 @@ def test_a_site_that_refuses_crawlers_is_identified_and_read_from_its_registries
     assert article["attributed"] and article["acquisition"] == "registry"
     assert "headquartered in Carmel" in article["text"]
     assert "must not read" not in article["text"] and "\n\n\n" not in article["text"]
-    # The label chose between the two items naming the domain; only its article is read.
     assert [query["titles"] for host, query in asked if host == "en.wikipedia.org"] == [
         ["Example Power"]
     ]
@@ -865,9 +846,6 @@ def test_registries_read_wikipedia_for_a_company_whose_site_answers(clocked, mon
     assert "https://en.wikipedia.org/wiki/Example_Power" in run["documents"]
 
 
-#: A block page served with HTTP 200, as 53.com served this crawler every
-#: address on prod pre.18: its reference number and the caller's IP change
-#: with every response.
 SHELL = (
     "<html><head><title>Error</title><script>var page = 'error';</script></head><body>"
     "<h1>Oops, Something went wrong.</h1><p>The page you’re trying to access doesn’t "
@@ -892,11 +870,6 @@ def claim(value):
 def test_a_site_whose_home_is_an_error_page_is_refused_and_read_through_its_listed_sites(
     clocked, monkeypatch
 ):
-    """Prod pre.18: 53.com answered every address with one error page and
-    HTTP 200, and it was indexed as Fifth Third's home and service pages.
-    The item Wikidata holds for the domain lists other official sites on it,
-    what the company offers and its industry."""
-
     timed, pages = clocked
     mortgage = "https://mortgage.example-power.test/"
     pages.update(
@@ -926,7 +899,6 @@ def test_a_site_whose_home_is_an_error_page_is_refused_and_read_through_its_list
     assert run["refused_hosts"] == {"example-power.test": SITE}
     assert run["identity"]["selected"]["evidence"] == "official website on Wikidata"
     assert not any("went wrong" in doc["text"] for doc in run["documents"].values())
-    # The listed site on the company's own domain is read; the other domain is not.
     assert "Home loans" in run["documents"][mortgage]["text"]
     assert not any("other.test" in address for address, _h, _at in timed)
     reference = run["documents"]["https://www.wikidata.org/wiki/Q42"]["text"]

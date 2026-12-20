@@ -13,14 +13,6 @@ const money = (amount: number | null, currency: string | null) => {
   }
 };
 
-/**
- * The operator's controls over this knowledge base: a kill switch that cuts
- * everyone's access but an operator admin's, a monthly limit on what it spends
- * on models, how many answers one server runs at once, and deep research's two
- * limits (what one answer may spend, and how many run at once). An Admin sees them; only an operator admin (one the
- * deployment pinned, or the shared token) changes them, and the server says
- * which this caller is (`can_change`).
- */
 export function ControlsPanel() {
   const queryClient = useQueryClient();
   const controls = useQuery({

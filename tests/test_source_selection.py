@@ -1,10 +1,3 @@
-"""Several sources at once: the sources rail's multi-select, on every surface.
-
-One name keeps the single-source scope every arm filters inside the index;
-two or more are a post-filter with the shared over-fetch, re-applied to graph
-neighbours and cached hits, so an answer cannot draw on a source nobody chose.
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -33,7 +26,6 @@ def test_one_name_is_the_single_source_scope_and_two_are_a_list() -> None:
     assert scoped_sources("notes", None) == ("notes", None)
     assert scoped_sources(None, ["notes"]) == ("notes", None)
     assert scoped_sources(None, ["notes", "code", "notes"]) == (None, ["notes", "code"])
-    # A single name given beside a list joins it rather than winning or losing.
     assert scoped_sources("wiki", ["notes"]) == (None, ["wiki", "notes"])
 
 
@@ -64,7 +56,6 @@ def test_the_retriever_filters_every_search_and_every_evidence_read() -> None:
     found = retriever.search("rotation", limit=3)
     assert {p.source_id for p in found} == {"notes", "wiki"}
     assert search.calls[0]["source"] is None, "no single-source pushdown for a list"
-    # A graph neighbour or a cached hit from an unselected source is refused.
     assert not retriever._artifact_allowed("file:code:doc1.md", source_id="code")
     assert retriever._artifact_allowed("file:wiki:doc2.md", source_id="wiki")
 

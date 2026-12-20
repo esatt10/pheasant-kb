@@ -18,12 +18,6 @@ const METHOD_LABELS: Record<string, string> = {
   mcp_oauth: "MCP sign-in",
 };
 
-/**
- * How this tab proves who it is. Two ways in, side by side: sign in with
- * Microsoft (when the region has Entra on), or paste a token -- the shared
- * fleet token, or a personal key minted here. A signed-in person can mint
- * personal keys for agents and scripts that cannot open a browser.
- */
 export function ApiTokenDialog({
   onClose,
   onSaved,
@@ -59,7 +53,6 @@ export function ApiTokenDialog({
       try {
         await api.signOut();
       } catch {
-        /* the session may already have expired */
       }
     }
     setApiToken("");
@@ -142,7 +135,6 @@ export function ApiTokenDialog({
   );
 }
 
-/** Keys a signed-in person mints for agents and scripts; each shown once. */
 function PersonalKeys() {
   const { can } = usePermissions();
   const [role, setRole] = useState("");

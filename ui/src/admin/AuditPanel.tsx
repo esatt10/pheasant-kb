@@ -3,12 +3,6 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { AuditEvent, AuditFilters } from "../api/types";
 
-/**
- * Admin → Audit: who did what in this region (`services/audit.py`, `GET
- * /audit`, MCP `list_audit_events`). The trail is append-only in the
- * database; this tab only reads it, a page at a time, and saves it as CSV or
- * JSON lines with the same filters.
- */
 export function AuditPanel() {
   const [draft, setDraft] = useState<AuditFilters>({});
   const [filters, setFilters] = useState<AuditFilters>({});

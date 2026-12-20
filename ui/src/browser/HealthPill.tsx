@@ -1,6 +1,5 @@
 import type { FolderHealth } from "../api/types";
 
-/** The same readable share in the taxonomy and the source rail. */
 export function HealthPill({ health }: { health?: FolderHealth | null }) {
   if (!health || health.percent === null || (health.percent === 100 && !health.warning)) return null;
   const detail = health.ok !== undefined

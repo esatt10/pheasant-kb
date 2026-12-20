@@ -1,18 +1,3 @@
-"""Traceability across MCP, the web app and the HTTP API.
-
-The interaction ledger and the usage meter used to disagree about where a
-call came from, and the ledger could not say what most calls did: a script
-was recorded as the web app, a tool's searches took whatever channel the
-thread last held, a composed answer's job left no row, a failed stream left
-nothing, and the UI's polling was most of every week's rows. These are the
-acceptance checks for the fix (one surface vocabulary, the meter's channel
-set where the row is opened, a row for every job and stream, a route table,
-sampled polls, and a drill-down that filters and pages).
-
-Offline: model calls go through the real wire with its one network hop
-answering with a provider's ``usage`` block, as in ``test_usage_metering``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -45,7 +30,6 @@ from tests.test_usage_metering import _call, _config, _reply
 
 ADMIN = {"Authorization": "Bearer admin-token"}
 READER = {"Authorization": "Bearer reader-token"}
-#: What the web app sends: its surface, and the fetch metadata a browser adds.
 BROWSER = {"X-Pheasant-Modality": "ui", "Sec-Fetch-Mode": "cors"}
 
 
@@ -71,7 +55,6 @@ def region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     settings.flush_batch_size = 1
     settings.hot_retention_days = 7
     app = create_app(config, config_path=str(tmp_path / "pheasant.yaml"))
-    # A host the MCP mount's DNS-rebinding guard admits.
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         assert client.post("/sync/notes", headers=ADMIN).status_code == 200
         yield app, client
@@ -98,13 +81,7 @@ def _search_rows(app: Any) -> list[dict[str, Any]]:
     return [row for row in _rows(app) if row["operation"] == "/search"]
 
 
-# ------------------------------------------------------------------ surfaces
-
-
 def test_a_script_is_api_and_the_web_app_is_ui_on_the_row_and_the_meter(region):
-    """AC12: a bearer-token script is `api`; the web app from a browser is
-    `ui`; a script claiming `ui` is `api` with the claim kept."""
-
     app, client = region
     before = _unattributed()
     assert client.post("/search", json={"query": "roost"}, headers=READER).status_code == 200
@@ -130,17 +107,12 @@ def test_a_script_is_api_and_the_web_app_is_ui_on_the_row_and_the_meter(region):
 
 
 def test_question_and_search_rows_reconcile_with_the_totals_and_their_cost(region):
-    """AC3, AC11, AC13: rows counted as a question or a search, per surface,
-    are the meter's totals per surface, and the rows' cost is its cost."""
-
     app, client = region
     client.post("/search", json={"query": "roost"}, headers=READER)
     client.post("/search", json={"query": "roost"}, headers={**READER, **BROWSER})
     asked = client.post("/assistant/chat", json={"question": "where?"}, headers=READER)
     assert asked.status_code == 200
     client.post("/assistant/chat", json={"question": "q", "model": "nope"}, headers=READER)
-    # A priced model call inside a call of its own (the stub corpus answers
-    # extractively, without one): its row carries what the meter charged.
     with observe(
         app.state.interaction_buffer,
         InteractionContext.create(Modality.MCP),
@@ -174,13 +146,10 @@ def test_question_and_search_rows_reconcile_with_the_totals_and_their_cost(regio
 
 
 def test_a_tool_is_metered_as_mcp_whatever_the_thread_held_before(region):
-    """AC14 (RC10): a channel a harness tick left on a thread does not reach
-    the next MCP call on it."""
-
     from pheasant.mcp_server.server import _observed
 
     seen: list[str] = []
-    leaked = metering.enter_channel("harness")  # a tick that never reset it
+    leaked = metering.enter_channel("harness")
     try:
         _observed(
             region[0].state.interaction_buffer,
@@ -213,13 +182,7 @@ def test_a_tool_call_without_a_ledger_is_still_metered_as_mcp(monkeypatch):
     assert seen == ["mcp"]
 
 
-# -------------------------------------------------------------- what happened
-
-
 def test_every_write_says_what_it_did_and_a_read_its_route(region):
-    """AC15, AC16: distinct routes, an action summary, and a sync job's own
-    row under the call that started it."""
-
     app, client = region
     assert client.get("/sources", headers=ADMIN).status_code == 200
     started = client.post("/sync/notes", json={"wait": False}, headers=ADMIN)
@@ -259,9 +222,6 @@ def test_every_write_says_what_it_did_and_a_read_its_route(region):
 
 
 def test_polls_are_sampled_and_the_admin_reading_the_ledger_is_an_audit_row(region):
-    """AC17: a page's repeated polls are a few rows and a counter; opening
-    the Usage page is `admin_read`, never a question."""
-
     app, client = region
     route = "/jobs"
     counted = REGISTRY.value("pheasant_interaction_polls_total", route=route, status="200") or 0
@@ -277,14 +237,11 @@ def test_polls_are_sampled_and_the_admin_reading_the_ledger_is_an_audit_row(regi
     assert audit and audit[0]["attributes"]["kind"] == "admin_read"
     questions = client.get("/usage/sessions", params={"days": 1}, headers=ADMIN).json()
     assert all(not s["session"].startswith("trace:") or s["calls"] for s in questions["sessions"])
-    found = usage_traces.export_lines  # the export reads the same selection
+    found = usage_traces.export_lines
     assert found
 
 
 def test_a_tiers_hop_is_a_summary_on_its_caller_not_a_row(region):
-    """AC6: an ordinary `/internal` call leaves no row; its caller keeps a
-    summary of its hops."""
-
     app, client = region
     client.post("/internal/graph/query", json={}, headers=ADMIN)
     assert not [r for r in _rows(app) if r["modality"] == "internal"]
@@ -299,8 +256,6 @@ def test_a_tiers_hop_is_a_summary_on_its_caller_not_a_row(region):
 
 
 def test_every_route_is_in_the_observation_table(region):
-    """AC15: a route no rule names would be `unmapped`, a surface gone dark."""
-
     from fastapi.routing import APIRoute
 
     from pheasant.api.observation_map import rule_for
@@ -316,13 +271,7 @@ def test_every_route_is_in_the_observation_table(region):
     assert missing == []
 
 
-# ----------------------------------------------------------------- streams
-
-
 def test_a_failed_stream_leaves_an_error_row_under_its_request(region, monkeypatch):
-    """AC19: the request row is `ok` with `stream`; the answer's row is an
-    error carrying the question, the error and the steps it got through."""
-
     from pheasant.services import assistant as assistant_service
 
     app, client = region
@@ -358,8 +307,6 @@ def test_a_failed_stream_leaves_an_error_row_under_its_request(region, monkeypat
 
 
 def test_a_late_write_to_a_handed_over_row_is_counted_and_changes_nothing():
-    """AC9."""
-
     from pheasant.telemetry import interactions
     from pheasant.telemetry.metrics import register_default_metrics
 
@@ -380,14 +327,7 @@ def test_a_late_write_to_a_handed_over_row_is_counted_and_changes_nothing():
     assert "answer" not in e.attributes and e.session_id is None
 
 
-# --------------------------------------------------------------------- jobs
-
-
 def test_a_job_has_its_own_row_in_the_calls_trace(tmp_path):
-    """AC1, AC2: the call that started a job names it; the job's row is a
-    child in the same trace with the question, the summary, the artifact
-    and the revision it continued."""
-
     from pheasant.telemetry import interactions
     from pheasant.telemetry.job_rows import job_child, observed_job
 
@@ -434,9 +374,6 @@ class _ListSink:
 
 
 def test_privacy_settings_reach_every_row(tmp_path):
-    """AC8: `redact_text` and `max_answer_chars` apply to tool and job rows
-    alike, because the buffer applies them to every row it records."""
-
     sink = _ListSink()
     buffer = InteractionBuffer(
         sink, capacity=10, batch_size=99, interval_seconds=99, redact_text=True
@@ -460,9 +397,6 @@ def test_privacy_settings_reach_every_row(tmp_path):
     buffer.flush()
     assert len(capped.events[0].answer_text) <= 100
     assert capped.events[0].attributes.get("answer_truncated") is True
-
-
-# --------------------------------------------------------------- drill-down
 
 
 @pytest.fixture
@@ -506,8 +440,6 @@ def _row(
 
 
 def test_more_sessions_than_a_page_are_each_listed_exactly_once(ledger):
-    """AC10."""
-
     StateSink(ledger.state).write(
         [_row(i, session=f"s-{i:03d}", minutes_ago=300 - i) for i in range(205)]
     )
@@ -523,8 +455,6 @@ def test_more_sessions_than_a_page_are_each_listed_exactly_once(ledger):
 
 
 def test_a_session_is_listed_by_the_surface_that_began_it(ledger):
-    """AC7: `internal` sorts before `mcp`, and used to win."""
-
     root = _row(1, session="conv-m", modality="mcp")
     hop = _row(1, session="conv-m", modality="internal", minutes_ago=0.5)
     hop.parent_span_id = root.span_id
@@ -536,8 +466,6 @@ def test_a_session_is_listed_by_the_surface_that_began_it(ledger):
 
 
 def test_the_drill_down_isolates_a_client_a_surface_and_a_kind(ledger):
-    """AC20 and C15: filters by client, token, surface and kind."""
-
     first = _row(1, session="a", token_id="tok-1")
     first.client_id = "nightly-report"
     second = _row(2, session="b", token_id="tok-2", modality="api")
@@ -558,8 +486,6 @@ def test_the_drill_down_isolates_a_client_a_surface_and_a_kind(ledger):
 
 
 def test_a_batch_search_over_mcp_is_one_row_with_every_query(region):
-    """AC4: the tool's question was read only when named `query`."""
-
     from tests.test_usage_traces import _mcp
 
     app, client = region
@@ -574,9 +500,6 @@ def test_a_batch_search_over_mcp_is_one_row_with_every_query(region):
 
 
 def test_a_conversation_and_the_work_it_causes_are_one_session(region):
-    """AC18: the web app names its conversation on every request it makes
-    for it (`x-pheasant-session`); a body's `conversation_id` is the fallback."""
-
     app, client = region
     browser = {**READER, **BROWSER}
     client.post(

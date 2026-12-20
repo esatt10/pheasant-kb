@@ -1,14 +1,3 @@
-"""A ZIP inside a ZIP is a folder too.
-
-An upload of ``Remarkable_and_misc.zip`` holding a further archive came out as
-a README and two PDFs: the inner archive's extension is not an indexed type,
-so it was filtered out with every other unsupported member, and the sync
-reported itself healthy. What must hold now: nested archives are expanded
-(bounded in depth, size and entries), their members index and read back like
-any other member, an archive that cannot be opened is reported unreadable with
-its reason, and the listing says what it left out.
-"""
-
 from __future__ import annotations
 
 import io
@@ -36,8 +25,6 @@ def _zip(entries: dict[str, bytes]) -> bytes:
 
 
 def _upload(tmp_path: Path) -> Path:
-    """An outer archive with a README, a folder of notes and two nested archives."""
-
     inner_most = _zip({"deep.md": b"# Deep\n\nThree archives down.\n"})
     notebooks = _zip(
         {
@@ -143,7 +130,6 @@ def test_depth_and_damage_are_bounded_not_fatal(
     assert "deep" in str(unreadable["files/notebooks.zip/deeper.zip"].error)
     assert "files/notebooks.zip/pages/page-1.md" in dict(listing.members)
 
-    # A damaged outer archive is one unreadable item, not a failed listing.
     (tmp_path / "ws" / "uploads" / "torn.zip").write_bytes(b"PK\x03\x04 torn")
     monkeypatch.setattr(zip_archive, "MAX_ARCHIVE_DEPTH", 4)
     items = {item.relative_path: item for item in _connector(tmp_path).list_items()}
@@ -191,15 +177,12 @@ def test_a_sync_indexes_nested_members_and_names_the_unreadable_one(tmp_path: Pa
         assert result.status != "failed"
         reported = str(result.details)
         assert "broken.zip" in reported and "cannot open the nested archive" in reported
-        # What the archive held is in the sync's own record, not only a log line:
-        # on a fleet the sync runs in a child whose INFO lines reach no log.
         (summary,) = result.details["archives"]
         assert summary["archive"] == "Remarkable_and_misc.zip"
         assert summary["nested_archives"] == 2
         assert summary["could_not_open"] == ["files/broken.zip"]
         assert summary["skipped_by_type"] == {".rm": 2}
 
-        # An unchanged re-sync reads nothing new and keeps the same documents.
         again = engine.sync_source("uploads")
         assert again.status != "failed"
         assert {
@@ -239,11 +222,6 @@ def _upload_paths(engine: SyncEngine) -> set[str]:
 
 
 def test_removing_every_document_of_an_uploaded_archive_removes_the_archive(tmp_path: Path) -> None:
-    """Removing what an archive gave used to delete nothing: each member's row
-    held it out "while the archive is there", so the archive stayed on the share
-    for good. Expanding nested archives would then have indexed the inner
-    members of an archive the person believed they had removed."""
-
     from pheasant.services import ServiceContext
     from pheasant.services import archive as service
 
@@ -266,7 +244,6 @@ def test_removing_every_document_of_an_uploaded_archive_removes_the_archive(tmp_
         assert archive_rows.for_source(engine.state, "uploads") == []
         assert not (_upload_paths(engine) & indexed)
 
-        # The same name can be uploaded again and is read in full.
         _upload(tmp_path / "again").replace(archive_file)
         engine.sync_source("uploads")
         assert indexed <= _upload_paths(engine)
@@ -277,10 +254,6 @@ def test_removing_every_document_of_an_uploaded_archive_removes_the_archive(tmp_
 def test_an_archive_left_behind_by_an_earlier_release_is_removed_by_the_next_sync(
     tmp_path: Path,
 ) -> None:
-    """The state the Azure region is in: the archive's indexed members were
-    removed under a release that kept the file, and its nested members were
-    never indexed, so no row names them."""
-
     engine = _upload_engine(tmp_path)
     try:
         archive_file = engine.config.sources[0].path / "Remarkable_and_misc.zip"

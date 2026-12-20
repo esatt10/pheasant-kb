@@ -58,14 +58,12 @@ test("extension pages join More under the section they name, or Extensions", () 
   assert.equal(byLabel.Example.section, "Build");
   assert.equal(byLabel.Example.icon, "agent");
   assert.equal(byLabel.GTM.section, "Extensions");
-  // Workspace (All knowledge bases, Quality, Admin) closes the list.
   assert.equal(more[more.length - 1].section, "Workspace");
 });
 
 test("places a person cannot open are not offered", () => {
   const ids = navigation([], nobody).all.map((place) => place.id);
   assert.ok(!ids.includes("admin"));
-  // Settings left More: configuration is an Admin tab now (/config opens it).
   assert.ok(!ids.includes("settings"));
   assert.ok(ids.includes("workspace"), "the workspace view is everyone's");
   assert.ok(!navigation([], nobody).all.some((place) => place.id === "tuning"));
@@ -104,7 +102,6 @@ test("the breakpoints shell.css repeats", () => {
 test("Watches is in More, under This knowledge base, and found by @watch", () => {
   const { more, primary } = navigation([], everyone);
   const watches = more.find((place) => place.id === "watches");
-  // A watched question belongs to the knowledge base it was asked in.
   assert.equal(watches.section, "This knowledge base");
   assert.ok(!primary.some((place) => place.id === "watches"), "watches stay in More");
   assert.ok(watches.keywords.includes("@watch"));

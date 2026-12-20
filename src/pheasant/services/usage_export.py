@@ -1,23 +1,3 @@
-"""The Admin page's measures as files: the usage report, and the traces behind it.
-
-One implementation behind ``GET /usage/export`` and MCP ``export_usage``, and
-behind MCP ``export_usage_traces`` beside HTTP's JSON-lines downloads (rule 13).
-Nothing here measures anything: the report is ``services.usage.describe`` and
-the month's spend ``services.region_controls.describe``, written out, so a file
-and the page can never disagree.
-
-* ``json`` is the report and the controls as one document, exactly as the API
-  returns them.
-* ``csv`` is a ZIP of one table per section (``totals.csv``, ``by_day.csv``,
-  ``by_model.csv``, ``by_organization.csv``, ``by_channel.csv``,
-  ``people.csv``, ``latency.csv``, ``spend.csv``) plus ``report.json``, for a
-  spreadsheet.
-
-Admin only (``security.manage``), and the amounts follow the page's rule:
-cost and spend are an operator admin's, ``null`` in an Admin a customer
-granted's export.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -32,15 +12,11 @@ from pheasant.services import ServiceContext, region_controls, usage, usage_trac
 from pheasant.services.errors import InvalidRequest
 
 FORMATS = ("csv", "json")
-#: Trace rows one MCP call carries; page with ``offset`` for more.
 MAX_TRACE_ROWS = 2_000
-#: The usage tables a CSV export writes, in order.
 TABLES = ("by_day", "by_model", "by_organization", "by_channel", "people")
 
 
 def _flat(row: dict[str, Any], prefix: str = "") -> dict[str, Any]:
-    """One CSV row: nested mappings become ``parent.child`` columns."""
-
     out: dict[str, Any] = {}
     for key, value in row.items():
         name = f"{prefix}{key}"
@@ -67,8 +43,6 @@ def _csv(rows: list[dict[str, Any]]) -> str:
 
 
 def report(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
-    """The usage report and the month's controls, as one document."""
-
     measured = usage.describe(context, days=days)
     return {
         "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -78,12 +52,6 @@ def report(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
 
 
 def export_usage(context: ServiceContext, *, days: int = 30, format: str = "csv") -> dict[str, Any]:  # noqa: A002
-    """The Admin page's measures as one file.
-
-    Returns ``{filename, media_type, encoding, content, bytes}``: ``content``
-    is base64 for the ZIP and UTF-8 text for JSON, as ``export_source`` returns.
-    """
-
     fmt = str(format or "csv").strip().lower()
     if fmt not in FORMATS:
         raise InvalidRequest(f"format must be one of {', '.join(FORMATS)}; got {format!r}")
@@ -150,14 +118,6 @@ def export_traces(
     limit: int | None = None,
     **filters: Any,
 ) -> dict[str, Any]:
-    """A page of the traces' JSON lines, for a caller that cannot take a download.
-
-    The same rows, in the same order, as ``GET /usage/traces/export`` and
-    ``/usage/sessions/{session}/export`` (``usage_traces.export_lines``). While
-    ``has_more`` is true, ask again with ``offset=next_offset``. ``limit`` is
-    at most ``MAX_TRACE_ROWS``, which it defaults to.
-    """
-
     try:
         offset = max(0, int(offset))
         limit = MAX_TRACE_ROWS if limit is None else int(limit)

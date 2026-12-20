@@ -4,17 +4,6 @@ import { regionSettled, useReady, useRegionStatus } from "../hooks/useRegion";
 import { formatDuration } from "../components/SyncProgress";
 import { useActivity } from "../activity/ActivityProvider";
 
-/**
- * One line under the top bar whenever the region is not simply "ready with
- * nothing stuck", and nothing otherwise. It replaces the region banner.
- *
- * Waking, warming, draining and standby are said here, as before. Work
- * waiting for an indexer is read from Activity (no poll of its own) and
- * says so in one line that opens Activity, where each item shows where it
- * stands. The case that matters most is still the pre-claim interval: on a
- * role-split region pressing Sync publishes a task, and until an indexer
- * claims it nothing else on the page changes.
- */
 export function RegionNotice() {
   const { items, connection } = useActivity();
   const streamDown = connection === "offline" || connection === "connecting";
@@ -96,7 +85,6 @@ export function RegionNotice() {
   );
 }
 
-/** Minutes and seconds: a wake is about a minute and a half, which "1m" undersells. */
 function wakeDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   if (total < 60) return `${total}s`;

@@ -1,5 +1,3 @@
-"""Opt-in scoped entity detail and reviewed correction adapters."""
-
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException

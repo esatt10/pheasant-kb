@@ -1,26 +1,3 @@
-"""OneDrive and SharePoint: one connection, any pasted link, the site as folders.
-
-Acceptance:
-
-1. Any OneDrive/SharePoint link is read off its shape: a site, its Site
-   contents, a library or a folder in it (a library view's ``?id=`` too), a
-   list, the pages or one page, a sharing link, a personal OneDrive. One source
-   per site, so a second link into a site joins its source.
-2. A site syncs as folders: ``<library>/<folder>/<file>`` (a shared folder from
-   another drive included, formats nothing reads left out),
-   ``Lists/<list>/<id>-<title>.md`` with its attachments under
-   ``Lists/<list>/<id>-<title>/``, linked from the item, and
-   ``Pages/<page>.html`` rendered from the canvas.
-3. A second sync downloads nothing; a file removed upstream leaves the index;
-   a link that cannot be read is named unreadable and prunes nothing; a 401
-   fails the source.
-4. The client retries throttling after ``Retry-After``, follows a download's
-   redirect without the bearer token, and encodes a sharing link as Graph's
-   documentation does.
-5. A Microsoft 365 connection signs in, connects as an app, or holds a token,
-   and reaches SharePoint REST with a second audience.
-"""
-
 from __future__ import annotations
 
 import io
@@ -44,9 +21,6 @@ SITE_URL = f"https://{HOST}/sites/Team"
 G = graph.GRAPH
 ATTACHMENT = "/sites/Team/Lists/Tasks/Attachments/1/toner order.txt"
 WELCOME = "<p>Welcome to the <b>cedar relay</b> team.</p>"
-
-
-# ------------------------------------------------------------------ the URLs
 
 
 @pytest.mark.parametrize(
@@ -135,14 +109,10 @@ def test_a_pasted_link_becomes_a_sharepoint_source_and_a_second_one_joins(tmp_pa
 
 
 def test_the_sharing_link_encoding_is_graphs():
-    # The example in Graph's shares-get reference.
     url = "https://onedrive.live.com/redir?resid=1231244193912!12&authKey=1201919!12921!1"
     assert graph.encode_sharing_url(url) == (
         "u!aHR0cHM6Ly9vbmVkcml2ZS5saXZlLmNvbS9yZWRpcj9yZXNpZD0xMjMxMjQ0MTkzOTEyITEyJmF1dGhLZXk9MTIwMTkxOSExMjkyMSEx"
     )
-
-
-# ------------------------------------------------------------ a fake tenant
 
 
 def _file(item_id: str, name: str, tag: str = "1", size: int = 10, **extra: Any) -> dict[str, Any]:
@@ -160,8 +130,6 @@ def _file(item_id: str, name: str, tag: str = "1", size: int = 10, **extra: Any)
 
 
 class FakeTenant:
-    """Graph and SharePoint REST, answered from dictionaries."""
-
     def __init__(self) -> None:
         self.children: dict[str, list[dict[str, Any]]] = {
             "d1/root-1": [
@@ -259,7 +227,6 @@ class FakeTenant:
         if route.endswith("/children"):
             drive, item = route.split("/")[2], route.split("/")[4]
             entries = self.children[f"{drive}/{item}"]
-            # Two pages, so paging is followed.
             if "skiptoken" not in url and len(entries) > 2:
                 return {"value": entries[:2], "@odata.nextLink": url + "&skiptoken=2"}
             return {"value": entries[2:] if "skiptoken" in url else entries}
@@ -545,9 +512,6 @@ def _state(tmp_path: Path) -> StateStore:
     return state
 
 
-# ---------------------------------------------------------------- the client
-
-
 class _Response(io.BytesIO):
     def __enter__(self):
         return self
@@ -621,9 +585,6 @@ def test_a_download_follows_the_redirect_without_the_token(monkeypatch: pytest.M
     ]
 
 
-# ------------------------------------------------------------- the connection
-
-
 def test_the_microsoft_365_connection(monkeypatch: pytest.MonkeyPatch):
     from pheasant.connections import microsoft, oauth, providers
 
@@ -686,9 +647,6 @@ def test_a_sign_in_refresh_names_its_scopes(monkeypatch: pytest.MonkeyPatch):
     oauth.forget_cached_tokens()
 
 
-# ------------------------------------------------------------------- end to end
-
-
 def test_quick_add_a_link_then_browse_it_like_a_web_source(
     tenant: FakeTenant, loaded_config, config_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -697,9 +655,6 @@ def test_quick_add_a_link_then_browse_it_like_a_web_source(
     import pheasant.sync.worker as worker_module
     from pheasant.api.app import create_app
 
-    # A sync over HTTP (and the app's startup sync) runs in a child process,
-    # which the fake tenant does not reach: here it does nothing, and the test
-    # syncs in this process.
     monkeypatch.setattr(worker_module, "run_sync", lambda *a, **k: {"results": []})
     app = create_app(config=loaded_config, config_path=config_path)
     with TestClient(app) as client:

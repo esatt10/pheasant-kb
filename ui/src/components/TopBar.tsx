@@ -22,16 +22,6 @@ import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/**
- * The bar across the top of every page: which knowledge base this is, the
- * command bar, health and one account menu.
- *
- * It no longer navigates (`shell/AppNav.tsx` does, at every width), so it is
- * the same on a phone and a desktop and needs no folding menu. It owns the
- * two connection dialogs and the theme, and anything else in the app (the
- * command bar, a button inside a page, an extension command) opens them with
- * `askShell`, so there is one copy of each.
- */
 export function TopBar() {
   const central = ["/builder", "/boards"].includes(useLocation().pathname);
   const [theme, toggleTheme] = useTheme();
@@ -74,7 +64,6 @@ export function TopBar() {
     };
   }, [menuOpen]);
 
-  // Who the tab's credential names, for the account button.
   useEffect(() => {
     let active = true;
     if (!apiToken) {
@@ -95,8 +84,6 @@ export function TopBar() {
     return () => window.removeEventListener("pheasant:local-auth-changed", changed);
   }, [queryClient]);
 
-  // The name only. Activity refreshes it when a sync starts or ends, so it
-  // needs no timer of its own.
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000, enabled: !central });
 
   const account = identity?.person

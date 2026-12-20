@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
 
-/**
- * Fetch something the region serves (with the API token) as an object URL,
- * revoked when the view unmounts or asks for something else.
- */
 export function useObjectUrl(load: (() => Promise<string>) | null, key: string) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,12 +23,10 @@ export function useObjectUrl(load: (() => Promise<string>) | null, key: string) 
       cancelled = true;
       if (created) URL.revokeObjectURL(created);
     };
-    // `key` names what `load` fetches; the closure itself changes every render.
   }, [key]);
   return { url, error };
 }
 
-/** An indexed image, from the media store, with fit / actual-size / zoom. */
 export function ImageView({ documentId, name, caption }: { documentId: string; name: string; caption?: string | null }) {
   const { url, error } = useObjectUrl(() => api.mediaObjectUrl(documentId), documentId);
   const [zoom, setZoom] = useState<number | "fit">("fit");
@@ -83,7 +77,6 @@ export function ImageView({ documentId, name, caption }: { documentId: string; n
   );
 }
 
-/** A recording with its transcript beneath; the player only if the bytes are here. */
 export function AudioView({
   source,
   path,
@@ -120,15 +113,7 @@ export function AudioView({
   );
 }
 
-/**
- * An HTML page drawn in a frame that can run nothing and fetch nothing: an
- * empty `sandbox` (no scripts, no forms, an opaque origin) and a CSP that
- * admits only inline styles and data images.
- */
 export function HtmlView({ html, scripts = false }: { html: string; scripts?: boolean }) {
-  // `scripts` runs the page's own inline scripts -- a kept artifact's report
-  // drawing its charts or diagram -- in the same opaque-origin sandbox, under
-  // a policy that still fetches nothing.
   const policy = scripts
     ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src 'self' data: blob:"
     : "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
@@ -144,17 +129,6 @@ export function HtmlView({ html, scripts = false }: { html: string; scripts?: bo
   );
 }
 
-/**
- * A fetched web page as the parser read it: the HTML held at indexing time,
- * drawn in a frame that runs nothing (an empty `sandbox`, and a CSP with no
- * `script-src`). No scripts is not only the safe choice, it is the faithful
- * one — the extractor never ran them either, so a page that only appears
- * once its JavaScript runs looks here exactly as empty as it was to the index.
- *
- * Relative links, styles and images resolve against the page's own URL.
- * Loading its stylesheets, images and fonts asks the site for them from this
- * browser, so it is a switch: off, the page is drawn from the snapshot alone.
- */
 export function PageView({ source, path, url }: { source: string; path: string; url: string }) {
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -211,11 +185,6 @@ export function PageView({ source, path, url }: { source: string; path: string; 
 const DOCTYPE = /^\s*(<!doctype[^>]*>)/i;
 const META_REFRESH = /<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi;
 
-/**
- * The snapshot with a policy and a base URL in front of everything it says.
- * The doctype stays first (anything before it is quirks mode), and the page's
- * own `<base>` loses to ours because the first one wins.
- */
 export function guardPage(html: string, url: string, assets: boolean): string {
   const remote = assets ? " https: http:" : "";
   const policy =
@@ -235,7 +204,6 @@ function escapeAttribute(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-/** An SVG drawn as an image, which is the one context where its scripts never run. */
 export function SvgView({ text }: { text: string }) {
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
   return (

@@ -1,10 +1,3 @@
-"""Recover abandoned link passes on the owner of the published source.
-
-The poller never takes a live lane or makes a connector request. It uses
-idle capacity by default or a spare bulk slot with isolated linking. The
-writer checks the publication again after acquiring the source lease.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -24,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 
 def enabled(config: Any) -> bool:
-    """Opt in on multi-lane fleets only. Standalone syncs always link inline."""
     from pheasant.sync.lanes import lanes_enabled
 
     return os.environ.get("PHEASANT_INDEPENDENT_LINKS") == "1" and lanes_enabled(config)
@@ -33,7 +25,6 @@ def enabled(config: Any) -> bool:
 def pending(
     state: Any, kb: str, ownership: Any, *, age: float = 60, after: str = ""
 ) -> IndexTask | None:
-    """Leave active passes alone. Check ownership again when the work runs."""
     cutoff = (datetime.now(UTC) - timedelta(seconds=age)).isoformat()
     rows = state.rows(
         "SELECT o.source_id, o.partition, o.seq, o.payload_json FROM reconcile_outbox o"
@@ -64,7 +55,6 @@ def pending(
 
 
 def recover(engine: Any, task: IndexTask) -> Any:
-    """A replay cannot advance a source or acknowledge a different publication."""
     from pheasant.sync import enrich_passes, reconcile
     from pheasant.sync.engine import SyncResult
 
@@ -99,8 +89,6 @@ def recover(engine: Any, task: IndexTask) -> Any:
             return skipped
         with engine._sync_mutex:
             engine._ensure_persisted_graph_loaded()
-            # An isolated writer has its own cache and no other active lanes.
-            # A partial flush can already have changed the rows before publish.
             guarded = engine._row_working_set and enabled(engine.config)
             if guarded:
                 version = commit_fence.graph_input_version(state, kb)
@@ -127,7 +115,6 @@ def recover(engine: Any, task: IndexTask) -> Any:
 
 
 def run(lanes: Any, queue: Any, worker: Any, engine: Any) -> None:
-    """Keep the periodic database read off the scheduler's admission path."""
     ownership = getattr(queue, "ownership", None)
     if ownership is None:
         lanes.run()
@@ -150,8 +137,6 @@ def run(lanes: Any, queue: Any, worker: Any, engine: Any) -> None:
                 )
                 if task is None:
                     continue
-                # Rotate even past a busy source. Throttle the same manifest,
-                # never a new publication. Restart only loses this soft delay.
                 after = task.source_id
                 now = time.monotonic()
                 retries = {key: end for key, end in retries.items() if end > now}

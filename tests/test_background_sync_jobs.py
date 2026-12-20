@@ -1,11 +1,3 @@
-"""Syncs the region starts by itself are jobs: `sync/background_jobs.py`.
-
-The startup sync and the scheduler's beat drained the index queue with no job
-of their own, so a sync somebody asked for while one ran was claimed by it and
-showed nothing in the tray for its whole run. Each pass is one job now, with a
-row per source, and it ends whatever happens inside it.
-"""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -91,15 +83,12 @@ def test_the_beat_is_a_job_over_the_pipelines_that_run_by_themselves() -> None:
         "a paused source has no row"
     )
 
-    # Without a registry the beat is the call it always was.
     bare = Engine()
     SchedulerService(bare, enabled=True)._scheduled_sync()
     assert bare.calls == [{"scheduled": True}]
 
 
 def test_a_startup_sync_reports_each_source_as_it_goes(sync_engine: Any, tmp_path: Any) -> None:
-    """In process, the real engine: its four-argument hook reaches the job's rows."""
-
     worker = WorkerBackedEngine(sync_engine, str(tmp_path / "not-this-region.yaml"))
     names = [source.name for source in sync_engine.enabled_sources()]
     jobs = JobRegistry()

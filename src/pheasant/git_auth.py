@@ -1,15 +1,3 @@
-"""Non-interactive, scoped authentication for managed Git repositories.
-
-A clone or fetch is signed for its own host only, with the first of:
-
-1. the connection the source names (``connector.connection``), set for the
-   duration of a materialization by :func:`using_connection`;
-2. for github.com, ``GITHUB_TOKEN`` / ``GH_TOKEN`` -- what it always was;
-3. the one connection of the provider that serves the host (GitHub, Azure
-   DevOps, GitLab), so a pasted private repository URL needs nothing else
-   once its account is connected.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -22,16 +10,12 @@ from contextvars import ContextVar
 from typing import Any, TypeVar
 from urllib.parse import urlparse
 
-# Checked in this order because GitHub Actions and most local setups already
-# use GITHUB_TOKEN; GH_TOKEN remains the ``gh`` CLI-compatible fallback.
 GITHUB_TOKEN_ENV_CANDIDATES = ("GITHUB_TOKEN", "GH_TOKEN")
 
 T = TypeVar("T")
 
-#: The providers whose connections sign a git remote.
 GIT_PROVIDERS = ("github", "azure_devops", "gitlab")
 
-#: The connection a materialization in progress reads with.
 _connection: ContextVar[str | None] = ContextVar("pheasant_git_connection", default=None)
 
 
@@ -45,9 +29,6 @@ def using_connection(name: str | None) -> Iterator[None]:
 
 
 def signed_by_target(function: Callable[..., T]) -> Callable[..., T]:
-    """Run ``function(target, ...)`` with the target's ``connector.connection``
-    signing every git command it makes."""
-
     @functools.wraps(function)
     def wrapper(target: Any, *args: Any, **kwargs: Any) -> T:
         value = str((getattr(target, "connector", None) or {}).get("connection") or "")
@@ -66,8 +47,6 @@ def github_token() -> str | None:
 
 
 def is_github_https_url(url: str) -> bool:
-    """True for an HTTP(S) github.com remote, never SSH/scp-like forms."""
-
     return _https_host(url) == "github.com"
 
 
@@ -79,8 +58,6 @@ def _https_host(url: str) -> str | None:
 
 
 def github_authentication_error(result: subprocess.CompletedProcess[str]) -> bool:
-    """Whether Git failed because the host rejected an HTTP credential."""
-
     detail = f"{result.stderr}\n{result.stdout}".lower()
     return any(
         marker in detail
@@ -94,15 +71,6 @@ def github_authentication_error(result: subprocess.CompletedProcess[str]) -> boo
 
 
 def credential(clone_url: str | None) -> tuple[str, str] | None:
-    """``(host, authorization)`` to sign ``clone_url`` with, or ``None``.
-
-    ``authorization`` is ``basic <user:token>`` for a token, or ``bearer
-    <token>`` for a Microsoft sign-in, which Azure DevOps accepts as itself.
-    Raises :class:`pheasant.connections.ConnectionUnavailable` when the source
-    names a connection this process cannot use: a clone that silently went
-    anonymous would fail later with a message about the wrong thing.
-    """
-
     host = _https_host(clone_url or "")
     if host is None:
         return None
@@ -145,21 +113,13 @@ def _signed(host: str, row: object, token: str | None) -> tuple[str, str] | None
 
 
 def has_credential(clone_url: str | None) -> bool:
-    """Whether a clone of ``clone_url`` would be signed (for the anonymous retry)."""
-
     try:
         return credential(clone_url) is not None
-    except Exception:  # an unusable named connection is reported by the clone itself
+    except Exception:
         return False
 
 
 def git_env(clone_url: str | None = None) -> dict[str, str]:
-    """Return a no-prompt Git environment with a host-scoped token header.
-
-    The token is placed in Git's config environment, never the URL or argv,
-    so it neither leaks through process listings nor reaches other remotes.
-    """
-
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env.setdefault("GIT_ASKPASS", "")

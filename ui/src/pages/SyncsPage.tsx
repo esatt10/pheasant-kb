@@ -13,17 +13,6 @@ import type {
   PipelineSettings,
 } from "../api/types";
 
-/**
- * Syncs: every source's pipeline, made when the source was added.
- *
- * The pipelines table (what each one does and when, how it went) with an
- * inspector for one, and its document ledger as the drill-down: per document
- * when it was read, changed and is checked next, what the server said, and its
- * quality. Adding a source stays one field on Sources; this is where a pipeline
- * is adjusted in depth. All of it is `/sync/pipelines` (and the MCP
- * `*_sync_pipeline` tools), `services/sync_pipelines.py`.
- */
-
 const KINDS: { id: string; label: string; match: (row: PipelineRow) => boolean }[] = [
   { id: "all", label: "All", match: () => true },
   { id: "web", label: "Web", match: (r) => r.type === "web_collection" || r.type === "api" },
@@ -47,10 +36,6 @@ const LEDGER_STATES: { id: string; label: string }[] = [
   { id: "little_text", label: "Little or no text" },
 ];
 
-/**
- * Inside Activity (`?view=history`) the page drops its own heading: Activity's
- * says where you are, and `/syncs` now leads there.
- */
 export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState("all");
@@ -61,8 +46,6 @@ export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
   const list = useQuery({
     queryKey: ["pipelines"],
     queryFn: api.pipelines,
-    // Activity refreshes ["pipelines"] whenever a sync starts or ends, so an
-    // idle page needs no timer; a running one still ticks its counters.
     refetchInterval: (query) => (query.state.data?.totals.running ? 3000 : false),
   });
   const rows = list.data?.pipelines ?? [];
@@ -211,10 +194,6 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
   const queryClient = useQueryClient();
   const { startSync, forgetSyncReceipt } = useActivity();
   const receipt = useSourceSyncReceipt(name);
-  // When Cancel was answered. The button stays until a poll made *after* that
-  // shows nothing left to stop: a cancel can land before this page has seen
-  // the run start, and dropping the button on the strength of that older
-  // poll remounted it, losing its "Stopping…".
   const [cancelAskedAt, setCancelAskedAt] = useState<number | null>(null);
   const detail = useQuery({
     queryKey: ["pipeline", name],
@@ -280,11 +259,6 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
                 {d.running ? "Running…" : run.isPending ? "Starting…" : receipt?.pending || d.queued.length ? "Queued…" : "Run now"}
               </button>
               {d.running || d.queued.length > 0 || cancelAskedAt !== null ? (
-                // Keyed by the pipeline alone. It unmounts once nothing is left
-                // to cancel, which is what resets it for the next run; a key
-                // that followed the run remounted it when a queued sync
-                // started, between the click and the next poll, and lost its
-                // "Stopping…".
                 <CancelSyncButton
                   key={d.name}
                   source={d.name}
@@ -807,7 +781,6 @@ function QualityBar({ quality }: { quality: PipelineRow["quality"] }) {
 
 function QualityPill({ status, flags }: { status: string; flags: LedgerDocument["flags"] }) {
   if (status === "ok") {
-    // Governance marks (severity "info": masked, recorded) are neutral; the file is still OK.
     const marks = flags.filter((f) => f.severity === "info");
     if (marks.length === 0) return <span className="pill pill--ok">OK</span>;
     return (
@@ -879,19 +852,13 @@ function folderOf(path: string): string {
   return parts.length > 1 ? parts.slice(0, -1).join("/") : "";
 }
 
-/** The choices if the region did not say (an older server). */
 const CADENCE_FALLBACK = [900, 1800, 3600, 7200, 21600, 43200, 86400, 604800];
 
-/** The Runs picker's value for a pipeline's settings. */
 function cadenceValue(s: Partial<PipelineSettings>): string {
   if (s.schedule === "manual") return "manual";
   return s.min_interval_seconds == null ? "default" : String(s.min_interval_seconds);
 }
 
-/**
- * How often every source runs unless it sets its own: the region's default,
- * changed here for every replica (`PUT /sync/pipelines/defaults`).
- */
 function DefaultCadence({ defaults }: { defaults: PipelineDefaults }) {
   const queryClient = useQueryClient();
   const change = useMutation({
@@ -922,7 +889,6 @@ function DefaultCadence({ defaults }: { defaults: PipelineDefaults }) {
   );
 }
 
-/** "15 minutes", "hour", "2 hours", "day", "week": a cadence as people say it. */
 function cadenceLabel(seconds: number): string {
   for (const [size, one, many] of [
     [604800, "week", "weeks"],

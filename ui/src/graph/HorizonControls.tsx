@@ -10,7 +10,6 @@ interface HorizonControlsProps {
   nodeCount: number;
   truncated: boolean;
   busy: boolean;
-  /** Anything the user has narrowed to: a selection, a center, an answer. */
   dirty: boolean;
   layout: GraphLayout;
   onLayout: (layout: GraphLayout) => void;
@@ -20,12 +19,6 @@ interface HorizonControlsProps {
   onClear: () => void;
 }
 
-/**
- * The horizon controls: how far out from the center the canvas draws, and what
- * the center currently is. Depth is the primary readability lever on a graph
- * with thousands of nodes, so it is a first-class control on the canvas rather
- * than a setting buried in a menu.
- */
 export function HorizonControls({
   mode,
   depth,

@@ -1,16 +1,3 @@
-"""``@unwatch``: stop watching from the chat, with no model.
-
-The chat's spelling of ``unwatch`` / ``DELETE /watches/{id}``, and the same
-operation (``services.watches``), handed in by the service layer as
-``unwatch`` so this module needs no transport. ``@unwatch`` alone stops
-watching the previous question, ``@unwatch <words or id>`` a named one and
-``@unwatch all`` every watch. ``@watch`` itself is an ordinary answer that the
-service layer then keeps as a watched question, so it is not answered here.
-
-A refusal is answered, not raised, as ``@remove`` answers one: the reader
-fixes it by typing a better name.
-"""
-
 from __future__ import annotations
 
 import time
@@ -18,8 +5,6 @@ from typing import Any
 
 
 def answer(target: str, *, previous: str | None, unwatch: Any, report: Any):
-    """A ``WorkflowResult`` saying what stopped being watched, and the payload."""
-
     from pheasant.assistant.workflows import WorkflowResult, WorkflowStep
     from pheasant.services.errors import ServiceError
 

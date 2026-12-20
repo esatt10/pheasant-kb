@@ -1,12 +1,3 @@
-"""pheasant-kb, the default deployment: `compose.yaml` at the repository root.
-
-The stack is one line to start because of three mechanisms, and each is held
-here rather than by a live run alone: tokens generated into volumes by
-`deploy/compose/init-secrets.sh`, read by every tier through the entrypoint's
-`NAME_FILE` convention, and every size read from `.env`. The trust boundary
-they must not blur is the worker's: it mounts its own token and nothing else.
-"""
-
 from __future__ import annotations
 
 import json
@@ -45,9 +36,6 @@ def _stack() -> dict[str, Any]:
 
 def _volumes(service: dict[str, Any]) -> list[str]:
     return [str(volume) for volume in service.get("volumes", [])]
-
-
-# -- the compose file ---------------------------------------------------------
 
 
 def test_every_pheasant_tier_reads_all_four_tokens_from_files() -> None:
@@ -99,8 +87,6 @@ def test_the_stack_mounts_the_shipped_config_unless_told_otherwise() -> None:
 
 
 def test_every_size_is_an_env_knob_with_a_default() -> None:
-    """Scaling pheasant-kb is an `.env` edit; a literal size is one that is not."""
-
     services = _stack()["services"]
     knob = re.compile(r"^\$\{PHEASANT_[A-Z_]+:-[0-9.]+m?\}$")
     for name, service in services.items():
@@ -112,8 +98,6 @@ def test_every_size_is_an_env_knob_with_a_default() -> None:
 
 
 def test_the_logger_starts_with_the_stack() -> None:
-    """The shipped config turns the observation queue on; nothing else drains it."""
-
     services = _stack()["services"]
     assert "profiles" not in services["logger"]
     config = _config()
@@ -130,14 +114,9 @@ def test_every_size_knob_is_listed_in_the_env_template() -> None:
 
 
 def test_the_env_template_pins_no_token() -> None:
-    """A copied template must not replace the generated tokens with placeholders."""
-
     for line in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
         for variable in TOKENS.values():
             assert not line.startswith(f"{variable}="), line
-
-
-# -- the configuration --------------------------------------------------------
 
 
 def _config() -> PheasantConfig:
@@ -160,9 +139,6 @@ def test_the_shipped_config_is_its_answer_file_regenerated(
 
 
 def test_host_folders_mount_under_data() -> None:
-    """The api mounts /workspace read-only, and Docker cannot create a mount
-    point inside a read-only volume, so the documented place is /data."""
-
     config = _config()
     assert config.pheasant.name == "pheasant-kb"
     assert Path("/data") in config.security.allow_workspace_roots
@@ -170,9 +146,6 @@ def test_host_folders_mount_under_data() -> None:
     assert config.graph.query_service_token_env == TOKENS["graph-token"]
     assert config.sync.concurrency.remote_worker_token_env == TOKENS["worker-token"]
     assert config.ingestion.landing_service_token_env == TOKENS["ingestion-token"]
-
-
-# -- init-secrets.sh ----------------------------------------------------------
 
 
 def _init_secrets(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
@@ -228,7 +201,6 @@ def test_the_gtm_renderer_token_exists_only_when_its_overlay_asks(tmp_path: Path
     _init_secrets(tmp_path, GTM_RENDERER_SECRET_DIR=str(renderer))
     token = _read(tmp_path / "secrets" / "gtm-renderer-token")
     assert re.fullmatch(r"[0-9a-f]{64}", token)
-    # The renderer holds its own token and nothing else.
     assert sorted(path.name for path in renderer.iterdir()) == ["token"]
     assert _read(renderer / "token") == token
     assert token not in {_read(tmp_path / "secrets" / name) for name in TOKENS}
@@ -248,9 +220,6 @@ def test_tokens_are_readable_by_their_owner_only(tmp_path: Path) -> None:
     _init_secrets(tmp_path)
     for path in [*(tmp_path / "secrets").iterdir(), *(tmp_path / "worker").iterdir()]:
         assert path.stat().st_mode & 0o077 == 0, path
-
-
-# -- the entrypoint's NAME_FILE convention -----------------------------------
 
 
 def _load_file_secrets(env: dict[str, str], echo: str) -> subprocess.CompletedProcess[str]:
@@ -295,23 +264,12 @@ def test_an_unreadable_file_is_reported_not_fatal(tmp_path: Path) -> None:
     assert "PHEASANT_API_TOKEN_FILE" in out.stderr
 
 
-# -- backup.sh and restore.sh -------------------------------------------------
-#
-# The Postgres client is stood in for by three scripts that move one file's
-# contents around, so a backup and a restore are exercised end to end
-# (checksums, refusals, keeping the replaced data, the volumes) without a
-# server. What the stand-ins cannot prove is pg_dump's own fidelity, which is
-# Postgres's job.
-
 needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
 FAKE_PG = {
     "pg_dump": (
         'for a in "$@"; do case "$a" in --file=*) cp "$FAKE_DB" "${a#--file=}";; esac; done\n'
     ),
-    # `--list` prints a table of contents with a TimescaleDB image's own
-    # entries in it, as a backup from that image has; a restore records the
-    # list it was told to use, so a test can see what it left out.
     "pg_restore": (
         'for a in "$@"; do case "$a" in --list) list=1;;'
         ' --use-list=*) used="${a#--use-list=}";; esac; last="$a"; done\n'
@@ -459,8 +417,6 @@ def test_restore_into_an_empty_stack_needs_no_force(region: dict[str, Path]) -> 
     assert out.returncode == 0, out.stderr
     assert (region["state"] / "vectors" / "v.lance").read_text() == "vectors-v1"
     assert not list(region["backups"].glob("pre-restore-*"))
-    # A backup from the TimescaleDB image restores without that image's own
-    # extension entries, and with every one of pheasant's.
     used = Path(str(region["db"]) + ".list").read_text(encoding="utf-8")
     assert "timescaledb" not in used and "_timescaledb_catalog" not in used
     assert "TABLE public chunks" in used and "TABLE DATA public chunks" in used

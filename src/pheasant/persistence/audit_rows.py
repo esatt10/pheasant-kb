@@ -1,14 +1,3 @@
-"""One row of the region's audit trail, written below the service layer.
-
-``services/audit.py`` is where a request's change is recorded: it reads the
-verified identity and the usage channel and calls :func:`append`. A layer
-that cannot import services (``security/offboarding.py``, which withdraws a
-person's access on the identity provider's word during the scheduler beat)
-calls :func:`append` itself and names its own actor. The table is
-append-only in the database (``persistence/team_schema.protect``); nothing
-here updates or deletes a row.
-"""
-
 from __future__ import annotations
 
 import json
@@ -32,13 +21,6 @@ def append(
     method: str,
     via: str,
 ) -> str | None:
-    """Insert one event. Returns its id, or ``None`` when the row was refused.
-
-    Best-effort: the change it describes already happened, and a database that
-    refuses the row is logged loudly rather than turned into a failure that
-    left the change in place.
-    """
-
     created = datetime.now(UTC).isoformat(timespec="microseconds")
     event_id = f"{created}-{uuid.uuid4().hex[:12]}"
     try:

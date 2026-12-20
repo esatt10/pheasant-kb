@@ -1,26 +1,3 @@
-"""The sensitive content guard: its policy, its findings, and what a person decides.
-
-``security/content_guard.py`` holds the detectors and the policy; the sync
-(``sync/content_guard_pass.py``) and the submission path
-(``services/ingestion.submit``) act on them. This module is the one
-implementation both transports call:
-
-* :func:`describe_policy` / :func:`update_policy` -- the ``content_guard``
-  ``region_settings`` section, a workspace default and each pooled knowledge
-  base's own ``enabled``, ``actions``, ``custom_patterns`` and ``disabled``.
-  ``business_contact_exception`` (the GTM exception) is workspace-wide.
-  Every change is an audit event, and switching a detector or a category off,
-  or the exception either way, is an audit event of its own.
-* :func:`list_findings` -- what the guard found, per document, never a value:
-  a detector, a category, a line, a count, and a salted hash.
-* :func:`resolve` -- ``release`` a held document (it is indexed masked),
-  ``dismiss`` a finding, or ``erase`` the document (removed and kept out of
-  every sync, as ``archive_documents`` does), each returning a receipt.
-* :func:`scan_indexed` -- record findings for documents indexed before the
-  guard was on, from their stored text, without changing them. A ``full``
-  sync masks them.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -38,11 +15,7 @@ logger = logging.getLogger(__name__)
 SECTION = content_guard.SECTION
 RESOLVE_ACTIONS = ("release", "dismiss", "erase")
 STATUSES = ("open", "released", "dismissed", "erased", "all")
-#: Documents read per :func:`scan_indexed` call.
 SCAN_BATCH = 500
-
-
-# ------------------------------------------------------------------ policy
 
 
 def _kb(context: ServiceContext, knowledge_base: str | None) -> str:
@@ -50,8 +23,6 @@ def _kb(context: ServiceContext, knowledge_base: str | None) -> str:
 
 
 def policy_for(context: ServiceContext, knowledge_base: str | None = None) -> content_guard.Policy:
-    """The policy in force for a knowledge base (config, workspace row, its own)."""
-
     base = content_guard.config_policy(context.config)
     return content_guard.resolve(
         context.state, context.config.knowledge_base_id, _kb(context, knowledge_base), base
@@ -71,8 +42,6 @@ def _status_counts(context: ServiceContext, kb_id: str) -> dict[str, int]:
 
 
 def describe_policy(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
-    """The guard's policy for a knowledge base, where each value came from, and counts."""
-
     require_permission("knowledge.use")
     from pheasant.services import setting_scopes
 
@@ -154,8 +123,6 @@ def update_policy(
     actor: str | None,
     knowledge_base: str | None = None,
 ) -> dict[str, Any]:
-    """Change the guard's policy for every replica; what is now in force."""
-
     require_permission("settings.manage")
     from pheasant.services import setting_scopes
 
@@ -179,8 +146,6 @@ def update_policy(
         context, SECTION, content_guard.CHANGEABLE, defaults, knowledge_base, scope, coerced
     )
     if "actions" in coerced and coerced["actions"] is not None:
-        # Store only the categories that differ from what this row inherits,
-        # so a workspace change still reaches a knowledge base that set others.
         inherited = (
             content_guard.resolve(context.state, configured, configured, base)
             if where.override
@@ -229,8 +194,6 @@ def update_policy(
 
 
 def _weakened(before: content_guard.Policy, after: content_guard.Policy) -> dict[str, Any]:
-    """What a change switched off: the guard, a detector, or a category to allow."""
-
     out: dict[str, Any] = {}
     if before.enabled and not after.enabled:
         out["guard"] = "off"
@@ -245,9 +208,6 @@ def _weakened(before: content_guard.Policy, after: content_guard.Policy) -> dict
     if allowed:
         out["categories_allowed"] = allowed
     return out
-
-
-# ---------------------------------------------------------------- findings
 
 
 def _require_tables(context: ServiceContext) -> None:
@@ -269,8 +229,6 @@ def list_findings(
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """What the guard found, one entry per document, with no value in it."""
-
     require_permission("settings.manage")
     _require_tables(context)
     status = (status or "open").strip().lower()
@@ -350,13 +308,6 @@ def _rank(severity: Any) -> int:
 
 
 def _meaning(outcome: Any, findings: list[dict[str, Any]] | None = None) -> str:
-    """What happened to a document, in words that match what was done.
-
-    A finding kept under the business-contact exception was indexed as it
-    stands, so a document whose findings were all kept is not "masked"; one
-    with both says both.
-    """
-
     if str(outcome or "") in ("index", "released") and findings:
         kept = [f for f in findings if f.get("exception")]
         masked = [f for f in findings if not f.get("exception") and f.get("action") == "mask"]
@@ -391,9 +342,6 @@ def _source_id(context: ServiceContext, kb_id: str, source_name: str) -> str:
     return str(row.get("name") or name)
 
 
-# ----------------------------------------------------------------- resolve
-
-
 def resolve(
     context: ServiceContext,
     *,
@@ -404,8 +352,6 @@ def resolve(
     note: str | None = None,
     actor: str | None = None,
 ) -> dict[str, Any]:
-    """Release, dismiss or erase one flagged document; a receipt of what was done."""
-
     action = (action or "").strip().lower()
     if action not in RESOLVE_ACTIONS:
         raise InvalidRequest(f"action must be one of {', '.join(RESOLVE_ACTIONS)}")
@@ -493,8 +439,6 @@ def _erase(
     first: dict[str, Any],
     actor: str | None,
 ) -> dict[str, Any]:
-    """Remove a document and keep it out of every sync, indexed or held."""
-
     from pheasant.services import archive
 
     indexed = context.state.rows(
@@ -512,7 +456,6 @@ def _erase(
             ),
         )
     else:
-        # Held, so never indexed: nothing to remove but the next read.
         from datetime import UTC, datetime
 
         from pheasant.persistence import archive as archive_rows
@@ -537,9 +480,6 @@ def _erase(
     }
 
 
-# -------------------------------------------------------------------- scan
-
-
 def _exception_for(source_type: str | None) -> str | None:
     from pheasant.sync.connector_registry import get_connector_class
 
@@ -558,13 +498,6 @@ def scan_indexed(
     offset: int = 0,
     limit: int = SCAN_BATCH,
 ) -> dict[str, Any]:
-    """Record findings in documents already indexed, from their stored text.
-
-    Changes nothing in the index: a document indexed before the guard was on
-    keeps its text until a ``full`` sync re-reads it under the policy. Pages
-    through the knowledge base ``limit`` documents at a time.
-    """
-
     require_permission("settings.manage")
     _require_tables(context)
     kb_id = _kb(context, knowledge_base)
@@ -622,7 +555,7 @@ def scan_indexed(
             context.state, kb_id, source_id, str(doc["relative_path"])
         )
         if existing and existing[0].get("sha256") == doc.get("sha256"):
-            continue  # the sync already recorded this version
+            continue
         flagged += 1
         guard_tables.replace_findings(
             context.state,
@@ -645,15 +578,10 @@ def scan_indexed(
 
 
 def masked_artifacts(context: ServiceContext, artifact_ids: Any) -> set[str]:
-    """Of these documents, the ones whose index holds masked text."""
-
     return guard_tables.masked_artifacts(context.state, artifact_ids)
 
 
 def guard_masked(context: ServiceContext, artifact_id: str) -> bool:
-    """Whether the guard masked values in this document when it was indexed, so
-    its original bytes (file, page snapshot) must not be served."""
-
     try:
         return artifact_id in guard_tables.masked_artifacts(context.state, [artifact_id])
     except Exception:  # noqa: BLE001 - a store without the guard's tables masked nothing
@@ -661,8 +589,6 @@ def guard_masked(context: ServiceContext, artifact_id: str) -> bool:
 
 
 def refuse_masked(context: ServiceContext, row: Any, what: str) -> None:
-    """Refuse to serve a masked document's original bytes."""
-
     if guard_masked(context, str(row["id"])):
         raise DocumentNotFound(
             f"{row['relative_path']} ({what} holds values the content guard masks; "

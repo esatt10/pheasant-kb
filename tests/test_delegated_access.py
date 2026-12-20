@@ -1,15 +1,3 @@
-"""Access granted by the people who use a region, and customer organizations.
-
-Offline, on the fixtures `test_entra_identity.py` builds: tokens are signed
-with a local key and the only network hop answers with its JWKS. What runs is
-the real guard, identity service, access service and both transports.
-
-The rules under test: an Admin grants any role, a Contributor grants
-Contributor or Reader in their own organization, a Reader grants nothing and
-sees nothing; nobody changes their own access; a tenant nobody connected never
-gets in; and with ``delegated_access`` off none of this exists.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -37,8 +25,6 @@ def _oid(n: int) -> str:
 
 
 def _token(tenant: Tenant, name: str, n: int, tid: str = TENANT, **claims: Any) -> dict[str, str]:
-    """A bearer header for one person. No role claims: grants decide."""
-
     signed = tenant.sign(
         tenant.claims(
             oid=_oid(n),
@@ -90,7 +76,6 @@ def test_nobody_gets_in_without_a_grant_and_the_operator_admin_always_does(regio
     _, client = region
     stranger = _token(tenant, "bob@example.com", 1)
     assert client.get("/auth/me", headers=stranger).status_code == 401
-    # A role claim in the token is not a grant: claims are not consulted.
     claimed = {
         "Authorization": "Bearer "
         + tenant.sign(tenant.claims(oid=_oid(2), preferred_username="eve@example.com"))
@@ -120,7 +105,6 @@ def test_the_grant_ladder(region, tenant):
     assert granted.json()["sign_in_url"] == f"{BASE}/auth/login"
     assert _role(client, bob) == "Contributor"
 
-    # A Contributor grants Contributor and Reader, and not Admin.
     for email, role in (("carol@example.com", "Reader"), ("dave@example.com", "Contributor")):
         ok = client.post("/access/grants", json={"email": email, "role": role}, headers=bob)
         assert ok.status_code == 200, ok.text
@@ -132,7 +116,6 @@ def test_the_grant_ladder(region, tenant):
     assert refused.json()["code"] == "ACCESS_ROLE_NOT_GRANTABLE"
     assert "Contributor may grant Reader or Contributor" in refused.json()["detail"]
 
-    # A Reader neither grants nor sees who has access.
     for call in (
         lambda: client.get("/access", headers=carol),
         lambda: client.post(
@@ -142,12 +125,10 @@ def test_the_grant_ladder(region, tenant):
         response = call()
         assert response.status_code == 403 and response.json()["code"] == "PERMISSION_DENIED"
 
-    # First use bound each grant to the object id that proved it.
     people = {p["email"]: p for p in client.get("/access", headers=admin).json()["people"]}
     assert people["bob@example.com"]["subject"] == _oid(1)
     assert people["bob@example.com"]["pending"] is False
 
-    # Every grant is in the audit trail, attributed to who made it.
     events = client.get("/audit", params={"action": "access.granted"}, headers=admin).json()
     granted_by = {e["entity_id"]: e["actor"] for e in events["events"]}
     assert set(granted_by) == {"bob@example.com", "carol@example.com", "dave@example.com"}
@@ -166,14 +147,12 @@ def test_a_grant_above_the_caller_cannot_be_changed_or_removed_by_them(region, t
         for p in client.get("/access", headers=admin).json()["people"]
         if p["email"] == "alma@example.com"
     )
-    # Demoting an Admin is taking Admin away, which a Contributor may not do.
     demote = client.post(
         "/access/grants", json={"email": "alma@example.com", "role": "Reader"}, headers=bob
     )
     remove = client.delete(f"/access/grants/{alma['id']}", headers=bob)
     assert demote.status_code == remove.status_code == 403
     assert _role(client, _token(tenant, "alma@example.com", 5)) == "Admin"
-    # Nobody edits their own access, in either direction.
     own = client.post(
         "/access/grants", json={"email": "bob@example.com", "role": "Reader"}, headers=bob
     )
@@ -196,8 +175,6 @@ def test_a_revoked_person_is_out_at_once_and_a_downgrade_reaches_their_keys(regi
     )
     assert _role(client, held) == "Reader"
     assert client.post("/sync", headers=held).status_code == 403
-    # Back up: the person follows their grant, a key keeps what it was minted with
-    # at most, and never more than the grant.
     client.post(
         "/access/grants", json={"email": "bob@example.com", "role": "Contributor"}, headers=admin
     )
@@ -218,22 +195,14 @@ def test_a_recycled_address_does_not_inherit_access(region, tenant):
         json={"email": "bob@example.com", "role": "Reader"},
         headers=_operator(tenant),
     )
-    assert _role(client, _token(tenant, "bob@example.com", 1)) == "Reader"  # binds oid 1
+    assert _role(client, _token(tenant, "bob@example.com", 1)) == "Reader"
     assert client.get("/auth/me", headers=_token(tenant, "bob@example.com", 77)).status_code == 401
-    # ...and the person keeps theirs through a rename.
     assert _role(client, _token(tenant, "robert@example.com", 1)) == "Reader"
 
 
 def test_a_guest_signed_in_with_another_account_finds_the_grant_to_their_invited_address(
     region, tenant, caplog
 ):
-    """Production: invited as one address, redeemed with a Microsoft account.
-
-    The token's ``preferred_username`` is the account they signed in with and
-    the invited address is only its ``email`` claim, so a grant made by that
-    address never matched and every sign-in was a bare 401.
-    """
-
     _, client = region
     client.post(
         "/access/grants",
@@ -242,9 +211,7 @@ def test_a_guest_signed_in_with_another_account_finds_the_grant_to_their_invited
     )
     guest = _token(tenant, "guest@outlook.example", 61, email="Guest@Gmail.example")
     assert _role(client, guest) == "Contributor"
-    # Bound to the object id now, so the account keeps it whichever name it shows.
     assert _role(client, _token(tenant, "guest@outlook.example", 61)) == "Contributor"
-    # A different person carrying the invited address as `email` is still refused.
     other = _token(tenant, "someone@outlook.example", 62, email="guest@gmail.example")
     assert client.get("/auth/me", headers=other).status_code == 401
 
@@ -287,7 +254,6 @@ def test_a_customer_organization_signs_in_only_once_connected(region, tenant):
         f"https://login.microsoftonline.com/{ORG}/adminconsent?client_id={CLIENT}"
     )
     assert client.get("/auth/config").json()["organizations"] is True
-    # Connected is not granted: no default role, so members are added singly.
     assert client.get("/auth/me", headers=member).status_code == 401
     granted = client.post(
         "/access/grants",
@@ -296,15 +262,12 @@ def test_a_customer_organization_signs_in_only_once_connected(region, tenant):
     )
     assert granted.json()["sign_in_url"] == f"{BASE}/auth/login?org={ORG}"
     assert _role(client, member) == "Contributor"
-    # The same name in the operator's tenant is a different person.
     assert client.get("/auth/me", headers=_token(tenant, "kim@contoso.com", 21)).status_code == 401
-    # A token from a tenant nobody connected is refused whatever it claims.
     assert (
         client.get("/auth/me", headers=_token(tenant, "kim@contoso.com", 20, tid=OTHER)).status_code
         == 401
     )
 
-    # The customer's Contributor manages their own organization, and only it.
     lee = client.post(
         "/access/grants", json={"email": "lee@contoso.com", "role": "Reader"}, headers=member
     )
@@ -354,7 +317,6 @@ def test_sign_in_asks_which_organization_and_accepts_only_that_tenants_token(reg
         json={"tenant_id": ORG, "domains": ["contoso.com"], "default_role": "Reader"},
         headers=admin,
     )
-    # With an organization connected, a bare sign-in asks; a named one does not.
     asked = client.get("/auth/login", params={"next": "/sources"})
     assert asked.status_code == 302
     choice = asked.headers["location"]
@@ -382,8 +344,6 @@ def test_sign_in_asks_which_organization_and_accepts_only_that_tenants_token(reg
             )
         )
 
-    # A token from the operator's tenant, returned to a sign-in that was sent
-    # to the organization's, proves nothing.
     tenant.next_id_token = id_token(TENANT)
     wrong = client.get("/auth/callback", params={"code": "c", "state": query["state"][0]})
     assert wrong.status_code == 401
@@ -396,7 +356,6 @@ def test_sign_in_asks_which_organization_and_accepts_only_that_tenants_token(reg
     session = done.headers["location"].split("pheasant_session=", 1)[1]
     me = client.get("/auth/me", headers={"Authorization": f"Bearer {session}"}).json()
     assert (me["principal"], me["role"], me["tenant_id"]) == ("kim@contoso.com", "Reader", ORG)
-    # A choice is one use.
     assert client.post("/auth/choose", data={"request": request, "org": ""}).status_code == 401
 
     approved = client.get("/auth/callback", params={"admin_consent": "True", "tenant": ORG})
@@ -413,7 +372,7 @@ def test_both_surfaces_refuse_in_the_same_words(region, tenant):
         json={"email": "x@example.com", "role": "Admin"},
         headers={"Authorization": "Bearer shared-admin"},
     )
-    assert http.status_code == 200  # the shared token is an Admin credential
+    assert http.status_code == 200
     from pheasant.mcp_server.access_tools import AccessTools
 
     class Tools(AccessTools):
@@ -451,7 +410,6 @@ def test_without_delegated_access_nothing_changes(tmp_path, tenant, monkeypatch)
         response = client.get("/access", headers=shared)
         assert response.status_code == 404
         assert response.json()["code"] == "ACCESS_NOT_DELEGATED"
-        # Role claims still decide, exactly as before.
         claimed = {"Authorization": "Bearer " + tenant.sign(tenant.claims())}
         assert _role(client, claimed) == "Reader"
         described = client.get("/auth/config").json()

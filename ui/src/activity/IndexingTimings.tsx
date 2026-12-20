@@ -15,11 +15,6 @@ function Cell({ stage }: { stage?: StageTiming }) {
   return <td className="num">{stage && stage.count ? duration(stage.p50) : "—"}</td>;
 }
 
-/**
- * Time from change detection to sync end: p50/p95/p99 per stage for
- * the knowledge base, then per source, then the latest documents. Read from
- * one row per committed document (`GET /indexing/timings`).
- */
 export function IndexingTimings() {
   const [hours, setHours] = useState(24);
   const timings = useQuery({

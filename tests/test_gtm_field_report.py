@@ -1,5 +1,3 @@
-"""Field reports preserve the claims and sources their wording requires."""
-
 from __future__ import annotations
 
 import gzip

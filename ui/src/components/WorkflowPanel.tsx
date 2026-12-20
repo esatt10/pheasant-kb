@@ -2,14 +2,6 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 
-/**
- * Which agent workflow answers questions, and how it is tuned.
- *
- * The picker is the low-code half; the options editor underneath is the
- * developer half — the same `assistant.workflow_options` keys the YAML and
- * the `POST /assistant/chat` body accept, with the defaults shown inline so
- * there is nothing to look up.
- */
 export function WorkflowPanel({
   selected,
   onSelect,

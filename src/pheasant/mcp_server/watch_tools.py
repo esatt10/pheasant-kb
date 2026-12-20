@@ -1,19 +1,3 @@
-"""Watched questions, over MCP: watch, list, change, unwatch, notices.
-
-A mixin plus a registration function, like ``archive_tools.py``. Seven
-adapters over `services.watches`, the operation behind ``/watches*`` and the
-chat's ``@watch`` / ``@unwatch``:
-
-* ``watch_question`` — watch a question (kept as a ``question`` artifact and
-  shared by everyone who watches the same words) or any saved artifact;
-* ``list_watches`` — the caller's watches, unread changes first;
-* ``update_watch`` — pause, resume, or mark changes seen;
-* ``unwatch`` — stop watching (``all`` for every watch), idempotent;
-* ``list_watch_changes`` — the answer's versions with what moved;
-* ``list_watch_notices`` / ``mark_watch_notices_read`` — what was removed or
-  paused under the caller's watches.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -22,8 +6,6 @@ from pheasant.mcp_server.descriptions import TOOLS
 
 
 class WatchTools:
-    """``services.watches`` adapters. Parse, call, return."""
-
     services: Any
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:  # pragma: no cover
@@ -125,9 +107,6 @@ class WatchTools:
 
 
 def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    """Register the watch tools. ``mcp`` and ``anticipated`` are handed in so
-    this module imports no SDK, for the reason ``register_readiness_tools`` gives."""
-
     @mcp.tool(description=TOOLS["watch_question"])
     @anticipated
     def watch_question(  # noqa: PLR0913 - one argument per field
@@ -138,20 +117,6 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         title: str | None = None,
         principal: str | None = None,
     ) -> dict:
-        """Watch a question, so its answer is checked again after each sync.
-
-        Give question to watch a question: it is answered once and kept as a
-        "question" artifact, and anyone who watches the same words (case and
-        spacing aside) joins that artifact rather than making another. After a
-        sync of the sources its answer drew on, its evidence is looked up again;
-        only when a document it rests on changed is it asked again, and a new
-        answer becomes a new version (list_watch_changes). Or give artifact_id
-        to watch any saved artifact: it is not re-checked unless it is a
-        question, but you are told (list_watch_notices) before it is deleted,
-        archived or retired. sources limits the re-check; empty means the
-        sources its answer cited. Returns the watch, with created_question and
-        already_watching."""
-
         return tools.watch_question(
             knowledge_base, question, artifact_id, sources, title, principal
         )
@@ -164,10 +129,6 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         limit: int = 200,
         principal: str | None = None,
     ) -> dict:
-        """The caller's watches, unread changes first: version, unread count,
-        state (active or paused, with why), watchers, and when it was last
-        checked and changed. state filters on active or paused."""
-
         return tools.list_watches(knowledge_base, state, limit, principal)
 
     @mcp.tool(description=TOOLS["update_watch"])
@@ -179,20 +140,11 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         seen: bool = False,
         principal: str | None = None,
     ) -> dict:
-        """Pause (state "paused") or resume (state "active") one of the caller's
-        watches, or mark its changes seen (seen true). A watch paused because
-        its artifact was archived resumes when the artifact is restored."""
-
         return tools.update_watch(knowledge_base, watch_id, state, seen, principal)
 
     @mcp.tool(description=TOOLS["unwatch"])
     @anticipated
     def unwatch(knowledge_base: str, watch_id: str, principal: str | None = None) -> dict:
-        """Stop watching. watch_id is the watch's (= the artifact's) id, or "all"
-        for every watch of the caller's. Only the caller's watch ends: the
-        artifact, its versions and everyone else's watches stay. A second call
-        answers status "not watching", never an error."""
-
         return tools.unwatch(knowledge_base, watch_id, principal)
 
     @mcp.tool(description=TOOLS["list_watch_changes"])
@@ -203,10 +155,6 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         limit: int = 20,
         principal: str | None = None,
     ) -> dict:
-        """A watched question's answer versions, newest first: the answer before
-        and after, the documents added, removed and modified that triggered it,
-        and whether the caller has seen it."""
-
         return tools.list_watch_changes(knowledge_base, watch_id, limit, principal)
 
     @mcp.tool(description=TOOLS["list_watch_notices"])
@@ -217,11 +165,6 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         limit: int = 50,
         principal: str | None = None,
     ) -> dict:
-        """What was removed or paused under the caller's watches, newest first:
-        the question and its last answer, the reason (deleted, archived,
-        superseded, folder removed, access lost, restored ...), who did it,
-        and whether it can be restored."""
-
         return tools.list_watch_notices(knowledge_base, unread_only, limit, principal)
 
     @mcp.tool(description=TOOLS["mark_watch_notices_read"])
@@ -229,6 +172,4 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def mark_watch_notices_read(
         knowledge_base: str, ids: list[str] | None = None, principal: str | None = None
     ) -> dict:
-        """Mark the caller's notices read: ids, or every unread one when omitted."""
-
         return tools.mark_watch_notices_read(knowledge_base, ids, principal)

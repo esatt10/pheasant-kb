@@ -1,26 +1,3 @@
-"""Which defaults a config is built on: pheasant-kb's, or standalone's.
-
-pheasant's default deployment is pheasant-kb (`compose.yaml`): PostgreSQL,
-NATS JetStream, a graph service, gRPC preparation workers, LanceDB, OpenAI
-models, memory, the interaction ledger and the evaluation, tuning and
-readiness planes. Its configuration is the code's default, so a config that
-does not set a value gets pheasant-kb's: :data:`FLAGSHIP_DEFAULTS` is laid
-under every config :meth:`PheasantConfig.model_validate` builds.
-
-The values written into the dataclasses in ``schema.py`` are the other table,
-**standalone**: no queue, one process (``--role all``), offline stub models
-and no key, on the same PostgreSQL state store. A config selects it with
-``pheasant.defaults: standalone``, or the environment does with
-``PHEASANT_DEFAULTS=standalone`` (stdio MCP, a preparation worker's config and
-the test suite). A config's
-own value wins over the environment, and the resolved table is recorded on
-``pheasant.defaults``, so a dumped config reloads on the table it was built on.
-
-This table is pinned to ``deploy/compose/pheasant-kb.yaml`` by
-``tests/test_flagship_defaults.py``: an empty config built on it equals the
-shipped pheasant-kb configuration, key for key.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -33,18 +10,12 @@ from typing import Any
 FLAGSHIP = "flagship"
 STANDALONE = "standalone"
 DEFAULTS_PROFILES = (FLAGSHIP, STANDALONE)
-#: The environment variable that selects a table when a config names none.
 DEFAULTS_ENV = "PHEASANT_DEFAULTS"
 
-#: Set while something builds configs on a table it chose (the setup wizard,
-#: answering from an answer file that names one).
 _SELECTED: ContextVar[str | None] = ContextVar("pheasant_defaults", default=None)
 
 
 def resolve_defaults(explicit: Any = None) -> str:
-    """The table to build on: the config's own choice, then a selection in
-    force, then ``PHEASANT_DEFAULTS``, then the flagship."""
-
     for candidate in (explicit, _SELECTED.get(), os.environ.get(DEFAULTS_ENV)):
         if candidate in (None, ""):
             continue
@@ -60,8 +31,6 @@ def resolve_defaults(explicit: Any = None) -> str:
 
 @contextmanager
 def using_defaults(profile: str | None) -> Iterator[None]:
-    """Build configs on ``profile`` inside the block; ``None`` changes nothing."""
-
     token = _SELECTED.set(resolve_defaults(profile) if profile else _SELECTED.get())
     try:
         yield
@@ -70,27 +39,12 @@ def using_defaults(profile: str | None) -> Iterator[None]:
 
 
 def with_table_defaults(data: dict[str, Any]) -> tuple[dict[str, Any], str]:
-    """``data`` ready to build, and the table it is built on.
-
-    The hook ``PheasantConfig.model_validate`` calls first: the config's own
-    ``pheasant.defaults`` wins, then a selection in force, then the
-    environment, then the flagship. On the flagship ``data`` is laid over
-    :data:`FLAGSHIP_DEFAULTS`; on standalone it is used as it is, because the
-    standalone values are the dataclasses' own.
-    """
-
     identity = data.get("pheasant") if isinstance(data.get("pheasant"), dict) else {}
     table = resolve_defaults(identity.get("defaults"))
     return (with_flagship_defaults(data) if table == FLAGSHIP else data), table
 
 
 def default_config(table: str | None = None) -> Any:
-    """The default configuration on ``table`` (or the one in force).
-
-    ``PheasantConfig()`` cannot be it: a dataclass constructor only knows the
-    values written on its fields, which are the standalone table.
-    """
-
     from pheasant.config.schema import PheasantConfig
 
     with using_defaults(table):
@@ -98,16 +52,6 @@ def default_config(table: str | None = None) -> Any:
 
 
 def default_config_data(table: str | None = None) -> dict[str, Any]:
-    """:func:`default_config` as plain data, for a caller that will change it
-    and build again (``pheasant up``, ``pheasant init``, the layered loader).
-
-    The three storage paths ``model_validate`` derives from
-    ``pheasant.state_path`` are left unset, as they are in a config nobody has
-    built yet: dumped, they would pin ``/state/graphs`` under a config
-    whose ``state_path`` the caller is about to move, and every write would
-    land in the old place.
-    """
-
     data = default_config(table).model_dump(mode="json")
     for key in ("graph_path", "manifest_path"):
         data["storage"][key] = None
@@ -115,13 +59,6 @@ def default_config_data(table: str | None = None) -> dict[str, Any]:
 
 
 def with_flagship_defaults(data: dict[str, Any]) -> dict[str, Any]:
-    """``data`` laid over :data:`FLAGSHIP_DEFAULTS`.
-
-    Mappings merge key by key; anything else the config sets replaces the
-    default whole, lists included, so ``sources: []`` means no sources and
-    ``key: null`` means null.
-    """
-
     return _merge(copy.deepcopy(FLAGSHIP_DEFAULTS), data)
 
 
@@ -134,9 +71,6 @@ def _merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
     return base
 
 
-#: pheasant-kb's configuration, as the values that differ from standalone.
-#: Generated from deploy/compose/pheasant-kb.yaml; keep the two in step (the
-#: test fails when they drift).
 FLAGSHIP_DEFAULTS: dict[str, Any] = {
     "pheasant": {
         "name": "pheasant-kb",
@@ -277,8 +211,6 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
             }
         },
         "latency": {"max_concurrent_answers": 16},
-        # Cited sources are checked for disagreement, and a repeat that finds
-        # exactly the same evidence is served its kept answer (`answer_reuse`).
         "conflicts": {"mode": "on"},
         "reuse": {"mode": "auto"},
         "retrieval": {
@@ -297,10 +229,6 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
         "otlp_endpoint": "",
     },
     "readiness": {"enabled": True, "corpus_denylist": ["benchmark/*", "*.answers.json"]},
-    # No agent-memory source: typed records live in the artifact-records source
-    # under /state, created by the first record_artifact and written by the
-    # indexer on a fleet (services/artifact_records.py). A region configured
-    # with agent-memory before keeps it, registered in its state database.
     "sources": [
         {
             "name": "uploads",
@@ -320,10 +248,6 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
 
 
 def defaults_table() -> str:
-    """The Markdown table in ``docs/configuration.md``: every key whose
-    pheasant-kb default differs from its standalone one. Generated, and held
-    to the code by ``tests/test_flagship_defaults.py``."""
-
     import json
 
     from pheasant.config.schema import PheasantConfig
@@ -345,8 +269,6 @@ def defaults_table() -> str:
         return cursor
 
     def reference_paths(value: Any) -> Any:
-        # model_dump turns Path values into host-native strings, including
-        # paths nested in lists such as security.allow_workspace_roots.
         if isinstance(value, list):
             return [reference_paths(item) for item in value]
         if isinstance(value, dict):

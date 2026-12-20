@@ -1,5 +1,3 @@
-"""Evidence extraction, validation, deterministic resolution, and projection."""
-
 from __future__ import annotations
 
 import contextlib
@@ -125,8 +123,6 @@ _MONEY = re.compile(
 )
 _CURRENCY = {"US$": "USD", "€": "EUR", "£": "GBP"}
 _SCALE = {"thousand": 1000, "million": 10**6, "billion": 10**9}
-# A company's own round figure ("approximately 814,000 people"). It is kept as
-# an estimate, labelled so, until an exact figure or an operator replaces it.
 _APPROXIMATELY = (
     r"(approximately|about|around|roughly|nearly|almost|over|more than|some|"
     r"an estimated|close to|upwards of)"
@@ -160,7 +156,6 @@ def name_key(value: str) -> str:
 
 
 def site_identity(doc: Document, name: str | None) -> list[dict]:
-    """Choose only organization nodes attributable to this site and target."""
     matches = []
     for node in organizations(doc):
         names = [node.get(key) for key in ("name", "legalName", "alternateName")]
@@ -323,8 +318,6 @@ def extract(
                 )
             )
         address = node.get("address")
-        # A generic organization address may be a branch. Only a location
-        # identified as headquarters (or a single corporate address) is used.
         if isinstance(address, dict) and (
             doc.url.rstrip("/") == website.rstrip("/")
             or "headquarter" in words(str(address.get("name", "")))
@@ -430,8 +423,6 @@ def extract(
                     if re.search(template, passage, re.I):
                         found.append(candidate("is_public", value, doc, passage, "pattern"))
             if subject(passage, name) or doc.kind == "filing":
-                # An approximate value or a time period expressed as a range
-                # cannot safely populate an exact count.
                 headcount = re.search(
                     r"\b(?:we (?:had|have|employ)|company (?:had|has|employs))\s+"
                     r"([1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*) (?:full-time )?employees\b",
@@ -452,7 +443,6 @@ def extract(
                     found.extend(_headcount_estimate(doc, passage))
                 found.extend(_financial_disclosure(doc, passage) or _revenue_estimate(doc, passage))
             elif first_party:
-                # "Our approximately 814,000 people" names its subject by "our".
                 found.extend(_headcount_estimate(doc, passage, possessive=True))
     if doc.expires and doc.expires < as_of:
         return found
@@ -568,7 +558,6 @@ def extract(
 
 
 def business_activity_statement(text: str, company: str | None) -> bool:
-    """A topic or referenced product is insufficient evidence of an offering."""
     if "?" in text or not subject(text, company):
         return False
     return bool(
@@ -586,7 +575,6 @@ def title_segments(title: str) -> list[str]:
 
 
 def _financial_disclosure(doc: Document, passage: str) -> list[Candidate]:
-    """Record a reported amount with its fiscal period and original currency."""
     text = passage.lower()
     if re.search(
         r"\b(?:estimat\w*|forecast\w*|expect\w*|guidance|projected|targeted|between)\b", text
@@ -624,8 +612,6 @@ def _estimated(
     item = candidate(key, value, doc, passage, "estimate", context)
     item["estimate"] = {"qualifier": qualifier.lower(), "stated": " ".join(stated.split())}
     if doc.kind == "official":
-        # A company's own page states its round figure as of now: an undated
-        # one is as current as the day it was read.
         item["evidence"]["stated_as_current"] = True
     return item
 
@@ -633,19 +619,17 @@ def _estimated(
 def _headcount_estimate(
     doc: Document, passage: str, *, possessive: bool = False
 ) -> list[Candidate]:
-    """A stated round headcount ("approximately 814,000 people"), as an estimate."""
     match = _HEADCOUNT_ESTIMATE.search(passage)
     if match is None or (possessive and not match[0].lower().startswith("our ")):
         return []
     number = Decimal(match[2].replace(",", "")) * _SCALE.get((match[3] or "").lower(), 1)
     if number != number.to_integral_value() or not 1 <= number <= 10**8:
         return []
-    stated = match[0][match.start(1) - match.start(0) :]  # "approximately 814,000 people"
+    stated = match[0][match.start(1) - match.start(0) :]
     return [_estimated("employees", int(number), doc, passage, stated, match[1])]
 
 
 def _revenue_estimate(doc: Document, passage: str) -> list[Candidate]:
-    """Revenue a company states only approximately, for one fiscal year."""
     if re.search(r"\b(?:forecast\w*|expect\w*|guidance|projected|targeted)\b", passage, re.I):
         return []
     match = _REVENUE_ESTIMATE.search(passage)
@@ -668,7 +652,6 @@ def _revenue_estimate(doc: Document, passage: str) -> list[Candidate]:
 
 
 def labeled_fields(doc: Document, specs: list[FieldSpec]) -> list[Candidate]:
-    """Read fixed publisher labels using only literal prefix matching."""
     if not doc.attributed or doc.kind not in {"official", "filing"}:
         return []
     output = []
@@ -712,7 +695,6 @@ def passages(doc: Document) -> list[str]:
                 all_text.append(clean(re.sub(r"<[^>]{0,500}>", " ", value), 10000))
     output = []
     for part in all_text:
-        # Splitting into short spans keeps evidence quotations near the match.
         pieces = re.split(r"(?<=[.!?])\s+|\n+", part)
         for piece in pieces:
             output.extend(clean(piece[i : i + 480], 480) for i in range(0, len(piece), 440))
@@ -787,8 +769,6 @@ def verify_proposals(
             value = normalize(field, proposal.get("value"))
         except ValueError:
             continue
-        # For factual fields require a verbatim value (or its numeric spelling).
-        # A boolean is accepted only with an explicit source phrase.
         token = words(quote)
         if field.type == "boolean":
             literal = (
@@ -971,7 +951,6 @@ def resolve(specs: list[FieldSpec], candidates: list[Candidate], as_of: str) -> 
             as_of,
         )
         pending = {"proposals": proposals[:8]} if proposals else {}
-        # An approximate figure stands in only while no exact one is found.
         exact = [choice for choice in choices if choice["method"] != "estimate"]
         estimated = not exact and not spec.multiple
         if exact or spec.multiple:

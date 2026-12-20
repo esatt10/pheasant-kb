@@ -1,12 +1,3 @@
-"""Synapse 21.6B: cross-source edges + concept normalization.
-
-Offline, deterministic acceptance tests. They build small isolated
-workspaces (no network) with >= 2 sources and assert the graph gains the
-expected cross-source ``imports``/``references`` edges, that intra-source and
-unresolvable references are unaffected, and that concept normalization
-collapses singular/plural duplicates into a single ``concept`` node.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -46,8 +37,6 @@ def _node_type(engine: SyncEngine, node_id: str) -> str | None:
 
 
 def _build_two_source_workspace(tmp_path: Path) -> SyncEngine:
-    # Source A: a code package that imports a module living in source B, and a
-    # markdown note linking to a document that lives in source B.
     code = tmp_path / "ws" / "code"
     code.mkdir(parents=True)
     (code / "app.py").write_text(
@@ -60,7 +49,6 @@ def _build_two_source_workspace(tmp_path: Path) -> SyncEngine:
         encoding="utf-8",
     )
 
-    # Source B: provides shared/helpers.py and product-overview.md.
     lib = tmp_path / "ws" / "lib"
     (lib / "shared").mkdir(parents=True)
     (lib / "shared" / "helpers.py").write_text(
@@ -120,20 +108,14 @@ def test_cross_source_references_edge_created(tmp_path: Path) -> None:
 
 
 def test_unresolvable_reference_stays_external(tmp_path: Path) -> None:
-    """A link with no resolving artifact keeps the external_reference behavior
-    (no false cross-source edge, original references-to-external preserved)."""
-
     engine = _build_two_source_workspace(tmp_path)
     edges = _edges(engine)
 
     nodes = {n["id"]: n for n in engine.graph_builder.graph.to_node_link()["nodes"]}
-    # The external_reference node for the unresolvable link must still exist.
     assert any(
         n["type"] == "external_reference" and "nowhere" in str(n.get("reference", ""))
         for n in nodes.values()
     )
-    # ...and the artifact -> external_reference references edge must remain
-    # (not mislabeled cross_source).
     external_ref_edges = [
         e
         for e in edges
@@ -144,16 +126,12 @@ def test_unresolvable_reference_stays_external(tmp_path: Path) -> None:
     assert any(
         "nowhere" in str(nodes[e["target"]].get("reference", "")) for e in external_ref_edges
     )
-    # No cross-source edge ever resolved the missing target.
     assert not any(
         e.get("cross_source") and "nowhere" in str(e.get("reference", "")) for e in edges
     )
 
 
 def test_no_cross_source_edge_for_same_source_resolution(tmp_path: Path) -> None:
-    """An import resolving within the same source does not become a
-    cross_source edge."""
-
     code = tmp_path / "ws" / "pkg"
     (code / "pkg").mkdir(parents=True)
     (code / "pkg" / "__init__.py").write_text("", encoding="utf-8")
@@ -183,12 +161,12 @@ def test_singularize_word_rules() -> None:
     assert _singularize_word("systems") == "system"
     assert _singularize_word("libraries") == "library"
     assert _singularize_word("boxes") == "box"
-    assert _singularize_word("classes") == "class"  # …(s)es -> drop es
-    assert _singularize_word("status") == "status"  # stoplisted
-    assert _singularize_word("analysis") == "analysis"  # stoplisted
-    assert _singularize_word("class") == "class"  # ends in ss
-    assert _singularize_word("system") == "system"  # already singular (idempotent)
-    assert _singularize_word("os") == "os"  # too short / stoplisted
+    assert _singularize_word("classes") == "class"
+    assert _singularize_word("status") == "status"
+    assert _singularize_word("analysis") == "analysis"
+    assert _singularize_word("class") == "class"
+    assert _singularize_word("system") == "system"
+    assert _singularize_word("os") == "os"
 
 
 def test_normalize_concept_collapses_plurals() -> None:
@@ -201,15 +179,6 @@ def test_normalize_concept_collapses_plurals() -> None:
 
 
 def test_imports_resolve_to_files_inside_the_same_source() -> None:
-    """The connectivity the graph existed for, and did not have.
-
-    Per-artifact enrichment emits `imports` edges to an *external_reference*
-    node named after the module. Nothing turned those into a link to the file
-    that module actually is unless the target happened to live in a different
-    source — so a single-source knowledge base, which is the common case, had
-    zero file->file import edges. On the 2,132-file demo corpus that was 1,871
-    `imports` edges every one of which ended at a name.
-    """
     from pheasant.graph.enrichment import resolve_cross_source_edges
 
     nodes = [
@@ -241,8 +210,6 @@ def test_imports_resolve_to_files_inside_the_same_source() -> None:
     assert edge.source == "file:repo:pkg/runner.py"
     assert edge.target == "file:repo:pkg/checkpoint.py"
     assert edge.type == "imports"
-    # Same-source resolution is labelled distinctly, so the 21.6B cross-source
-    # feature stays observable and its own tests keep meaning what they said.
     assert edge.attrs["cross_source"] is False
     assert edge.attrs["enrichment_pass"] == "internal_resolution"
 
@@ -260,11 +227,9 @@ def test_internal_resolution_is_idempotent_and_skips_self_imports() -> None:
             {"type": "external_reference", "reference": "pkg.mod", "source_id": "repo"},
         ),
     ]
-    # A module importing itself (re-export shims do this) must not self-loop.
     edges = [("file:repo:pkg/mod.py", "external:repo:pkg.mod", "imports", "python_import")]
     assert resolve_cross_source_edges(nodes, edges) == []
 
-    # And running twice yields the same edges, not duplicates.
     nodes.append(
         (
             "file:repo:pkg/other.py",
@@ -281,13 +246,6 @@ def test_internal_resolution_is_idempotent_and_skips_self_imports() -> None:
 
 
 def test_markdown_checkboxes_are_not_citations() -> None:
-    """`- [x] done` is a checkbox, not a reference.
-
-    The citation pattern captured every bracketed token, so task lists,
-    changelog headings and version placeholders became `external_reference`
-    nodes. Harmless while facts were buried under concepts; visible the moment
-    the panel started surfacing what documents reference.
-    """
     from pheasant.graph.enrichment import _citation_candidates
 
     text = (
@@ -308,23 +266,15 @@ def test_citation_extraction_is_deterministic_and_deduped() -> None:
 
 
 def test_reference_label_does_not_crash_on_urlparse_edge_cases() -> None:
-    """Found live indexing the real mlflow repo: a reference string shaped
-    like `//[...` (no closing `]`) makes `urlparse` raise `ValueError:
-    Invalid IPv6 URL` instead of returning an unparsed result the way it
-    does for other malformed input — `_reference_label` is cosmetic only
-    (node identity comes from `_node_id`), so it must fail open to the raw
-    value rather than take the whole sync down."""
     from pheasant.graph.enrichment import _reference_label
 
     assert _reference_label("//[unterminated-bracket") == "//[unterminated-bracket"
     assert _reference_label("//user:pa[ss@host") == "//user:pa[ss@host"
-    # Ordinary inputs are unaffected.
     assert _reference_label("https://example.com/path") == "example.com/path"
     assert _reference_label("pkg.module") == "pkg.module"
 
 
 def test_full_sync_survives_a_reference_that_used_to_crash_urlparse(tmp_path: Path) -> None:
-    """End-to-end: the same shape, indexed for real, must not fail the sync."""
     code = tmp_path / "ws" / "code"
     code.mkdir(parents=True)
     (code / "guide.md").write_text(
@@ -332,7 +282,7 @@ def test_full_sync_survives_a_reference_that_used_to_crash_urlparse(tmp_path: Pa
         encoding="utf-8",
     )
     engine = _make_engine(tmp_path, [{"name": "code", "type": "repository", "path": str(code)}])
-    engine.sync_source("code", "full")  # must not raise
+    engine.sync_source("code", "full")
     assert any(
         n["type"] == "external_reference"
         for n in engine.graph_builder.graph.to_node_link()["nodes"]

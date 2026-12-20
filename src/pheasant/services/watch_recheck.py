@@ -1,13 +1,3 @@
-"""Re-checking watched questions after a sync.
-
-The change feed (`sync/change_feed.py`) hands :func:`consume` the syncs that
-finished, and :func:`recheck` fingerprints each due question's evidence (the
-ordinary search, run as its owner, reduced to documents, chunks and sha256s)
-without a model. Only a different fingerprint asks the question again and
-stores the next version with a ``watch_changes`` row. Split from
-:mod:`pheasant.services.watches`, which owns the watches themselves.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -36,10 +26,6 @@ from pheasant.services.watches import (
 logger = logging.getLogger(__name__)
 
 
-# --------------------------------------------------------------------------
-# Evidence: what an answer rests on, without asking a model
-
-
 def _sources_of(citations: list[dict[str, Any]] | None) -> list[str]:
     from pheasant.services.artifacts import is_artifacts_source
 
@@ -58,12 +44,6 @@ def evidence(
     sources: list[str],
     scope: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """The documents the question's search returns now, with each one's sha256.
-
-    ``scope`` adds search criteria (a folder, excluded documents, groups):
-    answer reuse fingerprints the scope the answer was asked in.
-    """
-
     from pheasant.services import retrieval
 
     found = retrieval.search(
@@ -139,13 +119,7 @@ def _document_changes(
     }
 
 
-# --------------------------------------------------------------------------
-# Re-checking after a sync
-
-
 def _due(context: ServiceContext, changed_sources: set[str] | None) -> list[dict[str, Any]]:
-    """Live, watched artifacts that ask a question and a change may have moved."""
-
     from pheasant.services.artifacts import is_artifacts_source
 
     rows = context.state.rows(
@@ -184,8 +158,6 @@ def _save_version(
     change: dict[str, Any] | None,
     trigger: str,
 ) -> None:
-    """The artifact's next payload, its publication version and its change row, together."""
-
     from pheasant.artifacts.publications import publish
 
     now = _now()
@@ -224,8 +196,6 @@ def recheck_one(
     trigger: str = "sync",
     allow_answer: bool = True,
 ) -> str:
-    """``unchanged``, ``changed``, ``deferred`` or ``same_answer`` for one question."""
-
     payload = dict(record.get("payload") or {})
     watch_state = dict(payload.get("watch") or {})
     question = str(payload.get("question") or "").strip()
@@ -255,8 +225,6 @@ def recheck_one(
         {"fingerprint": stamp, "evidence": entries, "checked_at": now, "dirty": False}
     )
     if fields["answer"].strip() == before.strip():
-        # The evidence moved and the answer did not: nobody is told, and the
-        # stored fingerprint follows the evidence so it is not asked again.
         payload["watch"] = watch_state
         payload["citations"] = fields["citations"]
         _save_version(context, record, payload, None, trigger)
@@ -286,8 +254,6 @@ def recheck(
     *,
     trigger: str = "sync",
 ) -> dict[str, int]:
-    """One pass: each due question checked once, at most the cap answered again."""
-
     tally = {"checked": 0, "unchanged": 0, "changed": 0, "same_answer": 0, "deferred": 0}
     if not enabled(context):
         return tally
@@ -309,8 +275,6 @@ def recheck(
 
 
 def consume(context: ServiceContext, changes: list[Any]) -> dict[str, int]:
-    """The change feed's consumer: syncs that changed content, outside ``artifacts``."""
-
     from pheasant.registry.kb_names import owner_of
     from pheasant.services import kb_scope
     from pheasant.services.artifacts import is_artifacts_source
@@ -322,8 +286,6 @@ def consume(context: ServiceContext, changes: list[Any]) -> dict[str, int]:
     }
     if not sources:
         return {"checked": 0}
-    # A watch is its knowledge base's: each is re-checked there, for the
-    # changes in sources that knowledge base owns.
     configured = context.config.knowledge_base_id
     by_kb: dict[str, set[str]] = {}
     for name in sources:
@@ -339,12 +301,6 @@ def consume(context: ServiceContext, changes: list[Any]) -> dict[str, int]:
 
 
 def runner(context: ServiceContext, *, watches: bool = True) -> Any:
-    """A change-feed runner with this module's consumer, for a serving process.
-
-    ``watches=False`` is the same runner with no consumer of its own, for the
-    other consumers of the feed (source guides) on a region with watches off.
-    """
-
     from pheasant.sync.change_feed import Runner
     from pheasant.sync.locks import SourceLease
 

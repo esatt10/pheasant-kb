@@ -1,26 +1,9 @@
-"""What happened to what a caller submitted.
-
-Free functions over a state store rather than methods on it, following
-`evaluation/store.py`: this is one bounded context with four operations and no
-state of its own, and `state_store.py` is a file every feature touches — the
-module ratchet in `tests/test_module_budget.py` is explicit that the fix for
-that file is to split it by context rather than to keep adding to it.
-
-The ledger's own argument is in `services/ingestion.py`. In one line: the
-`artifacts` table cannot distinguish "never submitted" from "submitted and
-lost", and a harness reconciling its own submissions needs those to be
-different answers.
-"""
-
 from __future__ import annotations
 
 import hashlib
 import json
 from typing import Any
 
-#: Whether a write folding onto a receipt still describes the object the
-#: receipt was about: the same artifact and the same bytes. A write that names
-#: neither (a failure, a status note) is about the same object by default.
 _SAME_OBJECT = (
     "((excluded.artifact_id IS NULL OR excluded.artifact_id = ingest_receipts.artifact_id)"
     " AND (excluded.content_sha256 IS NULL"
@@ -29,14 +12,6 @@ _SAME_OBJECT = (
 
 
 def receipt_id(kb_id: str, idempotency_key: str) -> str:
-    """The receipt's identity, derived rather than minted.
-
-    Content-addressed for the reason every other id in this schema is: two
-    replicas handed the same retry must write the same row without talking to
-    each other, which is what makes the ``ON CONFLICT`` fold below an
-    idempotent write instead of a race.
-    """
-
     digest = hashlib.blake2b(digest_size=16)
     digest.update(kb_id.encode("utf-8"))
     digest.update(b"\x1f")
@@ -62,37 +37,6 @@ def record(
     detail: dict[str, Any] | None = None,
     counts_as_submission: bool = True,
 ) -> dict[str, Any]:
-    """Write (or fold onto) one receipt, and return it.
-
-    The fold is the idempotency contract. A second submission carrying a key
-    this region has already seen updates the row it wrote — it never inserts a
-    second one — and bumps ``submissions``, so the *evidence* of the retry
-    survives while the stored object stays single. That separation is the
-    point: a caller needs to know its retry was a retry, and a reconciliation
-    needs the count of logical objects to be one.
-
-    ``disposition`` only ever moves forward *for the same object*. A receipt
-    that reached ``indexed`` is not walked back to ``accepted`` by a retry that
-    stopped at the transport, because a barrier a caller waits on must not
-    un-cross itself; a retry that *fails* does record the failure, since that
-    is new information rather than a stale earlier state. But a resubmission
-    under a known key that lands somewhere else - another source, so another
-    artifact - or carries other bytes is not that retry: its file was just
-    written and nothing has indexed it. Keeping ``indexed`` there crossed a
-    harness's barrier before the new source held a document (pheasant-swarm-
-    search, a second run into a new source on a reused region), so the receipt
-    goes back to ``accepted`` and ``acknowledge_indexed`` crosses it again once
-    the artifact exists.
-
-    ``counts_as_submission`` is what keeps ``submissions`` meaning what its
-    name says. Crossing the index barrier writes this row too, and the first
-    version counted that — so three caller submissions plus one acknowledgement
-    reported four, and a harness proving its retry was absorbed would have read
-    a number that moves when the *region* acts. It is the shape
-    `pheasant_memory_reinforcement_ratio` was already caught by: a counter
-    derived from every write measures writes, not the thing the name promises.
-    """
-
     key = receipt_id(kb_id, idempotency_key)
     state.execute(
         f"""INSERT INTO ingest_receipts(
@@ -157,12 +101,6 @@ def get(state: Any, kb_id: str, idempotency_key: str) -> dict[str, Any] | None:
 
 
 def by_id(state: Any, kb_id: str, receipt: str) -> dict[str, Any] | None:
-    """One receipt by the id a caller was handed, inside one knowledge base.
-
-    The id is a digest, so it cannot be enumerated; the ``kb_id`` predicate is
-    what keeps a receipt of another knowledge base from answering here.
-    """
-
     rows = state.rows(
         "SELECT * FROM ingest_receipts WHERE receipt_id=? AND kb_id=?",
         (str(receipt or ""), kb_id),
@@ -198,19 +136,6 @@ def listing(
 
 
 def reconcile(state: Any, kb_id: str, *, submission_id: str | None = None) -> dict[str, Any]:
-    """Submissions against what the region actually holds.
-
-    ``unaccounted`` is the number this exists to produce: receipts that say
-    ``indexed`` and name an artifact the ``artifacts`` table does not have.
-    That is silent loss, and it is the one failure a count of stored rows
-    cannot reveal on its own — a corpus missing a document looks exactly like a
-    corpus that was never sent it.
-
-    The join is deliberately a LEFT JOIN from receipts rather than a count on
-    either side: two aggregates can agree by coincidence when one item was lost
-    and another double-written.
-    """
-
     where = ["r.kb_id=?"]
     params: list[Any] = [kb_id]
     if submission_id:

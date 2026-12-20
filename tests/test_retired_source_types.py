@@ -1,9 +1,3 @@
-"""Retired source types load from user data and say what happened.
-
-Configs and the runtime registry in ``/state`` are user data (rule 2): a type
-that was removed must not fail a load, and must not fail silently either.
-"""
-
 from __future__ import annotations
 
 import logging

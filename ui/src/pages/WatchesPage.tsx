@@ -6,15 +6,6 @@ import type { Watch, WatchChange, WatchNotice } from "../api/types";
 import { verificationLabel } from "../util/verification";
 import { useSession } from "../state/session";
 
-/**
- * The questions a person watches (`services/watches.py`, `GET /watches`).
- *
- * A watched question is asked again after a sync only when the documents its
- * answer rests on moved, so most rows here change rarely; the ones with an
- * unread version say what changed, and the notices above them say what was
- * removed or archived. The same operations as MCP's `list_watches` and
- * `@watch` / `@unwatch` in the chat.
- */
 export function WatchesPage() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
@@ -169,11 +160,6 @@ function WatchRow({
   );
 }
 
-/**
- * Vouch that a watched answer is right, for 30, 90 or 180 days or until its
- * evidence changes (`POST /watches/{id}/verify`). It lapses to "needs
- * re-check" when a document behind it changes; it never decides who may read it.
- */
 function VerifyControl({ watch }: { watch: Watch }) {
   const queryClient = useQueryClient();
   const [days, setDays] = useState<string>("90");

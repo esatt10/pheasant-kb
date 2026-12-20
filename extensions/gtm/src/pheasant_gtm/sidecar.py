@@ -1,5 +1,3 @@
-"""Offline parser sidecar, reached through a region-private Unix socket."""
-
 from __future__ import annotations
 
 import argparse
@@ -20,7 +18,7 @@ class ParseRequest(socketserver.StreamRequestHandler):
         try:
             request = self.rfile.read(MAX_REQUEST + 1)
             if not request:
-                return  # health probe
+                return
             if len(request) > MAX_REQUEST:
                 code, reply = 2, b""
             else:
