@@ -689,3 +689,34 @@ def test_the_corpus_is_real_enough_to_prove_something(region: dict[str, Any]) ->
     payload = _http(region, "post", "/search", json={"query": "credential rotation"})
     assert payload["results"], "the fixture corpus answers nothing — the matrix proves nothing"
     assert Path(region["config"].pheasant.workspace_root).exists()
+
+
+def _kept_artifacts(region: dict[str, Any]) -> None:
+    from pheasant.services import artifacts as artifact_service
+
+    if region.get("kept"):
+        return
+    for title in ("Quarterly Roadmap", "Vault_rotation 100% notes"):
+        artifact_service.save(
+            region["tools"].services,
+            artifact_service.SaveRequest(title=title, markdown="body", principal="ada@example.com"),
+        )
+    region["kept"] = True
+
+
+@pytest.mark.parametrize("q", ["roadmap", "road*map", "r?admap", "100%", "vault_", "nothing-here"])
+def test_artifacts_search_identically_on_both_surfaces(region: dict[str, Any], q: str) -> None:
+    _kept_artifacts(region)
+    over_http = _http(region, "get", "/artifacts", params={"q": q})
+    over_mcp = region["tools"].list_artifacts(region["kb"], q=q)
+
+    assert over_http == over_mcp
+
+
+def test_an_overlong_artifact_query_is_refused_with_one_text(region: dict[str, Any]) -> None:
+    response = region["client"].get("/artifacts", params={"q": "x" * 201})
+    with pytest.raises(ServiceError) as refused:
+        region["tools"].list_artifacts(region["kb"], q="x" * 201)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == str(refused.value)

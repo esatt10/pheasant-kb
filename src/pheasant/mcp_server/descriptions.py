@@ -798,7 +798,10 @@ TOOLS: dict[str, str] = {
         "List kept artifacts: newest day first, then person, then time.\n"
         "\n"
         "owner, conversation_id and kind narrow it; archived=true lists what\n"
-        "retention archived instead. Kept artifacts are knowledge: each lands in\n"
+        "retention archived instead. q searches title, kind, channel, owner, file\n"
+        "paths and summary, case-insensitively (* any run, ? one character; no\n"
+        "wildcard means contains, at most 200 characters). Kept artifacts are\n"
+        "knowledge: each lands in\n"
         'the "artifacts" source at <yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/\n'
         "(its files, a README.md whose Sources link the documents it cites, and\n"
         "report.html for a report with a diagram), indexed on a schedule rather\n"
