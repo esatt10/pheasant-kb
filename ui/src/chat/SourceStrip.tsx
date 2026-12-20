@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -70,7 +71,7 @@ export function SourceStrip({
           : " · coverage unknown";
         return (
           <span key={citation.index} className="source-chip-wrap">
-          <button
+          <Button variant="plain"
             className={`source-chip${citation.used ? "" : " source-chip--unused"}${
               activeChunkId && citation.chunk_id === activeChunkId ? " source-chip--active" : ""
             }`}
@@ -108,7 +109,7 @@ export function SourceStrip({
             ) : null}
             {section ? <span className="source-chip__section">{section}</span> : null}
             <span className="source-chip__section">{detection?.last_provider_check_at ? "source checked" : "check unknown"}</span>
-          </button>
+          </Button>
           {citation.origin === "live" ? <LiveActions citation={citation} /> : null}
           {web ? (
             <a
@@ -123,7 +124,7 @@ export function SourceStrip({
             </a>
           ) : null}
           {onOpen && openable(citation) ? (
-            <button
+            <Button variant="plain"
               type="button"
               className="source-chip__visualize"
               onClick={() => onOpen(citation)}
@@ -131,10 +132,10 @@ export function SourceStrip({
               aria-label={`Open source ${citation.index}`}
             >
               ↗
-            </button>
+            </Button>
           ) : null}
           {onVisualize ? (
-            <button
+            <Button variant="plain"
               type="button"
               className="source-chip__visualize"
               onClick={() => onVisualize(citation)}
@@ -142,20 +143,20 @@ export function SourceStrip({
               aria-label={`Draw a diagram of source ${citation.index}`}
             >
               ◇
-            </button>
+            </Button>
           ) : null}
           </span>
         );
       })}
       {hiddenCount > 0 ? (
-        <button
+        <Button variant="plain"
           type="button"
           className="sources-strip__toggle"
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? "▾" : "▸"} {expanded ? "Hide" : "Show"} {hiddenCount} more sources
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -182,7 +183,7 @@ function LiveActions({ citation }: { citation: Citation }) {
         </a>
       ) : null}
       {citation.item_id && citation.source_id ? (
-        <button
+        <Button variant="plain"
           type="button"
           className="source-chip__visualize"
           data-permission="sources.manage"
@@ -192,7 +193,7 @@ function LiveActions({ citation }: { citation: Citation }) {
           aria-label={`Keep source ${citation.index}`}
         >
           {keep.isSuccess ? "kept" : keep.isPending ? "…" : keep.isError ? "not kept" : "keep"}
-        </button>
+        </Button>
       ) : null}
     </>
   );

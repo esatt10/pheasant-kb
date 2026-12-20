@@ -1,3 +1,4 @@
+import { Button, TextInput } from "./form";
 import { useRef, useState } from "react";
 import { startUpload, useBackground } from "../state/background";
 import { droppedFiles } from "./droppedFiles";
@@ -51,8 +52,9 @@ export function UploadDrop({
           if (event.key === "Enter" || event.key === " ") inputRef.current?.click();
         }}
       >
-        <input
+        <TextInput
           ref={inputRef}
+          aria-label="Choose files to upload"
           type="file"
           multiple
           hidden
@@ -61,8 +63,9 @@ export function UploadDrop({
             event.target.value = "";
           }}
         />
-        <input
+        <TextInput
           ref={folderRef}
+          aria-label="Choose a folder to upload"
           type="file"
           multiple
           hidden
@@ -84,16 +87,15 @@ export function UploadDrop({
           <code>{sourceName}</code>. A folder keeps its
           structure, so an Open Knowledge Format bundle is recognised.
         </span>
-        <button
-          type="button"
-          className="btn btn--small upload__folder"
+        <Button size="small"
+          type="button" className="upload__folder"
           onClick={(event) => {
             event.stopPropagation();
             folderRef.current?.click();
           }}
         >
           Choose a folder
-        </button>
+        </Button>
       </div>
 
       {note ? (

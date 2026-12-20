@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -105,7 +106,7 @@ export function TopBar() {
         {central ? <span className="muted small">Workspace</span> : <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />}
       </div>
 
-      <button
+      <Button variant="plain"
         type="button"
         className="topbar__search"
         onClick={() => askShell(SHELL_EVENTS.openCommands)}
@@ -114,15 +115,14 @@ export function TopBar() {
         <Icon name="search" size={16} />
         <span className="topbar__search-label">Search or jump to…</span>
         <kbd className="topbar__search-key">{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
-      </button>
+      </Button>
 
       <div className="topbar__right">
         <HealthBadge />
         <LocalAccount />
         <div className="topbar__account" ref={menuRef}>
-          <button
-            type="button"
-            className="btn btn--small topbar__account-btn"
+          <Button size="small"
+            type="button" className="topbar__account-btn"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls="topbar-account"
@@ -130,18 +130,18 @@ export function TopBar() {
           >
             <Icon name="key" size={16} />
             <span className="topbar__account-label">{account}</span>
-          </button>
+          </Button>
           {menuOpen ? (
             <div id="topbar-account" className="menu" role="menu">
-              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowApiAuth(true))}>
+              <Button variant="plain" type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowApiAuth(true))}>
                 <Icon name="key" size={16} /> {apiToken ? "API connection" : "Connect API"}
-              </button>
-              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowMcp(true))}>
+              </Button>
+              <Button variant="plain" type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowMcp(true))}>
                 <Icon name="plug" size={16} /> Connect agent
-              </button>
-              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(toggleTheme)}>
+              </Button>
+              <Button variant="plain" type="button" role="menuitem" className="menu__item" onClick={() => choose(toggleTheme)}>
                 <Icon name="theme" size={16} /> {theme === "dark" ? "Light theme" : "Dark theme"}
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>

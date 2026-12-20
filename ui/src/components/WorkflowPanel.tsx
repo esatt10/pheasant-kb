@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -31,7 +32,7 @@ export function WorkflowPanel({
       <div className="field">
         <span>Workflow</span>
         <div className="radio-cards">
-          <button
+          <Button variant="plain"
             className={`radio-card${selected === null ? " active" : ""}`}
             onClick={() => onSelect(null)}
           >
@@ -40,9 +41,9 @@ export function WorkflowPanel({
               Configured: <code>{data.configured}</code> → currently runs{" "}
               <code>{data.active}</code>
             </span>
-          </button>
+          </Button>
           {data.workflows.map((workflow) => (
-            <button
+            <Button variant="plain"
               key={workflow.name}
               className={`radio-card${selected === workflow.name ? " active" : ""}`}
               onClick={() => onSelect(workflow.name)}
@@ -53,7 +54,7 @@ export function WorkflowPanel({
                 {workflow.builtin ? "" : " ·  plugin"}
               </span>
               <span className="radio-card__sub">{workflow.description}</span>
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -80,9 +81,9 @@ export function WorkflowPanel({
         own, register it under the <code>pheasant.agent_workflows</code> entry-point group.
       </p>
 
-      <button className="btn btn--small btn--ghost" onClick={() => setShowOptions((v) => !v)}>
+      <Button variant="ghost" size="small" onClick={() => setShowOptions((v) => !v)}>
         {showOptions ? "Hide" : "Show"} tuning options
-      </button>
+      </Button>
 
       {showOptions ? (
         <div className="table-scroll">

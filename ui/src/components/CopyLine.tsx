@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useState } from "react";
 
 export function CopyLine({ command }: { command: string }) {
@@ -5,8 +6,7 @@ export function CopyLine({ command }: { command: string }) {
   return (
     <div className="code-line">
       <code>{command}</code>
-      <button
-        className="btn btn--small btn--ghost"
+      <Button variant="ghost" size="small"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(command);
@@ -17,7 +17,7 @@ export function CopyLine({ command }: { command: string }) {
         }}
       >
         {copied ? "copied" : "copy"}
-      </button>
+      </Button>
     </div>
   );
 }

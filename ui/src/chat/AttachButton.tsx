@@ -1,3 +1,4 @@
+import { Button, TextInput } from "../components/form";
 import { useRef } from "react";
 
 export function AttachButton({
@@ -21,9 +22,9 @@ export function AttachButton({
   };
   return (
     <>
-      <input ref={files} type="file" multiple hidden aria-hidden="true" tabIndex={-1}
+      <TextInput ref={files} type="file" multiple hidden aria-hidden="true" tabIndex={-1}
         onChange={(event) => take(event.target.files)} data-testid="composer-attach-input" />
-      <button
+      <Button variant="plain"
         type="button"
         className={`composer__attach${busy ? " composer__attach--busy" : ""}`}
         onClick={() => files.current?.click()}
@@ -33,7 +34,7 @@ export function AttachButton({
         data-permission={permission}
       >
         +
-      </button>
+      </Button>
     </>
   );
 }

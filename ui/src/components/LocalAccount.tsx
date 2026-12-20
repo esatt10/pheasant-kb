@@ -1,3 +1,4 @@
+import { Button, TextInput } from "./form";
 import { useEffect, useState } from "react";
 import { apiBase, requestHeaders } from "../api/client";
 
@@ -39,16 +40,16 @@ export function LocalAccount() {
   };
   if (!config?.enabled) return null;
   return <>
-    <button type="button" className="btn btn--small" onClick={() => setOpen(true)}>Local account</button>
+    <Button size="small" type="button" onClick={() => setOpen(true)}>Local account</Button>
     {open && <div className="modal-scrim" onClick={close}><div className="modal modal--narrow" onClick={(event) => event.stopPropagation()}>
-      <header className="modal__header"><h2>Local account</h2><button type="button" className="btn btn--ghost btn--icon" onClick={close} aria-label="Close">✕</button></header>
+      <header className="modal__header"><h2>Local account</h2><Button variant="icon" type="button" onClick={close} aria-label="Close">✕</Button></header>
       <p className="muted small">A personal local session gives access to private compositions. Your existing API connection stays available.</p>
       {principal && <p className="small">Signed in as <strong>{principal}</strong></p>}
       <form className="auth-section" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void action(config.enrolled ? "/auth/local/login" : "/auth/local/enroll", config.enrolled ? { password } : { bootstrap, password }); }}>
-        {!config.enrolled && <label className="field"><span>One-time enrollment value</span><input className="text-input" type="password" autoComplete="off" value={bootstrap} onChange={(event) => setBootstrap(event.target.value)} required /></label>}
-        <label className="field"><span>Password</span><input className="text-input" type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+        {!config.enrolled && <label className="field"><span>One-time enrollment value</span><TextInput type="password" autoComplete="off" value={bootstrap} onChange={(event) => setBootstrap(event.target.value)} required /></label>}
+        <label className="field"><span>Password</span><TextInput type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
         {error && <p role="alert" className="error small">{error}</p>}
-        <footer className="modal__footer"><button className="btn" type="button" onClick={() => void action("/auth/logout")} disabled={busy}>Sign out of local account</button><button className="btn btn--primary" type="submit" disabled={busy}>{config.enrolled ? "Sign in" : "Enroll"}</button></footer>
+        <footer className="modal__footer"><Button type="button" onClick={() => void action("/auth/logout")} disabled={busy}>Sign out of local account</Button><Button variant="primary" type="submit" disabled={busy}>{config.enrolled ? "Sign in" : "Enroll"}</Button></footer>
       </form>
     </div></div>}
   </>;

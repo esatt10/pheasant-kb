@@ -1,3 +1,4 @@
+import { Button, Select, TextInput } from "./form";
 import { FormEvent, useEffect, useState } from "react";
 import {
   api,
@@ -72,9 +73,9 @@ export function ApiTokenDialog({
       <div className="modal modal--narrow" onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
           <h2>Connect to this region</h2>
-          <button className="btn btn--ghost btn--icon" type="button" onClick={onClose} aria-label="Close">
+          <Button variant="icon" type="button" onClick={onClose} aria-label="Close">
             ✕
-          </button>
+          </Button>
         </header>
 
         {signedIn ? (
@@ -90,9 +91,9 @@ export function ApiTokenDialog({
 
         {config?.entra && !identity?.person ? (
           <section className="auth-section">
-            <button className="btn btn--primary auth-signin" type="button" onClick={signIn}>
+            <Button variant="primary" className="auth-signin" type="button" onClick={signIn}>
               Sign in with Microsoft
-            </button>
+            </Button>
             <p className="muted small">Use the work account this region has granted access to.</p>
           </section>
         ) : null}
@@ -102,8 +103,8 @@ export function ApiTokenDialog({
         <form onSubmit={save} className="auth-section">
           <label className="field">
             <span>{config?.entra ? "Or paste a token or personal key" : "Fleet API token"}</span>
-            <input
-              className="text-input"
+            <TextInput
+             
               type="password"
               value={token}
               onChange={(event) => {
@@ -118,16 +119,16 @@ export function ApiTokenDialog({
           <p className="muted small">Kept only in this tab's session storage.</p>
           <footer className="modal__footer">
             {getApiToken() ? (
-              <button className="btn btn--danger" type="button" onClick={disconnect}>
+              <Button variant="danger" type="button" onClick={disconnect}>
                 {identity?.auth_method === "entra_sso" ? "Sign out" : "Disconnect"}
-              </button>
+              </Button>
             ) : null}
-            <button className="btn" type="button" onClick={onClose}>
+            <Button type="button" onClick={onClose}>
               Cancel
-            </button>
-            <button className="btn btn--primary" type="submit">
+            </Button>
+            <Button variant="primary" type="submit">
               Connect
-            </button>
+            </Button>
           </footer>
         </form>
       </div>
@@ -197,29 +198,29 @@ function PersonalKeys() {
                   {key.last_used_at ? `, last used ${key.last_used_at.slice(0, 10)}` : ", unused"}
                 </span>
               </span>
-              <button className="btn btn--small btn--danger" type="button" onClick={() => revoke(key.id)}>
+              <Button variant="danger" size="small" type="button" onClick={() => revoke(key.id)}>
                 Revoke
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       ) : null}
       <form className="auth-keyform" onSubmit={create}>
-        <select className="text-input" aria-label="Key role" value={role} onChange={event => setRole(event.target.value)}>
+        <Select aria-label="Key role" value={role} onChange={event => setRole(event.target.value)}>
           <option value="">My current permissions</option>
           <option value="Reader">Reader</option>
           {can("sources.manage") ? <option value="Contributor">Contributor</option> : null}
           {can("security.manage") ? <option value="Admin">Admin</option> : null}
-        </select>
-        <input
-          className="text-input"
+        </Select>
+        <TextInput
+         
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="Key name, e.g. claude-code laptop"
           aria-label="Key name"
         />
-        <select
-          className="text-input"
+        <Select
+         
           value={days}
           onChange={(event) => setDays(Number(event.target.value))}
           aria-label="Lifetime"
@@ -227,10 +228,10 @@ function PersonalKeys() {
           <option value={30}>30 days</option>
           <option value={90}>90 days</option>
           <option value={365}>1 year</option>
-        </select>
-        <button className="btn" type="submit">
+        </Select>
+        <Button type="submit">
           Create key
-        </button>
+        </Button>
       </form>
       {error ? <p className="error small">{error}</p> : null}
     </section>

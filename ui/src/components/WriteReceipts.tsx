@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { latency, stageLabel, type Receipt } from "../activity/receipt";
@@ -56,14 +57,13 @@ export function ReceiptRow({ receipt }: { receipt: Receipt }) {
             Activity
           </Link>
         ) : null}
-        <button
-          type="button"
-          className="btn btn--small btn--quiet btn--icon"
+        <Button variant="icon" size="small"
+          type="button" className="btn--quiet"
           aria-label={`Dismiss ${receipt.label}`}
           onClick={() => dismissReceipt(receipt.id)}
         >
           ✕
-        </button>
+        </Button>
       </span>
     </li>
   );

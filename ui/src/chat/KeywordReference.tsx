@@ -1,3 +1,4 @@
+import { Button, TextInput } from "../components/form";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -193,19 +194,18 @@ export function KeywordReference({
       <header className="keyref__head" onPointerDown={startDrag} title="Drag to move">
         <span className="keyref__title">@ keywords</span>
         {placement ? (
-          <button type="button" className="btn btn--small" onClick={dock}>
+          <Button size="small" type="button" onClick={dock}>
             Dock
-          </button>
+          </Button>
         ) : null}
-        <button
+        <Button variant="icon" size="small"
           type="button"
-          className="btn btn--ghost btn--icon btn--small"
           onClick={onClose}
           aria-label="Close the keyword reference"
           title="Close (Esc)"
         >
           ×
-        </button>
+        </Button>
       </header>
       <p className="keyref__rule">
         Start a message with a keyword; several can lead (<code>@detailed @table …</code>).
@@ -214,7 +214,7 @@ export function KeywordReference({
         {typing ? " Tab completes the first match." : ""}
       </p>
       {typing ? null : (
-        <input
+        <TextInput
           className="keyref__filter"
           type="search"
           placeholder="Filter…"
@@ -229,7 +229,7 @@ export function KeywordReference({
             <h4>{group}</h4>
             {members.map((keyword) => (
               <div key={keyword.keyword} className="keyref__row">
-                <button
+                <Button variant="plain"
                   type="button"
                   className="keyref__keyword"
                   onMouseDown={(event) => event.preventDefault()}
@@ -237,7 +237,7 @@ export function KeywordReference({
                   title={`Start the message with ${keyword.keyword}`}
                 >
                   {keyword.keyword}
-                </button>
+                </Button>
                 <div className="keyref__about">
                   <span>{keyword.summary.replace(/`/g, "")}</span>
                   {keyword.aliases.length ? (
@@ -245,7 +245,7 @@ export function KeywordReference({
                       Same as typing {joinOr(keyword.aliases)}
                     </span>
                   ) : null}
-                  <button
+                  <Button variant="plain"
                     type="button"
                     className="keyref__example"
                     onMouseDown={(event) => event.preventDefault()}
@@ -253,7 +253,7 @@ export function KeywordReference({
                     title="Use this example"
                   >
                     {keyword.example}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -263,7 +263,7 @@ export function KeywordReference({
           <section className="keyref__group">
             <h4>@pheasant asks the index</h4>
             {phrases.map((row) => (
-              <button
+              <Button variant="plain"
                 type="button"
                 key={row.phrase}
                 className="keyref__phrase"
@@ -273,7 +273,7 @@ export function KeywordReference({
               >
                 <code>{row.phrase}</code>
                 <span>{row.does}</span>
-              </button>
+              </Button>
             ))}
           </section>
         ) : null}

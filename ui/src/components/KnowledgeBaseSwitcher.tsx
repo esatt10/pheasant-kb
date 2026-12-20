@@ -1,3 +1,4 @@
+import { Button, Select, TextArea, TextInput } from "./form";
 import { FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -48,7 +49,7 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
 
   return (
     <>
-      <select
+      <Select
         className="topbar__kb topbar__kb-switch"
         aria-label="Knowledge base"
         value={current}
@@ -63,7 +64,7 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
           </option>
         ))}
         <option value={NEW}>New knowledge base…</option>
-      </select>
+      </Select>
       {creating ? (
         <NewKnowledgeBaseDialog
           onClose={() => setCreating(false)}
@@ -141,36 +142,36 @@ export function NewKnowledgeBaseDialog({
       <div className="modal modal--narrow" onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
           <h2>New knowledge base</h2>
-          <button className="btn btn--ghost btn--icon" type="button" onClick={onClose} aria-label="Close">
+          <Button variant="icon" type="button" onClick={onClose} aria-label="Close">
             ✕
-          </button>
+          </Button>
         </header>
         <form className="admin-form" onSubmit={submit}>
           <label className="field">
             <span>Name</span>
-            <input value={name} onChange={(event) => setName(event.target.value)} autoFocus required />
+            <TextInput value={name} onChange={(event) => setName(event.target.value)} autoFocus required />
           </label>
           <label className="field">
             <span>Keep it</span>
-            <select value={lifetime} onChange={(event) => setLifetime(event.target.value)}>
+            <Select value={lifetime} onChange={(event) => setLifetime(event.target.value)}>
               <option value="0">Until I remove it</option>
               <option value="1">For a day</option>
               <option value="7">For a week</option>
               <option value="30">For a month</option>
-            </select>
+            </Select>
           </label>
           <label className="field">
             <span>Who can open it</span>
-            <select value={visibility} onChange={(event) => setVisibility(event.target.value as Visibility)}>
+            <Select value={visibility} onChange={(event) => setVisibility(event.target.value as Visibility)}>
               <option value="everyone">Everyone with access to this region</option>
               <option value="members">Me, the people I name and the Admins</option>
               <option value="owner">Only me and the Admins</option>
-            </select>
+            </Select>
           </label>
           {visibility === "members" ? (
             <label className="field">
               <span>Members (comma-separated)</span>
-              <input
+              <TextInput
                 value={members}
                 placeholder="name@company.com, group:Sales"
                 onChange={(event) => setMembers(event.target.value)}
@@ -179,7 +180,7 @@ export function NewKnowledgeBaseDialog({
           ) : null}
           <label className="field">
             <span>Add now (optional, one per line)</span>
-            <textarea
+            <TextArea
               rows={3}
               value={sources}
               placeholder="A folder, a web page or a repository"
@@ -207,8 +208,7 @@ export function NewKnowledgeBaseDialog({
               Want to combine existing indexed documents with zero duplication? Referencing keeps
               original source cursors intact (read-only membership rules), unlike copying.
             </p>
-            <button
-              className="btn btn--small"
+            <Button size="small"
               type="button"
               onClick={() => {
                 onClose();
@@ -216,16 +216,16 @@ export function NewKnowledgeBaseDialog({
               }}
             >
               ◇ Reference existing knowledge (Knowledge Builder)
-            </button>
+            </Button>
           </div>
           {error ? <div className="banner banner--error admin-form__wide">{error}</div> : null}
           <div className="admin-form__wide">
-            <button className="btn btn--primary" type="submit" disabled={busy || !name.trim()}>
+            <Button variant="primary" type="submit" disabled={busy || !name.trim()}>
               {busy ? "Creating…" : "Create and switch"}
-            </button>
-            <button className="btn" type="button" onClick={onClose}>
+            </Button>
+            <Button type="button" onClick={onClose}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       </div>

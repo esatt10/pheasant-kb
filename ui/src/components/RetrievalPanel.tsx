@@ -1,3 +1,4 @@
+import { Button, Checkbox, TextInput } from "./form";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -56,8 +57,8 @@ export function RetrievalPanel() {
         {NUMERIC.map(({ key, label, min, max }) => (
           <label className="field" key={key}>
             <span>{label}</span>
-            <input
-              className="text-input"
+            <TextInput
+             
               type="number"
               min={min}
               max={max}
@@ -75,7 +76,7 @@ export function RetrievalPanel() {
         <span>Search modes to fan out over</span>
         <div className="sources-strip">
           {ALL_MODES.map((mode) => (
-            <button
+            <Button variant="plain"
               key={mode}
               className={modes.includes(mode) ? "source-chip source-chip--on" : "source-chip"}
               onClick={() =>
@@ -86,7 +87,7 @@ export function RetrievalPanel() {
               }
             >
               <span className="source-chip__label">{mode}</span>
-            </button>
+            </Button>
           ))}
         </div>
         <span className="muted small">{help.retrieval_modes}</span>
@@ -94,8 +95,7 @@ export function RetrievalPanel() {
 
       {TOGGLES.map(({ key, label }) => (
         <label className="checkbox" key={key}>
-          <input
-            type="checkbox"
+          <Checkbox
             checked={Boolean(draft[key])}
             onChange={(event) => set(key, event.target.checked)}
           />
@@ -106,8 +106,8 @@ export function RetrievalPanel() {
 
       <label className="field">
         <span>Evidence grader model (optional)</span>
-        <input
-          className="text-input"
+        <TextInput
+         
           type="text"
           value={draft.grader_model ?? ""}
           placeholder="Use assistant model"
@@ -136,9 +136,9 @@ export function RetrievalPanel() {
       ) : null}
 
       <div>
-        <button data-permission="settings.manage" className="btn btn--primary" onClick={() => save.mutate()} disabled={save.isPending}>
+        <Button variant="primary" data-permission="settings.manage" onClick={() => save.mutate()} disabled={save.isPending}>
           {save.isPending ? "Saving…" : "Save retrieval settings"}
-        </button>
+        </Button>
       </div>
     </div>
   );

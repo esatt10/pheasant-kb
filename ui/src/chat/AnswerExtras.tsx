@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import type { AnswerReceipt, ChatAnswer, ConflictSide, EvidenceConflict, ResearchPlan } from "../api/types";
 
 export function ageText(seconds: number): string {
@@ -42,9 +43,9 @@ export function ConflictCard({
               return (
                 <li key={key}>
                   {side.index != null ? (
-                    <button type="button" className="link-button" onClick={() => onCite(side.index as number)}>
+                    <Button variant="plain" type="button" className="link-button" onClick={() => onCite(side.index as number)}>
                       [{side.index}]
-                    </button>
+                    </Button>
                   ) : null}{" "}
                   {sideName(side)}, {sideDate(side)}{" "}
                   {pair.newer === key ? <span className="pill pill--accent">newer</span> : null}
@@ -72,14 +73,13 @@ export function ReuseNote({ answer, onAsk }: { answer: ChatAnswer; onAsk: (text:
     <p className="msg__hint">
       Reused · same {sources} source{sources === 1 ? "" : "s"} as {ageText(reuse.age_seconds ?? 0)} ago{" "}
       {answer.question ? (
-        <button
+        <Button size="small"
           type="button"
-          className="btn btn--small"
           onClick={() => onAsk(`@fresh ${answer.question}`)}
           title="Ask this again without the kept answer (reuse: off)"
         >
           Ask fresh
-        </button>
+        </Button>
       ) : null}
     </p>
   );

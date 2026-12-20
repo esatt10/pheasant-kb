@@ -1,3 +1,4 @@
+import { Button, Checkbox, Select, TextArea } from "../components/form";
 import { trackWrite } from "../state/receipts";
 import { recordUI } from "../telemetry";
 import { sourceLabel } from "../util/sourceLabel";
@@ -437,13 +438,13 @@ export function ChatPanel({
             {hasContent ? (
               <div className="suggestions">
                 {starters.map((suggestion) => (
-                  <button
+                  <Button variant="plain"
                     key={suggestion}
                     className="suggestion"
                     onClick={() => submit(suggestion)}
                   >
                     {suggestion}
-                  </button>
+                  </Button>
                 ))}
               </div>
             ) : null}
@@ -544,7 +545,7 @@ export function ChatPanel({
             permission="sources.manage"
             busy={uploading}
           />
-          <textarea
+          <TextArea
             ref={textareaRef}
             rows={1}
             value={draft}
@@ -572,7 +573,7 @@ export function ChatPanel({
             <MicButton control={dictation} unavailable={dictation.state === "off" ? micUnavailable : null} />
           ) : null}
           {ask.isPending ? (
-            <button
+            <Button variant="plain"
               type="button"
               className="composer__send composer__stop"
               onClick={stopAsk}
@@ -580,9 +581,9 @@ export function ChatPanel({
               title="Stop answering"
             >
               ■
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button variant="plain"
               className="composer__send"
               onClick={() => submit(draft)}
               disabled={!draft.trim() || !routingReady}
@@ -590,7 +591,7 @@ export function ChatPanel({
               title="Send (Enter)"
             >
               ↑
-            </button>
+            </Button>
           )}
         </div>
         <div className="composer__hint">
@@ -612,7 +613,7 @@ export function ChatPanel({
               title={`Answered across union: ${unionKbs.join(", ")}`}
             >
               <span className="scope-pill__label">union: {unionKbs.join(" + ")}</span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => setUnionKbs([])}
@@ -620,19 +621,19 @@ export function ChatPanel({
                 title="Return to active knowledge base"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : null}
           {kbList.data && kbList.data.knowledge_bases.filter((k) => k.lifecycle !== "purged").length > 1 ? (
             <span style={{ position: "relative", display: "inline-flex", gap: 4, alignItems: "center" }}>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="pill"
                 aria-expanded={unionOpen}
                 onClick={() => setUnionOpen((open) => !open)}
               >
                 Union KBs…
-              </button>
+              </Button>
               {unionKbs.length ? (
                 <Link className="pill" to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>
                   Save union in Builder
@@ -674,8 +675,7 @@ export function ChatPanel({
                           className="small"
                           style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 0", cursor: "pointer" }}
                         >
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={checked}
                             onChange={() =>
                               setUnionKbs((prev) =>
@@ -706,7 +706,7 @@ export function ChatPanel({
               <span className="scope-pill__label">
                 only {pathScope.kind === "file" ? "from" : "in"} {sourceLabel(pathScope.source)}/{pathScope.path}
               </span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "set-path-scope", scope: null })}
@@ -714,7 +714,7 @@ export function ChatPanel({
                 title={`Search all of ${pathScope.source} again`}
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : scopedSources ? (
             <span
@@ -724,7 +724,7 @@ export function ChatPanel({
               <span className="scope-pill__label">
                 scoped to {scopedSources.length} sources: {scopedSources.map((name) => sourceLabel(name)).join(", ")}
               </span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "filter-source", source: null })}
@@ -732,12 +732,12 @@ export function ChatPanel({
                 title="Search every source again"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : sourceFilter ? (
             <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceFilter}`}>
               <span className="scope-pill__label">scoped to {sourceLabel(sourceFilter)}</span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "filter-source", source: null })}
@@ -745,13 +745,13 @@ export function ChatPanel({
                 title="Search every source again"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : null}
           {sourceTypeFilter ? (
             <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceTypeFilter} sources`}>
               <span className="scope-pill__label">only {sourceTypeFilter}</span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "filter-source-type", sourceType: null })}
@@ -759,7 +759,7 @@ export function ChatPanel({
                 title="Search every kind of source again"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : null}
           {omitted.length ? (
@@ -767,7 +767,7 @@ export function ChatPanel({
               <span className="scope-pill__label">
                 omitting {omitted.length === 1 ? omitted[0].split("/").pop() : `${omitted.length} documents`}
               </span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "clear-excluded", source: pathScope?.source ?? sourceFilter })}
@@ -775,24 +775,23 @@ export function ChatPanel({
                 title="Search the omitted documents again"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : null}
           {history.length > 0 ? (
             <span className="composer__context" title="Earlier turns sent with your next question">
               continuing from {history.length} earlier turn{history.length === 1 ? "" : "s"}
-              <button
+              <Button size="small"
                 type="button"
-                className="btn btn--small"
                 onClick={() => dispatch({ type: "new-topic" })}
                 title="Answer the next question on its own; the thread stays visible"
               >
                 New topic
-              </button>
+              </Button>
             </span>
           ) : null}
           <span className="settings-anchor" ref={settingsAnchor}>
-          <button
+          <Button variant="plain"
             type="button"
             className="settings-chip"
             aria-expanded={optionsOpen}
@@ -803,9 +802,9 @@ export function ChatPanel({
           >
             <span className="settings-chip__label">{settingsText}</span>
             <span aria-hidden="true">{optionsOpen ? "▴" : "▾"}</span>
-          </button>
+          </Button>
           {optionsOpen ? (
-            <button
+            <Button variant="plain"
               type="button"
               className="answer-settings__scrim"
               aria-label="Close answer settings"
@@ -820,17 +819,16 @@ export function ChatPanel({
           >
             <div className="answer-settings__head">
               <strong>Answer settings</strong>
-              <button
+              <Button variant="ghost" size="small"
                 type="button"
-                className="btn btn--small btn--ghost"
                 onClick={() => setOptionsOpen(false)}
                 aria-label="Close answer settings"
               >
                 Done
-              </button>
+              </Button>
             </div>
             {keywords.length > 0 ? (
-              <button
+              <Button variant="plain"
                 type="button"
                 className={`btn btn--small${reference.open ? " btn--active" : ""}`}
                 aria-pressed={reference.open}
@@ -838,9 +836,9 @@ export function ChatPanel({
                 title="Keyword quick reference (Ctrl+/)"
               >
                 @ keywords
-              </button>
+              </Button>
             ) : null}
-            <select
+            <Select
               className="composer__depth"
               value={answerDepth ?? "auto"}
               title={DEPTHS.find((d) => d.value === (answerDepth ?? "auto"))?.title}
@@ -857,7 +855,7 @@ export function ChatPanel({
                   {depth.label}
                 </option>
               ))}
-            </select>
+            </Select>
             {pickable && pickable.chat.some((model) => model.id !== "configured") ? (
               <ModelRoutingSettings
                 catalog={pickable}
@@ -868,20 +866,18 @@ export function ChatPanel({
               />
             ) : null}
             {topicTurns.length > 0 ? (
-              <button data-permission="artifacts.manage"
+              <Button size="small" data-permission="artifacts.manage"
                 type="button"
-                className="btn btn--small"
                 onClick={() => saveThread.mutate()}
                 disabled={saveThread.isPending}
                 title="Keep this conversation -- every question, answer, source and trace -- as one artifact"
               >
                 {saveThread.isPending ? "Saving…" : saveThread.isSuccess ? "Thread saved" : "Save thread"}
-              </button>
+              </Button>
             ) : null}
             {saveThread.isError ? <span className="error small">{(saveThread.error as Error).message}</span> : null}
             <label className="composer__memory" title="Let knowledge records, saved reports and composed work inform the answer">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={useArtifacts}
                 onChange={(event) => setUseArtifacts(event.target.checked)}
               />
@@ -889,7 +885,7 @@ export function ChatPanel({
             </label>
             {hasLive ? (
               <label className="composer__memory live-toggle" title="Ask the live sources too (start a question with @name to ask one)">
-                <input type="checkbox" checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
+                <Checkbox checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
                 use live sources
               </label>
             ) : null}
@@ -898,7 +894,7 @@ export function ChatPanel({
               title="Search the web when the sources fall short: the region's default, only when the knowledge base is thin, every answer, inside every search of the answer, or never"
             >
               web
-              <select
+              <Select
                 aria-label="Web research for this answer"
                 value={webMode}
                 onChange={(event) => setWebMode(event.target.value as typeof webMode)}
@@ -908,18 +904,17 @@ export function ChatPanel({
                 <option value="always">always</option>
                 <option value="agentic">while researching</option>
                 <option value="off">off</option>
-              </select>
+              </Select>
             </label>
             {extractive ? (
               <>
                 <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
-                <button
-                  className="btn btn--small"
+                <Button size="small"
                   onClick={onConnectModel}
                   title="No model connected — answers are extracted passages, not synthesis."
                 >
                   Connect a model
-                </button>
+                </Button>
               </>
             ) : status?.credential_source === "session" ? (
               <span>
@@ -940,9 +935,9 @@ function AgentTrace({ steps }: { steps: NonNullable<ChatAnswer["steps"]> }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="trace">
-      <button className="trace__toggle" onClick={() => setOpen((v) => !v)}>
+      <Button variant="plain" className="trace__toggle" onClick={() => setOpen((v) => !v)}>
         {open ? "\u25be" : "\u25b8"} {steps.length} steps
-      </button>
+      </Button>
       {open ? (
         <ol className="trace__list">
           {steps.map((step, index) => (
@@ -1191,14 +1186,13 @@ function AnswerTurn({
       <ReuseNote answer={answer} onAsk={onAsk} />
       {browsed ? (
         <p className="msg__hint">
-          <button
+          <Button size="small"
             type="button"
-            className="btn btn--small"
             onClick={() => dispatch({ type: "open-browser", source: browsed.source, path: browsed.path })}
             title="Show this folder in the source browser beside the chat"
           >
             Open in the taxonomy view
-          </button>
+          </Button>
         </p>
       ) : null}
       {answer.scope ? <AnswerScope scope={answer.scope} /> : null}
@@ -1219,20 +1213,18 @@ function AnswerTurn({
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
           {question && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
-            <button
+            <Button size="small"
               type="button"
-              className="btn btn--small"
               onClick={() => watch.mutate()}
               disabled={watchedAlready || watch.isPending || watch.isSuccess}
               title="Ask this question again after a sync when the documents behind the answer change, and tell me what changed"
             >
               {watchedAlready || watch.isSuccess ? "Watching" : watch.isPending ? "Watching…" : "Watch"}
-            </button>
+            </Button>
           ) : null}
           {question && !answer.artifact && written && answerId ? (
-            <button data-permission="artifacts.manage"
+            <Button size="small" data-permission="artifacts.manage"
               type="button"
-              className="btn btn--small"
               onClick={() => saveReport.mutate()}
               disabled={saveReport.isPending || saveReport.isSuccess}
               title={
@@ -1242,29 +1234,27 @@ function AnswerTurn({
               }
             >
               {saveReport.isSuccess ? "Saved" : saveReport.isPending ? "Saving…" : composed ? "Save files" : "Save as report"}
-            </button>
+            </Button>
           ) : null}
           {canDraw ? (
-            <button
+            <Button size="small"
               type="button"
-              className="btn btn--small"
               disabled={draw.isPending}
               onClick={() => draw.mutate(cited.length ? cited : answer.citations)}
               title="A diagram whose every element cites one of these passages"
             >
               {draw.isPending ? "Drawing…" : "Draw a diagram"}
-            </button>
+            </Button>
           ) : null}
           {question && answerId ? (
-            <button
+            <Button variant="ghost" size="small"
               type="button"
-              className="btn btn--small btn--ghost"
               onClick={() => notAnswered.mutate()}
               disabled={notAnswered.isPending || notAnswered.isSuccess}
               title="Report that this did not answer the question, so it shows up in Knowledge gaps"
             >
               {notAnswered.isSuccess ? "Reported unanswered" : notAnswered.isPending ? "Reporting…" : "Report unanswered"}
-            </button>
+            </Button>
           ) : null}
           {watch.isError ? <span className="error small">{(watch.error as Error).message}</span> : null}
           {saveReport.isError ? <span className="error small">{(saveReport.error as Error).message}</span> : null}
