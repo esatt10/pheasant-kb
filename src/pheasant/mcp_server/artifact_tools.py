@@ -33,6 +33,7 @@ class ArtifactTools:
         conversation_id: str | None = None,
         kind: str | None = None,
         archived: bool = False,
+        q: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import artifacts
@@ -45,6 +46,7 @@ class ArtifactTools:
             conversation_id=conversation_id,
             kind=kind,
             archived=archived,
+            q=q,
         )
 
     def get_artifact(
@@ -312,6 +314,7 @@ def register_artifact_tools(
         conversation_id: str | None = None,
         kind: str | None = None,
         archived: bool = False,
+        q: str | None = None,
     ) -> dict:
         return tools.list_artifacts(
             knowledge_base,
@@ -321,6 +324,7 @@ def register_artifact_tools(
             conversation_id=conversation_id,
             kind=kind,
             archived=archived,
+            q=q,
         )
 
     @mcp.tool(

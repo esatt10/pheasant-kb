@@ -1166,7 +1166,7 @@
     "name": "list_activity"
    },
    "list_artifacts": {
-    "description": "List kept artifacts: newest day first, then person, then time.\n\nowner, conversation_id and kind narrow it; archived=true lists what\nretention archived instead. Kept artifacts are knowledge: each lands in\nthe \"artifacts\" source at <yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/\n(its files, a README.md whose Sources link the documents it cites, and\nreport.html for a report with a diagram), indexed on a schedule rather\nthan at save time -- index_status is \"pending\" until it is, then\n\"indexed\". Each entry is {id, kind (\"files\", \"report\" or \"thread\"),\ntitle, created_at, owner, conversation_id, channel, folder, files,\nhas_visual, index_status, trace: {intent, keywords, accepted,\ndegraded, trace_id}}, without contents: get_artifact has those.",
+    "description": "List kept artifacts: newest day first, then person, then time.\n\nowner, conversation_id and kind narrow it; archived=true lists what\nretention archived instead. q searches title, kind, channel, owner, file\npaths and summary, case-insensitively (* any run, ? one character; no\nwildcard means contains, at most 200 characters). Kept artifacts are\nknowledge: each lands in\nthe \"artifacts\" source at <yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/\n(its files, a README.md whose Sources link the documents it cites, and\nreport.html for a report with a diagram), indexed on a schedule rather\nthan at save time -- index_status is \"pending\" until it is, then\n\"indexed\". Each entry is {id, kind (\"files\", \"report\" or \"thread\"),\ntitle, created_at, owner, conversation_id, channel, folder, files,\nhas_visual, index_status, trace: {intent, keywords, accepted,\ndegraded, trace_id}}, without contents: get_artifact has those.",
     "inputSchema": {
      "properties": {
       "archived": {
@@ -1214,6 +1214,17 @@
        "default": null
       },
       "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "q": {
        "anyOf": [
         {
          "type": "string"
@@ -7891,7 +7902,7 @@
     "name": "list_artifact_records"
    },
    "list_artifacts": {
-    "description": "List kept artifacts: newest day first, then person, then time.\n\nowner, conversation_id and kind narrow it; archived=true lists what\nretention archived instead. Kept artifacts are knowledge: each lands in\nthe \"artifacts\" source at <yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/\n(its files, a README.md whose Sources link the documents it cites, and\nreport.html for a report with a diagram), indexed on a schedule rather\nthan at save time -- index_status is \"pending\" until it is, then\n\"indexed\". Each entry is {id, kind (\"files\", \"report\" or \"thread\"),\ntitle, created_at, owner, conversation_id, channel, folder, files,\nhas_visual, index_status, trace: {intent, keywords, accepted,\ndegraded, trace_id}}, without contents: get_artifact has those.",
+    "description": "List kept artifacts: newest day first, then person, then time.\n\nowner, conversation_id and kind narrow it; archived=true lists what\nretention archived instead. q searches title, kind, channel, owner, file\npaths and summary, case-insensitively (* any run, ? one character; no\nwildcard means contains, at most 200 characters). Kept artifacts are\nknowledge: each lands in\nthe \"artifacts\" source at <yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/\n(its files, a README.md whose Sources link the documents it cites, and\nreport.html for a report with a diagram), indexed on a schedule rather\nthan at save time -- index_status is \"pending\" until it is, then\n\"indexed\". Each entry is {id, kind (\"files\", \"report\" or \"thread\"),\ntitle, created_at, owner, conversation_id, channel, folder, files,\nhas_visual, index_status, trace: {intent, keywords, accepted,\ndegraded, trace_id}}, without contents: get_artifact has those.",
     "inputSchema": {
      "properties": {
       "archived": {
@@ -7939,6 +7950,17 @@
        "default": null
       },
       "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "q": {
        "anyOf": [
         {
          "type": "string"
