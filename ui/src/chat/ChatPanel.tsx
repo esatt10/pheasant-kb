@@ -885,7 +885,7 @@ export function ChatPanel({
               title="Search the web when the sources fall short"
             >
               web
-              <Select plain
+              <Select plain className="composer__depth"
                 aria-label="Web research for this answer"
                 value={webChoice(webMode).value}
                 onChange={(event) => setWebMode(event.target.value as WebMode)}
