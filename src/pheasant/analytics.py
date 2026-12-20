@@ -524,6 +524,17 @@ def parquet_files(directory: str | Path) -> dict[str, Path]:
     return {file.stem: file for file in sorted(path.glob("*.parquet"))}
 
 
+def _require_read_only(duckdb: Any, connection: Any, statement: str) -> None:
+    try:
+        parsed = connection.extract_statements(statement)
+    except duckdb.Error as exc:
+        raise QueryError(str(exc)) from exc
+    if len(parsed) != 1:
+        raise QueryError("Only a single read-only SELECT statement is allowed")
+    if parsed[0].type != duckdb.StatementType.SELECT:
+        raise QueryError("Only read-only SELECT statements are allowed")
+
+
 def query(
     directory: str | Path,
     sql: str,
@@ -544,6 +555,7 @@ def query(
                 f"SELECT * FROM read_parquet({_sql_literal(str(file))})"
             )
         statement = sql.strip().rstrip(";")
+        _require_read_only(duckdb, connection, statement)
         if limit is not None:
             statement = f"SELECT * FROM ({statement}) LIMIT {int(limit)}"
         try:
