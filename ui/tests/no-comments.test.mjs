@@ -12,7 +12,7 @@ const ts = createRequire(path.join(root, "ui", "package.json"))("typescript");
 
 const DIRECTIVE =
   /@ts-(expect-error|ignore|nocheck|check)|eslint-(disable|enable)|@vite-ignore|^\/\/\/\s*<(reference|amd)|webpackChunkName|webpackIgnore|prettier-ignore|istanbul|c8 ignore|@jsx|@__PURE__|#__PURE__|@license|@preserve|^\/\*!/;
-const SCOPE = /^(ui\/src\/|ui\/tests\/|extensions\/[^/]+\/ui\/|ui\/ci-render\.mjs|ui\/vite\.config\.ts|table-worker\/)/;
+const SCOPE = /^(ui\/src\/|ui\/tests\/|extensions\/[^/]+\/ui\/|extensions\/capture\/browser\/|ui\/ci-render\.mjs|ui\/vite\.config\.ts|table-worker\/)/;
 const SOURCE = /\.(ts|tsx|mjs|js|cjs)$/;
 
 function tracked() {
