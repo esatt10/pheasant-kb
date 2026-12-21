@@ -161,6 +161,11 @@ RULES: tuple[Rule, ...] = (
             "/gtm",
             "/workplace",
             "/workspaces",
+            "/me",
+            "/captures",
+            "/trail",
+            "/browser-jobs",
+            "/agent-searches",
         )
         for rule in (
             _r(READS, family, "read"),
