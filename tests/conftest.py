@@ -107,6 +107,15 @@ def _fresh_model_availability():
 
 
 @pytest.fixture(autouse=True)
+def _fresh_local_sign_in_limit():
+    from pheasant.api import local_account_routes
+
+    with local_account_routes._lock:
+        local_account_routes._attempts.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _fresh_usage_meter():
     from pheasant.telemetry.usage import _CHANNEL, METER
 
