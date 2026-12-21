@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from pheasant import outbound
 from pheasant.security import egress
-from pheasant.web.search import TIME_RANGES, accepts_time_range
+from pheasant.web.search import TIME_RANGES, accepts
 
 EFFORTS: dict[str, dict[str, int]] = {
     "low": {"searches": 1, "pages": 2},
@@ -84,13 +84,15 @@ def search_plan(
             searcher._timeout = min(float(searcher._timeout), remaining)
         try:
             kwargs = {}
-            if recency in TIME_RANGES and accepts_time_range(searcher.search):
+            if recency in TIME_RANGES and accepts(searcher.search, "time_range"):
                 kwargs["time_range"] = recency
             found = searcher.search(text, count, **kwargs)
         except Exception:
+            _answered_by(provider, searcher)
             if not queries:
                 raise
             break
+        _answered_by(provider, searcher)
         queries.append(text)
         batches.append([hit for hit in found if not domains or _in_domains(hit.url, domains)])
     hits, seen = [], set()
@@ -166,6 +168,7 @@ class WebArm:
         self._queries: dict[str, list[dict[str, Any]]] = {}
         self._pages: dict[str, Any] = {}
         self.searches: list[dict[str, Any]] = []
+        self.fallbacks: list[dict[str, str]] = []
         self.refused: list[dict[str, Any]] = []
         self.read: list[dict[str, Any]] = []
         self.steps: list[dict[str, Any]] = []
@@ -206,12 +209,15 @@ class WebArm:
         return [dict(h) for h in hits[:max_results]], []
 
     def _search(self, text: str, started: float) -> list[Any]:
+        answered: list[Any] = []
+
         def ask(seconds: float) -> list[Any]:
             provider = copy.copy(self.provider)
+            answered.append(provider)
             if hasattr(provider, "_timeout"):
                 provider._timeout = seconds
             kwargs = {}
-            if self.recency in TIME_RANGES and accepts_time_range(provider.search):
+            if self.recency in TIME_RANGES and accepts(provider.search, "time_range"):
                 kwargs["time_range"] = self.recency
             return provider.search(text, self.results_per_search, **kwargs)
 
@@ -221,17 +227,28 @@ class WebArm:
                     SEARCH_DESTINATION, ask, timeout=self.timeout, transient=_search_failure
                 )
         except outbound.OutboundRefused as refused:
+            self._fallbacks(answered)
             self._degrade(f"web search {refused.reason}")
             self._note("web search", f"not sent ({refused.reason})", started, 0)
             return []
         except Exception as exc:
+            self._fallbacks(answered)
             self._degrade("web search failed")
             self._note("web search", f"failed ({str(exc)[:120]})", started, 0)
             return []
         if self.domains:
             hits = [h for h in hits if _in_domains(h.url, self.domains)]
+        self._fallbacks(answered)
+        last = answered[-1] if answered else self.provider
         with self._lock:
-            self.searches.append({"query": text, "results": len(hits)})
+            self.searches.append(
+                {
+                    "query": text,
+                    "results": len(hits),
+                    "provider": getattr(last, "last_provider", "") or getattr(last, "name", ""),
+                    "cost_micros": getattr(last, "last_cost_micros", None),
+                }
+            )
             for hit in hits:
                 self.allowed |= egress.terms_from([hit.title, hit.snippet])
         self._note("web search", f"{len(hits)} result(s) for “{text[:80]}”", started, 0)
@@ -340,6 +357,12 @@ class WebArm:
                 }
             )
 
+    def _fallbacks(self, answered: list[Any]) -> None:
+        notes = [n for p in answered for n in (getattr(p, "fallbacks", None) or [])]
+        if notes:
+            with self._lock:
+                self.fallbacks.extend(notes)
+
     def pages(self) -> dict[str, dict[str, Any]]:
         with self._lock:
             return {url: read for url, read in self._pages.items() if read}
@@ -350,6 +373,8 @@ class WebArm:
                 "effort": self.effort,
                 "queries": [s["query"] for s in self.searches],
                 "searches": list(self.searches),
+                "providers": sorted({s["provider"] for s in self.searches if s.get("provider")}),
+                "fallbacks": list(self.fallbacks),
                 "read": list(self.read),
                 "refused": list(self.refused),
                 "held_back": dict(self.held),
@@ -357,6 +382,16 @@ class WebArm:
                 "budget": self.budget.as_dict(),
                 "steps": list(self.steps),
             }
+
+
+def _answered_by(provider: Any, searcher: Any) -> None:
+    if searcher is provider or not hasattr(provider, "fallbacks"):
+        return
+    provider.last_provider = getattr(searcher, "last_provider", "")
+    provider.last_cost_micros = getattr(searcher, "last_cost_micros", None)
+    provider.fallbacks = list(getattr(provider, "fallbacks", []) or []) + list(
+        getattr(searcher, "fallbacks", []) or []
+    )
 
 
 def _as_hit(read: dict[str, Any], rank: int) -> dict[str, Any]:

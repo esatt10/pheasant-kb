@@ -65,9 +65,9 @@ def keep_source(context: ServiceContext, knowledge_base: str | None = None) -> s
 
 
 def connected(context: ServiceContext) -> bool:
-    from pheasant.web.search import provider_for
+    from pheasant.services import search_providers
 
-    return provider_for(current(context)) is not None
+    return search_providers.provider_chain(context, None, "answer") is not None
 
 
 def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
@@ -326,9 +326,9 @@ def augment(
         credential = None
 
     from pheasant.assistant import keywords as first_words
+    from pheasant.services import search_providers
     from pheasant.web.arm import search_plan
     from pheasant.web.reader import PageReader, PageRefused
-    from pheasant.web.search import provider_for
 
     if payload.get("workflow") == "web":
         return payload.get("web") or {}
@@ -368,7 +368,9 @@ def augment(
     block["reason"] = why
     if not run:
         return block
-    provider = provider or provider_for(settings)
+    provider = provider or search_providers.provider_chain(
+        context, getattr(request, "knowledge_base", None), "answer"
+    )
     if provider is None:
         block["reason"] = NOT_CONNECTED
         block["note"] = (
@@ -396,9 +398,11 @@ def augment(
             effort=str(options.get("web_effort") or settings.effort).lower(),
         )
     except Exception as exc:
+        _provider_notes(block, provider)
         block["reason"] = f"web search failed: {exc}"[:300]
         _step(on_step, payload, "web search", f"web search failed ({exc})", started)
         return block
+    _provider_notes(block, provider)
     block["queries"] = queries
     if held:
         block["held_back"] = held
@@ -446,6 +450,13 @@ def augment(
         return block
     _keep(context, request, payload, settings, block)
     return block
+
+
+def _provider_notes(block: dict[str, Any], provider: Any) -> None:
+    block["provider"] = getattr(provider, "last_provider", "") or getattr(provider, "name", "")
+    fallbacks = list(getattr(provider, "fallbacks", None) or [])
+    if fallbacks:
+        block["fallbacks"] = fallbacks
 
 
 def _rewrite(

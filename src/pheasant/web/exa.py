@@ -96,6 +96,7 @@ class ExaCapped(ExaError):
     def __init__(self, message: str, *, final: bool = False) -> None:
         super().__init__(message)
         self.final = final
+        self.halt = final
 
 
 @dataclass(frozen=True)
@@ -238,6 +239,10 @@ class ExaClient:
         self._recorder = recorder
         self._user = user_identifier
         self._sleep = sleep
+
+    def record(self, call: ExaCall) -> None:
+        if self._recorder is not None:
+            self._recorder(call)
 
     def _send(
         self, method: str, url: str, body: dict[str, Any] | None, timeout: float
@@ -454,3 +459,72 @@ def _segment(value: str) -> str:
     if not text or not all(ch.isalnum() or ch in "-_" for ch in text):
         raise ValueError("a Webset id holds only letters, digits, '-' and '_'")
     return text
+
+
+class ExaSearch:
+    name = "exa"
+
+    def __init__(
+        self,
+        client: ExaClient,
+        *,
+        search_type: str = "auto",
+        passages: bool = True,
+        guard: Callable[[str, int], str | None] | None = None,
+        over_cap_final: bool = False,
+        timeout: float = 15.0,
+    ) -> None:
+        self._client = client
+        self._type = search_type
+        self._passages = passages
+        self._guard = guard
+        self._final = over_cap_final
+        self._timeout = float(timeout)
+        self.last_cost_micros: int | None = None
+
+    def search(
+        self,
+        query: str,
+        count: int = 6,
+        *,
+        time_range: str | None = None,
+        since: date | None = None,
+        until: date | None = None,
+        domains: list[str] | None = None,
+        category: str | None = None,
+    ) -> list[SearchHit]:
+        self.last_cost_micros = None
+        reason = self._guard(self._type, int(count)) if self._guard is not None else None
+        if reason:
+            decision = egress.check(query, destination=SEARCH_DESTINATION, public=True)
+            self._client.record(
+                ExaCall(
+                    "search",
+                    decision.query if decision.allowed else "",
+                    self._type,
+                    "",
+                    category or "",
+                    int(count),
+                    0,
+                    None,
+                    "none",
+                    0,
+                    "capped",
+                    reason[:ERROR_CHARS],
+                    "",
+                )
+            )
+            raise ExaCapped(reason, final=self._final)
+        result = self._client.search(
+            query,
+            count=count,
+            search_type=self._type,
+            category=category,
+            domains=domains,
+            since=since or since_for(time_range),
+            until=until,
+            passages=self._passages,
+            timeout=self._timeout,
+        )
+        self.last_cost_micros = result.cost_micros
+        return result.hits

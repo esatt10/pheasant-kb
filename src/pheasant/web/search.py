@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import inspect
 import json
 import os
@@ -226,12 +227,54 @@ def provider_for(settings: Any, *, getter: Getter | None = None) -> SearchProvid
     return factory(settings, getter) if factory is not None else None
 
 
-def accepts_time_range(search: Any) -> bool:
+def accepts(search: Any, name: str) -> bool:
     try:
         parameters = inspect.signature(search).parameters.values()
     except (TypeError, ValueError):
         return True
     return any(
-        parameter.name == "time_range" or parameter.kind is inspect.Parameter.VAR_KEYWORD
+        parameter.name == name or parameter.kind is inspect.Parameter.VAR_KEYWORD
         for parameter in parameters
     )
+
+
+def accepts_time_range(search: Any) -> bool:
+    return accepts(search, "time_range")
+
+
+class ProviderChain:
+    def __init__(self, providers: list[Any]) -> None:
+        self.providers = list(providers)
+        self.name = "+".join(str(getattr(p, "name", "?")) for p in self.providers)
+        timeouts = [float(p._timeout) for p in self.providers if hasattr(p, "_timeout")]
+        self._timeout = min(timeouts) if timeouts else 10.0
+        self.last_provider = ""
+        self.last_cost_micros: int | None = None
+        self.fallbacks: list[dict[str, str]] = []
+
+    def search(self, query: str, count: int = 6, **kwargs: Any) -> list[SearchHit]:
+        from pheasant import outbound
+
+        self.fallbacks = []
+        self.last_provider = ""
+        self.last_cost_micros = None
+        for provider in self.providers:
+            child = copy.copy(provider)
+            if hasattr(child, "_timeout"):
+                child._timeout = min(float(child._timeout), float(self._timeout))
+            passed = {k: v for k, v in kwargs.items() if accepts(child.search, k)}
+            try:
+                hits = child.search(query, count, **passed)
+            except (SearchUnavailable, outbound.OutboundRefused) as exc:
+                name = str(getattr(provider, "name", "?"))
+                self.fallbacks.append({"provider": name, "reason": str(exc)[:300]})
+                if getattr(exc, "halt", False):
+                    raise
+                continue
+            self.last_provider = str(getattr(provider, "name", ""))
+            self.last_cost_micros = getattr(child, "last_cost_micros", None)
+            return hits
+        raise SearchUnavailable(
+            "web search unavailable: "
+            + "; ".join(f"{f['provider']}: {f['reason']}" for f in self.fallbacks)
+        )

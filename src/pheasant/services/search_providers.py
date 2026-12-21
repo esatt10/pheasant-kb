@@ -182,3 +182,144 @@ def exa_status(context: ServiceContext, knowledge_base: str | None = None) -> di
         "workspace_cap_dollars": workspace_cap,
         "over_cap": bool(over),
     }
+
+
+FEATURE_GROUPS = {
+    "answer": "answers",
+    "agentic": "answers",
+    "search": "answers",
+    "similar": "answers",
+    "gtm": "gtm",
+    "webset_preview": "websets",
+    "webset_sync": "websets",
+}
+PASSAGE_FEATURES = ("answer", "agentic", "search", "similar")
+
+
+def _private(context: ServiceContext, kb_id: str) -> bool:
+    from pheasant.services import kb_scope
+
+    try:
+        row = kb_scope.lifecycle_row(context.state, kb_id)
+    except Exception:
+        return False
+    return str((row or {}).get("visibility") or "") == "private"
+
+
+def _guard(context: ServiceContext, kb_id: str, token: str, settings: AssistantWebSettings) -> Any:
+    from pheasant.persistence import exa_calls
+    from pheasant.telemetry.spend import GUARD, month_start
+    from pheasant.web.exa import estimate_micros
+
+    def check(search_type: str, count: int) -> str | None:
+        if GUARD.suspended():
+            return "the region is suspended"
+        if GUARD.over() is not None:
+            return "the region's monthly spend limit is reached"
+        estimate = estimate_micros(search_type, count)
+        month = month_start()
+        cap = settings.exa_monthly_cap_dollars
+        workspace_cap = settings.exa_workspace_monthly_cap_dollars
+        if cap is None and workspace_cap is None:
+            return None
+        with workspace_scope.pool():
+            if cap is not None:
+                spent = exa_calls.spent_micros(
+                    context.state, workspace=token, kb_id=kb_id, since_day=month
+                )
+                if spent + estimate > cap * 1_000_000:
+                    return (
+                        f"this knowledge base's Exa cap of ${cap:g} a month is reached "
+                        f"(${_dollars_of(spent):.2f} spent)"
+                    )
+            if workspace_cap is not None:
+                spent = exa_calls.spent_micros(
+                    context.state, workspace=token, kb_id=None, since_day=month
+                )
+                if spent + estimate > workspace_cap * 1_000_000:
+                    return (
+                        f"this workspace's Exa cap of ${workspace_cap:g} a month is reached "
+                        f"(${_dollars_of(spent):.2f} spent)"
+                    )
+        return None
+
+    return check
+
+
+def _exa(
+    context: ServiceContext,
+    kb_id: str,
+    workspace: str,
+    settings: AssistantWebSettings,
+    feature: str,
+    caller: str | None,
+) -> Any:
+    import hashlib
+
+    from pheasant.connections import resolve
+    from pheasant.telemetry.usage import current_channel, workspace_token
+    from pheasant.web import exa, exa_ledger
+
+    if FEATURE_GROUPS.get(feature) not in settings.exa_features:
+        return None
+    key = resolve.exact_secret(settings.exa_connection, workspace)
+    if not key:
+        return None
+    token = workspace_token(workspace)
+    record = exa_ledger.recorder(
+        context.state,
+        workspace=token,
+        kb_id=kb_id,
+        feature=feature,
+        connection=settings.exa_connection,
+        caller=caller or current_channel(),
+        redacted=_private(context, kb_id),
+        log_days=settings.exa_log_days,
+    )
+    client = exa.ExaClient(
+        key,
+        endpoint=settings.exa_endpoint,
+        websets_path=settings.exa_websets_path,
+        timeout=settings.exa_timeout_seconds,
+        recorder=record,
+        user_identifier=hashlib.sha256(f"pheasant:{workspace}".encode()).hexdigest()[:32],
+    )
+    return exa.ExaSearch(
+        client,
+        search_type=settings.exa_type,
+        passages=settings.exa_passages and feature in PASSAGE_FEATURES,
+        guard=_guard(context, kb_id, token, settings),
+        over_cap_final=settings.exa_over_cap == "refuse",
+        timeout=settings.exa_timeout_seconds,
+    )
+
+
+def provider_chain(
+    context: ServiceContext,
+    knowledge_base: str | None,
+    feature: str,
+    *,
+    caller: str | None = None,
+) -> Any | None:
+    from pheasant.services.workspaces import workspace_of_kb
+    from pheasant.web import search
+
+    kb_id = context.knowledge_base(knowledge_base)
+    workspace = workspace_of_kb(context, kb_id)
+    with workspace_scope.bind(workspace):
+        settings = workspace_settings(context, kb_id)
+    built: list[Any] = []
+    for name in settings.provider_order():
+        if name == "searxng":
+            provider = search.provider_for(replace(settings, provider="searxng"))
+        elif name == "exa":
+            provider = _exa(context, kb_id, workspace, settings, feature, caller)
+        else:
+            provider = None
+        if provider is not None:
+            built.append(provider)
+    if not built:
+        return None
+    if len(built) == 1 and getattr(built[0], "name", "") == "searxng":
+        return built[0]
+    return search.ProviderChain(built)
