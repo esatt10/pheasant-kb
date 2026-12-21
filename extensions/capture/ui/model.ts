@@ -1,0 +1,142 @@
+import type { AgentFilters, CaptureOrigin, TrailEvent, TrailSettings } from "./types";
+
+export const PRESET_LABELS: Readonly<Record<string, string>> = {
+  banking: "Banking",
+  health: "Health",
+  mail: "Mail",
+  private: "Private sites",
+  sign_in: "Sign-in pages",
+};
+
+export const COLLECTOR_LABELS: Readonly<Record<string, string>> = {
+  extension: "Pages I read in the browser",
+  folder: "Work folders on this computer",
+  agent: "Pages my agents read",
+};
+
+export type CaptureFilter = "all" | "added";
+
+export function queryString(values: Readonly<Record<string, string | number | boolean | null | undefined>>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value === null || value === undefined || value === "" || value === false) continue;
+    params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+export function capturesQuery(filter: CaptureFilter, limit = 50): string {
+  return queryString({ origin: filter === "added" ? "added" : null, limit });
+}
+
+export function originLabel(origin: CaptureOrigin | string): string {
+  switch (origin) {
+    case "added":
+      return "You added this";
+    case "trail":
+      return "From your trail";
+    case "agent":
+      return "An agent read this";
+    default:
+      return "You saved this";
+  }
+}
+
+export function markChange(isPrivate: boolean): { private: boolean; label: string } {
+  return isPrivate
+    ? { private: false, label: "Make shared" }
+    : { private: true, label: "Make private" };
+}
+
+export function privacyLabel(isPrivate: boolean): string {
+  return isPrivate ? "Private, only you" : "Shared with the region";
+}
+
+export function normalizeHost(value: string): string | null {
+  const host = value.trim().toLowerCase().replace(/^https?:\/\//, "").split(/[/?#]/)[0] ?? "";
+  return /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(host) ? host : null;
+}
+
+export function safeHref(url: string): string | undefined {
+  return /^https?:\/\//i.test(url) ? url : undefined;
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+export function withEntry(list: readonly string[], entry: string): string[] {
+  return [...new Set([...list, entry])].sort();
+}
+
+export function withoutEntry(list: readonly string[], entry: string): string[] {
+  return list.filter((item) => item !== entry);
+}
+
+export function withPreset(presets: readonly string[], preset: string, on: boolean): string[] {
+  const set = new Set(presets);
+  if (on) set.add(preset);
+  else set.delete(preset);
+  return [...set];
+}
+
+export function linesToList(text: string): string[] {
+  return [...new Set(text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+}
+
+export function listToLines(list: readonly string[]): string {
+  return list.join("\n");
+}
+
+export function reasonText(reason: string): string {
+  if (!reason) return "";
+  if (reason.startsWith("preset:")) {
+    const preset = reason.slice("preset:".length);
+    return `Left out by the ${PRESET_LABELS[preset] ?? preset.replace(/_/g, " ")} rule`;
+  }
+  if (reason === "removed") return "You marked this as not work";
+  return reason.replace(/_/g, " ");
+}
+
+export function decisionText(event: Pick<TrailEvent, "decision" | "capture_id">): string {
+  if (event.decision === "kept") return event.capture_id ? "Captured" : "Uploaded";
+  if (event.decision === "noise") return "Not work";
+  if (event.decision === "candidate") return "Waiting for a decision";
+  return "Seen";
+}
+
+export function eventActions(event: Pick<TrailEvent, "decision" | "capture_id" | "uploaded">): {
+  remove: boolean;
+  makePrivate: boolean;
+  notWork: boolean;
+} {
+  return {
+    remove: Boolean(event.capture_id) && event.decision === "kept",
+    makePrivate: Boolean(event.capture_id),
+    notWork: event.decision !== "noise",
+  };
+}
+
+export function dayLabel(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  return at.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+}
+
+export function agentQuery(filters: AgentFilters): string {
+  return queryString({ ...filters, limit: filters.limit ?? 50 });
+}
+
+export function hasAgentFilters(filters: AgentFilters): boolean {
+  return Object.entries(filters).some(([key, value]) => key !== "limit" && Boolean(value));
+}
+
+export function settingsPatch(settings: TrailSettings, change: Partial<Pick<TrailSettings, "collectors" | "never_collect" | "presets" | "paused" | "retention_days" | "folders">>): Partial<TrailSettings> {
+  return { ...change, collectors: { ...settings.collectors, ...(change.collectors ?? {}) } };
+}

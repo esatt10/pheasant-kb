@@ -4938,6 +4938,11 @@ select.text-input {
   background-color: color-mix(in srgb, var(--warn) 32%, transparent);
 }
 
+::highlight(pheasant-capture) {
+  background-color: color-mix(in srgb, var(--accent, var(--warn)) 22%, transparent);
+  text-decoration: underline dotted currentColor;
+}
+
 .source-chip--active {
   border-color: var(--warn);
   box-shadow: 0 0 0 1px var(--warn);

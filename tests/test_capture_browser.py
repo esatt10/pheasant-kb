@@ -328,3 +328,107 @@ def test_a_capture_made_offline_waits_in_the_spool_and_is_sent_once(
                 context.close()
     finally:
         region.close()
+
+
+S12_PAGE = "Quokka habits"
+S12_SELECTED = "forages for leaves at dusk"
+
+
+def test_the_capture_extension_declares_the_three_workspace_pages() -> None:
+    from pheasant.extensions import extension_ui_routes
+
+    routes = extension_ui_routes()
+    assert {"/captures", "/trail", "/agent-research"} <= routes
+
+
+def _signed_in(context: Any, region: Region) -> None:
+    token = region.tokens["access_token"]
+    context.add_init_script(f"sessionStorage.setItem('pheasant.api.token', {token!r})")
+
+
+def test_the_workspace_pages_list_captures_and_open_them_with_highlights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync_api = _playwright()
+    region = Region(tmp_path, monkeypatch)
+    try:
+        status, saved = region.call(
+            "POST",
+            "captures",
+            {
+                "url": "https://example.test/quokka",
+                "title": S12_PAGE,
+                "text": f"The quokka {S12_SELECTED} on Rottnest.",
+                "highlights": [{"exact": S12_SELECTED}],
+                "origin": "capture",
+            },
+        )
+        assert status < 300, saved
+        capture_id = saved["capture_id"]
+        with sync_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                context = browser.new_context()
+                _signed_in(context, region)
+                page = context.new_page()
+                page.goto(f"{region.url}/captures")
+                page.get_by_role("heading", name="Captures").wait_for(timeout=30000)
+                page.get_by_text(S12_PAGE).wait_for(timeout=30000)
+                page.get_by_role("button", name="Added").click()
+                page.get_by_text("Nothing added yet.").wait_for(timeout=30000)
+                page.get_by_role("button", name="All").click()
+                page.get_by_role("button", name="Open").first.click()
+                page.wait_for_function("CSS.highlights.has('pheasant-capture')", timeout=60000)
+                page.goto(f"{region.url}/trail")
+                page.get_by_role("heading", name="Trail").wait_for(timeout=30000)
+                page.get_by_text("Passive collection").wait_for(timeout=30000)
+                page.goto(f"{region.url}/agent-research")
+                page.get_by_role("heading", name="Agent research").wait_for(timeout=30000)
+                page.goto(f"{region.url}/?capture={capture_id}")
+                page.get_by_text("Questions are answered only from").wait_for(timeout=30000)
+                assert "capture=" not in page.url
+            finally:
+                browser.close()
+    finally:
+        region.close()
+
+
+def test_a_capture_is_marked_private_and_shared_again_in_one_click(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync_api = _playwright()
+    region = Region(tmp_path, monkeypatch)
+    try:
+        status, saved = region.call(
+            "POST",
+            "captures",
+            {
+                "url": "https://example.test/mark",
+                "title": "Mark me",
+                "text": "Mark me now.",
+                "origin": "capture",
+            },
+        )
+        assert status < 300, saved
+        capture_id = saved["capture_id"]
+        with sync_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                context = browser.new_context()
+                _signed_in(context, region)
+                page = context.new_page()
+                page.goto(f"{region.url}/captures")
+                page.get_by_text("Mark me").wait_for(timeout=30000)
+                row = page.get_by_role("listitem").filter(has_text="Mark me")
+                row.get_by_role("button", name="Make private").click()
+                page.get_by_text("Private", exact=True).wait_for(timeout=30000)
+                status, detail = region.call("GET", f"captures/{capture_id}")
+                assert status == 200 and detail["private"] is True
+                row.get_by_role("button", name="Make shared").click()
+                page.get_by_text("Shared", exact=True).wait_for(timeout=30000)
+                status, detail = region.call("GET", f"captures/{capture_id}")
+                assert status == 200 and detail["private"] is False
+            finally:
+                browser.close()
+    finally:
+        region.close()

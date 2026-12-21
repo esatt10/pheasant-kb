@@ -13,7 +13,7 @@ import { ProseView, SlidesView } from "./views/ProseViews";
 import { fileIcon, formatBytes } from "./fileIcons";
 import { OmitToggle } from "./OmitToggle";
 import { RemoveButton } from "./RemoveButton";
-import { focusFromPassage, passageText, usePassageHighlight } from "./passage";
+import { focusFromPassage, passageText, useCaptureHighlights, usePassageHighlight } from "./passage";
 import { ScopeToggle } from "./ScopeToggle";
 import { Button, TextInput } from "../components/form";
 
@@ -51,6 +51,7 @@ export function FileViewer({
   chunkId,
   anchor,
   passage,
+  highlights,
   awaitIndex,
   onClose,
   onOpenPath,
@@ -63,6 +64,7 @@ export function FileViewer({
   chunkId?: string | null;
   anchor?: string | null;
   passage?: string | null;
+  highlights?: readonly string[] | null;
   awaitIndex?: boolean;
   onClose: () => void;
   onOpenPath: (path: string, anchor?: string) => void;
@@ -100,6 +102,7 @@ export function FileViewer({
       data={content.data}
       anchor={anchor ?? null}
       hint={chunkId ? null : (passage ?? null)}
+      captures={highlights ?? null}
       onClose={onClose}
       onOpenPath={onOpenPath}
       onBrowse={onBrowse}
@@ -113,6 +116,7 @@ function LoadedViewer({
   data,
   anchor,
   hint,
+  captures,
   onClose,
   onOpenPath,
   onBrowse,
@@ -122,6 +126,7 @@ function LoadedViewer({
   data: DocumentContent;
   anchor: string | null;
   hint: string | null;
+  captures: readonly string[] | null;
   onClose: () => void;
   onOpenPath: (path: string, anchor?: string) => void;
   onBrowse: (folder: string) => void;
@@ -182,6 +187,7 @@ function LoadedViewer({
 
   const onFindCount = useCallback((count: number) => setFindCount(count), []);
   usePassageHighlight(contentRef, NO_PASSAGE_HIGHLIGHT.has(view) ? null : passage, view);
+  useCaptureHighlights(contentRef, captures, view);
 
   const copy = async () => {
     try {

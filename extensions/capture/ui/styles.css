@@ -1,0 +1,97 @@
+.captures-page__bar {
+  margin: 12px 0;
+}
+
+.captures-page__list,
+.agent-research-page__list,
+.trail-session__events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.capture-row,
+.trail-session,
+.agent-search,
+.trail-settings {
+  border: 1px solid var(--border, rgb(128 128 128 / 0.3));
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.capture-row__head,
+.trail-session__head,
+.trail-event__head,
+.agent-search__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.capture-row__title,
+.agent-search__title {
+  font-size: 16px;
+  margin: 0;
+}
+
+.capture-row__note {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
+
+.capture-row__actions,
+.trail-event__actions,
+.agent-search__actions,
+.trail-settings__actions,
+.agent-research-page__bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.capture-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trail-event {
+  padding: 8px 0;
+  border-top: 1px solid var(--border, rgb(128 128 128 / 0.2));
+}
+
+.trail-event:first-child {
+  border-top: 0;
+}
+
+.trail-settings {
+  margin-top: 24px;
+  display: grid;
+  gap: 12px;
+}
+
+.agent-research-page__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.agent-search__results {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+
+.agent-search__results li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

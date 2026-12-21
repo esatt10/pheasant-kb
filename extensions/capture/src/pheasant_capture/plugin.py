@@ -2,6 +2,8 @@ from pheasant.extensions import Command, Extension, Skill
 from pheasant_capture.permissions import AGENT_TOOLS, HTTP, MCP
 from pheasant_capture.schema import MIGRATIONS, PRIVATE_TABLES
 
+UI_ROUTES = ("/captures", "/trail", "/agent-research")
+
 
 def register_http(app, services):
     from pheasant_capture.http import register_capture_routes
@@ -76,6 +78,7 @@ def extension() -> Extension:
             ),
         ),
         migrations=MIGRATIONS,
+        ui_routes=UI_ROUTES,
         telemetry=telemetry,
         activity=activity,
         mcp_profiles={"agent": AGENT_TOOLS},

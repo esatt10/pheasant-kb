@@ -5,6 +5,10 @@ export { focusFromPassage } from "./passageFocus";
 
 const HIGHLIGHT = "pheasant-cite";
 
+const CAPTURE_HIGHLIGHT = "pheasant-capture";
+
+const SEPARATOR = "\u0000";
+
 const KEPT = /[\p{L}\p{N}]/u;
 
 const ANCHOR = 48;
@@ -151,6 +155,12 @@ export function highlightPassage(root: Element, passage: string, scroll: boolean
     return false;
   }
   const [start, end] = span;
+  CSS.highlights.set(HIGHLIGHT, new Highlight(...rangesFor(mapped, start, end)));
+  if (scroll) mapped.nodes[start].parentElement?.scrollIntoView({ block: "center" });
+  return true;
+}
+
+function rangesFor(mapped: Mapped, start: number, end: number): Range[] {
   const ranges: Range[] = [];
   for (let i = start; i < end; ) {
     const node = mapped.nodes[i];
@@ -164,9 +174,52 @@ export function highlightPassage(root: Element, passage: string, scroll: boolean
     ranges.push(range);
     i = j + 1;
   }
-  CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges));
-  if (scroll) mapped.nodes[start].parentElement?.scrollIntoView({ block: "center" });
+  return ranges;
+}
+
+export function highlightCapturePassages(root: Element, passages: readonly string[]): boolean {
+  if (!supported()) return false;
+  const mapped = mapTextNodes(root);
+  const ranges: Range[] = [];
+  for (const passage of passages) {
+    const span = locatePassage(mapped.text, normalizeForMatch(passage));
+    if (span) ranges.push(...rangesFor(mapped, span[0], span[1]));
+  }
+  if (ranges.length === 0) {
+    CSS.highlights.delete(CAPTURE_HIGHLIGHT);
+    return false;
+  }
+  CSS.highlights.set(CAPTURE_HIGHLIGHT, new Highlight(...ranges));
   return true;
+}
+
+export function clearCaptureHighlight() {
+  if (supported()) CSS.highlights.delete(CAPTURE_HIGHLIGHT);
+}
+
+export function useCaptureHighlights(rootRef: RefObject<HTMLElement>, passages: readonly string[] | null | undefined, key: string) {
+  const joined = passages?.join(SEPARATOR) ?? "";
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !joined || !supported()) return;
+    const list = joined.split(SEPARATOR);
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      highlightCapturePassages(root, list);
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(apply);
+    };
+    schedule();
+    const observer = new MutationObserver(schedule);
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      if (frame) window.cancelAnimationFrame(frame);
+      clearCaptureHighlight();
+    };
+  }, [rootRef, joined, key]);
 }
 
 export function usePassageHighlight(rootRef: RefObject<HTMLElement>, passage: string | null, key: string) {

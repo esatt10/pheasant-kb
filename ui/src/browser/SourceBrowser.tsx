@@ -313,6 +313,7 @@ export function SourceBrowser({
               chunkId={browser.file.chunkId}
               anchor={browser.file.anchor}
               passage={browser.file.passage}
+              highlights={browser.file.highlights}
               awaitIndex={browser.file.awaitIndex}
               onClose={() => dispatch({ type: "close-file" })}
               onOpenPath={(path, anchor) =>

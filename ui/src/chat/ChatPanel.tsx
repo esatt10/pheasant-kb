@@ -50,6 +50,7 @@ import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
 import { settingsLabel, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
+import { useCaptureAttach } from "./captureAttach";
 import { useLiveSources } from "../sources/LiveSources";
 
 export type { ChatTurn } from "../state/session";
@@ -115,6 +116,7 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const { state, dispatch } = useSession();
   const { turns, draft, sourceFilter, sourceTypeFilter, workflow, answerDepth, pathScope, browser } = state;
+  useCaptureAttach();
   const scopedSources =
     !pathScope && sourceFilter && state.alsoSources.length ? [sourceFilter, ...state.alsoSources] : null;
   const omitted = excludedInScope(state.excluded, pathScope?.source ?? sourceFilter, pathScope);
