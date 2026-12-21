@@ -1,0 +1,26 @@
+{
+  "name": "pheasant-kb",
+  "version": "1.0.0",
+  "description": "Your pheasant region in Claude Code and Cowork: search and add to your knowledge bases, and keep every web search and fetch your agent makes in your own research log.",
+  "author": {
+    "name": "pheasant"
+  },
+  "homepage": "https://github.com/esatt10/pheasant-kb",
+  "license": "UNLICENSED",
+  "keywords": ["pheasant", "knowledge-base", "research", "mcp"],
+  "userConfig": {
+    "region_url": {
+      "type": "string",
+      "title": "Region URL",
+      "description": "Your pheasant region, for example https://kb.example.com (no trailing /mcp).",
+      "required": true
+    },
+    "personal_key": {
+      "type": "string",
+      "title": "Personal key",
+      "description": "Optional. A personal key from your region's Access page, for runs with no browser to sign in. Leave empty to sign in with your organization.",
+      "sensitive": true,
+      "required": false
+    }
+  }
+}

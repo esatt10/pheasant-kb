@@ -79,7 +79,10 @@ def extension() -> Extension:
         telemetry=telemetry,
         activity=activity,
         mcp_profiles={"agent": AGENT_TOOLS},
-        skills=(Skill("pheasant-capture", __package__, "skills/pheasant-capture/SKILL.md"),),
+        skills=(
+            Skill("pheasant-capture", __package__, "skills/pheasant-capture/SKILL.md"),
+            Skill("pheasant-research-log", __package__, "skills/pheasant-research-log/SKILL.md"),
+        ),
         private_tables=PRIVATE_TABLES,
         hit_annotations=hit_annotations,
         search_arms={"trail": trail_arm},

@@ -1,0 +1,108 @@
+#!/bin/sh
+set -u
+
+mode="${1:-event}"
+region="${CLAUDE_PLUGIN_OPTION_REGION_URL:-${PHEASANT_REGION_URL:-}}"
+key="${CLAUDE_PLUGIN_OPTION_PERSONAL_KEY:-${PHEASANT_PERSONAL_KEY:-}}"
+data="${CLAUDE_PLUGIN_DATA:-${HOME:-.}/.pheasant-kb}"
+spool="$data/spool"
+lock="$data/spool.lock"
+region="${region%/}"
+region="${region%/mcp}"
+
+if [ "$mode" = "headers" ]; then
+  if [ -n "$key" ]; then
+    printf '{"Authorization":"Bearer %s"}\n' "$key"
+  else
+    printf '{}\n'
+  fi
+  exit 0
+fi
+
+[ -n "$region" ] && [ -n "$key" ] || exit 0
+
+setting() {
+  dir="${CLAUDE_PROJECT_DIR:-$PWD}"
+  while [ -n "$dir" ]; do
+    if [ -f "$dir/.pheasant-kb" ]; then
+      sed -n "s/^[[:space:]]*$1[[:space:]]*:[[:space:]]*//p" "$dir/.pheasant-kb" \
+        | sed 's/[[:space:]]*#.*$//; s/^["'\'']//; s/["'\'']*[[:space:]]*$//' | head -n 1
+      return 0
+    fi
+    parent="${dir%/*}"
+    [ "$parent" = "$dir" ] && break
+    dir="$parent"
+  done
+  return 0
+}
+
+lower() {
+  printf '%s' "$1" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz'
+}
+
+quoted() {
+  printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+}
+
+spool_event() {
+  mkdir -p "$spool" || exit 0
+  now="$(date +%s)"
+  name="$now-$$-$(od -An -N4 -tu4 /dev/urandom 2>/dev/null | tr -d ' \n')"
+  tmp="$spool/.$name.tmp"
+  printf '{"events":[{"hook":%s,"at":%s%s}]}\n' "$1" "$now" "$2" > "$tmp" || exit 0
+  mv "$tmp" "$spool/$name.json"
+}
+
+flush() {
+  [ -d "$spool" ] || return 0
+  if ! mkdir "$lock" 2>/dev/null; then
+    held="$(cat "$lock/at" 2>/dev/null || echo 0)"
+    [ $(( $(date +%s) - ${held:-0} )) -gt 300 ] || return 0
+    rm -rf "$lock"
+    mkdir "$lock" 2>/dev/null || return 0
+  fi
+  date +%s > "$lock/at"
+  for file in "$spool"/*.json; do
+    [ -e "$file" ] || continue
+    code="$(curl -sS -m 20 -o /dev/null -w '%{http_code}' -X POST \
+      -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+      --data-binary "@$file" "$region/trail/agent-events" 2>/dev/null)"
+    case "$code" in
+      2??) rm -f "$file" ;;
+      400|404|413|415|422)
+        mkdir -p "$data/rejected"
+        mv "$file" "$data/rejected/" ;;
+      *) break ;;
+    esac
+  done
+  rm -rf "$lock"
+}
+
+log_setting="$(lower "$(setting log)")"
+case "$mode" in
+  event)
+    input="$(cat)"
+    [ -n "$input" ] || exit 0
+    if [ "$log_setting" = "off" ] || [ "$log_setting" = "false" ]; then
+      spool_event "$input" ',"skip":true'
+    else
+      extra=',"agent":"claude-code","repo_settings":true'
+      kb="$(setting knowledge_base)"
+      [ -n "$kb" ] && extra="$extra,\"knowledge_base\":$(quoted "$kb")"
+      spool_event "$input" "$extra"
+    fi
+    flush ;;
+  prompt)
+    input="$(cat)"
+    [ -n "$input" ] || exit 0
+    [ "$log_setting" = "off" ] || [ "$log_setting" = "false" ] && exit 0
+    [ "$(lower "$(setting log_prompts)")" = "true" ] || exit 0
+    extra=',"agent":"claude-code","repo_settings":true,"log_prompts":true'
+    kb="$(setting knowledge_base)"
+    [ -n "$kb" ] && extra="$extra,\"knowledge_base\":$(quoted "$kb")"
+    spool_event "$input" "$extra"
+    flush ;;
+  replay)
+    flush ;;
+esac
+exit 0

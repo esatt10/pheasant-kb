@@ -21,6 +21,8 @@ from pheasant_capture.service import (
 )
 
 ORIGINS = {"extension": "extension", "folder": "folder", "mcp": "agent", "agent": "agent"}
+KINDS = {"extension": "visit", "folder": "file", "mcp": "agent_read", "agent": "agent_read"}
+AGENT_KINDS = ("agent_search", "agent_fetch", "session")
 COLLECTORS = ("extension", "folder", "agent")
 MAX_BATCH = 500
 MAX_TEXT = 20_000
@@ -393,8 +395,8 @@ def _one(
     context.state.execute(
         "INSERT INTO trail_events(event_id, kb_id, principal, private_owner, origin, client_key,"
         " url, url_norm, host, title, text, text_hash, agent, task, company_id, session_id, at,"
-        " last_read_at, reads, dwell_ms, signals_json, score, decision, reason, capture_id)"
-        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)"
+        " last_read_at, reads, dwell_ms, signals_json, score, decision, reason, capture_id, kind)"
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)"
         " ON CONFLICT(event_id) DO NOTHING",
         (
             event_id,
@@ -428,6 +430,7 @@ def _one(
             decision,
             reason,
             capture_id,
+            KINDS[origin],
         ),
     )
     return {**_view(_row(context, event_id) or {}), "duplicate": False}
@@ -437,9 +440,9 @@ def _merge(
     context: ServiceContext, principal: str, url_norm: str, text_hash: str, at: float
 ) -> dict[str, Any] | None:
     rows = context.state.rows(
-        "SELECT * FROM trail_events WHERE principal=? AND (url_norm=? OR (text_hash<>'' AND"
-        " text_hash=?)) ORDER BY at LIMIT 1",
-        (principal, url_norm, text_hash),
+        "SELECT * FROM trail_events WHERE principal=? AND kind NOT IN (?,?,?) AND (url_norm=? OR"
+        " (text_hash<>'' AND text_hash=?)) ORDER BY at LIMIT 1",
+        (principal, *AGENT_KINDS, url_norm, text_hash),
     )
     if not rows:
         return None
@@ -466,6 +469,7 @@ def _view(row: dict[str, Any]) -> dict[str, Any]:
         "event_id": row["event_id"],
         "knowledge_base": row["kb_id"],
         "origin": row["origin"],
+        "kind": row.get("kind") or "visit",
         "url": row["url"],
         "host": row["host"],
         "title": row["title"],
@@ -557,6 +561,8 @@ def _filters(
 def list_trail(context: ServiceContext, limit: int = 100, **filters: Any) -> dict[str, Any]:
     require_permission("knowledge.use")
     clauses, params = _filters(**filters)
+    clauses.append("kind NOT IN (?,?,?)")
+    params += list(AGENT_KINDS)
     rows = context.state.rows(
         f"SELECT * FROM trail_events WHERE {' AND '.join(clauses)} ORDER BY at DESC, event_id"
         " LIMIT ?",
@@ -568,6 +574,8 @@ def list_trail(context: ServiceContext, limit: int = 100, **filters: Any) -> dic
 def list_sessions(context: ServiceContext, limit: int = 50, **filters: Any) -> dict[str, Any]:
     require_permission("knowledge.use")
     clauses, params = _filters(**filters)
+    clauses.append("kind NOT IN (?,?,?)")
+    params += list(AGENT_KINDS)
     rows = context.state.rows(
         f"SELECT * FROM trail_events WHERE {' AND '.join(clauses)} ORDER BY at", tuple(params)
     )

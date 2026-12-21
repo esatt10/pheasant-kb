@@ -181,6 +181,24 @@ def agent_reads(run: dict, task: str | None = None) -> list[dict]:
     ]
 
 
+def agent_searches(run: dict, task: str | None = None) -> list[dict]:
+    run_id = task or run.get("run_id")
+    return [
+        {
+            "kind": "search",
+            "idempotency_key": f"gtm:{run_id or ''}:search:"
+            + hashlib.sha256(f"{search['query']}\x1f{search['at']}".encode()).hexdigest()[:20],
+            "query": search["query"],
+            "tool": f"gtm.web_search.{search.get('kind') or 'web'}",
+            "results": [{"url": url} for url in search.get("results") or ()],
+            "at": search["at"],
+            "agent": "gtm",
+            "run": run_id,
+        }
+        for search in run.get("agent_searches") or ()
+    ]
+
+
 def _page_text(body: str) -> str:
     text = _SHELL_MARKUP.sub(" ", body[:200_000])
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
@@ -477,6 +495,17 @@ def _search(run: dict, query: dict, searcher: Any) -> None:
         return
     run["consecutive_search_failures"] = 0
     web_search.record(run, searcher, query, len(results))
+    searches = run.setdefault("agent_searches", [])
+    searches.append(
+        {
+            "query": query["query"],
+            "kind": query.get("kind"),
+            "provider": query.get("provider"),
+            "results": [str(url) for url in results][:50],
+            "at": _now(),
+        }
+    )
+    del searches[:-AGENT_READS_KEPT]
     query["done"] = True
     if query["kind"] == "regulatory":
         query["outcome"] = "searched"

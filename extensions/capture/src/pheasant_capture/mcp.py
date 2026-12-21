@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pheasant_capture import service, trail
+from pheasant_capture import agent_log, service, trail
 from pheasant_capture.descriptions import TOOLS
 
 
@@ -130,3 +130,71 @@ def register_capture_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         if settings:
             return trail.put_settings(services, settings)
         return trail.get_settings(services)
+
+    @mcp.tool(description=TOOLS["log_agent_search"])
+    @anticipated
+    def log_agent_search(
+        tool: str = "",
+        query: str | None = None,
+        url: str | None = None,
+        results: Any = None,
+        agent: str = "agent",
+        session: str | None = None,
+        repo: str | None = None,
+        run: str | None = None,
+        kind: str = "auto",
+        idempotency_key: str | None = None,
+        kept: list[str] | None = None,
+        knowledge_base: str | None = None,
+    ) -> dict:
+        event = {
+            "kind": kind,
+            "tool": tool,
+            "query": query,
+            "url": url,
+            "results": results,
+            "agent": agent,
+            "session": session,
+            "repo": repo,
+            "run": run,
+            "idempotency_key": idempotency_key,
+            "kept": kept,
+        }
+        return agent_log.record(services, [event], knowledge_base)
+
+    @mcp.tool(description=TOOLS["prior_searches"])
+    @anticipated
+    def prior_searches(query: str, days: float = 7, limit: int = 10) -> dict:
+        return agent_log.prior_searches(services, query, days=days, limit=limit)
+
+    @mcp.tool(description=TOOLS["agent_searches"])
+    @anticipated
+    def agent_searches(
+        session: str | None = None,
+        agent: str | None = None,
+        repo: str | None = None,
+        knowledge_base: str | None = None,
+        tool: str | None = None,
+        query: str | None = None,
+        kind: str | None = None,
+        run: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        date: str | None = None,
+        limit: int = 100,
+    ) -> dict:
+        return agent_log.list_searches(
+            services,
+            limit=limit,
+            session=session,
+            agent=agent,
+            repo=repo,
+            knowledge_base=knowledge_base,
+            tool=tool,
+            query=query,
+            kind=kind,
+            run=run,
+            since=since,
+            until=until,
+            date=date,
+        )

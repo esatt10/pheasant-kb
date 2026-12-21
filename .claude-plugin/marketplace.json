@@ -1,0 +1,15 @@
+{
+  "name": "pheasant",
+  "owner": {
+    "name": "pheasant"
+  },
+  "description": "Plugins for pheasant regions.",
+  "plugins": [
+    {
+      "name": "pheasant-kb",
+      "source": "./extensions/capture/plugin/pheasant-kb",
+      "description": "Search and add to your pheasant knowledge bases, and keep your agent's web research in your own log.",
+      "version": "1.0.0"
+    }
+  ]
+}

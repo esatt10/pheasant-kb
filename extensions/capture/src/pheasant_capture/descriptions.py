@@ -37,4 +37,18 @@ TOOLS: dict[str, str] = {
         "folder, agent; all off until switched on), never_collect, presets, schedule, paused, "
         "retention_days, threshold. Every change is audited."
     ),
+    "log_agent_search": (
+        "Record one search or fetch your agent made (tool, query or url, results, agent, "
+        "session) in your own agent research log, for clients without hooks. Give an "
+        "idempotency_key so a retry is stored once. Secrets in the query are masked first."
+    ),
+    "prior_searches": (
+        "Before searching the web, ask whether you searched this already: your logged searches "
+        "from the last days (default 7) that match the query, with their results and what you "
+        "kept. Reuse those results instead of searching again."
+    ),
+    "agent_searches": (
+        "Your agent research log, newest first: searches and fetches, filtered by session, "
+        "agent, repo, knowledge base, tool, query text, run or date. Only your own log."
+    ),
 }

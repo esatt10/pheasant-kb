@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from pheasant.services.guard_errors import ContentGuardBlocked
-from pheasant_capture import service, trail
+from pheasant_capture import agent_log, service, trail
 
 
 class HighlightBody(BaseModel):
@@ -48,6 +48,11 @@ class TrailNote(BaseModel):
     task: str | None = None
     title: str = ""
     text: str | None = None
+    knowledge_base: str | None = None
+
+
+class AgentEvents(BaseModel):
+    events: list[dict[str, Any]]
     knowledge_base: str | None = None
 
 
@@ -109,6 +114,77 @@ def register_capture_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/trail/events", description="Report up to 500 trail events; the gates decide.")
     def trail_events(body: TrailBatch) -> dict:
         return trail.ingest(services, body.origin, body.events, body.knowledge_base)
+
+    @app.post(
+        "/trail/agent-events",
+        description="Report agent searches, fetches and session events; replays never double.",
+    )
+    def agent_events(body: AgentEvents) -> dict:
+        return agent_log.record(services, body.events, body.knowledge_base)
+
+    @app.get("/agent-searches", description="Your agents' searches and fetches, newest first.")
+    def list_agent_searches(
+        session: str | None = None,
+        agent: str | None = None,
+        repo: str | None = None,
+        knowledge_base: str | None = None,
+        tool: str | None = None,
+        query: str | None = None,
+        kind: str | None = None,
+        run: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        date: str | None = None,
+        limit: int = 100,
+    ) -> dict:
+        return agent_log.list_searches(
+            services,
+            limit=limit,
+            session=session,
+            agent=agent,
+            repo=repo,
+            knowledge_base=knowledge_base,
+            tool=tool,
+            query=query,
+            kind=kind,
+            run=run,
+            since=since,
+            until=until,
+            date=date,
+        )
+
+    @app.delete("/agent-searches", description="Delete your agent log by the same filters, or all.")
+    def delete_agent_searches(
+        session: str | None = None,
+        agent: str | None = None,
+        repo: str | None = None,
+        knowledge_base: str | None = None,
+        tool: str | None = None,
+        query: str | None = None,
+        kind: str | None = None,
+        run: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        date: str | None = None,
+        event_id: str | None = None,
+        all: bool = False,  # noqa: A002 - the documented query parameter
+    ) -> dict:
+        return agent_log.delete_searches(
+            services,
+            everything=all,
+            session=session,
+            agent=agent,
+            repo=repo,
+            knowledge_base=knowledge_base,
+            tool=tool,
+            query=query,
+            kind=kind,
+            run=run,
+            since=since,
+            until=until,
+            date=date,
+            event_id=event_id,
+        )
 
     @app.post("/trail/note", description="Report what an agent read; the same four gates.")
     def trail_note(body: TrailNote) -> dict:

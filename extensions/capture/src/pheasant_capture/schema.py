@@ -122,4 +122,22 @@ def _statements(text: str) -> tuple[str, ...]:
     return tuple(s.strip() for s in text.split(";") if s.strip())
 
 
-MIGRATIONS = (_statements(_REVISION_1), _statements(_REVISION_2))
+_REVISION_3 = (
+    "ALTER TABLE trail_events ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'visit'",
+    "ALTER TABLE trail_events ADD COLUMN IF NOT EXISTS tool TEXT",
+    "ALTER TABLE trail_events ADD COLUMN IF NOT EXISTS query_text TEXT",
+    "ALTER TABLE trail_events ADD COLUMN IF NOT EXISTS query_norm TEXT",
+    "ALTER TABLE trail_events ADD COLUMN IF NOT EXISTS repo TEXT",
+    "ALTER TABLE trail_events ADD COLUMN IF NOT EXISTS results_json TEXT",
+    "ALTER TABLE trail_events ADD COLUMN IF NOT EXISTS prompt TEXT",
+    "UPDATE trail_events SET kind = CASE origin WHEN 'folder' THEN 'file'"
+    " WHEN 'agent' THEN 'agent_read' WHEN 'mcp' THEN 'agent_read' ELSE 'visit' END",
+    "CREATE INDEX IF NOT EXISTS idx_trail_events_query ON trail_events(principal, query_norm)"
+    " WHERE query_norm IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_trail_events_kind ON trail_events(principal, kind, at)",
+    "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') THEN"
+    " EXECUTE 'CREATE INDEX IF NOT EXISTS idx_trail_events_query_bm25 ON trail_events"
+    " USING bm25 (query_text) WITH (text_config=''simple'')'; END IF; END $$",
+)
+
+MIGRATIONS = (_statements(_REVISION_1), _statements(_REVISION_2), _REVISION_3)

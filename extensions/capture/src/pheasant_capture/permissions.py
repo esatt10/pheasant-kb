@@ -12,6 +12,9 @@ HTTP = {
     ("PUT", "/trail/settings"): "knowledge.use",
     ("POST", "/trail/{event_id}/remove"): "knowledge.use",
     ("DELETE", "/trail"): "knowledge.use",
+    ("POST", "/trail/agent-events"): "knowledge.use",
+    ("GET", "/agent-searches"): "knowledge.use",
+    ("DELETE", "/agent-searches"): "knowledge.use",
 }
 
 MCP = {
@@ -24,6 +27,9 @@ MCP = {
     "remove_from_trail": "knowledge.use",
     "forget_trail": "knowledge.use",
     "trail_settings": "knowledge.use",
+    "log_agent_search": "knowledge.use",
+    "prior_searches": "knowledge.use",
+    "agent_searches": "knowledge.use",
 }
 
 AGENT_TOOLS = (
@@ -36,4 +42,7 @@ AGENT_TOOLS = (
     "remove_from_trail",
     "forget_trail",
     "trail_settings",
+    "log_agent_search",
+    "prior_searches",
+    "agent_searches",
 )
