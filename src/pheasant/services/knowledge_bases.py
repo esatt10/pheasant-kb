@@ -26,7 +26,7 @@ from pheasant.services.kb_dependencies import _impact
 logger = logging.getLogger(__name__)
 
 KINDS = ("long", "short")
-VISIBILITIES = ("everyone", "owner", "members")
+VISIBILITIES = ("everyone", "owner", "members", "private")
 TEMPLATES = ("empty", "copy")
 
 
@@ -102,6 +102,17 @@ def _require_pooled(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     ):
         raise UnknownKnowledgeBase(kb_id)
     return row
+
+
+def check_visibility(visibility: str) -> None:
+    if visibility not in VISIBILITIES:
+        raise InvalidRequest(f"visibility is one of {', '.join(VISIBILITIES)}")
+    if visibility == "private":
+        from pheasant.persistence import private_scope
+        from pheasant.services.errors import PrivateNeedsRowSecurity
+
+        if not private_scope.enforced():
+            raise PrivateNeedsRowSecurity()
 
 
 def _require_manager(row: dict[str, Any]) -> None:
@@ -186,8 +197,11 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
         )
     if SEP in request.name:
         raise InvalidRequest(f"a knowledge base name cannot contain {SEP!r}")
-    if request.visibility not in VISIBILITIES:
-        raise InvalidRequest(f"visibility is one of {', '.join(VISIBILITIES)}")
+    check_visibility(request.visibility)
+    if request.visibility == "private":
+        from pheasant.services import private_visibility
+
+        private_visibility.require_owner_for_private({}, _actor())
     if request.template not in TEMPLATES:
         raise InvalidRequest(f"template is one of {', '.join(TEMPLATES)}")
     configured = (context.config.knowledge_base_id, context.config.knowledge_base_alias)
@@ -468,8 +482,11 @@ def update(context: ServiceContext, kb_id: str, request: UpdateRequest) -> dict[
         expires = _expiry(context, int(request.ttl_days), _now())
         values.update(expires_at=expires, kind="short" if expires else "long")
     if request.visibility is not None:
-        if request.visibility not in VISIBILITIES:
-            raise InvalidRequest(f"visibility is one of {', '.join(VISIBILITIES)}")
+        check_visibility(request.visibility)
+        if request.visibility == "private":
+            from pheasant.services import private_visibility
+
+            private_visibility.require_owner_for_private(row, None)
         values["visibility"] = request.visibility
     if request.pinned is not None:
         values["pinned"] = 1 if request.pinned else 0
@@ -477,6 +494,12 @@ def update(context: ServiceContext, kb_id: str, request: UpdateRequest) -> dict[
             values.update(expires_at=None, kind="long")
     if values:
         _set(context, kb_id, **values)
+        if "visibility" in values and values["visibility"] != row.get("visibility"):
+            from pheasant.services import private_visibility
+
+            private_visibility.after_kb_change(
+                context, kb_id, str(row.get("visibility") or ""), values["visibility"]
+            )
     if request.description is not None:
         context.state.execute(
             "UPDATE knowledge_bases SET description=?, updated_at=? WHERE id=?",
@@ -491,7 +514,14 @@ def archive(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     if row["status"] == "active":
         _set(context, kb_id, status="archived", archived_at=_iso(_now()))
         _pause_sources(context, kb_id, paused=True)
+        _tell_private_owner(context, kb_id, "suspended")
     return describe(context, kb_id)
+
+
+def _tell_private_owner(context: ServiceContext, kb_id: str, action: str) -> None:
+    from pheasant.services import private_visibility
+
+    private_visibility.notify_owner(context, kb_id, action)
 
 
 def restore(context: ServiceContext, kb_id: str) -> dict[str, Any]:
@@ -548,6 +578,7 @@ def schedule_purge(
         when = _now() + timedelta(hours=int(_settings(context).purge_grace_hours))
         _mark_for_removal(context, kb_id, acknowledge_dependents, when, row.get("archived_at"))
         _pause_sources(context, kb_id, paused=True)
+        _tell_private_owner(context, kb_id, "deleted")
     return describe(context, kb_id)
 
 
@@ -600,6 +631,7 @@ def remove_now(
         raise RemovalConfirmationRequired(kb_id)
     _mark_for_removal(context, kb_id, acknowledge_dependents, _now(), row.get("archived_at"))
     _pause_sources(context, kb_id, paused=True)
+    _tell_private_owner(context, kb_id, "deleted")
     from pheasant.services import audit, kb_scope
 
     sources = kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id)

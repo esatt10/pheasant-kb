@@ -13,6 +13,7 @@ VISIBILITY_WORDS = {
     "everyone": "Everyone with access to this region",
     "members": "Its owner, its members and the region's Admins",
     "owner": "Only its owner and the region's Admins",
+    "private": "Only its owner; Admins see its name, owner and size, never its content",
 }
 
 
@@ -183,8 +184,8 @@ def set_access(context: ServiceContext, kb_id: str, change: AccessChange) -> dic
 
     row = knowledge_bases._require_pooled(context, kb_id)
     knowledge_bases._require_manager(row)
-    if change.visibility is not None and change.visibility not in knowledge_bases.VISIBILITIES:
-        raise InvalidRequest(f"visibility is one of {', '.join(knowledge_bases.VISIBILITIES)}")
+    if change.visibility is not None:
+        knowledge_bases.check_visibility(change.visibility)
     owner = _owner_key(change.owner) if change.owner is not None else None
     adding = [kb_members._member_key(member) for member in change.add_members or []]
     removing = [kb_members._member_key(member) for member in change.remove_members or []]
@@ -197,8 +198,22 @@ def set_access(context: ServiceContext, kb_id: str, change: AccessChange) -> dic
     if owner is not None and owner.lower() != str(row.get("owner") or "").lower():
         values["owner"] = owner
     if values:
+        from pheasant.services import private_visibility
+
+        if values.get("visibility") == "private":
+            private_visibility.require_owner_for_private(row, values.get("owner"))
+        if (
+            "owner" in values
+            and row.get("visibility") == "private"
+            and not values.get("visibility")
+        ):
+            raise InvalidRequest("a private knowledge base keeps its owner; share it first")
         knowledge_bases._set(context, kb_id, **values)
         kb_scope.invalidate()
+        if "visibility" in values:
+            private_visibility.after_kb_change(
+                context, kb_id, str(row.get("visibility") or ""), values["visibility"]
+            )
     actor = knowledge_bases._actor() or "local"
     for key in adding:
         access_grants.upsert(

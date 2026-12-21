@@ -182,7 +182,7 @@ def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
         configured = getattr(config, "knowledge_base_id", None)
         if state is None or (kb_id != configured and kb_id not in allowed_kbs(state)):
             return False
-    if row.get("visibility") not in {"owner", "members"}:
+    if row.get("visibility") not in {"owner", "members", "private"}:
         return True
     from pheasant.security.authorization import allowed
 

@@ -21,6 +21,9 @@ def migrate_derived_indexes(store: Any) -> None:
     from pheasant.persistence import workspace_rls
 
     workspace_rls.migrate(store)
+    from pheasant.persistence import private_scope
+
+    private_scope.migrate(store)
 
 
 def _applied(store: Any, marker: str) -> bool:

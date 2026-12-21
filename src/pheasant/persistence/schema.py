@@ -30,6 +30,21 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS person_defaults (
+  workspace_id TEXT NOT NULL,
+  principal TEXT NOT NULL,
+  default_kb TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, principal)
+);
+CREATE TABLE IF NOT EXISTS private_scopes (
+  kb_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  path_prefix TEXT NOT NULL DEFAULT '',
+  owner_principal TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (source_id, path_prefix)
+);
 CREATE TABLE IF NOT EXISTS knowledge_base_lifecycle (
   kb_id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,

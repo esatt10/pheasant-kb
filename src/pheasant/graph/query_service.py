@@ -184,6 +184,9 @@ class GraphQueryClient:
             scope = workspace_scope.bound()
             if scope is not None:
                 headers["X-Pheasant-Workspace"] = scope
+            principal = workspace_scope.request_principal()
+            if principal is not None:
+                headers["X-Pheasant-Principal"] = principal
             ticked = time.perf_counter()
             status = None
             try:

@@ -56,6 +56,21 @@ class AccessBody(BaseModel):
     remove_members: list[str] = Field(default_factory=list)
 
 
+class DefaultBody(BaseModel):
+    knowledge_base: str | None = None
+    create: bool = False
+    name: str | None = None
+    visibility: str | None = None
+
+
+class PrivateMarkBody(BaseModel):
+    source: str
+    path: str = ""
+    private: bool = True
+    folder: bool = True
+    knowledge_base: str | None = None
+
+
 class UpdateBody(BaseModel):
     description: str | None = None
     ttl_days: int | None = None
@@ -130,6 +145,50 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
                 owner=body.owner,
                 add_members=list(body.add_members),
                 remove_members=list(body.remove_members),
+            ),
+        )
+
+    @app.get(
+        "/me/default-knowledge-base",
+        description="Your default knowledge base (`services.default_kb.describe`).",
+    )
+    def my_default_knowledge_base() -> dict:
+        from pheasant.services import default_kb
+
+        return default_kb.describe(services)
+
+    @app.put(
+        "/me/default-knowledge-base",
+        description="Set or create your default knowledge base (`services.default_kb`).",
+    )
+    def set_my_default_knowledge_base(body: DefaultBody) -> dict:
+        from pheasant.services import default_kb
+
+        return default_kb.set_default(
+            services,
+            default_kb.DefaultRequest(
+                knowledge_base=body.knowledge_base,
+                create=body.create,
+                name=body.name,
+                visibility=body.visibility,
+            ),
+        )
+
+    @app.patch(
+        "/documents/private",
+        description="Mark a folder or document private or shared (`services.private_visibility`).",
+    )
+    def mark_documents_private(body: PrivateMarkBody) -> dict:
+        from pheasant.services import private_visibility
+
+        return private_visibility.set_visibility(
+            services,
+            private_visibility.VisibilityRequest(
+                target="folder" if body.folder else "document",
+                knowledge_base=body.knowledge_base,
+                source=body.source,
+                path=body.path,
+                private=body.private,
             ),
         )
 

@@ -538,3 +538,26 @@ from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' r
 from pheasant.services.live_errors import *  # noqa: E402,F401,F403 (live sources)
 from pheasant.services.stewardship_errors import *  # noqa: E402,F401,F403 (stewardship)
 from pheasant.services.workspace_errors import *  # noqa: E402,F401,F403 (workspaces)
+
+
+class PrivateNeedsRowSecurity(ServiceError):
+    status = 409
+    code = "PRIVATE_NEEDS_ROW_SECURITY"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "private needs forced row security: set storage.row_security: true and restart, "
+            "or choose owner, members or everyone"
+        )
+
+
+class KnowledgeBaseFrozen(ServiceError):
+    status = 423
+    code = "KNOWLEDGE_BASE_FROZEN"
+
+    def __init__(self, kb_id: str) -> None:
+        super().__init__(
+            f"Knowledge base {kb_id} is frozen because its owner's account is disabled. "
+            "Restore it or share it to keep it."
+        )
+        self.kb_id = kb_id

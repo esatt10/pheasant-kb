@@ -367,6 +367,10 @@ def guide(
     kb_id = context.knowledge_base(knowledge_base)
     generation = _generation(context, source_name)
     admitted = _admitted(context, source_name, principal, principal_groups)
+    from pheasant.persistence import private_scope
+
+    if admitted is None and private_scope.holds_private(context.state, source_name):
+        return _build(context, kb_id, source_name, generation, None, principal, principal_groups)
     if admitted is not None:
         return _build(
             context, kb_id, source_name, generation, admitted, principal, principal_groups

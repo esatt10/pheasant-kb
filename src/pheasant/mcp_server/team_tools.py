@@ -14,6 +14,47 @@ class TeamTools:
     def start_sync_source(self, knowledge_base: str, source_name: str) -> dict:  # pragma: no cover
         raise NotImplementedError
 
+    def default_knowledge_base(
+        self,
+        knowledge_base: str | None = None,
+        create: bool = False,
+        name: str | None = None,
+        visibility: str | None = None,
+    ) -> dict:
+        from pheasant.services import default_kb
+
+        if not knowledge_base and not create:
+            return default_kb.describe(self.services)
+        return default_kb.set_default(
+            self.services,
+            default_kb.DefaultRequest(
+                knowledge_base=knowledge_base, create=create, name=name, visibility=visibility
+            ),
+        )
+
+    def set_visibility(  # noqa: PLR0913 - one argument per target field
+        self,
+        target: str,
+        visibility: str | None = None,
+        knowledge_base: str | None = None,
+        source: str | None = None,
+        path: str | None = None,
+        private: bool | None = None,
+    ) -> dict:
+        from pheasant.services import private_visibility
+
+        return private_visibility.set_visibility(
+            self.services,
+            private_visibility.VisibilityRequest(
+                target=target,
+                visibility=visibility,
+                knowledge_base=knowledge_base,
+                source=source,
+                path=path,
+                private=private,
+            ),
+        )
+
     def set_source_owner(
         self, knowledge_base: str, source_name: str, owner: str | None = None
     ) -> dict:
@@ -116,6 +157,28 @@ class TeamTools:
 
 
 def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
+    @mcp.tool(description=TOOLS["default_knowledge_base"])
+    @anticipated
+    def default_knowledge_base(
+        knowledge_base: str | None = None,
+        create: bool = False,
+        name: str | None = None,
+        visibility: str | None = None,
+    ) -> dict:
+        return tools.default_knowledge_base(knowledge_base, create, name, visibility)
+
+    @mcp.tool(description=TOOLS["set_visibility"])
+    @anticipated
+    def set_visibility(  # noqa: PLR0913 - one argument per target field
+        target: str,
+        visibility: str | None = None,
+        knowledge_base: str | None = None,
+        source: str | None = None,
+        path: str | None = None,
+        private: bool | None = None,
+    ) -> dict:
+        return tools.set_visibility(target, visibility, knowledge_base, source, path, private)
+
     @mcp.tool(description=TOOLS["set_source_owner"])
     @anticipated
     def set_source_owner(knowledge_base: str, source_name: str, owner: str | None = None) -> dict:

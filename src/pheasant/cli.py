@@ -2580,6 +2580,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ERROR: {exc}", file=sys.stderr)
                 return 1
             out = Path(args.out) if args.out else export_dir_for(paths.exports, kb_id)
+            from pheasant.persistence import workspace_scope
+
+            unprivileged = workspace_scope.bind_principal("")
             try:
                 graph = (
                     GraphStore(paths.graphs, state=state).load(kb_id)
@@ -2605,6 +2608,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ERROR: {exc}", file=sys.stderr)
                 return 1
             finally:
+                workspace_scope.reset_principal(unprivileged)
                 state.close()
             if args.json:
                 print(json.dumps(report, indent=2, sort_keys=True))

@@ -13,12 +13,15 @@ APP_ROLE = "pheasant_app"
 READ_SETTING = "pheasant.workspace_id"
 WRITE_SETTING = "pheasant.write_workspace"
 KB_SETTING = "pheasant.write_kb"
+PRINCIPAL_SETTING = "pheasant.principal"
+SYSTEM_SETTING = "pheasant.system"
 
 _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:~@-]{0,127}$")
 
 _SCOPE: ContextVar[str | None] = ContextVar("pheasant_workspace_scope", default=None)
 _KB: ContextVar[str | None] = ContextVar("pheasant_workspace_kb", default=None)
 _TENANT: ContextVar[str | None] = ContextVar("pheasant_workspace_tenant", default=None)
+_PRINCIPAL: ContextVar[str | None] = ContextVar("pheasant_request_principal", default=None)
 
 
 @dataclass
@@ -65,6 +68,40 @@ def reset_tenant(token: object) -> None:
 
 def home_tenant() -> str | None:
     return _TENANT.get()
+
+
+def bind_principal(principal: str | None) -> object:
+    return _PRINCIPAL.set(None if principal is None else str(principal).strip().lower())
+
+
+def reset_principal(token: object) -> None:
+    _PRINCIPAL.reset(token)  # type: ignore[arg-type]
+
+
+def request_principal() -> str | None:
+    return _PRINCIPAL.get()
+
+
+def is_request() -> bool:
+    return _PRINCIPAL.get() is not None
+
+
+@contextmanager
+def as_principal(principal: str | None) -> Iterator[None]:
+    token = bind_principal("" if principal is None else principal)
+    try:
+        yield
+    finally:
+        reset_principal(token)
+
+
+@contextmanager
+def system() -> Iterator[None]:
+    token = _PRINCIPAL.set(None)
+    try:
+        yield
+    finally:
+        _PRINCIPAL.reset(token)
 
 
 def is_pool() -> bool:
@@ -133,7 +170,11 @@ def prelude_sql() -> str | None:
         f"set_config('{WRITE_SETTING}', {_literal(write)}, true)",
         f"set_config('{KB_SETTING}', {_literal(kb)}, true)",
     ]
-    if scope != ALL:
+    principal = _PRINCIPAL.get()
+    system_value = "off" if principal is not None else "on"
+    parts.append(f"set_config('{PRINCIPAL_SETTING}', {_literal(principal or '')}, true)")
+    parts.append(f"set_config('{SYSTEM_SETTING}', {_literal(system_value)}, true)")
+    if scope != ALL or principal is not None:
         parts.append(f"set_config('role', {_literal(REGION.role)}, true)")
     return "SELECT 1 WHERE (" + " || ".join(parts) + ") IS NULL"
 

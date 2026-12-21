@@ -96,7 +96,7 @@ def default_workspace() -> str:
 
 
 def migrate(store: Any) -> None:
-    with workspace_scope.pool():
+    with workspace_scope.pool(), workspace_scope.system():
         _migrate(store)
 
 
@@ -428,7 +428,7 @@ def ensure_partitions(store: Any, workspaces: list[str] | None = None) -> list[s
     if _relkind(store, PARTITIONED) != "p":
         return []
     made: list[str] = []
-    with workspace_scope.pool():
+    with workspace_scope.pool(), workspace_scope.system():
         existing = {
             str(row["name"])
             for row in store.rows(
@@ -473,8 +473,11 @@ def ensure_partitions(store: Any, workspaces: list[str] | None = None) -> list[s
                 store.conn.execute(f"ALTER TABLE {table} ALTER COLUMN text SET COMPRESSION lz4")
         store.conn.commit()
         if made and workspace_scope.REGION.enforced:
+            from pheasant.persistence import private_scope
+
             for table in made:
                 _policy(store, table)
+                private_scope.police(store, table)
             store.conn.commit()
     return made
 
@@ -554,6 +557,9 @@ def _role(store: Any) -> None:
     schema = store.rows("SELECT has_schema_privilege(?, 'public', 'USAGE') AS ok", (APP_ROLE,))
     if not schema or not schema[0]["ok"]:
         store.conn.execute(f"GRANT USAGE ON SCHEMA public TO {APP_ROLE}")
+    create = store.rows("SELECT has_schema_privilege(?, 'public', 'CREATE') AS ok", (APP_ROLE,))
+    if not create or not create[0]["ok"]:
+        store.conn.execute(f"GRANT CREATE ON SCHEMA public TO {APP_ROLE}")
     for row in store.rows(
         "SELECT c.relname AS name, c.relkind AS kind FROM pg_class c "
         "WHERE c.relnamespace = 'public'::regnamespace AND ("

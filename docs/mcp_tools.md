@@ -235,6 +235,8 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `mark_watch_notices_read` | Mark notices read: `ids`, or every unread one. Same operation as `POST /watches/notices/read`. |
 | `verify_answer` | Vouch that a watched answer is right for `days` (30, 90 or 180, default 90; null for "until its evidence changes"), or `remove=true` to take it back. It lapses to `needs_recheck` when a document behind it changes; it never decides who may read it. Same operation as `POST /watches/{id}/verify`. |
 | `list_verifications` | Every verified answer, optionally by `state`. Same as `GET /verifications`. |
+| `default_knowledge_base` | Read or set your default knowledge base, where uploads land when none is named. Same as `GET`/`PUT /me/default-knowledge-base`. |
+| `set_visibility` | Make a knowledge base, folder or document private or shared; private needs forced row security. Same as `PATCH /knowledge-bases/{id}` and `PATCH /documents/private`. |
 | `set_source_owner` | Give a source to an owner (an email), or clear it. Same as `PUT /sources/{name}/owner`. |
 | `refresh_source_permissions` | Re-read a Drive or SharePoint source's sharing as a sync, without re-reading text. Same as `POST /sources/{name}/permissions/refresh`. |
 | `list_audit_events` | The append-only audit trail (Admins), filtered by `actor`, `action`, `action_prefix`, `entity_type`, `knowledge_base`, `via`, `since`, `until`. Same as `GET /audit`. Every change an agent makes through MCP is recorded with `via: "mcp"`. |

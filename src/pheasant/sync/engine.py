@@ -1602,7 +1602,13 @@ class SyncEngine:
     def region_searcher(self) -> Any:
         return follow_up.region_searcher(self)
 
-    def _sync_source(
+    def _sync_source(self, source_name: str, *args: Any, **kwargs: Any) -> SyncResult:
+        from pheasant.persistence import workspace_scope
+
+        with workspace_scope.system():
+            return self._sync_source_as_system(source_name, *args, **kwargs)
+
+    def _sync_source_as_system(
         self,
         source_name: str,
         mode: SyncMode = "incremental",

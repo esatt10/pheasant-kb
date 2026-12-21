@@ -33,4 +33,10 @@ def admit(state: Any, hits: list[dict]) -> list[dict]:
                 params,
             )
         )
+    from pheasant.persistence import private_scope
+
+    hidden |= private_scope.hidden_artifacts(state, [n for n in names if n.startswith("file:")])
+    if private_scope.active(state) and private_scope.hidden_sources_possible():
+        sources = {str(source_of(h) or "") for h in hits} - {""}
+        removed |= {name for name in sources if not private_scope.admits_source(state, name)}
     return [h for h in hits if source_of(h) not in removed and subject(h) not in hidden]

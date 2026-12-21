@@ -11,6 +11,8 @@ from pheasant.extensions import installed_extensions
 AGENT = "agent"
 
 AGENT_CORE_TOOLS: tuple[str, ...] = (
+    "default_knowledge_base",
+    "set_visibility",
     "search_context",
     "search_context_batch",
     "ask_knowledge_base",
