@@ -287,13 +287,21 @@ class WebArm:
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
         read = sum(1 for hit in todo if self._pages.get(hit.url) is not None)
-        self._note("web read", f"read {read} of {len(todo)} page(s)", read_started, read)
+        excerpts = sum(1 for hit in todo if getattr(hit, "passage", ""))
+        detail = f"read {read} of {len(todo)} page(s)"
+        if excerpts:
+            detail += f", {excerpts} from Exa excerpts"
+        self._note("web read", detail, read_started, read)
         return self._hits_for(hits)
 
     def _read_one(self, hit: Any, budget: outbound.Budget) -> Any:
+        from pheasant.web.exa import page_of
         from pheasant.web.reader import PageRefused
 
         site = site_of(hit.url)
+        page = page_of(hit)
+        if page is not None:
+            return self._kept(page, hit, "exa")
 
         def fetch(seconds: float) -> Any:
             reader = self.reader
@@ -319,12 +327,16 @@ class WebArm:
         except Exception as exc:
             self._refuse(hit.url, f"could not be read ({str(exc)[:120]})")
             return None
+        return self._kept(page, hit, "")
+
+    def _kept(self, page: Any, hit: Any, via: str) -> dict[str, Any]:
         passage = best_passage(page.text, self.question_terms)
         read_at = datetime.fromtimestamp(page.read_at, UTC).isoformat(timespec="seconds")
         with self._lock:
-            self.read.append(
-                {"url": page.url, "title": page.title, "site": page.site, "read_at": read_at}
-            )
+            record = {"url": page.url, "title": page.title, "site": page.site, "read_at": read_at}
+            if via:
+                record["via"] = via
+            self.read.append(record)
             self.allowed |= egress.terms_from([page.title])
         return {"page": page, "passage": passage, "read_at": read_at, "searched": hit}
 

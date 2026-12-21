@@ -11,8 +11,10 @@ logger = logging.getLogger(__name__)
 RESULTS = 8
 NOT_CONNECTED = (
     "web search is not connected: set PHEASANT_WEB_SEARCH_URL (or assistant.web.search_url) "
-    "to the region's SearXNG instance"
+    "to the region's SearXNG instance, or connect Exa and add it to the knowledge base's "
+    "web search providers"
 )
+CATEGORY_BY_KIND = {"identity": "company", "news": "news"}
 TURNED_OFF = "web research is off for this knowledge base"
 
 
@@ -30,33 +32,47 @@ class RegionSearch:
     knowledge_base: str | None = None
     results: int = RESULTS
     name: str = field(init=False)
+    last_provider: str = field(init=False)
 
     def __post_init__(self) -> None:
         self.name = str(getattr(self.provider, "name", "search") or "search")
+        self.last_provider = ""
 
     def search(
-        self, query: str, *, since: date | None = None, until: date | None = None
+        self,
+        query: str,
+        *,
+        since: date | None = None,
+        until: date | None = None,
+        kind: str | None = None,
     ) -> list[str]:
-        from pheasant.web.search import SearchUnavailable, accepts_time_range
+        from pheasant.web.search import SearchUnavailable, accepts
         from pheasant_gtm.guard import suspicious
         from pheasant_gtm.sources import FetchError
 
         sent_query = self.prepare_query(query)
         if sent_query is None:
             raise FetchError("web search query refused by public egress screening")
-        kwargs = {}
-        window = time_range(since, until)
-        if window is not None:
-            kwargs["time_range"] = window
+        wanted: dict[str, Any] = {
+            "time_range": time_range(since, until),
+            "since": since,
+            "until": until if since is not None else None,
+            "category": CATEGORY_BY_KIND.get(kind or ""),
+        }
+        kwargs = {
+            key: value
+            for key, value in wanted.items()
+            if value is not None and accepts(self.provider.search, key)
+        }
+        self.last_provider = ""
         try:
-            if kwargs and not accepts_time_range(self.provider.search):
-                kwargs.clear()
             hits = self.provider.search(sent_query, self.results, **kwargs)
         except SearchUnavailable as exc:
             _count(self.name, "unavailable")
             raise FetchError(str(exc), retryable=True) from exc
+        self.last_provider = str(getattr(self.provider, "last_provider", "") or self.name)
         urls = [hit.url for hit in hits if not suspicious(hit.url)][: self.results]
-        _count(self.name, "results" if urls else "empty")
+        _count(self.last_provider, "results" if urls else "empty")
         return urls
 
     def prepare_query(self, query: str) -> str | None:
@@ -87,12 +103,11 @@ def for_knowledge_base(config: Any, state: Any, knowledge_base: str | None) -> A
     if config is None or state is None:
         return Unavailable()
     try:
-        from pheasant.services import ServiceContext, web_research
-        from pheasant.web.search import provider_for
+        from pheasant.services import ServiceContext, search_providers, web_research
 
         context = ServiceContext(config=config, state=state, searcher=None)
         settings = web_research.current(context, knowledge_base)
-        provider = provider_for(settings)
+        provider = search_providers.provider_chain(context, knowledge_base, "gtm", caller="gtm")
     except Exception as exc:  # noqa: BLE001 - search is an enhancement, never a failure
         logger.warning("GTM could not read the web research settings: %s", exc)
         return Unavailable()
@@ -122,7 +137,7 @@ def record(run: dict, searcher: Any, query: dict, results: int | None, error: st
     held = run.setdefault(
         "web_search", {"provider": "", "searches": 0, "results": 0, "failures": 0}
     )
-    held["provider"] = provider_name(searcher)
+    held["provider"] = getattr(searcher, "last_provider", None) or provider_name(searcher)
     held["searches"] += 1
     if results is None:
         held["failures"] += 1

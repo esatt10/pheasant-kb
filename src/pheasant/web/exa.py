@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 from pheasant import outbound
 from pheasant.security import egress
+from pheasant.web.reader import Page
 from pheasant.web.search import SearchHit, SearchUnavailable, _dedupe, _text
 
 ENDPOINT = "https://api.exa.ai"
@@ -461,6 +462,13 @@ def _segment(value: str) -> str:
     return text
 
 
+def page_of(hit: SearchHit) -> Page | None:
+    passage = getattr(hit, "passage", "")
+    if not passage:
+        return None
+    return Page(url=hit.url, title=hit.title, text=passage, read_at=time.time(), requested="exa")
+
+
 class ExaSearch:
     name = "exa"
 
@@ -527,4 +535,6 @@ class ExaSearch:
             timeout=self._timeout,
         )
         self.last_cost_micros = result.cost_micros
-        return result.hits
+        if self._passages:
+            return result.hits
+        return [replace(hit, passage="") for hit in result.hits]

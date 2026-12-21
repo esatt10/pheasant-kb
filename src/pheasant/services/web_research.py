@@ -328,6 +328,7 @@ def augment(
     from pheasant.assistant import keywords as first_words
     from pheasant.services import search_providers
     from pheasant.web.arm import search_plan
+    from pheasant.web.exa import page_of
     from pheasant.web.reader import PageReader, PageRefused
 
     if payload.get("workflow") == "web":
@@ -420,7 +421,7 @@ def augment(
         if len(pages) >= limit or time.monotonic() >= deadline:
             break
         try:
-            page = reader.read(hit.url)
+            page = page_of(hit) or reader.read(hit.url)
         except PageRefused as exc:
             block["refused"].append({"url": hit.url, "reason": str(exc)})
             continue
@@ -430,7 +431,15 @@ def augment(
         if any(page.url == seen.url for seen in pages):
             continue
         pages.append(page)
-    block["read"] = [{"url": p.url, "title": p.title, "site": p.site} for p in pages]
+    block["read"] = [
+        {
+            "url": p.url,
+            "title": p.title,
+            "site": p.site,
+            "via": "exa" if p.requested == "exa" else "reader",
+        }
+        for p in pages
+    ]
     _step(
         on_step,
         payload,
