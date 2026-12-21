@@ -726,3 +726,22 @@ def test_an_overlong_artifact_query_is_refused_with_one_text(region: dict[str, A
 
     assert response.status_code == 422
     assert response.json()["detail"] == str(refused.value)
+
+
+def test_hit_annotations_reach_both_surfaces_alike(region: dict[str, Any], monkeypatch) -> None:
+    from pheasant.services import retrieval
+
+    def mark(context: Any, hits: list[dict[str, Any]]) -> None:
+        for hit in hits:
+            hit["origin"] = "capture"
+            hit["highlight"] = {"seq": 0, "exact": "rotation", "note": "", "anchored": "exact"}
+
+    monkeypatch.setattr(retrieval, "annotate_hits", mark)
+    body = {"query": "credential rotation", "mode": "hybrid", "max_results": 5}
+    over_http = _http(region, "post", "/search", json=body)
+    over_mcp = region["tools"].search_context(region["kb"], "credential rotation", "hybrid", 5)
+    assert over_http["results"]
+    for payload in (over_http, over_mcp):
+        assert all(
+            h["origin"] == "capture" and h["highlight"]["seq"] == 0 for h in payload["results"]
+        )

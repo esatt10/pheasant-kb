@@ -9,6 +9,7 @@ from typing import Any
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
+from pheasant.extensions import annotate_hits
 from pheasant.services import (
     ServiceContext,
     attachments,
@@ -330,6 +331,7 @@ def answer(
             from pheasant.assistant.citation_targets import locate_all
 
             locate_all(payload)
+            annotate_hits(context, payload.get("citations") or [])
             if not direct_search:
                 web_research.augment(
                     context, request, payload, config, answer_env, credential, on_step, routed, live

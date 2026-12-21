@@ -389,7 +389,9 @@ export interface Citation {
   heading_path?: string;
   memory?: CitationMemory;
   artifact?: CitationMemory & { semantic_type?: string };
-  origin?: "attachment" | "live";
+  origin?: "attachment" | "live" | "capture" | "added" | "trail" | "agent";
+  capture?: { capture_id: string; url: string; note: string; captured_at: string };
+  highlight?: { seq: number; exact: string; note: string; anchored: "exact" | "moved" };
   receipt_id?: string;
   item_id?: string;
   url?: string;

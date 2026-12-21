@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { trustChips, ago, settingsLabel, howSummary, receiptHeader, WEB_CHOICES, webChoice, webHint, webRequest, MOBILE_TRUST_CHIPS } = await load("chat/trustModel.ts");
+const { captureLabel, trustChips, ago, settingsLabel, howSummary, receiptHeader, WEB_CHOICES, webChoice, webHint, webRequest, MOBILE_TRUST_CHIPS } = await load("chat/trustModel.ts");
 
 const now = Date.parse("2026-12-14T12:00:00Z");
 const cite = (index, path, used = true, source = "docs") => ({
@@ -127,4 +127,13 @@ test("stage durations read at their own scale", () => {
   assert.equal(duration(42_000), "42 s");
   assert.equal(duration(186_000), "3.1 min");
   assert.equal(duration(5_400_000), "1.5 h");
+});
+
+test("captured evidence is labelled by how it arrived", () => {
+  const base = cite(1, "captures/x/a.md", true, "captures");
+  assert.equal(captureLabel(base), null);
+  assert.equal(captureLabel({ ...base, origin: "capture", highlight: { seq: 0, exact: "e", note: "", anchored: "exact" } }), "your highlight");
+  assert.equal(captureLabel({ ...base, origin: "added" }), "you added this");
+  assert.match(captureLabel({ ...base, origin: "trail", capture: { capture_id: "c", url: "u", note: "", captured_at: "2026-12-14T09:00:00Z" } }), /^you read this on /);
+  assert.equal(captureLabel({ ...base, origin: "capture" }), "you saved this");
 });

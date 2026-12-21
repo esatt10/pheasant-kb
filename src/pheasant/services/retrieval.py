@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import Any
 
+from pheasant.extensions import annotate_hits
 from pheasant.graph import okf_index
 from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
 from pheasant.search.criteria import (
@@ -298,6 +299,7 @@ def _search(
     if scope is not None:
         payload["scope"] = scope.as_dict()
     okf_index.annotate(payload.get("results") or [], getattr(context, "graph", None))
+    annotate_hits(context, payload.get("results") or [])
     payload["graph_generation"] = getattr(context.engine, "loaded_graph_generation", None)
     payload["lineage"] = _lineage(
         context,

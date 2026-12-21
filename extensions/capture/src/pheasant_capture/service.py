@@ -5,7 +5,7 @@ import json
 import re
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -233,6 +233,28 @@ def capture(context: ServiceContext, request: CaptureRequest) -> dict[str, Any]:
     return result
 
 
+def _reanchored(context: ServiceContext, capture_id: str, body: str) -> list[Highlight]:
+    from pheasant_capture.highlights import anchor
+
+    kept = []
+    for mark in context.state.rows(
+        "SELECT exact, prefix, suffix, note FROM capture_highlights WHERE capture_id=?"
+        " ORDER BY seq",
+        (capture_id,),
+    ):
+        found = anchor(body, mark["exact"], mark["prefix"] or "", mark["suffix"] or "")
+        if found is not None:
+            kept.append(
+                Highlight(
+                    exact=mark["exact"] if found[1] == "exact" else found[0],
+                    prefix=mark["prefix"] or "",
+                    suffix=mark["suffix"] or "",
+                    note=mark["note"] or "",
+                )
+            )
+    return kept
+
+
 def _capture(
     context: ServiceContext, request: CaptureRequest, url_norm: str, kb_id: str
 ) -> dict[str, Any]:
@@ -244,6 +266,8 @@ def _capture(
     existing = _row(context, capture_id)
     live = existing if existing and not existing.get("deleted_at") else None
     captured_at = str(live["captured_at"]) if live else _now()
+    if live and body and not request.highlights:
+        request = replace(request, highlights=_reanchored(context, capture_id, body))
     content = build_document(request, url_norm, captured_at, body).encode("utf-8")
     sha = hashlib.sha256(content).hexdigest()
     if live and live["sha256"] == sha:

@@ -39,6 +39,12 @@ def run_command(args):
     return run(args)
 
 
+def hit_annotations(context, hits):
+    from pheasant_capture.highlights import annotate
+
+    annotate(context, hits)
+
+
 def extension() -> Extension:
     return Extension(
         id="capture",
@@ -61,4 +67,5 @@ def extension() -> Extension:
         mcp_profiles={"agent": AGENT_TOOLS},
         skills=(Skill("pheasant-capture", __package__, "skills/pheasant-capture/SKILL.md"),),
         private_tables=PRIVATE_TABLES,
+        hit_annotations=hit_annotations,
     )
