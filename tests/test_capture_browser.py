@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -404,7 +405,9 @@ def test_the_workspace_pages_list_captures_and_open_them_with_highlights(
                 page.goto(f"{region.url}/agent-research")
                 page.get_by_role("heading", name="Agent research").wait_for(timeout=30000)
                 page.goto(f"{region.url}/?capture={capture_id}")
-                page.get_by_text("Questions are answered only from").wait_for(timeout=30000)
+                page.get_by_title(re.compile(r"^Questions are answered only from")).first.wait_for(
+                    timeout=30000
+                )
                 assert "capture=" not in page.url
             finally:
                 browser.close()
