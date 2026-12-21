@@ -21,6 +21,7 @@ const PATHS: Record<string, string> = {
   close: "M5 5l10 10M15 5L5 15",
   theme: "M10 3a7 7 0 1 0 7 7 5.5 5.5 0 0 1-7-7z",
   key: "M7 13a4 4 0 1 1 3.5-6h6.5v3h-2v2h-2v-2h-2.5A4 4 0 0 1 7 13z",
+  capture: "M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M10 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   plug: "M7 2v4M13 2v4M5 6h10v3a5 5 0 0 1-10 0zM10 14v4",
   sync: "M4 9a6 6 0 0 1 10.5-3.5L16 7M16 3v4h-4M16 11a6 6 0 0 1-10.5 3.5L4 13M4 17v-4h4",
 };

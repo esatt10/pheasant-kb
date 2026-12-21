@@ -61,6 +61,24 @@ test("extension pages join More under the section they name, or Extensions", () 
   assert.equal(more[more.length - 1].section, "Workspace");
 });
 
+test("an extension with a landing route contributes one place that matches its other routes", () => {
+  const several = {
+    id: "several",
+    routes: [{ path: "/one", label: "One" }, { path: "/two", label: "Two" }, { path: "/three", label: "Three" }],
+    nav: { section: "Build", landing: "/two", label: "Several" },
+  };
+  const mine = (nav) => navigation([{ ...several, nav }], everyone).more.filter((place) => place.id.startsWith("several:"));
+  const [place, ...rest] = mine(several.nav);
+  assert.equal(rest.length, 0);
+  assert.equal(place.to, "/two");
+  assert.equal(place.label, "Several");
+  for (const path of ["/one", "/two", "/three"]) assert.ok(isCurrent(place, path));
+  assert.deepEqual([...place.keywords], ["One", "Two", "Three"]);
+  assert.equal(mine({ ...several.nav, label: undefined })[0].label, "Two");
+  assert.equal(mine({ section: "Build" }).length, 3);
+  assert.equal(mine({ section: "Build", landing: "/absent" }).length, 3);
+});
+
 test("places a person cannot open are not offered", () => {
   const ids = navigation([], nobody).all.map((place) => place.id);
   assert.ok(!ids.includes("admin"));

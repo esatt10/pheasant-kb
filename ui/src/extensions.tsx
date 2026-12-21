@@ -37,6 +37,8 @@ export interface ExtensionNavUi {
   section?: string;
   icon?: string;
   order?: number;
+  landing?: string;
+  label?: string;
 }
 
 export interface ExtensionCommandUi {
