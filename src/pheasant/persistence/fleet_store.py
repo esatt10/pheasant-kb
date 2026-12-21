@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import cache_key
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
 
 FREE, CLAIMED = "free", "claimed"
@@ -210,7 +211,7 @@ def set_admins(store: Any, slot: str, admins: list[dict[str, Any]]) -> None:
 
 
 def admins(store: Any, slot: str) -> list[dict[str, Any]]:
-    key, now = (id(store), slot), time.monotonic()
+    key, now = (cache_key.of(store), slot), time.monotonic()
     with _LOCK:
         cached = _ADMINS.get(key)
     if cached and cached[0] > now:

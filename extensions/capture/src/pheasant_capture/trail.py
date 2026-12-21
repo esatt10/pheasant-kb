@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import cache_key
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, ingestion
 from pheasant.services.errors import InvalidRequest, ServiceError
@@ -171,7 +172,7 @@ def _embedder(context: ServiceContext) -> Any:
     held = getattr(vector, "embedder", None)
     if held is not None:
         return held.embed
-    key = id(context.config)
+    key = cache_key.of(context.config)
     if key not in _EMBEDDERS:
         try:
             from dataclasses import replace

@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import cache_key
+
 logger = logging.getLogger(__name__)
 
 BUCKETS_MS = (250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000)
@@ -293,9 +295,9 @@ class Meter:
         from pheasant.persistence import usage_ledger, workspace_scope
 
         day = datetime.now(UTC).date().isoformat()
-        if self._sampled == (id(state), day):
+        if self._sampled == (cache_key.of(state), day):
             return
-        self._sampled = (id(state), day)
+        self._sampled = (cache_key.of(state), day)
         try:
             with workspace_scope.pool():
                 rows = state.rows(

@@ -17,6 +17,7 @@ from pheasant.config.live_sources import (
 )
 from pheasant.federation import audit, client, keep
 from pheasant.federation.arm import LiveQuery, fetch_tool, search_tool
+from pheasant.persistence import cache_key
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.errors import (
@@ -57,7 +58,7 @@ def _defaults(context: ServiceContext) -> dict[str, Any]:
 
 def settings(context: ServiceContext, knowledge_base: str | None = None) -> LiveSearchSettings:
     kb_id = context.knowledge_base(knowledge_base)
-    key = ("settings", id(context.state), kb_id)
+    key = ("settings", cache_key.of(context.state), kb_id)
     now = time.monotonic()
     with _CACHE_LOCK:
         cached = _CACHE.get(key)
@@ -142,7 +143,7 @@ def _is_live(source: Any) -> bool:
 
 
 def _all_sources(context: ServiceContext) -> list[Any]:
-    key = id(context.state)
+    key = cache_key.of(context.state)
     now = time.monotonic()
     with _CACHE_LOCK:
         cached = _CACHE.get(key)

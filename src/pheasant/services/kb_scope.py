@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
 
+from pheasant.persistence import cache_key
 from pheasant.registry import kb_names
 from pheasant.registry.kb_names import KB_ID, local_name, owner_of, qualify
 
@@ -141,7 +142,7 @@ def invalidate() -> None:
 
 def _cached(state: Any, key: str, load: Any) -> Any:
     now = time.monotonic()
-    slot = (id(state), key)
+    slot = (cache_key.of(state), key)
     with _cache_lock:
         hit = _cache.get(slot)
         if hit is not None and now - hit[0] < CACHE_SECONDS:

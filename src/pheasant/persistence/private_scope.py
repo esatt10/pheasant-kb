@@ -4,7 +4,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import workspace_scope
+from pheasant.persistence import cache_key, workspace_scope
 from pheasant.persistence.workspace_scope import PRINCIPAL_SETTING, SYSTEM_SETTING
 
 POLICY = "pheasant_private"
@@ -247,7 +247,7 @@ def enforced() -> bool:
 def active(state: Any) -> bool:
     if not enforced() or state is None:
         return False
-    key = id(state)
+    key = cache_key.of(state)
     cached = _CACHE.get(key)
     now = time.monotonic()
     if cached and now - cached[0] < _TTL:

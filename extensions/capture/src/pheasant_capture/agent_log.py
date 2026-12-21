@@ -7,6 +7,7 @@ import threading
 import time
 from typing import Any
 
+from pheasant.persistence import cache_key
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, ingestion
 from pheasant.services.errors import InvalidRequest
@@ -155,7 +156,7 @@ def _key(event: dict[str, Any], kind: str) -> str:
 
 
 def _ensure_bm25(context: ServiceContext) -> bool:
-    key = id(context.state)
+    key = cache_key.of(context.state)
     if key in _READY:
         return _READY[key]
     with _READY_LOCK:
@@ -491,7 +492,7 @@ def _similar(
         try:
             return _bm25(context, principal, wanted, cutoff, cap)
         except Exception:  # noqa: BLE001 - a lexical index that refuses: the tsvector reading
-            _READY[id(context.state)] = False
+            _READY[cache_key.of(context.state)] = False
     return [
         dict(r)
         for r in context.state.rows(

@@ -7,6 +7,8 @@ import weakref
 from collections.abc import Callable
 from typing import Any
 
+from pheasant.persistence import cache_key
+
 logger = logging.getLogger(__name__)
 
 VOCABULARY_SECONDS = 600.0
@@ -29,7 +31,7 @@ def _database_key(state: Any) -> tuple:
     dsn = getattr(backend, "dsn", None)
     if dsn:
         return ("dsn", str(dsn))
-    return ("object", id(backend if backend is not None else state))
+    return ("object", cache_key.of(backend if backend is not None else state))
 
 
 def vocabulary(state: Any, limit: int) -> list[tuple[str, int]]:

@@ -6,7 +6,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import workspace_rls, workspace_scope
+from pheasant.persistence import cache_key, workspace_rls, workspace_scope
 from pheasant.services.errors import (
     InvalidWorkspace,
     OperatorRequired,
@@ -38,7 +38,7 @@ def directory(context: Any, *, fresh: bool = False) -> list[dict[str, Any]]:
     state = context.state
     now = time.monotonic()
     with _lock:
-        hit = _cache.get(id(state))
+        hit = _cache.get(cache_key.of(state))
         if not fresh and hit is not None and now - hit[0] < CACHE_SECONDS:
             return hit[1]
     try:
@@ -46,7 +46,7 @@ def directory(context: Any, *, fresh: bool = False) -> list[dict[str, Any]]:
     except Exception:
         rows = []
     with _lock:
-        _cache[id(state)] = (now, rows)
+        _cache[cache_key.of(state)] = (now, rows)
     return rows
 
 
