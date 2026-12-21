@@ -174,7 +174,7 @@ class StateStore:
             )
             self.conn.commit()
             version = self.rows("SELECT value FROM pheasant_schema_meta WHERE key=?", ("core",))
-            required = {
+            required: dict[str, str | tuple[str, ...]] = {
                 "artifact_outbox": "revision",
                 "artifacts": "acl",
                 "index_tasks": "id",
@@ -206,7 +206,7 @@ class StateStore:
                 "watch_notices": "read_at",
                 "change_cursors": "position_id",
                 "source_guides": "guide_json",
-                "chunks": "private_owner",
+                "chunks": ("page_end", "private_owner"),
                 "person_defaults": "default_kb",
                 "private_scopes": "owner_principal",
                 **GAP_REQUIRED_COLUMNS,
@@ -220,7 +220,9 @@ class StateStore:
                 "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(
-                column in self.backend.table_columns(table) for table, column in required.items()
+                set((column,) if isinstance(column, str) else column)
+                <= set(self.backend.table_columns(table))
+                for table, column in required.items()
             )
             if version and str(version[0]["value"]) == SCHEMA_VERSION and schema_present:
                 migrate_derived_indexes(self)
