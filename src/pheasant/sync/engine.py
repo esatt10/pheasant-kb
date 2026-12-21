@@ -1971,6 +1971,8 @@ class SyncEngine:
                 )
             unreadable.require_some_read(total_items)
             details_extra.update(unreadable.details())
+            if rescue_details := getattr(connector, "rescue_details", None):
+                details_extra.update(rescue_details(items))
             readable_share = read_health.percent(total_items - len(unreadable), len(unreadable))
             outcome = read_health.status_for(readable_share)
             if len(unreadable):

@@ -22,6 +22,7 @@ class FakeRegion:
         self.captures: dict[str, str] = {}
         self.targets: list[str] = []
         self.name = "bench-collection"
+        self.rescued: set[str] = set()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -53,13 +54,28 @@ class FakeRegion:
         if method == "POST" and path == "/sources/quick-add":
             self.targets.append(body["target"])
             return _json({"name": self.name})
+        if method == "GET" and path == "/me/browser-jobs":
+            return _json({"jobs": [{"job_id": "bj-1", "source": self.name}]})
+        if method == "GET" and path == "/browser-jobs/bj-1":
+            urls = [
+                {"url": t, "reason": "http_401" if "/signin/" in t else "script_shell"}
+                for t in self.targets
+            ]
+            return _json({"job_id": "bj-1", "urls": urls})
+        if method == "POST" and path == "/browser-jobs/bj-1/token":
+            return _json({"token": "t", "urls": self.targets})
+        if method == "POST" and path == "/browser-jobs/bj-1/items":
+            self.rescued |= {item["url"] for item in body["items"]}
+            return _json({"pages_read": len(self.rescued)})
         if method == "GET" and path.endswith("/wait"):
             unread = [
                 {
                     "path": target,
+                    "url": target,
                     "reason": "sign_in_page" if "/signin/" in target else "script_shell",
                 }
                 for target in self.targets
+                if target not in self.rescued
             ]
             readable = len(self.targets) - len(unread)
             percent = 100.0 * readable / len(self.targets) if self.targets else 100.0
@@ -245,3 +261,13 @@ def test_main_writes_the_report_and_exits_zero_without_a_region(tmp_path: Path) 
 def test_unknown_suite_is_refused() -> None:
     with pytest.raises(SystemExit):
         benchmark.selected(SPEC, "o1,nope")
+
+
+def test_the_sign_in_suite_reads_the_rescue_with_a_personal_key(tmp_path: Path) -> None:
+    result = benchmark.run_suite("sign_in_sites", SPEC, _run(tmp_path, people_tokens=["k"]))
+    assert result["status"] == "ok", result
+    fields = result["fields"]
+    assert fields["job_share"] == 1.0 and fields["rescue_share"] == 1.0
+    assert isinstance(fields["rescue_seconds"], float)
+    blank = benchmark.run_suite("sign_in_sites", SPEC, _run(tmp_path))["fields"]
+    assert blank["rescue_share"] is None and blank["job_share"] is None

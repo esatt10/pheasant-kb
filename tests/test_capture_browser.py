@@ -432,3 +432,84 @@ def test_a_capture_is_marked_private_and_shared_again_in_one_click(
                 browser.close()
     finally:
         region.close()
+
+
+SIGNED_IN = (
+    "<!doctype html><html><body><article><p>Members-only roadmap: {n}.</p></article></body></html>"
+)
+SIGN_IN_FORM = "<html><body><form><input type='password' name='pw'></form></body></html>"
+
+
+class _SignInSite(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        signed_in = "session=ok" in (self.headers.get("Cookie") or "")
+        number = self.path.rsplit("/", 1)[-1]
+        body = (SIGNED_IN.format(n=number) if signed_in else SIGN_IN_FORM).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: Any) -> None:
+        return
+
+
+def test_a_sign_in_job_is_read_with_the_browser_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant_capture import rescue
+
+    from pheasant.sync.change_feed import Change
+
+    sync_api = _playwright()
+    extension = _built_extension()
+    region = Region(tmp_path, monkeypatch)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _SignInSite)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    site = f"http://127.0.0.1:{server.server_address[1]}"
+    urls = [f"{site}/wiki/{n}" for n in range(6)]
+    state = region.app.state.state
+    kb = region.app.state.config.knowledge_base_id
+    reasons = [[f"wiki/{n}.html", url, "sign_in_page"] for n, url in enumerate(urls)]
+    change = Change(
+        "evt-browser", "docs", "degraded", "2026-12-21T00:00:00Z", {"rescue_reasons": reasons}
+    )
+    job_id = rescue.open_jobs(state, kb, [change])[0]
+    try:
+        with sync_api.sync_playwright() as playwright:
+            context = _launch(sync_api, playwright, tmp_path / "profile", extension)
+            try:
+                context.add_cookies([{"name": "session", "value": "ok", "url": site}])
+                popup = context.new_page()
+                popup.goto(POPUP)
+                worker = _worker(context)
+                _seed(worker, region)
+                worker.evaluate(
+                    "() => { globalThis.__asked = [];"
+                    " const note = (k) => async (p) => { __asked.push([k, p]); return true; };"
+                    " chrome.permissions.request = note('request');"
+                    " chrome.permissions.remove = note('remove'); }"
+                )
+                listed = _message(popup, {"type": "browserJobs"})
+                assert listed["ok"], listed
+                job = next(j for j in listed["jobs"] if j["job_id"] == job_id)
+                assert job["pages"] == len(urls)
+                done = _message(popup, {"type": "rescue", "job": job})
+                assert done["ok"] and done["outcome"] == "sent", done
+                assert done["result"]["pages_read"] == len(urls)
+                asked = worker.evaluate("() => globalThis.__asked")
+                origin = {"origins": [f"{site}/*"]}
+                assert asked == [["request", origin], ["remove", origin]]
+            finally:
+                context.close()
+        held = state.rows(
+            "SELECT url, content FROM rescued_pages WHERE job_id=? ORDER BY url", (job_id,)
+        )
+        assert [r["url"] for r in held] == sorted(urls)
+        assert all("Members-only roadmap" in r["content"] for r in held)
+        assert not any("password" in r["content"] for r in held)
+    finally:
+        server.shutdown()
+        server.server_close()
+        region.close()

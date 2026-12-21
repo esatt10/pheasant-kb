@@ -73,6 +73,31 @@ export interface SourceHealth {
   dropped: number;
   as_of?: string | null;
   unreadable_sample: { path: string; error?: string | null }[];
+  rescue?: SourceRescue | null;
+}
+
+export interface SourceRescue {
+  job_id: string;
+  pages: number;
+  of: number;
+  by: string;
+  at: string;
+  text: string;
+}
+
+export interface BrowserJob {
+  job_id: string;
+  knowledge_base: string;
+  source: string;
+  site: string;
+  pages: number;
+  status: string;
+  readers: string;
+  private_until_checked: boolean;
+  every_sync: boolean;
+  pages_read: number;
+  read_by?: string | null;
+  read_at?: string | null;
 }
 
 export interface SourceRecord {

@@ -37,6 +37,7 @@ export function manifestFor(browser, { version = "1.0.0", testHosts = [] } = {})
     return {
       ...shared,
       key: CHROMIUM_KEY,
+      optional_permissions: ["pageCapture"],
       background: { service_worker: "background.js", type: "module" },
     };
   }

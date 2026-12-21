@@ -140,4 +140,54 @@ _REVISION_3 = (
     " USING bm25 (query_text) WITH (text_config=''simple'')'; END IF; END $$",
 )
 
-MIGRATIONS = (_statements(_REVISION_1), _statements(_REVISION_2), _REVISION_3)
+_REVISION_4 = """
+CREATE TABLE IF NOT EXISTS browser_jobs (
+  job_id TEXT PRIMARY KEY,
+  kb_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  site TEXT NOT NULL,
+  pages_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  every_sync BIGINT NOT NULL DEFAULT 0,
+  opened_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  closed_at TEXT,
+  read_by TEXT,
+  read_by_name TEXT,
+  pages_read BIGINT NOT NULL DEFAULT 0,
+  read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_browser_jobs_open ON browser_jobs(status, kb_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_browser_jobs_site_open
+  ON browser_jobs(source_id, site) WHERE status = 'open';
+CREATE TABLE IF NOT EXISTS browser_job_tokens (
+  token_hash TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  principal TEXT NOT NULL,
+  urls_json TEXT NOT NULL,
+  issued_at DOUBLE PRECISION NOT NULL,
+  expires_at DOUBLE PRECISION NOT NULL,
+  used_at DOUBLE PRECISION
+);
+CREATE TABLE IF NOT EXISTS rescued_pages (
+  source_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  content TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  job_id TEXT NOT NULL,
+  job_pages BIGINT NOT NULL DEFAULT 0,
+  principal TEXT NOT NULL,
+  rescued_by TEXT NOT NULL DEFAULT '',
+  rescued_at TEXT NOT NULL,
+  PRIMARY KEY (source_id, url)
+)
+"""
+
+MIGRATIONS = (
+    _statements(_REVISION_1),
+    _statements(_REVISION_2),
+    _REVISION_3,
+    _statements(_REVISION_4),
+)

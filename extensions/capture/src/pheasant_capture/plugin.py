@@ -24,9 +24,10 @@ def telemetry(services, window_hours):
 
 
 def activity(services, knowledge_base, limit):
+    from pheasant_capture.rescue import activity as jobs
     from pheasant_capture.service import activity as recent
 
-    return recent(services, knowledge_base, limit)
+    return jobs(services, knowledge_base, limit) + recent(services, knowledge_base, limit)
 
 
 def configure_command(parser):
@@ -55,10 +56,28 @@ def trail_arm(context, query, limit):
     return search_arm(context, query, limit)
 
 
+class _Beats:
+    def __init__(self, beats):
+        self.beats = beats
+
+    def start(self):
+        for beat in self.beats:
+            beat.start()
+
+    def stop(self):
+        for beat in self.beats:
+            beat.stop()
+
+
 def background(context):
+    from pheasant_capture.rescue import RescueBeat
     from pheasant_capture.trail import background as beat
 
-    return beat(context)
+    trail = beat(context)
+    if trail is None:
+        return None
+    rescue = RescueBeat(context.engine.state, context.config.knowledge_base_id)
+    return _Beats([trail, rescue])
 
 
 def extension() -> Extension:

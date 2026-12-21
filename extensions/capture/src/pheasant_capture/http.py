@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from pheasant.services.guard_errors import ContentGuardBlocked
-from pheasant_capture import agent_log, service, trail
+from pheasant_capture import agent_log, rescue, service, trail
 
 
 class HighlightBody(BaseModel):
@@ -56,6 +56,27 @@ class AgentEvents(BaseModel):
     knowledge_base: str | None = None
 
 
+class RescuedPageBody(BaseModel):
+    url: str
+    html: str | None = None
+    markdown: str | None = None
+    text: str | None = None
+    title: str = ""
+
+
+class RescueItems(BaseModel):
+    token: str
+    items: list[RescuedPageBody]
+
+
+class EverySync(BaseModel):
+    every_sync: bool
+
+
+class CheckBody(BaseModel):
+    url: str
+
+
 def guard_refusal(exc: ContentGuardBlocked) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status,
@@ -69,6 +90,8 @@ def guard_refusal(exc: ContentGuardBlocked) -> JSONResponse:
 
 
 def register_capture_routes(app: FastAPI, *, services: Any) -> None:
+    register_rescue_routes(app, services=services)
+
     @app.post("/captures", description="Save a page, its note and highlights; one receipt.")
     def create_capture(body: CaptureBody) -> Any:
         request = service.CaptureRequest(
@@ -241,3 +264,47 @@ def register_capture_routes(app: FastAPI, *, services: Any) -> None:
         all: bool = False,  # noqa: A002 - the documented query parameter
     ) -> dict:
         return trail.forget(services, site=site, since=since, until=until, url=url, everything=all)
+
+
+def register_rescue_routes(app: FastAPI, *, services: Any) -> None:
+    @app.get("/me/browser-jobs", description="Sync rescues you may read with your browser.")
+    def my_browser_jobs(
+        status: str | None = "open", knowledge_base: str | None = None, source: str | None = None
+    ) -> Any:
+        return rescue.list_jobs(
+            services, status=status or None, knowledge_base=knowledge_base, source=source
+        )
+
+    @app.get("/browser-jobs/{job_id}", description="One sync rescue with its page list.")
+    def browser_job(job_id: str) -> Any:
+        return rescue.describe_job(services, job_id)
+
+    @app.post(
+        "/browser-jobs/{job_id}/token",
+        description="A single-use token for this job, its pages and you, for 30 minutes.",
+    )
+    def browser_job_token(job_id: str) -> Any:
+        return rescue.issue_token(services, job_id)
+
+    @app.post("/browser-jobs/{job_id}/items", description="The pages your browser read.")
+    def browser_job_items(job_id: str, body: RescueItems) -> Any:
+        items = [rescue.RescuedItem(**item.model_dump()) for item in body.items]
+        return rescue.submit_items(services, job_id, body.token, items)
+
+    @app.post(
+        "/browser-jobs/{job_id}/archive",
+        description="One ZIP of the job's pages with a manifest.json; the token in a header.",
+    )
+    async def browser_job_archive(job_id: str, request: Request) -> Any:
+        data = await request.body()
+        token = request.headers.get("x-pheasant-rescue-token", "")
+        name = request.headers.get("x-pheasant-archive-name", "rescue.zip")
+        return rescue.submit_archive(services, job_id, token, data, name)
+
+    @app.put("/browser-jobs/{job_id}/every-sync", description="Rescue on every scheduled sync.")
+    def browser_job_every_sync(job_id: str, body: EverySync) -> Any:
+        return rescue.set_every_sync(services, job_id, body.every_sync)
+
+    @app.post("/browser-jobs/{job_id}/check", description="Share a page you read and checked.")
+    def browser_job_check(job_id: str, body: CheckBody) -> Any:
+        return rescue.check_page(services, job_id, body.url)

@@ -51,6 +51,19 @@ _SHELL_ASKS_FOR_SCRIPT = re.compile(
 )
 
 
+_SIGN_IN_MAX_TEXT = 1500
+_PASSWORD_FIELD = re.compile(r"<input\b[^>]*\btype\s*=\s*[\"']?password", flags=re.I)
+
+
+def looks_like_sign_in(content: bytes) -> bool:
+    raw = content[:2_000_000].decode("utf-8", errors="ignore")
+    if not _PASSWORD_FIELD.search(raw):
+        return False
+    visible = re.sub(r"<[^>]+>", " ", _SHELL_INVISIBLE.sub(" ", raw))
+    visible = re.sub(r"\s+", " ", visible).strip()
+    return len(visible) < _SIGN_IN_MAX_TEXT
+
+
 def looks_like_script_shell(content: bytes) -> bool:
     raw = content[:2_000_000].decode("utf-8", errors="ignore")
     if "<script" not in raw.lower() and not _SHELL_ASKS_FOR_SCRIPT.search(raw):

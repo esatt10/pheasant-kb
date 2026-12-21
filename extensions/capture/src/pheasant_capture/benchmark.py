@@ -424,26 +424,75 @@ def _sign_in_sites(run: Run) -> dict[str, Any]:
                 json={"target": url, "sync_now": True, "wait": False},
             )
             name = name or _source_name(body)
-        body: Any = {}
-        deadline = time.perf_counter() + 900.0
-        while time.perf_counter() < deadline:
-            body, _ = region.call("GET", f"/sources/{name}/wait")
-            if (body or {}).get("status") == "finished":
-                break
-            time.sleep(1.0)
+        body = _finished(region, name)
         seconds = round(time.perf_counter() - started, 3)
         health = (body or {}).get("health") or {}
         percent = health.get("percent")
         unread = ((body or {}).get("last_sync") or {}).get("unreadable") or []
+        rescued = _rescue(run, name, run.scale["sign_in_pages"])
         return {
             "pages": len(pages),
             "index_seconds": seconds,
             "read_share": round(float(percent) / 100.0, 4) if percent is not None else None,
             "unreadable_pages": len(unread),
-            "rescue_share": None,
+            **rescued,
         }
     finally:
         server.shutdown()
+
+
+def _finished(region: Region, name: str, since: str | None = None) -> Any:
+    body: Any = {}
+    deadline = time.perf_counter() + 900.0
+    params = {"since": since} if since else None
+    while time.perf_counter() < deadline:
+        body, _ = region.call("GET", f"/sources/{name}/wait", params=params)
+        if (body or {}).get("status") == "finished":
+            break
+        time.sleep(1.0)
+    return body
+
+
+def _rescue(run: Run, name: str, sign_in_pages: int) -> dict[str, Any]:
+    blank = {"job_share": None, "rescue_seconds": None, "rescue_share": None}
+    if not run.people_tokens:
+        return blank
+    person = run.client_for(run.people_tokens[0])
+    job: dict[str, Any] | None = None
+    deadline = time.perf_counter() + 120.0
+    while job is None and time.perf_counter() < deadline:
+        listed, _ = person.call("GET", "/me/browser-jobs", params={"source": name})
+        job = next(iter((listed or {}).get("jobs") or []), None)
+        if job is None:
+            time.sleep(2.0)
+    if job is None:
+        return {**blank, "job_share": 0.0}
+    detail, _ = person.call("GET", f"/browser-jobs/{job['job_id']}")
+    urls = [u["url"] for u in detail.get("urls") or []]
+    signed = [u for u in detail.get("urls") or [] if u["reason"] != "script_shell"]
+    clicked = time.perf_counter()
+    ticket, _ = person.call("POST", f"/browser-jobs/{job['job_id']}/token")
+    items = [
+        {"url": url, "text": f"Rescued page {i}, read by the benchmark."}
+        for i, url in enumerate(urls)
+    ]
+    person.call(
+        "POST",
+        f"/browser-jobs/{job['job_id']}/items",
+        json={"token": ticket["token"], "items": items},
+    )
+    after = _finished(person, name)
+    seconds = round(time.perf_counter() - clicked, 3)
+    left = {
+        str(entry.get("url") or entry.get("path"))
+        for entry in ((after or {}).get("last_sync") or {}).get("unreadable") or []
+    }
+    indexed = [u for u in urls if u not in left]
+    return {
+        "job_share": round(min(1.0, len(signed) / sign_in_pages), 4) if sign_in_pages else None,
+        "rescue_seconds": seconds,
+        "rescue_share": round(len(indexed) / len(urls), 4) if urls else None,
+    }
 
 
 def _load(run: Run) -> dict[str, Any]:

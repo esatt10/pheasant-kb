@@ -2,12 +2,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from pheasant_capture import agent_log, service, trail
+from pheasant_capture import agent_log, rescue, service, trail
 from pheasant_capture.descriptions import TOOLS
 
 
 def register_capture_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     services = tools.services
+
+    @mcp.tool(description=TOOLS["list_browser_jobs"])
+    @anticipated
+    def list_browser_jobs(
+        status: str | None = "open", knowledge_base: str | None = None, source: str | None = None
+    ) -> dict:
+        return rescue.list_jobs(
+            services, status=status or None, knowledge_base=knowledge_base, source=source
+        )
+
+    @mcp.tool(description=TOOLS["describe_browser_job"])
+    @anticipated
+    def describe_browser_job(job_id: str) -> dict:
+        return rescue.describe_job(services, job_id)
 
     @mcp.tool(description=TOOLS["capture_page"])
     @anticipated

@@ -2025,3 +2025,100 @@ def region_private(region):  # noqa: F811
     from tests.test_private_visibility import KB
 
     return region["tools"], f"{KB}~notes"
+
+
+def test_a_rescued_pass_then_an_incremental_equals_a_full_sync(tmp_path: Path) -> None:
+    pytest.importorskip("pheasant_capture")
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from pheasant.config.schema import PheasantConfig
+    from pheasant.persistence import rescued_pages
+
+    sign_in = b"<html><body><form><input type='password' name='pw'></form></body></html>"
+    page = b"<html><body><p>public page about herons</p></body></html>"
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path.startswith("/locked"):
+                self.send_response(401)
+                self.end_headers()
+                return
+            body = sign_in if self.path.startswith("/login") else page
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    urls = [f"{base}/open", f"{base}/login/1", f"{base}/locked/2"]
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "rescue-idempotency",
+                "defaults": "standalone",
+                "state_path": str(tmp_path / "state"),
+                "workspace_root": str(tmp_path),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "ingestion": {"extractor": {"html_text": True}},
+            "sources": [
+                {
+                    "name": "web",
+                    "type": "web_collection",
+                    "urls": urls,
+                    "connector": {"allow_experimental": True},
+                    "sync": {"on_startup": False},
+                }
+            ],
+        }
+    )
+    engine = SyncEngine(config)
+
+    def state_of() -> list[dict]:
+        rows = engine.state.rows(
+            "SELECT a.id, a.sha256, COUNT(c.id) AS chunks FROM artifacts a LEFT JOIN chunks c "
+            "ON c.artifact_id = a.id WHERE a.source_id = ? GROUP BY a.id, a.sha256 ORDER BY a.id",
+            ("web",),
+        )
+        return [dict(r) for r in rows]
+
+    try:
+        engine.sync_source("web", "incremental")
+        assert len(state_of()) == 1
+        for url in urls[1:]:
+            rescued_pages.put(
+                engine.state,
+                source_id="web",
+                url=url,
+                content=f"<html><body><p>rescued text of {url}</p></body></html>",
+                mime_type="text/html",
+                job_id="bj-test",
+                job_pages=2,
+                principal="dana@example.com",
+                rescued_by="dana",
+                rescued_at="2026-12-21T22:15:00Z",
+            )
+        rescued = engine.sync_source("web", "incremental")
+        after_rescue = state_of()
+        again = engine.sync_source("web", "incremental")
+        incremental = state_of()
+        engine.sync_source("web", "full")
+        full = state_of()
+    finally:
+        engine.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert rescued.indexed_artifacts == 2
+    assert len(after_rescue) == 3
+    assert again.indexed_artifacts == 0
+    assert after_rescue == incremental == full

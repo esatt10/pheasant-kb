@@ -16,7 +16,7 @@ import { TaxonomyOutline } from "../sources/TaxonomyOutline";
 import { QuickAdd } from "../components/QuickAdd";
 import { LiveSourcesPanel } from "../sources/LiveSources";
 import { ConnectionsPanel } from "../sources/Connections";
-import { SourceStatus } from "../components/SourceStatus";
+import { NeedsBrowser, SourceStatus } from "../components/SourceStatus";
 import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
 import { TablesPanel } from "../sources/TablesPanel";
@@ -54,6 +54,7 @@ export function SourcesPage() {
   const active = useActiveKnowledgeBase();
   const composed = isComposed(active.entry);
   const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
+  const browserJobs = useQuery({ queryKey: ["browser-jobs"], queryFn: api.browserJobs, refetchInterval: 60_000 });
   const [showWizard, setShowWizard] = useState(false);
   const [editingSource, setEditingSource] = useState<SourceRecord | null>(null);
   const [extensionEditor, setExtensionEditor] = useState<{ Editor: SourceUi["Editor"]; source?: SourceRecord } | null>(null);
@@ -246,6 +247,7 @@ export function SourcesPage() {
                 ) : (
                   <SourceStatus source={source} />
                 )}
+                <NeedsBrowser jobs={(browserJobs.data ?? []).filter((job) => job.source === source.name)} />
                 <div>
                   Detection: {detection?.mode ? `${detection.mode} · ` : ""}{detection?.schedule ?? "Unknown"} · Provider check: {detection?.last_provider_check_at
                     ? new Date(detection.last_provider_check_at).toLocaleString() : "unknown"}

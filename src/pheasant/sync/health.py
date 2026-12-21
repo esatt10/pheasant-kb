@@ -78,7 +78,11 @@ def source_health(state: Any, source: dict[str, Any]) -> dict[str, Any] | None:
     readable = documents - stale
     unreadable = len(failures.items) + failures.unrecorded
     score = percent(readable, unreadable)
+    from pheasant.persistence import rescued_pages
+
+    rescue = rescued_pages.summary(state, name)
     return {
+        **({"rescue": rescue} if rescue else {}),
         "percent": score,
         "status": status_for(score),
         "readable": readable,
@@ -210,3 +214,11 @@ def _held(state: Any, name: str, paths: list[str]) -> int:
             (name, *batch),
         )
     return held
+
+
+def rescue_reasons(details: dict[str, Any]) -> list[tuple[str, str, str]]:
+    return [
+        (str(entry[0]), str(entry[1]), str(entry[2]))
+        for entry in details.get("rescue_reasons") or []
+        if isinstance(entry, list | tuple) and len(entry) >= 3
+    ]

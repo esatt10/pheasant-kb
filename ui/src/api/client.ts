@@ -43,6 +43,7 @@ import type {
   SearchMode,
   SearchResponse,
   SourceRecord,
+  BrowserJob,
   SourceTypeCatalog,
   SourceWritePayload,
   SyncResult,
@@ -649,6 +650,11 @@ export const api = {
     request<TaxonomyResponse>(`/taxonomy${qs({ source: options.source, path: options.path })}`),
 
   sources: () => request<SourceRecord[]>("/sources"),
+  browserJobs: () =>
+    request<{ jobs: BrowserJob[] }>("/me/browser-jobs").then(
+      (answer) => answer.jobs ?? [],
+      () => [] as BrowserJob[],
+    ),
   sourceTypes: () => request<SourceTypeCatalog>("/sources/types"),
   quickAdd: (body: {
     target: string;

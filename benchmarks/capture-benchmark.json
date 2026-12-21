@@ -99,9 +99,19 @@
       "title": "Web collections that sign in or run a script shell",
       "objectives": ["O13", "R-PERF-1"],
       "needs": "region",
-      "fields": ["pages", "index_seconds", "read_share", "unreadable_pages", "rescue_share"],
+      "fields": [
+        "pages",
+        "index_seconds",
+        "read_share",
+        "unreadable_pages",
+        "job_share",
+        "rescue_seconds",
+        "rescue_share"
+      ],
       "targets": {
         "index_seconds": {"op": "<=", "value": 180, "objective": "O13"},
+        "job_share": {"op": ">=", "value": 1.0, "objective": "O13"},
+        "rescue_seconds": {"op": "<=", "value": 180, "objective": "O13"},
         "rescue_share": {"op": ">=", "value": 0.95, "objective": "O13"}
       }
     },

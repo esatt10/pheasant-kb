@@ -51,4 +51,13 @@ TOOLS: dict[str, str] = {
         "Your agent research log, newest first: searches and fetches, filtered by session, "
         "agent, repo, knowledge base, tool, query text, run or date. Only your own log."
     ),
+    "list_browser_jobs": (
+        "Sync rescues waiting for a person's browser: sources whose pages needed a sign-in "
+        "or scripts, with site, page count and who can read the result. Tell your person a "
+        "job is waiting; only their browser extension can read the pages, no tool can."
+    ),
+    "describe_browser_job": (
+        "One sync rescue: its site, the pages and why each could not be read, its status and "
+        "who read it. Read-only; the person's browser extension fulfils it."
+    ),
 }

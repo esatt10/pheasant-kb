@@ -15,6 +15,13 @@ HTTP = {
     ("POST", "/trail/agent-events"): "knowledge.use",
     ("GET", "/agent-searches"): "knowledge.use",
     ("DELETE", "/agent-searches"): "knowledge.use",
+    ("GET", "/me/browser-jobs"): "knowledge.use",
+    ("GET", "/browser-jobs/{job_id}"): "knowledge.use",
+    ("POST", "/browser-jobs/{job_id}/token"): "knowledge.use",
+    ("POST", "/browser-jobs/{job_id}/items"): "knowledge.use",
+    ("POST", "/browser-jobs/{job_id}/archive"): "knowledge.use",
+    ("PUT", "/browser-jobs/{job_id}/every-sync"): "knowledge.use",
+    ("POST", "/browser-jobs/{job_id}/check"): "knowledge.use",
 }
 
 MCP = {
@@ -30,6 +37,8 @@ MCP = {
     "log_agent_search": "knowledge.use",
     "prior_searches": "knowledge.use",
     "agent_searches": "knowledge.use",
+    "list_browser_jobs": "knowledge.use",
+    "describe_browser_job": "knowledge.use",
 }
 
 AGENT_TOOLS = (
@@ -45,4 +54,6 @@ AGENT_TOOLS = (
     "log_agent_search",
     "prior_searches",
     "agent_searches",
+    "list_browser_jobs",
+    "describe_browser_job",
 )

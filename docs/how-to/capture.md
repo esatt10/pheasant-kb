@@ -99,13 +99,45 @@ p95). Numbers are reported beside their targets; see
 
 ## Stated gaps
 
-- **Sync rescue is not in this build.** A web page that signs in or runs a
-  script shell is reported unreadable by the sync, but no browser job is opened
-  to read it from your browser, and the rescue share in the sign-in benchmark is
-  reported as not measured (`rescue_share: null`).
+- **The sign-in benchmark measures the rescue only with a personal key.**
+  Without `--people-tokens` the suite reports `job_share`, `rescue_seconds` and
+  `rescue_share` as not measured (`null`), because a browser job is read by a
+  person, never by the shared token.
 - **Firefox is not automated.** The Chromium build is tested in a real browser;
   the Firefox build is checked by hand.
 - **Cloud sessions are not covered locally.** Claude Code cloud and Cowork
   cloud tasks need a region on public HTTPS; that is checked on Azure.
 - **Entra is exercised against a fake issuer here.** Real tenant assignment,
   `allowed_roles` and `accountEnabled` through Graph are checked on Azure.
+
+## Sync rescue: pages that need your browser
+
+A web collection's sync records why each page could not be read
+(`http_401`, `http_403`, `sign_in_page`, `script_shell`) in its sync event.
+A change-feed consumer in the capture extension opens one **browser job** per
+source and site for those pages, so every sign-in failure becomes a job.
+
+- **Sources** shows *Needs your browser* with the job's page count, and
+  **Activity** lists the job. The extension shows a badge.
+- The extension's prompt names the site, the page count, the knowledge base and
+  who can read it, with *Read with my browser*, *Export a file instead* and a
+  switch to do it on every scheduled sync.
+- *Read with my browser* asks for access to that one site
+  (`optional_host_permissions`) on your click and removes it when the job ends.
+  It fetches with GET only, to the job's pages, refuses a redirect to another
+  host, keeps at most 4 pages in flight and renders script pages in one
+  background tab at a time. Cookies never leave the browser: the manifest has
+  no `cookies` permission and only page text is sent.
+- The pages go up with a single-use token bound to you, the job and its page
+  list, valid 30 minutes (`POST /browser-jobs/{id}/token`, then
+  `/browser-jobs/{id}/items` or one ZIP with a `manifest.json` to
+  `/browser-jobs/{id}/archive`). Any other URL is refused.
+- Rescued text is served to the next sync before the site is fetched, so it
+  goes through the ordinary pipeline, checkpoint and content guard, and an
+  incremental sync afterwards equals a full one. In a shared knowledge base the
+  pages stay private to you until you check them
+  (`POST /browser-jobs/{id}/check`). Every job is audited.
+- Source health then reads, for example, "34 of 36 pages read by Evan's browser
+  at 22:15".
+- Agents see jobs through MCP `list_browser_jobs` and `describe_browser_job`
+  (agent profile); no tool can fulfil one.

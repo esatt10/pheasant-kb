@@ -5,6 +5,7 @@ import { badgeFor, collectionState, titleFor, trailEventFor } from "./collection
 import { challengeOf, randomVerifier } from "./pkce.mjs";
 import { createSpool, SpoolFull } from "./spool.mjs";
 import { createStore } from "./store.mjs";
+import { badgeForJobs, RENDER_WAIT_MS, runJob } from "./rescue.mjs";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const store = createStore(api.storage.local);
@@ -395,6 +396,43 @@ async function ask(captureId) {
   return { ok: true };
 }
 
+async function browserJobs() {
+  const listed = await regionCall("GET", "me/browser-jobs");
+  const jobs = listed.ok ? listed.data?.jobs ?? [] : [];
+  await api.action.setBadgeText({ text: badgeForJobs(jobs) });
+  return { jobs };
+}
+
+async function renderInBackgroundTab(url) {
+  const tab = await api.tabs.create({ url, active: false });
+  try {
+    const started = Date.now();
+    while (Date.now() - started < RENDER_WAIT_MS) {
+      const current = await api.tabs.get(tab.id);
+      if (current.status === "complete") break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const [result] = await api.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => document.documentElement.outerHTML,
+    });
+    return result?.result ?? "";
+  } finally {
+    await api.tabs.remove(tab.id);
+  }
+}
+
+async function rescue(job) {
+  const outcome = await runJob({
+    call: ({ method, path, body }) => regionCall(method, path, body),
+    permissions: api.permissions,
+    job,
+    render: renderInBackgroundTab,
+  });
+  await browserJobs();
+  return outcome;
+}
+
 async function handle(message) {
   switch (message?.type) {
     case "state":
@@ -427,6 +465,10 @@ async function handle(message) {
       return pauseCollection(message.paused);
     case "notWork":
       return notWork(message.tabId);
+    case "browserJobs":
+      return browserJobs();
+    case "rescue":
+      return rescue(message.job);
     default:
       throw new Error(`unknown request "${message?.type}"`);
   }
