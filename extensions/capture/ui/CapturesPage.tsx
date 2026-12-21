@@ -7,7 +7,7 @@ import { knowledgeBases } from "@pheasant/ui/api/knowledgeBases";
 import { useSession } from "@pheasant/ui/state/session";
 import { captureApi } from "./api";
 import { PrivacyMark } from "./Marks";
-import { capturesQuery, dayLabel, hostOf, originLabel, safeHref, type CaptureFilter } from "./model";
+import { capturesQuery, dayLabel, hostOf, originLabel, safeHref, seenIn, type CaptureFilter } from "./model";
 import type { CaptureSummary } from "./types";
 
 const FILTER_OPTIONS: SegmentedOption<CaptureFilter>[] = [
@@ -51,6 +51,8 @@ export function CapturesPage() {
     mutationFn: (isPrivate: boolean) => knowledgeBases.update(activeId, { visibility: isPrivate ? "owner" : "everyone" }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["knowledge-bases"] }),
   });
+  const trail = useQuery({ queryKey: ["trail-sessions"], queryFn: () => captureApi.trailSessions(), retry: false });
+  const sessions = trail.data?.sessions ?? [];
   const rows = captures.data?.captures ?? [];
   return (
     <div className="page captures-page">
@@ -96,6 +98,9 @@ export function CapturesPage() {
                 {capture.highlights > 0 ? ` · ${capture.highlights} highlight${capture.highlights === 1 ? "" : "s"}` : ""}
               </p>
               {capture.note ? <p className="capture-row__note">{capture.note}</p> : null}
+              {seenIn(sessions, capture.capture_id).length > 0 ? (
+                <p className="small muted capture-row__seen">Seen in {seenIn(sessions, capture.capture_id).join("; ")}</p>
+              ) : null}
               <div className="capture-row__actions">
                 <Button size="small" pending={open.isPending} onClick={() => open.mutate(capture)}>
                   Open

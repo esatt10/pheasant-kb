@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { api, getActiveKnowledgeBase } from "../api/client";
 import type { BrowseFile, BrowseFolder, BrowseResponse, FileQuality } from "../api/types";
 import { HealthPill, healthClass } from "./HealthPill";
 import { DEFAULT_TREE_WIDTH, useSession } from "../state/session";
@@ -10,6 +11,8 @@ import { useUiExtensions } from "../extensions";
 import { ArchivedList } from "./ArchivedList";
 import { DragHandle } from "./DragHandle";
 import { ExportButton } from "./ExportButton";
+import { FolderMark } from "./FolderMark";
+import { builderFolderLink } from "./builderLink";
 import { RemoveButton } from "./RemoveButton";
 import { ScopeToggle } from "./ScopeToggle";
 import { FileViewer } from "./FileViewer";
@@ -135,6 +138,14 @@ export function SourceBrowser({
           ) : null}
           {browser.source && first?.source === browser.source ? (
             <ExportButton key={`export:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
+          ) : null}
+          {browser.source && first?.source === browser.source && first.path ? (
+            <FolderMark key={`mark:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
+          ) : null}
+          {browser.source && first?.source === browser.source && first.path && getActiveKnowledgeBase() ? (
+            <Link className="small" to={builderFolderLink(getActiveKnowledgeBase(), browser.source, first.path)}>
+              Open in Builder
+            </Link>
           ) : null}
           {emptySourceRoot && browser.source ? (
             <RemoveButton

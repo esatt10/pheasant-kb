@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Button, serviceErrorMessage } from "@pheasant/ui/components/form";
+import { builderFolderLink } from "@pheasant/ui/browser/builderLink";
 import { captureApi } from "./api";
 import { TRAIL_SETTINGS_KEY, TrailSettings, useTrailSettings } from "./TrailSettings";
 import { dayLabel, decisionText, eventActions, hostOf, reasonText, safeHref, withEntry } from "./model";
@@ -84,7 +85,7 @@ function SessionBlock({
           {session.folder ? ` · ${session.folder}` : ""}
         </h2>
         {knowledgeBase && session.uploads.length > 0 ? (
-          <Link className="small" to={`/builder?kb=${encodeURIComponent(knowledgeBase)}`}>
+          <Link className="small" to={session.folder ? builderFolderLink(knowledgeBase, "captures", session.folder) : `/builder?kb=${encodeURIComponent(knowledgeBase)}`}>
             Open in Builder
           </Link>
         ) : null}

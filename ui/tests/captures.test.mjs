@@ -83,3 +83,46 @@ test("trail citations and capture citations are labelled in the answer", async (
   const strip = readFileSync(join(ROOT, "ui", "src", "chat", "SourceStrip.tsx"), "utf8");
   assert.match(strip, /captureLabel\(citation\)/);
 });
+
+test("every capture origin the server writes has an activity kind the Activity page can label", () => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const service = readFileSync(join(root, "extensions", "capture", "src", "pheasant_capture", "service.py"), "utf8");
+  const folders = service.match(/^FOLDERS = \{([^}]*)\}/m);
+  assert.ok(folders, "service.py declares FOLDERS");
+  const origins = [...folders[1].matchAll(/"(\w+)":/g)].map((match) => match[1]).sort();
+  const extension = readFileSync(join(root, "extensions", "capture", "ui", "extension.tsx"), "utf8");
+  const block = extension.match(/activityKinds: \{([\s\S]*?)\n  \},/);
+  assert.ok(block, "extension.tsx registers activityKinds");
+  const kinds = Object.fromEntries([...block[1].matchAll(/(\w+): \{ label: "([^"]+)" \}/g)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(Object.keys(kinds).sort(), origins);
+  for (const origin of origins) assert.ok(kinds[origin].trim().length > 0, `${origin} has a label`);
+  const types = readFileSync(join(root, "extensions", "capture", "ui", "types.ts"), "utf8");
+  const union = types.match(/export type CaptureOrigin = ([^;]+);/)[1];
+  assert.deepEqual([...union.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort(), origins);
+  const activity = readFileSync(join(root, "ui", "src", "pages", "ActivityPage.tsx"), "utf8");
+  assert.match(activity, /activityKinds\?\.\[item\.kind\.split\(":"\)\[1\] \?\? ""\]\?\.label/);
+});
+
+test("a kept capture lists the trail sessions it was seen in, by topic and day", async () => {
+  const { seenIn } = await model();
+  const session = (id, topic, captureId) => ({
+    session_id: id,
+    folder: `trail/${id}`,
+    started_at: "2026-12-20T09:00:00Z",
+    ended_at: "2026-12-20T09:30:00Z",
+    topic,
+    events: [{ capture_id: captureId }],
+    uploads: [],
+  });
+  const sessions = [
+    session("a", ["pricing", "tiers", "trial", "limits"], "cap-1"),
+    session("b", [], "cap-2"),
+    { ...session("c", ["other"], null), events: [{ capture_id: null }] },
+  ];
+  assert.match(seenIn(sessions, "cap-1")[0], /^pricing, tiers, trial · /);
+  assert.equal(seenIn(sessions, "cap-2")[0].startsWith("Untitled session · "), true);
+  assert.deepEqual(seenIn(sessions, "cap-9"), []);
+  const page = read("CapturesPage.tsx");
+  assert.match(page, /Seen in /);
+  assert.match(page, /queryKey: \["trail-sessions"\]/);
+});

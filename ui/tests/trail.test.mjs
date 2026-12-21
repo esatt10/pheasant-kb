@@ -102,3 +102,26 @@ test("the agent research page deletes by the filters it shows", () => {
   assert.match(page, /captureApi\.deleteAgentSearches\(applied\)/);
   assert.match(page, /captureApi\.deleteAgentSearch\(eventId\)/);
 });
+
+test("a trail schedule is read with sorted, unique days and checked before it is saved", async () => {
+  const { scheduleOf, scheduleProblem, scheduleText, DEFAULT_SCHEDULE } = await model();
+  assert.equal(scheduleOf(null), null);
+  assert.deepEqual(scheduleOf({ days: [4, 0, 0, 9], start: "09:00", end: "17:00" }), { days: [0, 4], start: "09:00", end: "17:00" });
+  assert.deepEqual(scheduleOf({}), { days: [0, 1, 2, 3, 4, 5, 6], start: "00:00", end: "24:00" });
+  assert.equal(scheduleProblem(DEFAULT_SCHEDULE), null);
+  assert.equal(scheduleProblem({ days: [], start: "09:00", end: "17:00" }), "Choose at least one day.");
+  assert.equal(scheduleProblem({ days: [0], start: "9:00", end: "17:00" }), "Times are HH:MM.");
+  assert.equal(scheduleProblem({ days: [0], start: "10:00", end: "10:00" }), "The start and end times must differ.");
+  assert.equal(scheduleText(null), "Any time");
+  assert.equal(scheduleText({ days: [0, 1, 2, 3, 4, 5, 6], start: "08:00", end: "18:00" }), "every day, 08:00 to 18:00");
+  assert.equal(scheduleText({ days: [0, 4], start: "09:00", end: "17:00" }), "Mon, Fri, 09:00 to 17:00");
+});
+
+test("the trail settings offer a schedule editor with day switches and time fields", () => {
+  const settings = read("TrailSettings.tsx");
+  assert.match(settings, /Collect only on a schedule/);
+  assert.match(settings, /Save schedule/);
+  assert.match(settings, /type="time"/);
+  assert.match(settings, /save\.mutate\(\{ schedule: null \}\)/);
+  assert.match(settings, /disabled=\{scheduleError !== null\}/);
+});

@@ -1,3 +1,4 @@
+import { collectionText } from "./collection.mjs";
 const api = globalThis.browser ?? globalThis.chrome;
 const app = document.getElementById("app");
 const params = new URLSearchParams(location.search);
@@ -161,6 +162,25 @@ function renderMain(state, tab, status, note) {
     ),
     el("p", { class: "status", id: "status" },
       status.starred ? "★ Saved in your knowledge base." : "Not saved yet."),
+    el("p", { class: "muted", id: "collection" }, collectionText(status.trail ?? "off")),
+    el("div", { class: "actions" },
+      button(status.trail === "paused" ? "Resume collection" : "Pause collection", async () => {
+        try {
+          await send({ type: "pause", paused: status.trail !== "paused" });
+          render(status.trail === "paused" ? "Collection resumed." : "Collection paused.");
+        } catch (error) {
+          render(error.message);
+        }
+      }, { id: "pause" }),
+      button("Not work", async () => {
+        try {
+          const outcome = await send({ type: "notWork", tabId: tab.id });
+          render(outcome.ok ? "Marked as not work." : "This page is not in your trail.");
+        } catch (error) {
+          render(error.message);
+        }
+      }, { id: "not-work" }),
+    ),
     toast,
     marks.length ? el("section", {}, el("h2", {}, "Your highlights on this page"), el("ul", { id: "highlights" }, marks)) : null,
     spoolLine(state),

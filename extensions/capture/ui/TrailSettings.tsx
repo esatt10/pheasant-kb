@@ -2,16 +2,28 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
+  Checkbox,
   Field,
   Fieldset,
   NumberInput,
   Switch,
   TextArea,
+  TextInput,
   serviceErrorMessage,
 } from "@pheasant/ui/components/form";
 import { captureApi } from "./api";
-import { COLLECTOR_LABELS, PRESET_LABELS, linesToList, listToLines, withPreset } from "./model";
-import type { TrailSettings as Settings } from "./types";
+import {
+  COLLECTOR_LABELS,
+  DAY_NAMES,
+  DEFAULT_SCHEDULE,
+  PRESET_LABELS,
+  linesToList,
+  listToLines,
+  scheduleOf,
+  scheduleProblem,
+  withPreset,
+} from "./model";
+import type { TrailSchedule, TrailSettings as Settings } from "./types";
 
 export const TRAIL_SETTINGS_KEY = ["trail-settings"];
 
@@ -48,18 +60,23 @@ export function TrailSettings() {
   const [neverCollect, setNeverCollect] = useState("");
   const [retention, setRetention] = useState<number | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [scheduled, setScheduled] = useState(false);
+  const [schedule, setSchedule] = useState<TrailSchedule>(DEFAULT_SCHEDULE);
   const current = settings.data;
   useEffect(() => {
     if (!current) return;
     setFolders(listToLines(current.folders));
     setNeverCollect(listToLines(current.never_collect));
     setRetention(current.retention_days);
+    setScheduled(current.schedule !== null);
+    setSchedule(scheduleOf(current.schedule) ?? DEFAULT_SCHEDULE);
   }, [current]);
   if (settings.isLoading) return <p className="muted">Loading…</p>;
   if (settings.isError || !current) {
     return <p className="error">{serviceErrorMessage(settings.error, "Trail settings could not be loaded.")}</p>;
   }
   const failure = save.isError ? serviceErrorMessage(save.error, "The setting was not saved.") : null;
+  const scheduleError = scheduled ? scheduleProblem(schedule) : null;
   return (
     <section className="trail-settings" aria-label="Passive collection">
       <h2>Passive collection</h2>
@@ -81,6 +98,55 @@ export function TrailSettings() {
           checked={current.paused}
           onCheckedChange={(paused) => save.mutate({ paused })}
         />
+      </Fieldset>
+      <Fieldset legend="Schedule">
+        <Switch
+          label="Collect only on a schedule"
+          checked={scheduled}
+          onCheckedChange={(on) => {
+            setScheduled(on);
+            if (!on) save.mutate({ schedule: null });
+          }}
+        />
+        {scheduled ? (
+          <>
+            <Fieldset legend="Days">
+              {DAY_NAMES.map((name, index) => (
+                <Checkbox
+                  key={name}
+                  label={name}
+                  checked={schedule.days.includes(index)}
+                  onChange={(event) =>
+                    setSchedule({
+                      ...schedule,
+                      days: event.target.checked
+                        ? [...schedule.days, index].sort((a, b) => a - b)
+                        : schedule.days.filter((day) => day !== index),
+                    })
+                  }
+                />
+              ))}
+            </Fieldset>
+            <Field label="From">
+              <TextInput
+                type="time"
+                value={schedule.start}
+                onChange={(event) => setSchedule({ ...schedule, start: event.target.value })}
+              />
+            </Field>
+            <Field label="Until">
+              <TextInput
+                type="time"
+                value={schedule.end}
+                onChange={(event) => setSchedule({ ...schedule, end: event.target.value })}
+              />
+            </Field>
+            {scheduleError ? <p className="error">{scheduleError}</p> : null}
+            <Button size="small" disabled={scheduleError !== null} onClick={() => save.mutate({ schedule })}>
+              Save schedule
+            </Button>
+          </>
+        ) : null}
       </Fieldset>
       <Fieldset legend="Never collect">
         {Object.entries(PRESET_LABELS).map(([key, label]) => (

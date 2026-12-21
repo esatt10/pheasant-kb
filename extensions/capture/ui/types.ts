@@ -59,6 +59,12 @@ export interface TrailSession {
   uploads: TrailEvent[];
 }
 
+export interface TrailSchedule {
+  days: number[];
+  start: string;
+  end: string;
+}
+
 export interface TrailSettings {
   principal: string;
   collectors: Record<string, boolean>;
@@ -69,7 +75,7 @@ export interface TrailSettings {
   paused_until: string | null;
   retention_days: number;
   threshold: number;
-  schedule: unknown;
+  schedule: TrailSchedule | null;
 }
 
 export interface AgentSearchResult {

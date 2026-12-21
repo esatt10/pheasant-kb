@@ -43,12 +43,14 @@ export function KnowledgeBuilder() {
   }, []);
   const [params,setParams]=useSearchParams();
   const kb=params.get("kb"), built=params.get("built");
+  const source=params.get("source"), folder=params.get("folder");
   const canvas:CanvasRef|null=kb?{kind:"kb",kb}:built?{kind:"built",kb:built}:null;
-  return <BuilderSession key={JSON.stringify([version,canvas])} canvas={canvas}
+  const seed=kb&&source&&folder?{kb,source,folder}:null;
+  return <BuilderSession key={JSON.stringify([version,canvas,seed])} canvas={canvas} seed={seed}
     navigate={next=>setParams(next?{[next.kind]:next.kb}:{})} />;
 }
 
-function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:CanvasRef|null)=>void}) {
+function BuilderSession({canvas,navigate,seed}:{canvas:CanvasRef|null;navigate:(next:CanvasRef|null)=>void;seed:{kb:string;source:string;folder:string}|null}) {
   const {can}=usePermissions();
   const [bases, setBases] = useState<KnowledgeBaseEntry[]>([]);
   const [scopes, setScopes] = useState<Scope[]>([]);
@@ -278,6 +280,26 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     if(await persistence.flush())navigate(next);
   }
   const mutable = persistence.ready && !busy && !saved && !review;
+  const seedRef = useRef(seed);
+  useEffect(() => {
+    const target = seedRef.current;
+    if (!target || !mutable) return;
+    const docs = catalogs[target.kb];
+    if (!docs) {
+      void loadCatalog(target.kb).then(
+        (loaded) => setCatalogs(prev => ({ ...prev, [target.kb]: loaded })),
+        (e) => { seedRef.current = null; setError(message(e)); },
+      );
+      return;
+    }
+    seedRef.current = null;
+    const prefix = `${target.folder}/`;
+    const members: Member[] = docs
+      .filter(doc => doc.source === target.source && doc.path.startsWith(prefix))
+      .map(doc => ({ ...doc, origin: target.kb }));
+    if (!members.length) { setError("That folder has no documents in this knowledge base."); return; }
+    change(members, false, { type: "folder", kb: target.kb, source: target.source, folder: target.folder });
+  }, [catalogs, mutable]);
   const origins = new Set(files.map(f => f.origin));
   const input = filter.trim().toLocaleLowerCase();
   const visible = bases.filter(k=>!canvas || (built?origins.has(k.id):k.id===canvas.kb)).filter(k=>!removal.hiddenIds.has("kb:"+k.id)).filter(k => !input || [k.id, k.name, k.description].join(" ").toLocaleLowerCase().includes(input));

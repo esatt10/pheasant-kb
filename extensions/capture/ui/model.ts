@@ -1,4 +1,4 @@
-import type { AgentFilters, CaptureOrigin, TrailEvent, TrailSettings } from "./types";
+import type { AgentFilters, CaptureOrigin, TrailEvent, TrailSchedule, TrailSession, TrailSettings } from "./types";
 
 export const PRESET_LABELS: Readonly<Record<string, string>> = {
   banking: "Banking",
@@ -139,4 +139,44 @@ export function hasAgentFilters(filters: AgentFilters): boolean {
 
 export function settingsPatch(settings: TrailSettings, change: Partial<Pick<TrailSettings, "collectors" | "never_collect" | "presets" | "paused" | "retention_days" | "folders">>): Partial<TrailSettings> {
   return { ...change, collectors: { ...settings.collectors, ...(change.collectors ?? {}) } };
+}
+
+export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+export const DEFAULT_SCHEDULE: TrailSchedule = { days: [0, 1, 2, 3, 4], start: "09:00", end: "17:00" };
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function scheduleOf(value: unknown): TrailSchedule | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<Record<keyof TrailSchedule, unknown>>;
+  const days = Array.isArray(raw.days)
+    ? raw.days.filter((day): day is number => Number.isInteger(day) && day >= 0 && day <= 6)
+    : [0, 1, 2, 3, 4, 5, 6];
+  return {
+    days: [...new Set(days)].sort((a, b) => a - b),
+    start: typeof raw.start === "string" ? raw.start : "00:00",
+    end: typeof raw.end === "string" ? raw.end : "24:00",
+  };
+}
+
+export function scheduleProblem(schedule: TrailSchedule): string | null {
+  if (!schedule.days.length) return "Choose at least one day.";
+  if (!CLOCK.test(schedule.start) || !CLOCK.test(schedule.end)) return "Times are HH:MM.";
+  if (schedule.start === schedule.end) return "The start and end times must differ.";
+  return null;
+}
+
+export function scheduleText(schedule: TrailSchedule | null): string {
+  if (!schedule) return "Any time";
+  const days = schedule.days.length === 7 ? "every day" : schedule.days.map((day) => DAY_NAMES[day].slice(0, 3)).join(", ");
+  return `${days}, ${schedule.start} to ${schedule.end}`;
+}
+
+export function seenIn(sessions: readonly TrailSession[], captureId: string): string[] {
+  const labels: string[] = [];
+  for (const session of sessions) {
+    if (!session.events.some((event) => event.capture_id === captureId)) continue;
+    const topic = session.topic.slice(0, 3).join(", ") || "Untitled session";
+    labels.push(`${topic} · ${dayLabel(session.started_at)}`);
+  }
+  return labels;
 }

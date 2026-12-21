@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from datetime import UTC, datetime
@@ -41,6 +42,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "threshold": 0.35,
 }
 EDITABLE = frozenset(DEFAULT_SETTINGS)
+CLOCK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _EMBEDDERS: dict[int, Any] = {}
 
 
@@ -109,7 +111,28 @@ def _validated(patch: dict[str, Any]) -> dict[str, Any]:
     for key in ("never_collect", "folders"):
         if key in patch and not isinstance(patch[key], list):
             raise InvalidRequest(f"{key} is a list")
+    if patch.get("schedule") is not None:
+        _check_schedule(patch["schedule"])
     return patch
+
+
+def _check_schedule(schedule: Any) -> None:
+    if not isinstance(schedule, dict):
+        raise InvalidRequest("schedule is an object with days, start and end, or null")
+    days = schedule.get("days", list(range(7)))
+    if (
+        not isinstance(days, list)
+        or not days
+        or any(isinstance(d, bool) or not isinstance(d, int) or not 0 <= d <= 6 for d in days)
+    ):
+        raise InvalidRequest("schedule days are 0 (Monday) to 6 (Sunday), at least one")
+    start, end = schedule.get("start", "00:00"), schedule.get("end", "24:00")
+    if not isinstance(start, str) or not CLOCK.match(start):
+        raise InvalidRequest("schedule start is HH:MM")
+    if not isinstance(end, str) or (end != "24:00" and not CLOCK.match(end)):
+        raise InvalidRequest("schedule end is HH:MM")
+    if start == end:
+        raise InvalidRequest("schedule start and end must differ")
 
 
 def put_settings(context: ServiceContext, patch: dict[str, Any]) -> dict[str, Any]:

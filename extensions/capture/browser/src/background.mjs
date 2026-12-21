@@ -1,6 +1,7 @@
 import { FIRST_RUN_PAGE, SPOOL_ALARM, SPOOL_PERIOD_MINUTES, STAR_TOAST_MS, TOKEN_SKEW_MS } from "./config.mjs";
 import { authorizeUrl, isExpired, parseRedirect, SignInError, tokenForm, tokensFrom, withSlash } from "./auth.mjs";
 import { call, endpoint, NetworkError } from "./api.mjs";
+import { badgeFor, collectionState, titleFor, trailEventFor } from "./collection.mjs";
 import { challengeOf, randomVerifier } from "./pkce.mjs";
 import { createSpool, SpoolFull } from "./spool.mjs";
 import { createStore } from "./store.mjs";
@@ -280,6 +281,41 @@ async function changeKb({ tabId, captureId, knowledgeBase }) {
   return moved;
 }
 
+async function collectionOf() {
+  const cfg = await settings();
+  const signedIn = Boolean(await session());
+  if (!signedIn || !cfg.regionUrl) return "off";
+  try {
+    const response = await regionCall("GET", "trail/settings");
+    if (!response.ok) return "off";
+    return collectionState({
+      signedIn,
+      regionUrl: cfg.regionUrl,
+      collecting: Boolean(response.data?.collectors?.extension),
+      paused: Boolean(response.data?.paused),
+      pausedUntil: response.data?.paused_until ?? null,
+    });
+  } catch {
+    return "off";
+  }
+}
+
+async function pauseCollection(paused) {
+  const response = await regionCall("PUT", "trail/settings", { paused: Boolean(paused) });
+  if (!response.ok) return { ok: false, status: response.status };
+  return { ok: true, paused: Boolean(response.data?.paused) };
+}
+
+async function notWork(tabId) {
+  const { url } = await pageUrlOf(tabId);
+  const listed = await regionCall("GET", "trail?limit=500");
+  if (!listed.ok) return { ok: false, status: listed.status };
+  const event = trailEventFor(listed.data?.events, url);
+  if (!event) return { ok: false, status: 404, reason: "not_in_trail" };
+  const removed = await regionCall("POST", `trail/${encodeURIComponent(event.event_id)}/remove`);
+  return removed.ok ? { ok: true } : { ok: false, status: removed.status };
+}
+
 async function statusFor(tabId) {
   const cfg = await settings();
   const base = {
@@ -291,11 +327,13 @@ async function statusFor(tabId) {
     spool: (await spool.list()).length,
   };
   if (!base.signedIn || !cfg.regionUrl || tabId === undefined) {
-    return { ...base, starred: false, highlights: [], toast: null };
+    return { ...base, starred: false, highlights: [], toast: null, trail: await collectionOf() };
   }
   const page = await pageUrlOf(tabId);
   const existing = await existingFor(page.url);
-  await api.action.setBadgeText({ tabId, text: existing ? "★" : "" });
+  const trail = await collectionOf();
+  await api.action.setBadgeText({ tabId, text: badgeFor(trail, Boolean(existing)) });
+  await api.action.setTitle({ tabId, title: titleFor(trail) });
   const last = await store.read("lastStar", null);
   const fresh = last && Date.now() - last.at < STAR_TOAST_MS ? last : null;
   return {
@@ -385,6 +423,10 @@ async function handle(message) {
       return ask(message.captureId);
     case "flush":
       return flush();
+    case "pause":
+      return pauseCollection(message.paused);
+    case "notWork":
+      return notWork(message.tabId);
     default:
       throw new Error(`unknown request "${message?.type}"`);
   }
