@@ -96,6 +96,10 @@ import type {
   ArtifactSettings,
   ArtifactSettingsView,
   WebResearchSettings,
+  WebSearchWorkspace,
+  ExaCallsPage,
+  ExaCallsQuery,
+  ExaSpend,
   GuardPolicy,
   GuardFindingPage,
   SettingScopes,
@@ -1093,6 +1097,18 @@ export const api = {
   webResearch: (scope?: SettingScope) => request<WebResearchSettings>("/research/settings", scopedInit(scope)),
   configureWebResearch: (changes: Partial<WebResearchSettings["settings"]>, scope?: SettingScope) =>
     request<WebResearchSettings>("/research/settings", scopedWrite(changes, scope)),
+  webSearchWorkspace: () =>
+    request<WebSearchWorkspace>("/research/workspace", { headers: { "x-pheasant-knowledge-base": "" } }),
+  configureWebSearchWorkspace: (changes: Partial<WebSearchWorkspace["settings"]> & { reset?: string[] }) =>
+    request<WebSearchWorkspace>("/research/workspace", {
+      method: "PUT",
+      headers: { "content-type": "application/json", "x-pheasant-knowledge-base": "" },
+      body: JSON.stringify(changes),
+    }),
+  exaCalls: (params: ExaCallsQuery = {}) =>
+    request<ExaCallsPage>(`/research/exa/calls${qs({ ...params })}`, { headers: { "x-pheasant-knowledge-base": "" } }),
+  exaSpend: (days = 30) =>
+    request<ExaSpend>(`/research/exa/spend${qs({ days })}`, { headers: { "x-pheasant-knowledge-base": "" } }),
   settingScopes: (knowledgeBase?: string | null) =>
     request<SettingScopes>(`/settings/scopes${qs({ knowledge_base: knowledgeBase ?? undefined })}`, {
       headers: { "x-pheasant-knowledge-base": "" },
