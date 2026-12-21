@@ -7,8 +7,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from pheasant.security.identity import (
+    ENTRA_SSO,
     ENTRA_TOKEN,
     EXTENSION_OAUTH,
+    LOCAL_SESSION,
     MCP_OAUTH,
     PERSONAL_KEY,
     Identity,
@@ -18,7 +20,9 @@ PROTOCOL_VERSION = 1
 CLIENT_HEADER = "x-pheasant-extension"
 PROTOCOL_HEADER = "x-pheasant-extension-protocol"
 SCOPE = "pheasant"
-PERSON_METHODS = frozenset({EXTENSION_OAUTH, MCP_OAUTH, ENTRA_TOKEN, PERSONAL_KEY})
+PERSON_METHODS = frozenset(
+    {EXTENSION_OAUTH, MCP_OAUTH, ENTRA_TOKEN, ENTRA_SSO, LOCAL_SESSION, PERSONAL_KEY}
+)
 CAPTURE_PREFIXES = ("/captures", "/trail", "/agent-searches", "/browser-jobs", "/me/browser-jobs")
 RESERVED_HOST_SUFFIXES = (".chromiumapp.org", ".extensions.allizom.org")
 CHROMIUM_ID = re.compile(r"^[a-p]{32}$")

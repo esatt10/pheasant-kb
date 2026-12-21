@@ -16,6 +16,7 @@ from pheasant.config.identity import (  # noqa: E402
 )
 from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.security import extension_clients  # noqa: E402
+from pheasant.security.identity import Identity  # noqa: E402
 from tests.test_entra_identity import (  # noqa: E402, F401
     SHARED,
     Tenant,
@@ -134,6 +135,32 @@ def test_the_shared_token_is_refused_on_capture_routes(client, path) -> None:
 def test_an_mcp_oauth_or_entra_person_may_use_capture_routes(client, tenant) -> None:
     token = tenant.sign(tenant.claims())
     assert client.get("/captures", headers=_bearer(token)).status_code in (200, 404)
+
+
+@pytest.mark.parametrize(
+    "path", ["/captures", "/trail", "/trail/settings", "/agent-searches", "/me/browser-jobs"]
+)
+def test_a_person_signed_in_to_the_web_app_may_use_capture_routes(client, tenant, path) -> None:
+    started = client.get("/auth/login", params={"next": "/captures"})
+    done = _complete_entra(client, tenant, started.headers["location"])
+    session = done.headers["location"].split("pheasant_session=", 1)[1]
+    me = client.get("/auth/me", headers=_bearer(session)).json()
+    assert me["auth_method"] == "entra_sso"
+    assert client.get(path, headers=_bearer(session)).status_code in (200, 404)
+
+
+@pytest.mark.parametrize("method", ["entra_sso", "local_session"])
+def test_web_app_sessions_pass_the_capture_guard(method) -> None:
+    person = Identity(principal="alice@example.com", method=method)
+    assert extension_clients.refusal(person, "/captures", {}) is None
+
+
+@pytest.mark.parametrize(
+    "method", ["api_token", "service_token", "managed_identity", "workplace_link"]
+)
+def test_credentials_that_are_not_a_direct_sign_in_stay_refused(method) -> None:
+    caller = Identity(principal="caller", method=method)
+    assert extension_clients.refusal(caller, "/captures", {})
 
 
 def test_disabling_the_person_revokes_the_extension_at_once(client, tenant) -> None:
