@@ -211,6 +211,15 @@ def get(state: Any, name: str) -> Connection | None:
     return _row(rows[0]) if rows else None
 
 
+def get_exact(state: Any, name: str, workspace_id: str) -> Connection | None:
+    with workspace_scope.pool():
+        rows = state.rows(
+            "SELECT * FROM connections WHERE name=? AND workspace_id=? AND status='connected'",
+            (name, workspace_id),
+        )
+    return _row(rows[0]) if rows else None
+
+
 def by_oauth_state(state: Any, digest: str) -> Connection | None:
     rows = state.rows("SELECT * FROM connections WHERE oauth_state=?", (digest,))
     return _row(rows[0]) if rows else None

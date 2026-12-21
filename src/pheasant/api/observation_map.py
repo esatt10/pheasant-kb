@@ -65,6 +65,7 @@ _SETTINGS = (
     "/models/routing",
     "/region/controls",
     "/research/settings",
+    "/research/workspace",
     "/assistant/reuse/settings",
     "/search/embeddings",
     "/sync/pipelines/defaults",

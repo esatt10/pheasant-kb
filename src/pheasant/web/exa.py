@@ -70,6 +70,7 @@ DEFAULT_TRANSPORT: Transport = urllib_transport
 class ExaError(SearchUnavailable):
     outcome = "error"
     final = False
+    status = 0
 
 
 class ExaRejected(ExaError):
@@ -145,16 +146,20 @@ def _retry_after(headers: dict[str, str]) -> float | None:
 
 
 def _raise_for(status: int, headers: dict[str, str]) -> None:
+    if status == 200:
+        return
     if status in (401, 403):
-        raise ExaRejected(f"Exa refused the key (HTTP {status})")
-    if status == 402:
-        raise ExaOutOfBudget("Exa reports the account is out of credit (HTTP 402)")
-    if status == 429 or status >= 500:
-        raise ExaTransient(
+        error: ExaError = ExaRejected(f"Exa refused the key (HTTP {status})")
+    elif status == 402:
+        error = ExaOutOfBudget("Exa reports the account is out of credit (HTTP 402)")
+    elif status == 429 or status >= 500:
+        error = ExaTransient(
             f"Exa answered HTTP {status}", retry_after=_retry_after(headers), status=status
         )
-    if status != 200:
-        raise ExaError(f"Exa answered HTTP {status}")
+    else:
+        error = ExaError(f"Exa answered HTTP {status}")
+    error.status = status
+    raise error
 
 
 def _json(body: bytes) -> dict[str, Any]:

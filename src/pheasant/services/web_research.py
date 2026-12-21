@@ -17,7 +17,18 @@ logger = logging.getLogger(__name__)
 
 SECTION = "web_research"
 NOT_CONNECTED = "WEB_SEARCH_NOT_CONNECTED"
-CHANGEABLE = ("mode", "keep", "max_pages", "results_per_search", "effort")
+CHANGEABLE = (
+    "mode",
+    "keep",
+    "max_pages",
+    "results_per_search",
+    "effort",
+    "providers",
+    "exa_type",
+    "exa_passages",
+    "exa_monthly_cap_dollars",
+    "exa_over_cap",
+)
 _SKIP_WORKFLOWS = frozenset({"unwatch", "web", "remove", "archive", "extension", "command"})
 _SKIP_INTENTS = frozenset({"inventory", "compose", "unwatch", "web", "remove", "command"})
 REQUEST_MODES = ("auto", *MODES)
@@ -71,10 +82,18 @@ def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict
         "modes": list(MODES),
         "connected": connected(context),
         "provider": settings.provider,
+        "providers": settings.provider_order(),
+        "exa": _exa_status(context, knowledge_base),
         "key": settings.search_url_env,
         "source": keep_source(context, knowledge_base),
         **meta,
     }
+
+
+def _exa_status(context: ServiceContext, knowledge_base: str | None) -> dict[str, Any]:
+    from pheasant.services import search_providers
+
+    return search_providers.exa_status(context, knowledge_base)
 
 
 def _public(settings: AssistantWebSettings) -> dict[str, Any]:
@@ -124,6 +143,10 @@ def _coerce(name: str, value: Any, kind: str) -> Any:
         if mode is None:
             raise InvalidRequest(f"web research mode is one of {', '.join(MODES)}; got {value!r}")
         return mode
+    if kind == "list[str]":
+        return word_list(name, value)
+    if kind == "float | None":
+        return amount_of(name, value)
     if kind == "str":
         return str(value).strip().lower()
     if kind == "bool":
@@ -139,6 +162,33 @@ def _coerce(name: str, value: Any, kind: str) -> Any:
         return int(value)
     except (TypeError, ValueError) as exc:
         raise InvalidRequest(f"web research {name} must be a whole number; got {value!r}") from exc
+
+
+def word_list(name: str, value: Any) -> list[str]:
+    if isinstance(value, str):
+        items: list[Any] = value.split(",")
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        raise InvalidRequest(f"{name} must be a list; got {value!r}")
+    out: list[str] = []
+    for item in items:
+        word = str(item).strip().lower()
+        if word and word not in out:
+            out.append(word)
+    return out
+
+
+def amount_of(name: str, value: Any) -> float | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest(f"{name} must be a number; got {value!r}") from exc
+    if amount < 0:
+        raise InvalidRequest(f"{name} must be 0 or more; got {value!r}")
+    return amount
 
 
 def _mode_word(value: Any) -> str | None:
@@ -323,7 +373,9 @@ def augment(
         block["reason"] = NOT_CONNECTED
         block["note"] = (
             "Web research is on, but no web search service is connected "
-            f"(set {settings.search_url_env} to a SearXNG instance)."
+            f"(set {settings.search_url_env} to a SearXNG instance, or have an Admin "
+            "connect Exa under Sources > Connections and add it to this knowledge base's "
+            "providers)."
         )
         return block
     started = time.monotonic()

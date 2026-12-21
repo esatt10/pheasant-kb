@@ -257,7 +257,15 @@ TOOLS: dict[str, str] = {
         "Read or set the region's web research (Admin to set). With no mode or\n"
         "keep, returns the settings and whether a search key is connected. mode:\n"
         "off, fallback (read the web only when the knowledge base cannot answer)\n"
-        "or always. keep: register the pages an answer cited as sources."
+        "or always. keep: register the pages an answer cited as sources.\n"
+        "providers: order from searxng, exa. exa_type: lite|auto|deep-lite|deep.\n"
+        "exa_monthly_cap_dollars, exa_over_cap (fallback|refuse). scope: workspace\n"
+        "sets the default."
+    ),
+    "configure_web_search": (
+        "Read or set the workspace's Exa (security.manage): exa_connection,\n"
+        "exa_workspace_monthly_cap_dollars, exa_features (answers, gtm, websets);\n"
+        "reset names settings to default."
     ),
     "conflicts": (
         "Pairs of documents answers found disagreeing (claim, both quotes and\n"
@@ -1623,6 +1631,7 @@ FACADE_SUMMARIES: dict[str, str] = {
     "configure_sync_defaults": "",
     "configure_sync_pipeline": "",
     "configure_web_research": "",
+    "configure_web_search": "",
     "connect_organization": "",
     "connect_service": "",
     "create_knowledge_base": "",

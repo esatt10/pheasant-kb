@@ -5708,9 +5708,53 @@
     "name": "configure_sync_pipeline"
    },
    "configure_web_research": {
-    "description": "Read or set the region's web research (Admin to set). With no mode or\nkeep, returns the settings and whether a search key is connected. mode:\noff, fallback (read the web only when the knowledge base cannot answer)\nor always. keep: register the pages an answer cited as sources.",
+    "description": "Read or set the region's web research (Admin to set). With no mode or\nkeep, returns the settings and whether a search key is connected. mode:\noff, fallback (read the web only when the knowledge base cannot answer)\nor always. keep: register the pages an answer cited as sources.\nproviders: order from searxng, exa. exa_type: lite|auto|deep-lite|deep.\nexa_monthly_cap_dollars, exa_over_cap (fallback|refuse). scope: workspace\nsets the default.",
     "inputSchema": {
      "properties": {
+      "exa_monthly_cap_dollars": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_over_cap": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_passages": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_type": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "keep": {
        "anyOf": [
         {
@@ -5746,6 +5790,31 @@
         }
        ],
        "default": null
+      },
+      "providers": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "scope": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -5754,6 +5823,76 @@
      "type": "object"
     },
     "name": "configure_web_research"
+   },
+   "configure_web_search": {
+    "description": "Read or set the workspace's Exa (security.manage): exa_connection,\nexa_workspace_monthly_cap_dollars, exa_features (answers, gtm, websets);\nreset names settings to default.",
+    "inputSchema": {
+     "properties": {
+      "exa_connection": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_features": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_workspace_monthly_cap_dollars": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "reset": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "configure_web_search"
    },
    "conflicts": {
     "description": "Pairs of documents answers found disagreeing (claim, both quotes and\ndates, stance), and deciding one. action: list (status open, resolved\nor all), or for conflict_id: prefer (side a or b ranks first for the\nclaim), archive (remove side a or b) or dismiss (not a disagreement).",

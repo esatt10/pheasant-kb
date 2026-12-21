@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pheasant.config.model import ModelMixin
 
 MODES = ("off", "fallback", "always", "agentic")
 EFFORTS = ("low", "medium", "high")
-PROVIDERS = ("searxng",)
+PROVIDERS = ("searxng", "exa")
+EXA_TYPES = ("lite", "auto", "deep-lite", "deep")
+EXA_FEATURES = ("answers", "gtm", "websets")
+OVER_CAP = ("fallback", "refuse")
 
 
 @dataclass
@@ -25,6 +28,21 @@ class AssistantWebSettings(ModelMixin):
     keep: bool = True
     keep_source: str = "web-research"
     effort: str = "medium"
+    providers: list[str] = field(default_factory=list)
+    exa_type: str = "auto"
+    exa_passages: bool = True
+    exa_monthly_cap_dollars: float | None = None
+    exa_over_cap: str = "fallback"
+    exa_connection: str = "exa"
+    exa_workspace_monthly_cap_dollars: float | None = None
+    exa_features: list[str] = field(default_factory=lambda: list(EXA_FEATURES))
+    exa_endpoint: str = "https://api.exa.ai"
+    exa_websets_path: str = "/websets/v0/websets"
+    exa_timeout_seconds: float = 15.0
+    exa_log_days: int = 180
+
+    def provider_order(self) -> list[str]:
+        return list(self.providers) or [self.provider]
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -49,3 +67,38 @@ class AssistantWebSettings(ModelMixin):
             raise ValueError(f"assistant.web.effort must be one of {', '.join(EFFORTS)}")
         if not str(self.keep_source or "").strip():
             raise ValueError("assistant.web.keep_source must name a source")
+        for name in self.providers:
+            if name == "brave":
+                raise ValueError(
+                    "assistant.web.providers 'brave' was removed: use searxng or exa; "
+                    "see docs/how-to/web-research.md"
+                )
+            if name not in PROVIDERS:
+                raise ValueError(
+                    f"assistant.web.providers items must be one of {', '.join(PROVIDERS)}"
+                )
+        if len(set(self.providers)) != len(self.providers):
+            raise ValueError("assistant.web.providers must not repeat a provider")
+        if self.exa_type not in EXA_TYPES:
+            raise ValueError(f"assistant.web.exa_type must be one of {', '.join(EXA_TYPES)}")
+        if self.exa_over_cap not in OVER_CAP:
+            raise ValueError(f"assistant.web.exa_over_cap must be one of {', '.join(OVER_CAP)}")
+        for cap, label in (
+            (self.exa_monthly_cap_dollars, "exa_monthly_cap_dollars"),
+            (self.exa_workspace_monthly_cap_dollars, "exa_workspace_monthly_cap_dollars"),
+        ):
+            if cap is not None and float(cap) < 0:
+                raise ValueError(f"assistant.web.{label} must be 0 or more")
+        for name in self.exa_features:
+            if name not in EXA_FEATURES:
+                raise ValueError(
+                    f"assistant.web.exa_features items must be one of {', '.join(EXA_FEATURES)}"
+                )
+        if not str(self.exa_connection or "").strip():
+            raise ValueError("assistant.web.exa_connection must name a connection")
+        if not str(self.exa_endpoint).startswith("https://"):
+            raise ValueError("assistant.web.exa_endpoint must be an https:// URL")
+        if not 1.0 <= float(self.exa_timeout_seconds) <= 60.0:
+            raise ValueError("assistant.web.exa_timeout_seconds must be between 1 and 60")
+        if not 1 <= int(self.exa_log_days) <= 3660:
+            raise ValueError("assistant.web.exa_log_days must be between 1 and 3660")
