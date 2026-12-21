@@ -263,6 +263,45 @@ the extension's access and refresh tokens at once, like their sessions, keys
 and MCP tokens; a disabled Entra account is found within
 `account_check_minutes`.
 
+Lifetimes: an extension's access token lasts `oauth_access_minutes` (60), and
+its refresh token `oauth_refresh_days` (30). The 8-hour session and 60-minute
+idle limits apply to browser sessions, not to the extension, so a day's work
+does not need a second sign-in. Who may sign in is still decided in Entra; a
+refresh token does not outlive the person's access (`account_check_minutes`).
+
+Two things are not checked here. The sign-in runs against a fake issuer in the
+local tests, so tenant assignment, `allowed_roles` and `accountEnabled` through
+Microsoft Graph are checked on the Azure region. And the Firefox build's
+per-install `moz-extension://` origin is checked by hand: its identity rests on
+the OAuth client binding, not on the `Origin` header.
+
+### Private items under forced row security
+
+A capture, a folder or a knowledge base can be private: visible to its owner,
+and to nobody else, Admins included. The rule is enforced by the database, not
+by the API:
+
+- **It needs forced row security.** `private` is refused with
+  `PRIVATE_NEEDS_ROW_SECURITY` (409) unless `storage.row_security: true`, which
+  pheasant-kb sets. A region with it off does not pretend to enforce it.
+- **Each request names its principal.** Under forced row security
+  (`FORCE ROW LEVEL SECURITY`), a transaction sees only the rows of the
+  workspace and person it names. A request with no identity reads nothing
+  private. Background writers (the indexer, the scheduler) run as the system
+  role, so they can index private content.
+- **Writes follow ownership.** A Reader can capture only into a private
+  knowledge base they own. A Reader cannot write into a shared knowledge base.
+- **Disabling a person freezes their private knowledge bases.** They are
+  scheduled for purge after `knowledge_bases.private_retention_days` (30), their
+  sources are paused, and an owner who comes back before then gets them back.
+  Nothing private is deleted at disable time.
+- **Vectors and caches are the open part.** Vector hits are re-admitted through
+  Postgres, and a coverage test checks each table. The resident vector matrix,
+  the full-text side table, media files, `/exports` and each cache (answer
+  reuse, source guides, entity cards) carry text of their own; each has to be
+  checked on its own, and that audit is not finished. Treat private as enforced
+  for the database and as not yet proven for every cache.
+
 ## Path and write policy
 
 ### Indexing any readable path — the deliberate tradeoff

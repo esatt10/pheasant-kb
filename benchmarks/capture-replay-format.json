@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "purpose": "P-PERF-3: score the O5 trail targets on two weeks of labelled sample browsing, before release.",
+  "files": {
+    "labels": {
+      "format": "JSON Lines, one record per sampled item, written by the person who browsed (or a reviewer with their notes)",
+      "fields": {
+        "id": "string, unique within the file; joins to outcomes",
+        "kind": "upload (trail put the page in the knowledge base automatically) or hand_added (the person added the page by hand)",
+        "work": "boolean, required for upload: true when the page is work the person would keep"
+      },
+      "example": {"id": "evt-0001", "kind": "upload", "work": true}
+    },
+    "outcomes": {
+      "format": "JSON Lines, exported from the region after seven days (trail events and their documents)",
+      "fields": {
+        "id": "string, the same id as the label",
+        "in_place_day7": "boolean, the upload is still in the knowledge base seven days later",
+        "removed_by_user": "boolean, the person removed it",
+        "removed_reason": "not_work, other or null",
+        "uploaded_by_trail": "boolean, for hand_added: trail had already uploaded the same page"
+      },
+      "examples": [
+        {"id": "evt-0001", "in_place_day7": true, "removed_by_user": false, "removed_reason": null},
+        {"id": "add-0002", "uploaded_by_trail": true}
+      ]
+    }
+  },
+  "metrics": {
+    "automatic_uploads_in_place_day7": "matched uploads still in place after seven days, over matched uploads (target >= 0.85)",
+    "uploads_removed_not_work": "matched uploads removed with reason not_work, over matched uploads (target <= 0.10)",
+    "hand_added_already_uploaded": "matched hand-added pages trail had already uploaded, over matched hand-added pages (target >= 0.60)",
+    "unmatched": "labelled items with no outcome record; reported, never counted as success or failure"
+  },
+  "not_measured": "O5's tidying time per week is a person's own timing and is not scored here."
+}
