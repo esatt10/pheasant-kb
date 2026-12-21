@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from pheasant.services.guard_errors import ContentGuardBlocked
-from pheasant_capture import service
+from pheasant_capture import service, trail
 
 
 class HighlightBody(BaseModel):
@@ -33,6 +33,22 @@ class CaptureBody(BaseModel):
 
 class PatchBody(BaseModel):
     private: bool
+
+
+class TrailBatch(BaseModel):
+    origin: str
+    events: list[dict[str, Any]]
+    knowledge_base: str | None = None
+
+
+class TrailNote(BaseModel):
+    url: str | None = None
+    path: str | None = None
+    agent: str = "agent"
+    task: str | None = None
+    title: str = ""
+    text: str | None = None
+    knowledge_base: str | None = None
 
 
 def guard_refusal(exc: ContentGuardBlocked) -> JSONResponse:
@@ -89,3 +105,63 @@ def register_capture_routes(app: FastAPI, *, services: Any) -> None:
     @app.delete("/captures/{capture_id}", description="Remove a capture from the index.")
     def delete_capture(capture_id: str) -> dict:
         return service.delete_capture(services, capture_id)
+
+    @app.post("/trail/events", description="Report up to 500 trail events; the gates decide.")
+    def trail_events(body: TrailBatch) -> dict:
+        return trail.ingest(services, body.origin, body.events, body.knowledge_base)
+
+    @app.post("/trail/note", description="Report what an agent read; the same four gates.")
+    def trail_note(body: TrailNote) -> dict:
+        return trail.note(services, **body.model_dump())
+
+    @app.get("/trail/settings", description="Your trail collectors, rules and retention.")
+    def trail_settings() -> dict:
+        return trail.get_settings(services)
+
+    @app.put("/trail/settings", description="Change your trail settings; audited.")
+    def put_trail_settings(body: dict[str, Any]) -> dict:
+        return trail.put_settings(services, body)
+
+    @app.get("/trail/sessions", description="Your trail by session, with uploads.")
+    def trail_sessions(
+        session: str | None = None,
+        site: str | None = None,
+        date: str | None = None,
+        limit: int = 50,
+    ) -> dict:
+        return trail.list_sessions(services, limit=limit, session=session, site=site, date=date)
+
+    @app.get("/trail", description="Your trail events with signals and score.")
+    def list_trail(
+        session: str | None = None,
+        site: str | None = None,
+        date: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        decision: str | None = None,
+        limit: int = 100,
+    ) -> dict:
+        return trail.list_trail(
+            services,
+            limit=limit,
+            session=session,
+            site=site,
+            date=date,
+            since=since,
+            until=until,
+            decision=decision,
+        )
+
+    @app.post("/trail/{event_id}/remove", description="Mark a trail item as noise.")
+    def remove_from_trail(event_id: str) -> dict:
+        return trail.remove(services, event_id)
+
+    @app.delete("/trail", description="Forget your trail by site, time range, url or all.")
+    def forget_trail(
+        site: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        url: str | None = None,
+        all: bool = False,  # noqa: A002 - the documented query parameter
+    ) -> dict:
+        return trail.forget(services, site=site, since=since, until=until, url=url, everything=all)

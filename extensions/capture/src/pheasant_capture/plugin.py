@@ -41,8 +41,22 @@ def run_command(args):
 
 def hit_annotations(context, hits):
     from pheasant_capture.highlights import annotate
+    from pheasant_capture.trail import annotate as annotate_trail
 
     annotate(context, hits)
+    annotate_trail(context, hits)
+
+
+def trail_arm(context, query, limit):
+    from pheasant_capture.trail import search_arm
+
+    return search_arm(context, query, limit)
+
+
+def background(context):
+    from pheasant_capture.trail import background as beat
+
+    return beat(context)
 
 
 def extension() -> Extension:
@@ -68,4 +82,6 @@ def extension() -> Extension:
         skills=(Skill("pheasant-capture", __package__, "skills/pheasant-capture/SKILL.md"),),
         private_tables=PRIVATE_TABLES,
         hit_annotations=hit_annotations,
+        search_arms={"trail": trail_arm},
+        background=background,
     )

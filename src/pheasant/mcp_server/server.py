@@ -253,6 +253,7 @@ def create_mcp_server(
         web: str | bool | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_trail: bool = False,
     ) -> dict:
         return tools.search_context(
             knowledge_base,
@@ -283,6 +284,7 @@ def create_mcp_server(
             web=web,
             knowledge_bases=knowledge_bases,
             composition_v1=composition_v1,
+            include_trail=include_trail,
         )
 
     @mcp.tool(description=TOOLS["search_context_batch"])

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pheasant_capture import service
+from pheasant_capture import service, trail
 from pheasant_capture.descriptions import TOOLS
 
 
@@ -60,3 +60,73 @@ def register_capture_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         url: str, markdown: str, knowledge_base: str | None = None, title: str = ""
     ) -> dict:
         return service.add_page(services, url, markdown, knowledge_base, title)
+
+    @mcp.tool(description=TOOLS["trail_note"])
+    @anticipated
+    def trail_note(
+        url: str | None = None,
+        path: str | None = None,
+        agent: str = "agent",
+        task: str | None = None,
+        title: str = "",
+        text: str | None = None,
+        knowledge_base: str | None = None,
+    ) -> dict:
+        return trail.note(
+            services,
+            url=url,
+            path=path,
+            agent=agent,
+            task=task,
+            title=title,
+            text=text,
+            knowledge_base=knowledge_base,
+        )
+
+    @mcp.tool(description=TOOLS["list_trail"])
+    @anticipated
+    def list_trail(
+        session: str | None = None,
+        site: str | None = None,
+        date: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        decision: str | None = None,
+        sessions: bool = False,
+        limit: int = 100,
+    ) -> dict:
+        if sessions:
+            return trail.list_sessions(services, limit=limit, session=session, site=site, date=date)
+        return trail.list_trail(
+            services,
+            limit=limit,
+            session=session,
+            site=site,
+            date=date,
+            since=since,
+            until=until,
+            decision=decision,
+        )
+
+    @mcp.tool(description=TOOLS["remove_from_trail"])
+    @anticipated
+    def remove_from_trail(event_id: str) -> dict:
+        return trail.remove(services, event_id)
+
+    @mcp.tool(description=TOOLS["forget_trail"])
+    @anticipated
+    def forget_trail(
+        site: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        url: str | None = None,
+        all: bool = False,  # noqa: A002 - mirrors DELETE /trail?all=true
+    ) -> dict:
+        return trail.forget(services, site=site, since=since, until=until, url=url, everything=all)
+
+    @mcp.tool(description=TOOLS["trail_settings"])
+    @anticipated
+    def trail_settings(settings: dict | None = None) -> dict:
+        if settings:
+            return trail.put_settings(services, settings)
+        return trail.get_settings(services)

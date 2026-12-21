@@ -731,6 +731,7 @@ class PheasantTools(
         web: Any = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_trail: bool = False,
     ) -> dict:
         if not knowledge_bases and not composition_v1:
             self._require_knowledge_base(knowledge_base)
@@ -763,6 +764,7 @@ class PheasantTools(
                 expand=expand,
                 knowledge_bases=knowledge_bases,
                 composition_v1=composition_v1,
+                include_trail=include_trail,
             ),
         )
 

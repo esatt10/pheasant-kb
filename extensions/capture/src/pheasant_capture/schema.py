@@ -53,10 +53,68 @@ CREATE TABLE IF NOT EXISTS capture_events (
 CREATE INDEX IF NOT EXISTS idx_capture_events_at ON capture_events(at)
 """
 
+_REVISION_2 = """
+CREATE TABLE IF NOT EXISTS trail_events (
+  event_id TEXT PRIMARY KEY,
+  kb_id TEXT NOT NULL,
+  source_id TEXT NOT NULL DEFAULT '__trail__',
+  principal TEXT NOT NULL,
+  private_owner TEXT,
+  origin TEXT NOT NULL,
+  client_key TEXT NOT NULL,
+  url TEXT NOT NULL,
+  url_norm TEXT NOT NULL,
+  host TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  text_hash TEXT NOT NULL DEFAULT '',
+  agent TEXT,
+  task TEXT,
+  company_id TEXT,
+  session_id TEXT NOT NULL,
+  at DOUBLE PRECISION NOT NULL,
+  last_read_at DOUBLE PRECISION NOT NULL,
+  reads BIGINT NOT NULL DEFAULT 1,
+  dwell_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+  signals_json TEXT NOT NULL DEFAULT '{}',
+  score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  decision TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  capture_id TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_trail_events_client
+  ON trail_events(principal, origin, client_key);
+CREATE INDEX IF NOT EXISTS idx_trail_events_principal ON trail_events(principal, at);
+CREATE INDEX IF NOT EXISTS idx_trail_events_url ON trail_events(principal, url_norm);
+CREATE TABLE IF NOT EXISTS trail_sessions (
+  session_id TEXT PRIMARY KEY,
+  kb_id TEXT NOT NULL,
+  source_id TEXT NOT NULL DEFAULT '__trail__',
+  principal TEXT NOT NULL,
+  private_owner TEXT,
+  folder TEXT NOT NULL,
+  topic_json TEXT NOT NULL DEFAULT '[]',
+  started_at DOUBLE PRECISION NOT NULL,
+  ended_at DOUBLE PRECISION NOT NULL,
+  events BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_trail_sessions_principal ON trail_sessions(principal, ended_at);
+CREATE TABLE IF NOT EXISTS trail_settings (
+  principal TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL DEFAULT '__trail__',
+  private_owner TEXT,
+  settings_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)
+"""
+
 PRIVATE_TABLES = {
     "capture_items": "source_id",
     "capture_versions": "source_id",
     "capture_highlights": "source_id",
+    "trail_events": "source_id",
+    "trail_sessions": "source_id",
+    "trail_settings": "source_id",
 }
 
 
@@ -64,4 +122,4 @@ def _statements(text: str) -> tuple[str, ...]:
     return tuple(s.strip() for s in text.split(";") if s.strip())
 
 
-MIGRATIONS = (_statements(_REVISION_1),)
+MIGRATIONS = (_statements(_REVISION_1), _statements(_REVISION_2))

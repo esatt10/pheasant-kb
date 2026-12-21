@@ -119,6 +119,9 @@ _SHELL_MARKUP = re.compile(r"(?is)<(script|style|noscript|template)\b.*?</\1\s*>
 _CLOCK: contextvars.ContextVar[float | None] = contextvars.ContextVar("gtm_clock", default=None)
 
 
+AGENT_READS_KEPT = 1000
+
+
 def _now() -> float:
     clock = _CLOCK.get()
     return time.time() if clock is None else clock
@@ -140,6 +143,10 @@ def _careful_headers(run: dict, target: str) -> dict[str, str] | None:
 
 
 def _after_read(run: dict, target: str, error: Exception | None) -> None:
+    if error is None:
+        reads = run.setdefault("agent_reads", [])
+        reads.append({"url": target, "at": _now()})
+        del reads[:-AGENT_READS_KEPT]
     name = host(target)
     careful = run.setdefault("careful_hosts", {}) if name else {}
     status = getattr(error, "status", None)
@@ -159,6 +166,19 @@ def _after_read(run: dict, target: str, error: Exception | None) -> None:
     if delay:
         until = run.setdefault("host_not_before", {})
         until[name] = max(until.get(name, 0), _now() + delay)
+
+
+def agent_reads(run: dict, task: str | None = None) -> list[dict]:
+    return [
+        {
+            "id": f"gtm:{task or run.get('run_id') or ''}:{read['url']}",
+            "url": read["url"],
+            "at": read["at"],
+            "agent": "gtm",
+            "task": task or run.get("run_id"),
+        }
+        for read in run.get("agent_reads") or ()
+    ]
 
 
 def _page_text(body: str) -> str:

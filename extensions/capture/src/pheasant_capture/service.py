@@ -54,6 +54,7 @@ class CaptureRequest:
     origin: str = "capture"
     knowledge_base: str | None = None
     private: bool | None = None
+    folder: str | None = None
 
 
 def _now() -> str:
@@ -277,8 +278,8 @@ def _capture(
         str(existing["relative_path"])
         if existing
         else (
-            f"{FOLDERS[request.origin]}/{host}/{_slug(request.title or urlsplit(url_norm).path)}"
-            f"-{short}.md"
+            f"{request.folder or FOLDERS[request.origin] + '/' + host}/"
+            f"{_slug(request.title or urlsplit(url_norm).path)}-{short}.md"
         )
     )
     ingestion.check_content_guard(context, kb_id, relative, content)

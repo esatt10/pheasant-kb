@@ -16,4 +16,25 @@ TOOLS: dict[str, str] = {
         "Add a page you read (url and its markdown) to your default knowledge base, or the "
         "one named. Returns one receipt; it is cited as something you added."
     ),
+    "trail_note": (
+        "Report a page or file an agent read (url or path, agent, task) to the caller's trail. "
+        "It passes the same four gates as browsing: dropped when the agent collector is off or "
+        "the site is never collected, kept and uploaded with origin trail when relevant."
+    ),
+    "list_trail": (
+        "List your own trail events with their signals, score and decision; filter by session, "
+        "site, date, time range or decision, or pass sessions=true to group them by session."
+    ),
+    "remove_from_trail": (
+        "Mark one of your trail events as noise; an uploaded item is removed from the index."
+    ),
+    "forget_trail": (
+        "Delete your trail by site, time range, url or all=true. Uploaded items leave the index "
+        "with their chunks, vectors and graph edges; the answer says what was deleted."
+    ),
+    "trail_settings": (
+        "Read your trail settings, or change them by passing settings: collectors (extension, "
+        "folder, agent; all off until switched on), never_collect, presets, schedule, paused, "
+        "retention_days, threshold. Every change is audited."
+    ),
 }

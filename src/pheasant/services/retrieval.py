@@ -139,6 +139,7 @@ class SearchRequest:
     expand: Any = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    include_trail: bool = False
 
     @property
     def filtering(self) -> bool:
@@ -300,6 +301,12 @@ def _search(
         payload["scope"] = scope.as_dict()
     okf_index.annotate(payload.get("results") or [], getattr(context, "graph", None))
     annotate_hits(context, payload.get("results") or [])
+    if request.include_trail:
+        from pheasant.extensions import search_arm_hits
+
+        trail = search_arm_hits(context, "trail", request.query, request.max_results)
+        payload["results"] = [*(payload.get("results") or []), *trail]
+        payload["trail"] = {"included": True, "results": len(trail)}
     payload["graph_generation"] = getattr(context.engine, "loaded_graph_generation", None)
     payload["lineage"] = _lineage(
         context,
