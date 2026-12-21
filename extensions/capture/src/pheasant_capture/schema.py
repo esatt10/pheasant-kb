@@ -115,6 +115,8 @@ PRIVATE_TABLES = {
     "trail_events": "source_id",
     "trail_sessions": "source_id",
     "trail_settings": "source_id",
+    "browser_jobs": "source_id",
+    "rescued_pages": "source_id",
 }
 
 

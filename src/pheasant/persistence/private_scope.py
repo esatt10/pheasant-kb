@@ -113,7 +113,7 @@ def migrate(store: Any) -> None:
             _trigger(store, table, source_column, artifact_column)
             for target in [table, *_partitions(store, table)]:
                 _policy(store, target, base=_needs_base(table))
-        store.conn.commit()
+            store.conn.commit()
 
 
 def _partitions(store: Any, table: str) -> list[str]:
@@ -176,6 +176,13 @@ def _trigger(store: Any, table: str, source_column: str, artifact_column: str | 
         f"pheasant_private_owner_of({source}, {artifact}); END IF; "
         "RETURN NEW; END $$"
     )
+    present = store.rows(
+        "SELECT tgfoid::regproc::text AS fn FROM pg_trigger "
+        "WHERE tgrelid = to_regclass(?) AND tgname = 'pheasant_private_fill'",
+        (table,),
+    )
+    if present and str(present[0]["fn"]) == name:
+        return
     store.conn.execute(
         f"CREATE OR REPLACE TRIGGER pheasant_private_fill BEFORE INSERT ON {table} "
         f"FOR EACH ROW EXECUTE FUNCTION {name}()"
