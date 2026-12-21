@@ -1,0 +1,55 @@
+{
+  "id": "ws_abc",
+  "object": "webset",
+  "title": "Seed-stage robotics",
+  "status": "idle",
+  "searches": [
+    {
+      "entity": {
+        "type": "company"
+      },
+      "criteria": [
+        {
+          "description": "Builds robots"
+        },
+        {
+          "description": "Raised a seed round"
+        }
+      ]
+    }
+  ],
+  "enrichments": [
+    {
+      "id": "en_emp",
+      "title": "Employees",
+      "description": "Headcount",
+      "format": "number"
+    },
+    {
+      "id": "en_found",
+      "title": "Founded",
+      "description": "Founding date",
+      "format": "date"
+    },
+    {
+      "id": "en_stage",
+      "title": "Stage",
+      "description": "Funding stage",
+      "format": "options",
+      "options": [
+        {
+          "label": "Seed"
+        },
+        {
+          "label": "Series A"
+        }
+      ]
+    },
+    {
+      "id": "en_mail",
+      "title": "Contact email",
+      "description": "Email",
+      "format": "email"
+    }
+  ]
+}

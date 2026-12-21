@@ -6,6 +6,7 @@ from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.answer_tables import ANSWER_SCHEMA
 from pheasant.persistence.commit_fence import FENCE_SCHEMA
 from pheasant.persistence.document_timings import TIMINGS_SCHEMA
+from pheasant.persistence.exa_calls import SCHEMA as EXA_CALLS_SCHEMA
 from pheasant.persistence.gap_store import GAP_SCHEMA
 from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
@@ -1142,6 +1143,7 @@ CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA + QUESTION_COMPANIONS_SCHEMA
+CORE_SCHEMA += EXA_CALLS_SCHEMA
 
 POSTGRES_EXTRAS = """\
 CREATE TABLE IF NOT EXISTS chunks_fts (

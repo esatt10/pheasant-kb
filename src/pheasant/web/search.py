@@ -22,9 +22,23 @@ class SearchHit:
     url: str
     title: str = ""
     snippet: str = ""
+    passage: str = ""
+    published: str = ""
+    provider: str = ""
+    cost_micros: int | None = None
 
     def as_dict(self) -> dict[str, str]:
         return {"url": self.url, "title": self.title, "snippet": self.snippet}
+
+    def public(self) -> dict[str, Any]:
+        out: dict[str, Any] = dict(self.as_dict())
+        for name in ("passage", "published", "provider"):
+            value = getattr(self, name)
+            if value:
+                out[name] = value
+        if self.cost_micros is not None:
+            out["cost_micros"] = self.cost_micros
+        return out
 
 
 class SearchProvider(Protocol):
@@ -95,15 +109,27 @@ def parse_searxng(body: bytes | str, count: int = 20) -> list[SearchHit]:
         return []
     if not results and payload.get("unresponsive_engines"):
         raise SearchUnavailable("web search returned no hits and reported engine failures")
-    hits: list[SearchHit] = []
-    deferred: list[SearchHit] = []
-    seen: set[tuple] = set()
-    hosts: dict[str, int] = {}
+    found: list[SearchHit] = []
     for item in results:
         if not isinstance(item, dict):
             continue
         url = item.get("url")
-        if not isinstance(url, str) or len(url) > 2048:
+        if not isinstance(url, str):
+            continue
+        found.append(
+            SearchHit(url=url, title=_text(item.get("title")), snippet=_text(item.get("content")))
+        )
+    return _dedupe(found, count)
+
+
+def _dedupe(items: list[SearchHit], count: int) -> list[SearchHit]:
+    hits: list[SearchHit] = []
+    deferred: list[SearchHit] = []
+    seen: set[tuple] = set()
+    hosts: dict[str, int] = {}
+    for hit in items:
+        url = hit.url
+        if len(url) > 2048:
             continue
         try:
             parts = urlsplit(url)
@@ -121,7 +147,6 @@ def parse_searxng(body: bytes | str, count: int = 20) -> list[SearchHit]:
         if key in seen:
             continue
         seen.add(key)
-        hit = SearchHit(url=url, title=_text(item.get("title")), snippet=_text(item.get("content")))
         hosts[host] = hosts.get(host, 0) + 1
         if hosts[host] > 2:
             deferred.append(hit)

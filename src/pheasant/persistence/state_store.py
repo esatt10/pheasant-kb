@@ -13,6 +13,7 @@ from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIR
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
 from pheasant.persistence.document_timings import REQUIRED_COLUMNS as TIMING_REQUIRED_COLUMNS
+from pheasant.persistence.exa_calls import REQUIRED_COLUMNS as EXA_REQUIRED_COLUMNS
 from pheasant.persistence.gap_store import REQUIRED_COLUMNS as GAP_REQUIRED_COLUMNS
 from pheasant.persistence.guard_tables import REQUIRED_COLUMNS as GUARD_REQUIRED_COLUMNS
 from pheasant.persistence.lexical_index import (
@@ -217,6 +218,7 @@ class StateStore:
                 **ANSWER_REQUIRED_COLUMNS,
                 **GUARD_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
+                **EXA_REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(
