@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from pheasant.api.app import create_app  # noqa: E402
 from pheasant.config.identity import PINNED_CHROMIUM_EXTENSION_ID  # noqa: E402
+from pheasant.persistence import workspace_scope  # noqa: E402
 from pheasant.security import entra  # noqa: E402
 from tests.fake_realtime import free_port, serve, stop  # noqa: E402
 from tests.test_entra_identity import BASE, SHARED, Tenant, _config  # noqa: E402
@@ -114,7 +115,9 @@ def _page_server() -> Iterator[str]:
 
 
 class Region:
-    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, row_security: bool = False
+    ) -> None:
         tenant = Tenant()
         issued = tenant.claims
         tenant.claims = lambda **overrides: issued(**{"roles": ["Contributor"], **overrides})
@@ -123,6 +126,8 @@ class Region:
         monkeypatch.setenv("PHEASANT_ENTRA_CLIENT_SECRET", "client-secret")
         config = _config(tmp_path)
         config.artifacts.index_on_save = False
+        config.storage.row_security = row_security
+        self.row_security = row_security
         self.app = create_app(config, config_path=str(tmp_path / "pheasant.yaml"))
         self.server, self.thread, self.url = serve(self.app, free_port())
         self.tokens = _sign_in(TestClient(self.app, base_url=BASE, follow_redirects=False), tenant)
@@ -153,6 +158,8 @@ class Region:
     def close(self) -> None:
         stop(self.server, self.thread)
         self.app.state.engine.close()
+        if self.row_security:
+            workspace_scope.configure("")
 
 
 def _launch(sync_api: Any, playwright: Any, profile: Path, extension: Path) -> Any:
@@ -332,6 +339,17 @@ def test_a_capture_made_offline_waits_in_the_spool_and_is_sent_once(
 
 S12_PAGE = "Quokka habits"
 S12_SELECTED = "forages for leaves at dusk"
+CAPTURE_UI_TEXT = b"Nothing added yet."
+
+
+def _require_capture_ui() -> None:
+    dist = Path(os.environ.get("PHEASANT_UI_DIST") or ROOT / "ui" / "dist")
+    scripts = sorted((dist / "assets").glob("*.js")) if dist.is_dir() else []
+    rebuild = "cd ui && PHEASANT_BUILD_EXTENSIONS=gtm,workplace,capture npm run build"
+    if not scripts:
+        pytest.fail(f"the web UI is not built at {dist}; run: {rebuild}")
+    if not any(CAPTURE_UI_TEXT in script.read_bytes() for script in scripts):
+        pytest.fail(f"the web UI at {dist} was built without the capture extension; run: {rebuild}")
 
 
 def test_the_capture_extension_declares_the_three_workspace_pages() -> None:
@@ -350,6 +368,7 @@ def test_the_workspace_pages_list_captures_and_open_them_with_highlights(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sync_api = _playwright()
+    _require_capture_ui()
     region = Region(tmp_path, monkeypatch)
     try:
         status, saved = region.call(
@@ -374,9 +393,9 @@ def test_the_workspace_pages_list_captures_and_open_them_with_highlights(
                 page.goto(f"{region.url}/captures")
                 page.get_by_role("heading", name="Captures").wait_for(timeout=30000)
                 page.get_by_text(S12_PAGE).wait_for(timeout=30000)
-                page.get_by_role("button", name="Added").click()
+                page.get_by_role("radio", name="Added").click()
                 page.get_by_text("Nothing added yet.").wait_for(timeout=30000)
-                page.get_by_role("button", name="All").click()
+                page.get_by_role("radio", name="All").click()
                 page.get_by_role("button", name="Open").first.click()
                 page.wait_for_function("CSS.highlights.has('pheasant-capture')", timeout=60000)
                 page.goto(f"{region.url}/trail")
@@ -397,7 +416,8 @@ def test_a_capture_is_marked_private_and_shared_again_in_one_click(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sync_api = _playwright()
-    region = Region(tmp_path, monkeypatch)
+    _require_capture_ui()
+    region = Region(tmp_path, monkeypatch, row_security=True)
     try:
         status, saved = region.call(
             "POST",
