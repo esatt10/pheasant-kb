@@ -133,6 +133,7 @@ resolves five credentials, one way (`services/identity.py`):
 | A session issued after **Sign in with Microsoft** in the UI | `entra_sso` | the signed-in user |
 | A personal key the user minted in the UI | `personal_key` | the user who minted it |
 | An access token issued to an MCP client after sign-in | `mcp_oauth` | the user who approved the client |
+| An access token issued to the pinned browser extension after sign-in | `extension_oauth` | the user who approved the extension |
 
 Every request then carries a verified principal and its auth method: one
 `pheasant.access` log line per request (`GET /sources 200 principal=… auth=…`,
@@ -236,6 +237,31 @@ answers 503, as it always did.
 Foundry follows the same rule: with no key configured, a request to a Foundry
 host is signed with the process's managed identity, so key access can be
 switched off on the resource.
+
+### The browser extension and the capture routes
+
+The browser extension signs in through the region's own OAuth server with
+`launchWebAuthFlow` and PKCE. Its clients are pre-registered, not dynamically
+registered: `security.entra.extension_clients` lists extension ids (by default
+the pinned Chromium id `ijgnafdhacinpdhinfnbennhfikcpdbm` and the Firefox id
+`capture@pheasant-kb.extension`), each with exactly one redirect URI,
+`https://<id>.chromiumapp.org/` or `https://<sha1(id)>.extensions.allizom.org/`.
+`/register` refuses any redirect on those two hosts, so nobody else can claim
+them. CORS admits `chrome-extension://<configured id>` and, only when a Firefox
+id is configured, `moz-extension://<uuid>`; nothing broader.
+
+Tokens for these clients carry `extension_oauth` and the client id. A request
+naming another extension (`X-Pheasant-Extension`, or a `chrome-extension://`
+`Origin`) is refused with 401, as is a client speaking an extension protocol
+other than 1 (`X-Pheasant-Extension-Protocol`). Every request to `/captures`,
+`/trail`, `/agent-searches`, `/browser-jobs` and `/me/browser-jobs` needs a
+verified person (`extension_oauth`, `mcp_oauth`, `entra_token`,
+`personal_key`); the shared token and service tokens get 401. Renewal uses the
+ordinary refresh tokens (`oauth_refresh_days`) instead of the 8-hour session
+limit, and who may sign in stays decided in Entra. Disabling a person revokes
+the extension's access and refresh tokens at once, like their sessions, keys
+and MCP tokens; a disabled Entra account is found within
+`account_check_minutes`.
 
 ## Path and write policy
 

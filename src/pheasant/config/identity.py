@@ -4,6 +4,9 @@ from dataclasses import dataclass, field
 
 from pheasant.config.model import ModelMixin
 
+PINNED_CHROMIUM_EXTENSION_ID = "ijgnafdhacinpdhinfnbennhfikcpdbm"
+PINNED_FIREFOX_EXTENSION_ID = "capture@pheasant-kb.extension"
+
 
 @dataclass
 class EntraSettings(ModelMixin):
@@ -23,6 +26,9 @@ class EntraSettings(ModelMixin):
     oauth_access_minutes: int = 60
     oauth_refresh_days: int = 30
     account_check_minutes: int = 0
+    extension_clients: list[str] = field(
+        default_factory=lambda: [PINNED_CHROMIUM_EXTENSION_ID, PINNED_FIREFOX_EXTENSION_ID]
+    )
 
     def __post_init__(self) -> None:
         if self.session_hours < 1:

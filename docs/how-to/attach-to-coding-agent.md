@@ -21,6 +21,12 @@ claude mcp add --transport http pheasant http://127.0.0.1:8765/mcp \
   --header "Authorization: Bearer $(docker compose exec -T api sh -c 'cat /run/pheasant/secrets/api-token')"
 ```
 
+With Entra sign-in on, leave the header off: Claude Code and Cowork (desktop
+and cloud tasks) connect with the region's MCP OAuth flow (`mcp_oauth`) and
+renew on their own. A run with no browser (CI, a headless cloud task) uses a
+personal key from the UI's **Keys** page as the bearer instead. The capture
+and trail tools need one of these: the shared token is refused there.
+
 VS Code, Cursor and stdio-only clients are in [MCP client setup](../mcp_client.md).
 
 ## 3. Use it

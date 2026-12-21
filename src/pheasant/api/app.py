@@ -1080,9 +1080,12 @@ def create_app(
     from pheasant.api.workspace_binding import install_workspace_binding
 
     install_workspace_binding(app, services=services)
+    from pheasant.security import extension_clients
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"] if cors_settings.cors_allow_all_origins else cors_settings.cors_origins,
+        allow_origin_regex=extension_clients.origin_regex(config.security.entra),
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],

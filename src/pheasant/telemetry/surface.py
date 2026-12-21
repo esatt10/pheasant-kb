@@ -40,7 +40,7 @@ LABELS: dict[str, str] = {
 MAX_DECLARED = 32
 
 _BROWSER_METHODS = frozenset({"entra_sso"})
-_MACHINE_METHODS = frozenset({"mcp_oauth", "service_token", "managed_identity"})
+_MACHINE_METHODS = frozenset({"mcp_oauth", "extension_oauth", "service_token", "managed_identity"})
 
 INTERNAL_PREFIX = "/internal/"
 
