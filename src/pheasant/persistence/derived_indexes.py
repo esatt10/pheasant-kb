@@ -19,7 +19,10 @@ def migrate_derived_indexes(store: Any) -> None:
     _chunks_text_hash_lookup(store)
     _large_text_compression(store)
     from pheasant.persistence import workspace_rls
+    from pheasant.persistence.node_index_schema import POSTGRES_SCHEMA
 
+    store.conn.executescript(POSTGRES_SCHEMA)
+    store.conn.commit()
     workspace_rls.migrate(store)
     from pheasant.persistence import private_scope
 
