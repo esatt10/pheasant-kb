@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -247,10 +248,12 @@ def test_gtm_research_reports_its_searches_under_its_run(region: dict[str, Any])
         def search(self, query: str, since: Any = None, until: Any = None) -> list[str]:
             return ["https://acme.example/news", "https://press.example/acme"]
 
-    run: dict[str, Any] = {"run_id": "run-7"}
+    from pheasant_gtm.catalog import Request
+
+    run = workflow.initialize(Request(website="https://acme.example/", search=False))
+    run["website"] = "https://acme.example/"
+    run["run_id"] = "run-7"
     query = {"query": "Acme Corp news", "kind": "news", "attempts": 0}
-    run["as_of"] = "2026-12-01"
-    run["request"] = {"signal_days": 30}
     workflow._search(run, query, Searcher())
     workflow._after_read(run, "https://acme.example/about", None)
     events = agent_log.gtm_events(run)
@@ -299,19 +302,22 @@ def test_prior_searches_p95_at_100000_rows(region: dict[str, Any]) -> None:
     ]
     vocabulary = "ARRAY[" + ",".join(f"'{w}'" for w in words) + "]"
     now = time.time()
-    with workspace_scope.system():
-        region["state"].execute(
-            "INSERT INTO trail_events(event_id, kb_id, principal, private_owner, origin,"
-            " client_key, url, url_norm, host, session_id, at, last_read_at, decision, kind,"
-            " tool, agent, query_text, query_norm, results_json)"
-            " SELECT 'bench' || g, 'bench', ?, ?, 'agent_log', 'bench' || g, '', '', '',"
-            " 's' || (g % 500), ? - (g % (30 * 86400)), ? - (g % (30 * 86400)), 'logged',"
-            " 'agent_search', 'WebSearch', 'claude-code', w, w,"
-            ' \'{"results":[{"url":"https://r.example/\' || g || \'"}],"kept":[]}\''
-            f" FROM (SELECT g, ({vocabulary})[1 + g % 20] || ' ' || ({vocabulary})[1 + (g / 20)"
-            " % 20] || ' topic' || (g % 997) AS w FROM generate_series(1, 100000) g) s",
-            (DANA, DANA, now, now),
-        )
+    rows = int(os.environ.get("PHEASANT_AGENT_LOG_ROWS", "100000"))
+    for low in range(1, rows + 1, 10000):
+        high = min(rows, low + 9999)
+        with workspace_scope.system():
+            region["state"].execute(
+                "INSERT INTO trail_events(event_id, kb_id, principal, private_owner, origin,"
+                " client_key, url, url_norm, host, session_id, at, last_read_at, decision, kind,"
+                " tool, agent, query_text, query_norm, results_json)"
+                " SELECT 'bench' || g, 'bench', ?, ?, 'agent_log', 'bench' || g, '', '', '',"
+                " 's' || (g % 500), ? - (g % (30 * 86400)), ? - (g % (30 * 86400)), 'logged',"
+                " 'agent_search', 'WebSearch', 'claude-code', w, w,"
+                ' \'{"results":[{"url":"https://r.example/\' || g || \'"}],"kept":[]}\''
+                f" FROM (SELECT g, ({vocabulary})[1 + g % 20] || ' ' || ({vocabulary})[1 + (g / 20)"
+                " % 20] || ' topic' || (g % 997) AS w FROM generate_series(?::int, ?::int) g) s",
+                (DANA, DANA, now, now, low, high),
+            )
     queries = [f"{words[n % 20]} {words[(n * 7) % 20]} topic{n * 13 % 997}" for n in range(60)]
     timings = []
     with _as(DANA):

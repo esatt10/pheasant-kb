@@ -509,14 +509,28 @@ def _bm25(
     terms = set(wanted.split())
     ordered: list[dict[str, Any]] = []
     for depth in BM25_DEPTHS:
-        rows = context.state.rows(
-            "SELECT t.* FROM (SELECT event_id, ROW_NUMBER() OVER () AS ord FROM"
-            " (SELECT event_id FROM trail_events"
-            f" ORDER BY query_text <@> to_bm25query(?, '{BM25_INDEX}') LIMIT ?) AS scanned)"
-            " AS s JOIN trail_events t ON t.event_id = s.event_id"
-            " WHERE t.principal=? AND t.kind=? AND t.at >= ? ORDER BY s.ord",
-            (wanted, depth, principal, "agent_search", cutoff),
-        )
+        ids = [
+            r["event_id"]
+            for r in context.state.rows(
+                "SELECT event_id FROM trail_events"
+                f" ORDER BY query_text <@> to_bm25query(?, '{BM25_INDEX}') LIMIT ?",
+                (wanted, depth),
+            )
+        ]
+        found: dict[str, Any] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" for _ in chunk)
+            for r in context.state.rows(
+                f"SELECT * FROM trail_events WHERE event_id IN ({marks})", tuple(chunk)
+            ):
+                if (
+                    r["principal"] == principal
+                    and r["kind"] == "agent_search"
+                    and float(r["at"] or 0) >= cutoff
+                ):
+                    found[r["event_id"]] = r
+        rows = [found[i] for i in ids if i in found]
         ordered = [dict(r) for r in rows if terms & set(str(r.get("query_norm") or "").split())]
         if len(ordered) >= cap:
             break
