@@ -181,7 +181,8 @@ def test_highlights_are_retrieved_and_carry_origin_on_both_surfaces(
     finally:
         reset_identity(token)
     text = str(result)
-    assert '"origin": "capture"' in text or "'origin': 'capture'" in text
+    payload = json.loads(result.content[0].text)
+    assert any(h.get("origin") == "capture" for h in payload["results"])
     assert "Kingfishers nest in burrows" in text and "for the river walk" in text
 
 

@@ -514,6 +514,8 @@ def _merge_rrf(
     live: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     def key_of(item: dict[str, Any]) -> str:
+        if item.get("kind") == "relationship" and item.get("source") and item.get("target"):
+            return f"{item['source']}|{item.get('edge_type') or ''}|{item['target']}"
         return str(item.get("chunk_id") or item.get("node_id") or item.get("title") or "")
 
     arms: tuple[tuple[str, list[dict[str, Any]]], ...] = (
