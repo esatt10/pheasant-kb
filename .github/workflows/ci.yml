@@ -174,7 +174,10 @@ jobs:
         env:
           PHEASANT_REQUIRE_BROWSER: "1"
           PHEASANT_TEST_POSTGRES_DSN: postgresql://pheasant:pheasant@127.0.0.1:5432/pheasant_ci
-        run: python -m pytest tests/test_mcp_app_expand.py tests/test_dictation_browser.py tests/test_sources_browser.py tests/test_composed_kb_browser.py tests/test_capture_browser.py -q
+        run: |
+          python -m pytest tests/test_mcp_app_expand.py tests/test_dictation_browser.py tests/test_sources_browser.py tests/test_composed_kb_browser.py -q
+          # Capture's pages live in the extension bundle built above.
+          PHEASANT_UI_DIST="$RUNNER_TEMP/ui-extensions" python -m pytest tests/test_capture_browser.py -q
 
   capture-benchmarks:
     # Capture's measurements (benchmarks/capture-benchmark.json) on the
@@ -212,9 +215,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
 
+      # build.mjs bundles with the UI workspace's esbuild.
       - name: Build the capture browser extension
-        run: node extensions/capture/browser/build.mjs
+        run: |
+          npm ci --prefix ui --no-audit --no-fund
+          node extensions/capture/browser/build.mjs
 
       - name: Run the capture benchmarks at small scale
         env:
@@ -387,6 +395,7 @@ jobs:
     needs:
       - python-quality
       - mcp-app-browser
+      - capture-benchmarks
       - package-build
       - architecture-regression
       - container-build
