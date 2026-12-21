@@ -100,6 +100,15 @@ def pooled(context: ServiceContext, knowledge_base: str | None = None) -> str | 
     return None if kb_id == context.config.knowledge_base_id else kb_id
 
 
+def _readable(context: ServiceContext, knowledge_base: str | None) -> str:
+    from pheasant.services import fluid_cut, kb_scope
+
+    name = (knowledge_base or "").strip() or kb_scope.requested()
+    if name and fluid_cut.is_virtual(context, name):
+        return context.config.knowledge_base_id
+    return context.knowledge_base(knowledge_base)
+
+
 def _row(context: ServiceContext, kb_id: str, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
     state = getattr(context, "state", None)
     if state is None:
@@ -134,14 +143,16 @@ def read(
     else:
         data, meta = _row(context, workspace_key(context), name)
     overlay = {k: v for k, v in data.items() if k in keep}
+    readable = _readable(context, knowledge_base)
     out_meta: dict[str, Any] = {
         **meta,
         "scope": spec.scope,
         "per_knowledge_base": list(spec.per_kb),
-        "knowledge_base": context.knowledge_base(knowledge_base),
+        "knowledge_base": readable,
         "overrides": [],
     }
-    kb_id = pooled(context, knowledge_base) if spec.scope == KNOWLEDGE_BASE else None
+    configured = context.config.knowledge_base_id
+    kb_id = readable if spec.scope == KNOWLEDGE_BASE and readable != configured else None
     if kb_id is not None:
         own, own_meta = _row(context, kb_id, name)
         own = {k: v for k, v in own.items() if k in keep and k in spec.per_kb}

@@ -1737,6 +1737,11 @@ def create_app(
 
     @app.get("/sources")
     def sources() -> list[dict]:
+        from pheasant.services import fluid_cut, fluid_cut_views
+
+        cut = fluid_cut.cut_for(services, None)
+        if cut is not None:
+            return _with_sync_state(fluid_cut_views.sources(services, cut))
         kb_id = services.knowledge_base(None)
         return _with_sync_state(SourceRegistry(config, state).list_sources(knowledge_base=kb_id))
 
@@ -3401,11 +3406,15 @@ def create_app(
             "empty tree rather than an error."
         ),
     )
-    def taxonomy(
-        source: str | None = None,
-        path: str | None = None,
-        max_nodes: int = 2000,
-    ) -> dict:
+    def taxonomy(source: str | None = None, path: str | None = None, max_nodes: int = 2000) -> dict:
+        from pheasant.services import fluid_cut, fluid_cut_views
+
+        cut = fluid_cut.cut_for(services, None)
+        if cut is None:
+            return _outline(source, path, max_nodes)
+        return fluid_cut_views.taxonomy(cut, lambda s, p: _outline(s, p, max_nodes), source, path)
+
+    def _outline(source: str | None, path: str | None, max_nodes: int) -> dict:
         from pheasant.ingestion.taxonomy import (
             Ordinal,
             SectionHeading,

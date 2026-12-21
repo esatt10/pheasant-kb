@@ -93,6 +93,7 @@ class ResolvedCut:
     task_generation: int | None = None
     lease_expires_at: str | None = None
     origins_named: tuple[str, ...] = ()
+    expression: dict[str, Any] | None = field(default=None, compare=False)
     _by_pair: dict[tuple[str, str], dict[str, Any]] = field(
         default_factory=dict, compare=False, repr=False
     )
@@ -214,9 +215,29 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
         revision=scope.get("revision"),
         digest=_digest(documents, [scope.get("revision"), scope.get("revisions")]),
         origins_named=_leaf_origins(service, actor, name),
+        expression=_expression(service, actor, name),
     )
     _enforce_endpoint(cut)
     return cut
+
+
+def _expression(service: Any, actor: str, name: str) -> dict[str, Any] | None:
+    try:
+        with service.state.backend.conn as conn:
+            heads = service._heads(conn, actor)
+    except Exception:
+        return None
+    found = heads.get(name)
+    return found[1] if found and isinstance(found[1], dict) else None
+
+
+def selectors(cut: ResolvedCut) -> list[dict[str, Any]]:
+    expr = cut.expression
+    if not expr:
+        return []
+    if expr.get("type") == "union":
+        return [item for item in expr.get("items") or [] if isinstance(item, dict)]
+    return [expr]
 
 
 def _leaf_origins(service: Any, actor: str, name: str) -> tuple[str, ...]:

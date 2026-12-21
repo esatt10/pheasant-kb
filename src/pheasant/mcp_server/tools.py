@@ -388,6 +388,17 @@ class PheasantTools(
         limit: int = 100,
         offset: int = 0,
     ) -> dict:
+        from pheasant.services import fluid_cut, fluid_cut_views
+
+        cut = fluid_cut.cut_for(self.services, knowledge_base)
+        if cut is not None:
+            listed = fluid_cut_views.sources(
+                self.services, cut, enabled=enabled, status=status, source_type=source_type
+            )
+            return {
+                "sources": listed[offset : offset + limit],
+                "pagination": {"limit": limit, "offset": offset},
+            }
         kb_id = self.services.knowledge_base(knowledge_base)
         return {
             "sources": SourceRegistry(self.config, self.state).list_sources(
@@ -1520,6 +1531,12 @@ class PheasantTools(
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:
         self.services.knowledge_base(knowledge_base)
+
+    def _require_readable(self, knowledge_base: str | None) -> None:
+        from pheasant.services import fluid_cut
+
+        if not fluid_cut.is_virtual(self.services, knowledge_base):
+            self.services.knowledge_base(knowledge_base)
 
     def _require_source(self, source_name: str) -> None:
         if not self.state.get_source(source_name):

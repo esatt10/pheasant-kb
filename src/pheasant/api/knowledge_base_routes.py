@@ -288,7 +288,7 @@ class KnowledgeBaseBinding:
                         return _refusal(ReadOnlyComposition(kb_id))
                 else:
                     return _refusal(UnknownKnowledgeBase(kb_id))
-        if kb_id != configured:
+        if kb_id != configured and not (is_virtual and _TAXONOMY.match(path)):
             if _UNSCOPED.match(path) or (_TAXONOMY.match(path) and not parsed.get("source")):
                 return _refusal(KnowledgeBaseScopeUnsupported(kb_id))
         if is_virtual:

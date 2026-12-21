@@ -110,9 +110,10 @@ def test_http_composition_round_trip(loaded_config):
         )
         response = client.get(
             "/scopes/main/explain",
-            headers={"x-pheasant-knowledge-base": loaded_config.knowledge_base_id},
+            headers={"x-pheasant-knowledge-base": "kb-fluid-test"},
         )
-        assert response.status_code == 400
+        assert response.status_code == 200
+        assert response.json()["revision"] == 3
         context.state.execute(
             "UPDATE knowledge_base_lifecycle SET visibility=?, owner=? WHERE kb_id=?",
             ("owner", "bob@example.com", "kb-fluid-test"),

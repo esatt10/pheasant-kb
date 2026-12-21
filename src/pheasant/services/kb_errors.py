@@ -4,6 +4,7 @@ from pheasant.services.errors import ServiceError
 
 __all__ = [
     "CompositionChanged",
+    "CompositionPlanRefused",
     "CompositionUnsupported",
     "ConfiguredKnowledgeBase",
     "DependentsAcknowledgementRequired",
@@ -147,6 +148,14 @@ class ReadOnlyComposition(ServiceError):
             "sources. Search, ask, list documents or open the graph; change what it "
             "selects in Knowledge Builder"
         )
+
+
+class CompositionPlanRefused(ServiceError):
+    status = 400
+    code = "COMPOSITION_PLAN_REFUSED"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"Knowledge Builder could not save this composition: {reason}")
 
 
 class TaskExpired(ServiceError):

@@ -11,13 +11,16 @@ class InventoryTools:
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:  # pragma: no cover
         raise NotImplementedError
 
+    def _require_readable(self, knowledge_base: str | None) -> None:  # pragma: no cover
+        raise NotImplementedError
+
     def describe_knowledge_base(
         self,
         knowledge_base: str,
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ) -> dict:
-        self._require_knowledge_base(knowledge_base)
+        self._require_readable(knowledge_base)
         from pheasant.services import inventory
 
         return inventory.overview(self.services, knowledge_base, principal, principal_groups)
@@ -36,7 +39,7 @@ class InventoryTools:
         path_prefix: str | None = None,
         exclude_documents: list[str] | None = None,
     ) -> dict:
-        self._require_knowledge_base(knowledge_base)
+        self._require_readable(knowledge_base)
         from pheasant.services import inventory
 
         return inventory.documents(

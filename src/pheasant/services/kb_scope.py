@@ -234,7 +234,11 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
 
     identity = current_identity()
     if identity is not None and identity.tenant_id == TENANT and name != configured:
-        if name not in allowed_kbs(context.state):
+        from pheasant.services import fluid_cut
+
+        if name not in allowed_kbs(context.state) and not fluid_cut.known_virtual_kb(
+            context.state, name
+        ):
             raise UnknownKnowledgeBase(name)
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
