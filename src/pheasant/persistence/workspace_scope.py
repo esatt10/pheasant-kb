@@ -22,6 +22,7 @@ _SCOPE: ContextVar[str | None] = ContextVar("pheasant_workspace_scope", default=
 _KB: ContextVar[str | None] = ContextVar("pheasant_workspace_kb", default=None)
 _TENANT: ContextVar[str | None] = ContextVar("pheasant_workspace_tenant", default=None)
 _PRINCIPAL: ContextVar[str | None] = ContextVar("pheasant_request_principal", default=None)
+SYSTEM = "\x00system"
 
 
 @dataclass
@@ -30,6 +31,7 @@ class _Region:
     default_kb: str = ""
     enforced: bool = False
     role: str = APP_ROLE
+    serving: bool = False
 
 
 REGION = _Region()
@@ -39,6 +41,8 @@ def configure(default_workspace: str, *, default_kb: str = "", enforced: bool = 
     REGION.default_workspace = str(default_workspace or "")
     REGION.default_kb = str(default_kb or default_workspace or "")
     REGION.enforced = bool(enforced)
+    if not REGION.enforced:
+        REGION.serving = False
 
 
 def valid(workspace: str | None) -> bool:
@@ -79,11 +83,21 @@ def reset_principal(token: object) -> None:
 
 
 def request_principal() -> str | None:
-    return _PRINCIPAL.get()
+    value = _PRINCIPAL.get()
+    return None if value == SYSTEM else value
+
+
+def is_system() -> bool:
+    value = _PRINCIPAL.get()
+    return value == SYSTEM or (value is None and not (REGION.serving and REGION.enforced))
 
 
 def is_request() -> bool:
-    return _PRINCIPAL.get() is not None
+    return not is_system()
+
+
+def serve_requests() -> None:
+    REGION.serving = True
 
 
 @contextmanager
@@ -97,7 +111,7 @@ def as_principal(principal: str | None) -> Iterator[None]:
 
 @contextmanager
 def system() -> Iterator[None]:
-    token = _PRINCIPAL.set(None)
+    token = _PRINCIPAL.set(SYSTEM)
     try:
         yield
     finally:
@@ -170,11 +184,11 @@ def prelude_sql() -> str | None:
         f"set_config('{WRITE_SETTING}', {_literal(write)}, true)",
         f"set_config('{KB_SETTING}', {_literal(kb)}, true)",
     ]
-    principal = _PRINCIPAL.get()
-    system_value = "off" if principal is not None else "on"
+    system_on = is_system()
+    principal = request_principal()
     parts.append(f"set_config('{PRINCIPAL_SETTING}', {_literal(principal or '')}, true)")
-    parts.append(f"set_config('{SYSTEM_SETTING}', {_literal(system_value)}, true)")
-    if scope != ALL or principal is not None:
+    parts.append(f"set_config('{SYSTEM_SETTING}', {_literal('on' if system_on else 'off')}, true)")
+    if scope != ALL or not system_on:
         parts.append(f"set_config('role', {_literal(REGION.role)}, true)")
     return "SELECT 1 WHERE (" + " || ".join(parts) + ") IS NULL"
 

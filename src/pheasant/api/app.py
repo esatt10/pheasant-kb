@@ -826,6 +826,9 @@ def create_app(
     if config is None:
         config = load_config(resolved_config_path)
     role_policy = resolve_role(config, role)
+    from pheasant.persistence import workspace_scope
+
+    workspace_scope.serve_requests()
     if role_policy.role is Role.WORKER:
         raise RoleConfigurationError(
             "role 'worker' is served by `pheasant worker --transport grpc`, not by the "
@@ -3549,6 +3552,9 @@ def create_app(
             exclude_edge_types=_edge_type_set(exclude_edge_types),
             exclude_node_types=_edge_type_set(exclude_types),
         )
+        from pheasant.services.graph import _admit_private
+
+        payload = _admit_private(state, payload, node_id)
         scope = _graph_scope()
         if scope.whole:
             return payload
@@ -3574,15 +3580,21 @@ def create_app(
         exclude_types: str | None = None,
     ) -> dict:
         types = [t for t in edge_types.split(",") if t] if edge_types else None
+        from pheasant.services.graph import _admit_private
+
         return graph_views.scope_slice(
-            graph_slice(
-                serving_graph,
+            _admit_private(
+                state,
+                graph_slice(
+                    serving_graph,
+                    node_id,
+                    depth,
+                    types,
+                    limit,
+                    exclude_edge_types=_edge_type_set(exclude_edge_types),
+                    exclude_node_types=_edge_type_set(exclude_types),
+                ),
                 node_id,
-                depth,
-                types,
-                limit,
-                exclude_edge_types=_edge_type_set(exclude_edge_types),
-                exclude_node_types=_edge_type_set(exclude_types),
             ),
             _graph_scope(),
         )

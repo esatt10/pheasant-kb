@@ -3,6 +3,7 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -16,6 +17,7 @@ from pheasant.sync import engine as sync_engine_module
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.locks import SourceLeaseError
 from tests.conftest import make_vector_engine, run_sync, sync_result_counts
+from tests.test_private_visibility import region  # noqa: F401
 
 
 def test_same_process_writers_share_exclusion_through_the_database(loaded_config):
@@ -1954,3 +1956,72 @@ def test_a_follow_up_pass_runs_once_reads_the_index_and_never_chains(
     assert "follow_up" not in again.details and again.indexed_artifacts == 0
     assert engine.loaded_graph_generation == generation
     engine.close()
+
+
+def _private_rows(state: Any, source: str) -> list[tuple[str, str | None]]:
+    from pheasant.persistence import workspace_scope
+
+    with workspace_scope.system():
+        return sorted(
+            (str(r["id"]), r["private_owner"])
+            for r in state.rows(
+                "SELECT id, private_owner FROM chunks WHERE source_id = ?", (source,)
+            )
+        )
+
+
+def test_resyncing_a_private_kb_keeps_its_rows_and_owner_stamps(region_private) -> None:
+    tools, source = region_private
+    before = _private_rows(tools.state, source)
+    generation = tools.engine.graph_store.published_generation(tools.config.knowledge_base_id)[
+        "generation_id"
+    ]
+    from pheasant.persistence import workspace_scope
+
+    with workspace_scope.system():
+        again = tools.engine.sync_source(source, "incremental")
+    kb = tools.config.knowledge_base_id
+    moved = tools.engine.graph_store.published_generation(kb)["generation_id"]
+    with workspace_scope.system():
+        full = tools.engine.sync_source(source, "full")
+    assert again.status == "healthy" and again.details.get("indexed", 0) == 0
+    assert moved == generation
+    assert full.status == "healthy"
+    assert before and {owner for _, owner in before} == {"dana@example.com"}
+    assert _private_rows(tools.state, source) == before
+
+
+def test_marking_and_unmarking_private_restores_the_same_state(region_private) -> None:
+    from pheasant.persistence import private_scope
+
+    tools, source = region_private
+    before = _private_rows(tools.state, source)
+    from pheasant.persistence import workspace_scope
+
+    with workspace_scope.system():
+        tools.state.conn.execute(
+            "UPDATE knowledge_base_lifecycle SET visibility='everyone' WHERE kb_id = ?",
+            (source.split("~")[0],),
+        )
+        tools.state.conn.commit()
+    private_scope.invalidate()
+    private_scope.restamp(tools.state, source_ids=[source])
+    shared = _private_rows(tools.state, source)
+    assert {owner for _, owner in shared} == {None}
+    with workspace_scope.system():
+        tools.state.conn.execute(
+            "UPDATE knowledge_base_lifecycle SET visibility='private' WHERE kb_id = ?",
+            (source.split("~")[0],),
+        )
+        tools.state.conn.commit()
+    private_scope.invalidate()
+    private_scope.restamp(tools.state, source_ids=[source])
+    assert _private_rows(tools.state, source) == before
+    assert [i for i, _ in shared] == [i for i, _ in before]
+
+
+@pytest.fixture
+def region_private(region):  # noqa: F811
+    from tests.test_private_visibility import KB
+
+    return region["tools"], f"{KB}~notes"

@@ -1452,14 +1452,18 @@ class PheasantTools(
         exclude_node_types: list[str] | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
-        return graph_service.neighbors(
-            self.graph,
+        return graph_service._admit_private(
+            self.state,
+            graph_service.neighbors(
+                self.graph,
+                node_id,
+                depth,
+                edge_types,
+                max_nodes=max_nodes,
+                exclude_edge_types=set(exclude_edge_types) if exclude_edge_types else None,
+                exclude_node_types=set(exclude_node_types) if exclude_node_types else None,
+            ),
             node_id,
-            depth,
-            edge_types,
-            max_nodes=max_nodes,
-            exclude_edge_types=set(exclude_edge_types) if exclude_edge_types else None,
-            exclude_node_types=set(exclude_node_types) if exclude_node_types else None,
         )
 
     def get_file_summary(
@@ -1519,14 +1523,18 @@ class PheasantTools(
         exclude_node_types: list[str] | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
-        return graph_service.slice_(
-            self.graph,
+        return graph_service._admit_private(
+            self.state,
+            graph_service.slice_(
+                self.graph,
+                node_id,
+                depth,
+                edge_types,
+                limit,
+                exclude_edge_types=set(exclude_edge_types) if exclude_edge_types else None,
+                exclude_node_types=set(exclude_node_types) if exclude_node_types else None,
+            ),
             node_id,
-            depth,
-            edge_types,
-            limit,
-            exclude_edge_types=set(exclude_edge_types) if exclude_edge_types else None,
-            exclude_node_types=set(exclude_node_types) if exclude_node_types else None,
         )
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:

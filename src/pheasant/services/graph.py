@@ -132,3 +132,59 @@ def repo_map(context: ServiceContext, source_name: str, depth: int = 3) -> dict[
         (source_name,),
     )
     return {"source_name": source_name, "files": [dict(row) for row in rows]}
+
+
+def _private_subject(item: dict[str, Any]) -> tuple[str, str, str]:
+    from pheasant.security.acl import acl_subject
+
+    node = item.get("node") or item.get("attributes") or item
+    node_id = str(item.get("node_id") or item.get("id") or "")
+    subject = acl_subject(node_id, node.get("type"), node.get("artifact_id"))
+    return node_id, subject, str(node.get("source_id") or "")
+
+
+def _admit_private(state: Any, payload: dict[str, Any], node_id: str) -> dict[str, Any]:
+    from pheasant.persistence import private_scope
+    from pheasant.services.errors import NodeNotFound
+
+    if not private_scope.hidden_sources_possible() or not private_scope.active(state):
+        return payload
+    items = [
+        item
+        for key in ("neighbors", "nodes")
+        for item in payload.get(key) or []
+        if isinstance(item, dict)
+    ]
+    root = {"node_id": node_id, "node": payload.get("node") or {}}
+    described = [_private_subject(item) for item in [root, *items]]
+    files = [subject for _, subject, _ in described if subject.startswith("file:")]
+    hidden = private_scope.hidden_artifacts(state, files)
+    sources = {source for _, _, source in described if source}
+    closed = {s for s in sources if not private_scope.admits_source(state, s)}
+    removed = {
+        found
+        for found, subject, source in described
+        if subject in hidden
+        or source in closed
+        or (subject.startswith("file:") and subject.split(":")[1] in closed)
+    }
+    if node_id in removed or (node_id.startswith("file:") and node_id.split("#")[0] in hidden):
+        raise NodeNotFound(node_id)
+    if not removed:
+        return payload
+    out = dict(payload)
+    for key in ("neighbors", "nodes"):
+        if isinstance(out.get(key), list):
+            out[key] = [
+                item
+                for item in out[key]
+                if not isinstance(item, dict) or _private_subject(item)[0] not in removed
+            ]
+    for key in ("edges", "links"):
+        if isinstance(out.get(key), list):
+            out[key] = [
+                edge
+                for edge in out[key]
+                if str(edge.get("source")) not in removed and str(edge.get("target")) not in removed
+            ]
+    return out

@@ -325,6 +325,13 @@ def _kb_key(context: ServiceContext) -> Any:
 
 
 def _counts(context: ServiceContext) -> dict[str, dict[str, Any]]:
+    from pheasant.persistence import workspace_scope
+
+    with workspace_scope.system():
+        return _aggregate_counts(context)
+
+
+def _aggregate_counts(context: ServiceContext) -> dict[str, dict[str, Any]]:
     key = _kb_key(context)
     out: dict[str, dict[str, Any]] = {}
 

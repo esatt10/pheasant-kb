@@ -48,16 +48,20 @@ METADATA_ONLY: dict[str, str] = {
     "gtm_collection_state": "GTM collection checkpoints",
     "gtm_observations": "GTM observations of public company sites",
 }
-NOT_YET_POLICIED: dict[str, str] = {
-    "answer_verifications": "verified answers of watched questions",
-    "artifact_versions": "saved artifact payload versions",
-    "question_companion_conflicts": "companion conflicts",
-    "question_companion_history": "companion history",
-    "question_companion_lineages": "companion lineages",
-    "question_companion_progress": "companion progress",
-    "question_companions": "question companions",
-    "watch_changes": "watched answers before and after",
-}
+ARTIFACT_TABLES: tuple[str, ...] = (
+    "answer_verifications",
+    "artifact_versions",
+    "question_companion_conflicts",
+    "question_companion_history",
+    "question_companion_lineages",
+    "question_companion_progress",
+    "question_companions",
+    "watch_changes",
+)
+ARTIFACT_SOURCE = (
+    "CASE WHEN left({row}artifact_id, 5) = 'file:' THEN split_part({row}artifact_id, ':', 2) END"
+)
+NOT_YET_POLICIED: dict[str, str] = {}
 _CACHE: dict[int, tuple[float, bool]] = {}
 _TTL = 5.0
 
@@ -78,6 +82,9 @@ def scoped_tables(store: Any) -> dict[str, tuple[str, str | None]]:
         out[table] = (column, None)
     out[workspace_rls.PARTITIONED] = ("source_id", None)
     out.update({table: (column, None) for table, column in EXTRA_TABLES.items()})
+    out.update(
+        {table: (ARTIFACT_SOURCE.format(row=""), "artifact_id") for table in ARTIFACT_TABLES}
+    )
     for table, (column, _art) in list(out.items()):
         existing = _columns(store, table)
         if not existing:
@@ -104,7 +111,7 @@ def migrate(store: Any) -> None:
         for table, (source_column, artifact_column) in tables.items():
             _trigger(store, table, source_column, artifact_column)
             for target in [table, *_partitions(store, table)]:
-                _policy(store, target, base=table in EXTRA_TABLES)
+                _policy(store, target, base=_needs_base(table))
         store.conn.commit()
 
 
@@ -134,17 +141,28 @@ def _functions(store: Any) -> None:
     )
 
 
+def _needs_base(table: str) -> bool:
+    return table in EXTRA_TABLES or table in ARTIFACT_TABLES
+
+
 def _fill_name(source_column: str, artifact_column: str | None) -> str:
+    if source_column.startswith("CASE"):
+        return "pheasant_private_fill_artifact_only"
     return f"pheasant_private_fill_{source_column}_{artifact_column or 'none'}"
 
 
 def _trigger(store: Any, table: str, source_column: str, artifact_column: str | None) -> None:
     name = _fill_name(source_column, artifact_column)
+    source = (
+        ARTIFACT_SOURCE.format(row="NEW.")
+        if source_column.startswith("CASE")
+        else f"NEW.{source_column}"
+    )
     artifact = f"NEW.{artifact_column}" if artifact_column else "NULL"
     store.conn.execute(
         f"CREATE OR REPLACE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
         f"IF NEW.{COLUMN} IS NULL THEN NEW.{COLUMN} := "
-        f"pheasant_private_owner_of(NEW.{source_column}, {artifact}); END IF; "
+        f"pheasant_private_owner_of({source}, {artifact}); END IF; "
         "RETURN NEW; END $$"
     )
     store.conn.execute(
@@ -196,7 +214,7 @@ def _drop(store: Any, tables: dict[str, tuple[str, str | None]]) -> None:
     for table in tables:
         for target in [table, *_partitions(store, table)]:
             store.conn.execute(f"DROP POLICY IF EXISTS {POLICY} ON {target}")
-            if table in EXTRA_TABLES:
+            if _needs_base(table):
                 store.conn.execute(f"DROP POLICY IF EXISTS {BASE_POLICY} ON {target}")
                 store.conn.execute(f"ALTER TABLE {target} NO FORCE ROW LEVEL SECURITY")
                 store.conn.execute(f"ALTER TABLE {target} DISABLE ROW LEVEL SECURITY")

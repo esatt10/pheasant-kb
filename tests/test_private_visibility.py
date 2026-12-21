@@ -102,7 +102,7 @@ def region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str
     dana = _person(tenant, "dana@example.com", 30)
     made = client.post("/knowledge-bases", json={"name": KB, "visibility": "private"}, headers=dana)
     assert made.status_code == 200, made.text
-    with workspace_scope.pool():
+    with workspace_scope.pool(), workspace_scope.system():
         tools.register_source(
             KB,
             "notes",
@@ -110,7 +110,8 @@ def region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str
             path=str(tmp_path / "ws" / "dana"),
             include=["**/*.md"],
         )
-    tools.engine.sync_source(f"{KB}~notes", "full")
+    with workspace_scope.system():
+        tools.engine.sync_source(f"{KB}~notes", "full")
     kb_scope.invalidate()
     workspaces.invalidate()
     private_scope.invalidate()
@@ -141,31 +142,48 @@ def _search(region: dict[str, Any], who: str, query: str, **extra: Any) -> set[s
     return _paths(answer.json())
 
 
+HEADER = "X-Pheasant-Knowledge-Base"
+NODE = f"file:{KB}~notes:plan.md:branch=none"
+
+
 def test_rows_of_a_private_kb_are_stamped_with_its_owner(region: dict[str, Any]) -> None:
-    rows = region["state"].rows(
-        "SELECT DISTINCT source_id, private_owner FROM chunks ORDER BY source_id"
-    )
+    with workspace_scope.system():
+        rows = region["state"].rows(
+            "SELECT DISTINCT source_id, private_owner FROM chunks ORDER BY source_id"
+        )
+        fts = region["state"].rows(
+            "SELECT private_owner FROM chunks_fts WHERE source_id = ?", (f"{KB}~notes",)
+        )
     assert {(r["source_id"], r["private_owner"]) for r in rows} == {
         ("docs", None),
         (f"{KB}~notes", "dana@example.com"),
     }
-    fts = region["state"].rows(
-        "SELECT private_owner FROM chunks_fts WHERE source_id = ?", (f"{KB}~notes",)
-    )
     assert fts and {r["private_owner"] for r in fts} == {"dana@example.com"}
 
 
+def _refused(response: Any, status: int, codes: set[str]) -> None:
+    assert response.status_code == status, response.text
+    assert response.json().get("code") in codes, response.text
+
+
 def test_only_the_owner_reads_private_content_admins_included(region: dict[str, Any]) -> None:
+    client = region["client"]
     assert _search(region, "dana", "zeppelin launch", knowledge_base=KB) == {"plan.md"}
     for who in ("eve", "op", "token"):
         assert "plan.md" not in _search(region, who, "zeppelin launch"), who
+    _refused(
+        client.post(
+            "/search", json={"query": "zeppelin", "knowledge_base": KB}, headers=region["eve"]
+        ),
+        404,
+        {"UNKNOWN_KNOWLEDGE_BASE"},
+    )
     for who in ("op", "token"):
-        scoped = region["client"].post(
+        scoped = client.post(
             "/search", json={"query": "zeppelin", "knowledge_base": KB}, headers=region[who]
         )
-        assert scoped.status_code in (200, 404), scoped.text
-        if scoped.status_code == 200:
-            assert _paths(scoped.json()) == set(), who
+        assert scoped.status_code == 200, scoped.text
+        assert scoped.json()["results"] == [], who
     assert _search(region, "eve", "gateway credentials") == {"guide.md"}
 
 
@@ -192,50 +210,117 @@ def test_the_policy_holds_at_the_database_not_in_the_api(region: dict[str, Any])
         )
     }
     assert {"chunks", "artifacts", "chunks_fts", "graph_nodes", "graph_nodes_fts"} <= policies
+    assert set(private_scope.ARTIFACT_TABLES) <= policies
     admin_bypass = state.rows(
         "SELECT policyname FROM pg_policies WHERE qual ILIKE '%admin%' OR qual ILIKE '%role%'"
     )
     assert admin_bypass == []
 
 
-def test_admins_see_metadata_only(region: dict[str, Any]) -> None:
+def test_admins_see_metadata_and_true_sizes_never_content(region: dict[str, Any]) -> None:
     client = region["client"]
     listed = client.get("/knowledge-bases", headers=region["op"]).json()
     entry = next(kb for kb in listed["knowledge_bases"] if kb["id"] == KB)
     assert entry["visibility"] == "private" and entry["owner"] == "dana@example.com"
+    assert entry["documents"] == 1 and entry["bytes"] > 0
+    assert "zeppelin" not in str(listed).lower()
     hidden = client.get("/knowledge-bases", headers=region["eve"]).json()
     assert KB not in {kb["id"] for kb in hidden["knowledge_bases"]}
-    docs = client.get("/documents", params={"knowledge_base": KB}, headers=region["op"])
-    if docs.status_code == 200:
-        assert "plan.md" not in docs.text
-    read = client.get(
-        "/documents/content",
-        params={"knowledge_base": KB, "source": "notes", "path": "plan.md"},
-        headers=region["op"],
+    scoped = {**region["op"], HEADER: KB}
+    docs = client.get("/documents", headers=scoped)
+    assert docs.status_code == 200, docs.text
+    assert "plan.md" not in docs.text
+    for path in ("/documents/content", "/documents/raw"):
+        _refused(
+            client.get(path, params={"source_name": "notes", "path": "plan.md"}, headers=scoped),
+            404,
+            {"UNKNOWN_DOCUMENT", "UNKNOWN_SOURCE"},
+        )
+    _refused(
+        client.get(f"/sources/{KB}~notes/export", params={"format": "jsonl"}, headers=scoped),
+        404,
+        {"UNKNOWN_SOURCE"},
     )
-    assert read.status_code in (404, 422) or "zeppelin" not in read.text.lower()
-    raw = client.get(
-        "/documents/raw",
-        params={"knowledge_base": KB, "source": "notes", "path": "plan.md"},
-        headers=region["op"],
-    )
-    assert raw.status_code != 200 or b"zeppelin" not in raw.content.lower()
-    export = client.get(
-        f"/sources/{KB}~notes/export",
-        params={"knowledge_base": KB, "format": "jsonl"},
-        headers=region["op"],
-    )
-    assert export.status_code != 200 or "zeppelin" not in export.text.lower()
 
 
 def test_graph_walks_return_nothing_private_to_others(region: dict[str, Any]) -> None:
     client = region["client"]
-    node = f"file:{KB}~notes:plan.md:branch=none"
-    for who in ("op", "eve"):
-        walked = client.get(
-            "/graph/neighbors", params={"node_id": node, "depth": 1}, headers=region[who]
+    for who in ("op", "eve", "token"):
+        for path in ("/graph/neighbors", "/graph/slice"):
+            _refused(
+                client.get(path, params={"node_id": NODE, "depth": 1}, headers=region[who]),
+                404,
+                {"UNKNOWN_NODE"},
+            )
+    owner = client.get(
+        "/graph/neighbors", params={"node_id": NODE, "depth": 1}, headers=region["dana"]
+    )
+    assert owner.status_code == 200, owner.text
+
+
+def test_a_composition_digest_never_names_a_private_document(region: dict[str, Any]) -> None:
+    from pheasant.services import ServiceContext, fluid_cut
+
+    context = ServiceContext(config=region["tools"].config, state=region["state"], searcher=None)
+    documents = (
+        {"origin": "o", "id": "a", "source": f"{KB}~notes", "path": "plan.md", "sha256": "x"},
+        {"origin": "o", "id": "b", "source": "docs", "path": "guide.md", "sha256": "y"},
+        {
+            "origin": "o",
+            "id": "c",
+            "source": "docs",
+            "path": "guide.md",
+            "permitted_paths": [
+                {"source": f"{KB}~notes", "path": "plan.md"},
+                {"source": "docs", "path": "guide.md"},
+            ],
+        },
+    )
+    with workspace_scope.as_principal("eve@example.com"):
+        seen = fluid_cut.admitted_documents(context, documents)
+    assert [d["id"] for d in seen] == ["b", "c"]
+    assert seen[1]["permitted_paths"] == [{"source": "docs", "path": "guide.md"}]
+    with workspace_scope.as_principal("dana@example.com"):
+        owner = fluid_cut.admitted_documents(context, documents)
+    assert len(owner) == 3
+    assert fluid_cut._digest(seen, 1) != fluid_cut._digest(owner, 1)
+
+
+def test_worker_threads_carry_the_callers_scope_or_see_nothing_private(
+    region: dict[str, Any],
+) -> None:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from pheasant.security.authorization import background_target
+
+    state = region["state"]
+
+    def count() -> int:
+        return int(
+            state.rows("SELECT count(*) AS n FROM chunks WHERE source_id = ?", (f"{KB}~notes",))[0][
+                "n"
+            ]
         )
-        assert walked.status_code != 200 or "zeppelin" not in walked.text.lower(), who
+
+    found: dict[str, int] = {}
+
+    def bare() -> None:
+        found["bare"] = count()
+
+    thread = threading.Thread(target=bare)
+    thread.start()
+    thread.join()
+    with workspace_scope.as_principal("eve@example.com"):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            found["pool_eve"] = pool.submit(count).result()
+    with workspace_scope.as_principal("dana@example.com"):
+        carried = background_target(lambda: found.__setitem__("dana", count()))
+    worker = threading.Thread(target=carried)
+    worker.start()
+    worker.join()
+    assert found == {"bare": 0, "pool_eve": 0, "dana": found["dana"]}
+    assert found["dana"] > 0
 
 
 def test_making_it_shared_takes_effect_for_others(region: dict[str, Any]) -> None:

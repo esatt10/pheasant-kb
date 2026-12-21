@@ -37,13 +37,31 @@ def test_every_table_naming_content_is_policied_or_metadata_only(store: StateSto
     )
     tables = {str(r["t"]) for r in rows}
     policied = set(private_scope.scoped_tables(store))
-    known = set(private_scope.METADATA_ONLY) | set(private_scope.NOT_YET_POLICIED)
-    unaccounted = sorted(tables - policied - known)
+    assert private_scope.NOT_YET_POLICIED == {}
+    unaccounted = sorted(tables - policied - set(private_scope.METADATA_ONLY))
     assert unaccounted == [], (
         "each table carrying content must get the pheasant_private policy "
         "(private_scope.scoped_tables) or be named in private_scope.METADATA_ONLY with "
         f"what it holds: {unaccounted}"
     )
+
+
+def test_every_policied_table_really_carries_the_restrictive_policy(store: StateStore) -> None:
+    present = {
+        str(r["tablename"])
+        for r in store.rows(
+            "SELECT tablename FROM pg_policies WHERE policyname = ? AND permissive = 'RESTRICTIVE'",
+            (private_scope.POLICY,),
+        )
+    }
+    forced = {
+        str(r["relname"])
+        for r in store.rows("SELECT relname FROM pg_class WHERE relforcerowsecurity")
+    }
+    tables = set(private_scope.scoped_tables(store))
+    assert set(private_scope.ARTIFACT_TABLES) <= tables
+    assert sorted(tables - present) == []
+    assert sorted(tables - forced) == []
 
 
 def test_partitions_carry_the_policy_too(store: StateStore) -> None:

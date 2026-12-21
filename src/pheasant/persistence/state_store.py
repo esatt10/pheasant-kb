@@ -103,7 +103,10 @@ class StateStore:
         return self.backend.conn
 
     def migrate(self) -> None:
-        self._migrate_postgres()
+        from pheasant.persistence import workspace_scope
+
+        with workspace_scope.system():
+            self._migrate_postgres()
 
     _EVALUATION_RUN_COLUMNS: tuple[tuple[str, str], ...] = (
         ("phase", "TEXT"),
