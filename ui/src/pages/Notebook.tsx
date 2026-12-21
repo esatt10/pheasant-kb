@@ -1,6 +1,10 @@
 import { SHOW_ARTIFACTS_EVENT } from "../artifacts/ArtifactsPanel";
-import { Button } from "../components/form";
+import { Button, serviceErrorMessage } from "../components/form";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { awaitingFirstAnswer, pollWhile } from "../api/polling";
+import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
+import type { Overview } from "../api/types";
+import { isComposed } from "../sources/composed";
 import { createPortal } from "react-dom";
 import { DragHandle } from "../browser/DragHandle";
 import type { CSSProperties } from "react";
@@ -61,8 +65,10 @@ export function Notebook() {
   const overview = useQuery({
     queryKey: ["overview"],
     queryFn: api.overview,
-    refetchInterval: (query) => (query.state.data?.sources?.some((s) => s.syncing) ? 1500 : false),
+    refetchInterval: pollWhile<Overview>((data) => (data?.sources?.some((s) => s.syncing) ? 1500 : false)),
   });
+  const active = useActiveKnowledgeBase();
+  const composed = isComposed(active.entry);
   useEffect(() => {
     if (!overview.data) return;
     if (state.sourceFilter && !overview.data.sources.some((s) => s.name === state.sourceFilter)) {
@@ -143,6 +149,7 @@ export function Notebook() {
 
   const hasContent = overview.data?.has_content ?? false;
   const contentKnown = overview.data !== undefined;
+  const contentError = overview.isError ? serviceErrorMessage(overview.error, "The knowledge base did not answer.") : null;
   const browserOpen = state.browser.open;
 
   const hosts = useTileHosts();
@@ -428,7 +435,9 @@ export function Notebook() {
             <TileScope spec={specs.sources}>
               <aside className="pane pane--rail">
                 <SourceRail
-                  waiting={!contentKnown}
+                  waiting={awaitingFirstAnswer(overview)}
+                  error={contentError}
+                  readOnly={composed}
                   sources={overview.data?.sources ?? []}
                   selected={state.sourceFilter}
                   selectedType={state.sourceTypeFilter}
@@ -524,6 +533,7 @@ export function Notebook() {
                 sessionId={sessionId}
                 hasContent={hasContent}
                 contentKnown={contentKnown}
+                contentError={contentError}
                 onCitationClick={focusNode}
                 onConnectModel={() => setShowModelDialog(true)}
               />

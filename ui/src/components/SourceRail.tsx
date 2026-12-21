@@ -13,6 +13,8 @@ import { sourceLabel } from "../util/sourceLabel";
 export function SourceRail({
   sources,
   waiting = false,
+  error = null,
+  readOnly = false,
   selected,
   selectedType,
   onSelect,
@@ -24,6 +26,8 @@ export function SourceRail({
 }: {
   sources: SourceRecord[];
   waiting?: boolean;
+  error?: string | null;
+  readOnly?: boolean;
   selected: string | null;
   selectedType: string | null;
   onSelect: (name: string | null) => void;
@@ -73,12 +77,14 @@ export function SourceRail({
               Browse
             </Button>
           ) : null}
-          <Button variant="primary" size="small" data-permission="sources.manage"
-            onClick={() => setAdding(true)}
-            title="Add a folder, repo or URL"
-          >
-            + Add
-          </Button>
+          {readOnly ? null : (
+            <Button variant="primary" size="small" data-permission="sources.manage"
+              onClick={() => setAdding(true)}
+              title="Add a folder, repo or URL"
+            >
+              + Add
+            </Button>
+          )}
           <TileFold />
         </div>
       </header>
@@ -114,7 +120,9 @@ export function SourceRail({
               <span className="source-item__name">All sources</span>
             </div>
             <span className="source-item__meta">
-              {waiting
+              {error
+                ? error
+                : waiting
                 ? "waiting for the knowledge base…"
                 : selectedType
                   ? `${visible.length} ${selectedType}`
@@ -194,14 +202,16 @@ export function SourceRail({
                     browse
                   </Button>
                 ) : null}
-                <Button variant="ghost" size="small" data-permission="sources.manage"
-                  onClick={() => sync.mutate(source.name)}
-                  disabled={sync.isPending || Boolean(source.syncing)}
-                >
-                  {(sync.isPending && sync.variables === source.name) || source.syncing
-                    ? "syncing…"
-                    : "sync"}
-                </Button>
+                {readOnly ? null : (
+                  <Button variant="ghost" size="small" data-permission="sources.manage"
+                    onClick={() => sync.mutate(source.name)}
+                    disabled={sync.isPending || Boolean(source.syncing)}
+                  >
+                    {(sync.isPending && sync.variables === source.name) || source.syncing
+                      ? "syncing…"
+                      : "sync"}
+                  </Button>
+                )}
               </div>
             </div>
             );

@@ -9,7 +9,9 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiBase, getActiveKnowledgeBase, onApiAuthChanged, request, requestHeaders } from "../api/client";
+import { ApiError, api, apiBase, errorDetail, getActiveKnowledgeBase, onApiAuthChanged, request, requestHeaders } from "../api/client";
+import { isRefusal } from "../api/polling";
+import { serviceErrorMessage } from "../components/form";
 import { takeExport } from "../state/background";
 import { trackWrite } from "../state/receipts";
 import type { VisibilityToken } from "../api/types";
@@ -23,12 +25,13 @@ import {
   type PendingRequest,
 } from "./model";
 
-type Connection = "connecting" | "live" | "polling" | "offline";
+type Connection = "connecting" | "live" | "polling" | "offline" | "refused";
 
 interface ActivityContextValue {
   listing: ActivityListing | null;
   items: ActivityItem[];
   connection: Connection;
+  refusal: string | null;
   noteRequested: (source: string | null, label: string) => void;
   refresh: () => void;
   startSync: (source: string) => Promise<void>;
@@ -40,6 +43,7 @@ const ActivityContext = createContext<ActivityContextValue>({
   listing: null,
   items: [],
   connection: "connecting",
+  refusal: null,
   noteRequested: () => undefined,
   refresh: () => undefined,
   startSync: async () => undefined,
@@ -82,6 +86,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const [listing, setListing] = useState<ActivityListing | null>(null);
   const [connection, setConnection] = useState<Connection>("connecting");
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingRequest[]>([]);
   const [syncReceipts, setSyncReceipts] = useState<SyncReceipt[]>(readSyncReceipts);
   const starts = useRef(new Set<string>());
@@ -128,6 +133,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const epoch = authEpoch.current;
+    setRefusal(null);
     let stopped = false;
     let controller: AbortController | null = null;
     let timer: number | null = null;
@@ -141,6 +147,12 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       clear();
       timer = window.setTimeout(fn, ms);
     };
+    const refuse = (error: unknown) => {
+      clear();
+      controller?.abort();
+      setRefusal(serviceErrorMessage(error, "The region refused the activity request."));
+      setConnection("refused");
+    };
 
     async function poll(until: number) {
       if (stopped || document.hidden) return;
@@ -149,7 +161,9 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         if (stopped || epoch !== authEpoch.current) return;
         accept(next);
         setConnection("polling");
-      } catch {
+      } catch (error) {
+        if (stopped) return;
+        if (isRefusal(error)) return refuse(error);
         setConnection("offline");
       }
       if (stopped) return;
@@ -178,8 +192,12 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
           signal: own.signal,
           cache: "no-store",
         });
+        if (!response.ok) {
+          const body: unknown = await response.json().catch(() => null);
+          throw new ApiError(errorDetail(body, `stream answered ${response.status}`), response.status);
+        }
         const type = response.headers.get("content-type") ?? "";
-        if (!response.ok || !response.body || !type.includes("text/event-stream")) {
+        if (!response.body || !type.includes("text/event-stream")) {
           throw new Error(`stream answered ${response.status}`);
         }
         if (last.current) gotSnapshot = true;
@@ -205,9 +223,10 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(watchdog);
         if (!gotSnapshot) throw new Error("stream closed before its first snapshot");
         if (!stopped) void stream();
-      } catch {
+      } catch (error) {
         window.clearTimeout(watchdog);
         if (stopped) return;
+        if (isRefusal(error)) return refuse(error);
         failures += gotSnapshot ? 0 : 1;
         if (!gotSnapshot && (failures >= 3 || own.signal.aborted)) {
           failures = 0;
@@ -307,8 +326,8 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const value = useMemo(
-    () => ({ listing, items: merged.items, connection, noteRequested, refresh, startSync, syncReceipts, forgetSyncReceipt }),
-    [listing, merged.items, connection, noteRequested, refresh, startSync, syncReceipts, forgetSyncReceipt],
+    () => ({ listing, items: merged.items, connection, refusal, noteRequested, refresh, startSync, syncReceipts, forgetSyncReceipt }),
+    [listing, merged.items, connection, refusal, noteRequested, refresh, startSync, syncReceipts, forgetSyncReceipt],
   );
   return <ActivityContext.Provider value={value}>{children}</ActivityContext.Provider>;
 }

@@ -59,6 +59,7 @@ interface ChatPanelProps {
   sessionId: string | null;
   hasContent: boolean;
   contentKnown?: boolean;
+  contentError?: string | null;
   onCitationClick: (nodeId: string | undefined) => void;
   onConnectModel: () => void;
 }
@@ -108,6 +109,7 @@ export function ChatPanel({
   sessionId,
   hasContent,
   contentKnown = true,
+  contentError = null,
   onCitationClick,
   onConnectModel,
 }: ChatPanelProps) {
@@ -429,7 +431,9 @@ export function ChatPanel({
           <div className="chat-empty">
             <h2>Ask your knowledge base</h2>
             <p>
-              {!contentKnown
+              {contentError
+                ? contentError
+                : !contentKnown
                 ? "Waiting for the knowledge base to answer. If it was idle it is waking up; the banner above says what is still starting."
                 : hasContent
                   ? "Answers are grounded in your indexed sources and cite the passages they came from."

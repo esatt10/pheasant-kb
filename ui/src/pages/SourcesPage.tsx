@@ -1,5 +1,5 @@
 import "../sources/sources-page.css";
-import { Button, TextInput } from "../components/form";
+import { Button, TextInput, serviceErrorMessage } from "../components/form";
 import { Fragment, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +20,10 @@ import { SourceStatus } from "../components/SourceStatus";
 import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
 import { TablesPanel } from "../sources/TablesPanel";
+import { pollWhile } from "../api/polling";
+import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
+import { ComposedFrom } from "../sources/ComposedFrom";
+import { isComposed, readOnlyActions } from "../sources/composed";
 
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
   { mode: "full", label: "Full re-sync" },
@@ -45,8 +49,10 @@ export function SourcesPage() {
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: api.sources,
-    refetchInterval: (query) => (query.state.data?.some((s) => s.syncing) ? 1000 : false),
+    refetchInterval: pollWhile<SourceRecord[]>((data) => (data?.some((s) => s.syncing) ? 1000 : false)),
   });
+  const active = useActiveKnowledgeBase();
+  const composed = isComposed(active.entry);
   const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
   const [showWizard, setShowWizard] = useState(false);
   const [editingSource, setEditingSource] = useState<SourceRecord | null>(null);
@@ -141,20 +147,22 @@ export function SourcesPage() {
     <div className="page page--wide sources-page">
       <div className="page__header sources-page__header">
         <div><p className="sources-page__eyebrow">Knowledge base</p><h1>Sources</h1><p className="muted">Bring your knowledge together and keep it up to date.</p></div>
-        <div className="button-row">
-          <Button data-permission="sources.manage" onClick={() => setShowWizard(true)}>
-            Advanced…
-          </Button>
-          {sourceExtensions.map(({ type, addLabel, Editor }) => (
-            <Button key={type} data-permission="sources.manage" onClick={() => setExtensionEditor({ Editor })}>
-              {addLabel}
+        {composed ? null : (
+          <div className="button-row">
+            <Button data-permission="sources.manage" onClick={() => setShowWizard(true)}>
+              Advanced…
             </Button>
-          ))}
-
-        </div>
+            {sourceExtensions.map(({ type, addLabel, Editor }) => (
+              <Button key={type} data-permission="sources.manage" onClick={() => setExtensionEditor({ Editor })}>
+                {addLabel}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>
+      {composed && active.id ? <ComposedFrom id={active.id} /> : null}
+      {composed ? null : <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>}
 
       {sources.isLoading && (
         <p className="muted">
@@ -175,7 +183,7 @@ export function SourcesPage() {
         </div>
       ) : null}
       {sources.isError && (
-        <div className="banner banner--error">{(sources.error as Error).message}</div>
+        <div className="banner banner--error" role="alert">{serviceErrorMessage(sources.error)}</div>
       )}
 
       <div className="sources-page__layout"><section aria-labelledby="your-sources-heading">
@@ -274,10 +282,11 @@ export function SourcesPage() {
                 ) : null}
               </td>
               <td className="actions-cell">
-                <SourceSyncButton source={source.name} syncing={Boolean(source.syncing)} queued={pendingBySource.has(source.name)} onSync={() => void startSync(source.name)} />
+                {composed ? null : <SourceSyncButton source={source.name} syncing={Boolean(source.syncing)} queued={pendingBySource.has(source.name)} onSync={() => void startSync(source.name)} />}
                 <OverflowMenu
                   label={`More for ${source.name}`}
                   items={sourceActions({
+                    readOnly: composed,
                     source,
                     appearance,
                     exporting: exportFor === source.name,
@@ -441,6 +450,7 @@ function repositoryVerificationPending(source: SourceRecord): boolean {
 }
 
 function sourceActions({
+  readOnly,
   source,
   appearance,
   exporting,
@@ -455,6 +465,7 @@ function sourceActions({
   onDisable,
   onRemove,
 }: {
+  readOnly: boolean;
   source: SourceRecord;
   appearance: ReturnType<SourceUi["appearance"]> | undefined;
   exporting: boolean;
@@ -493,7 +504,7 @@ function sourceActions({
       onSelect: onRemove,
     },
   );
-  return items;
+  return readOnlyActions(items, readOnly);
 }
 
 function titleCase(text: string): string {

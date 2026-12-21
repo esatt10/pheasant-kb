@@ -5,7 +5,7 @@ import { formatDuration } from "../components/SyncProgress";
 import { useActivity } from "../activity/ActivityProvider";
 
 export function RegionNotice() {
-  const { items, connection } = useActivity();
+  const { items, connection, refusal } = useActivity();
   const streamDown = connection === "offline" || connection === "connecting";
   const ready = useReady(streamDown);
   const notReady = ready.data?.status === "not_ready";
@@ -14,6 +14,15 @@ export function RegionNotice() {
   useEffect(() => {
     if (notReady) void refetchRegion();
   }, [notReady, ready.data?.reason, refetchRegion]);
+
+  if (connection === "refused") {
+    return (
+      <div className="region-banner region-banner--error" role="alert">
+        <span className="region-banner__dot" />
+        <span>Activity has stopped updating: {refusal ?? "the region refused the request."}</span>
+      </div>
+    );
+  }
 
   const readiness = ready.data;
   const wake = region.data;

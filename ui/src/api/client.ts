@@ -33,6 +33,7 @@ import type {
   GraphSlice,
   McpInfo,
   NeighborsResponse,
+  CompositionOverview,
   NodeLinkGraph,
   Overview,
   QuickAddResponse,
@@ -598,6 +599,7 @@ export const api = {
   indexingTimings: (hours = 24, recent = 20) =>
     request<IndexingTimings>(`/indexing/timings?hours=${hours}&recent=${recent}`),
   overview: () => request<Overview>("/overview"),
+  compositionOverview: () => request<CompositionOverview>("/knowledge-base/overview"),
   currentWorkspace: () => request<CurrentWorkspace>("/workspaces/current"),
 
   graph: (options: GraphQueryOptions = {}) =>
