@@ -648,7 +648,7 @@ def _bind_context(context, workspace, *, shared):
     )
     transport = kb_scope.across()
     owner = {"credential": "shared-token"} if shared else identity.principal.lower()
-    actor = _json([identity.tenant_id, owner, workspace, transport])
+    actor = _json([identity.tenant_id, owner, workspace, None])
 
     def authorize(request_actor, kb):
         if request_actor != actor or (transport is not None and kb not in transport):

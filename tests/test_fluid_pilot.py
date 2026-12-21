@@ -284,7 +284,7 @@ def test_shared_builder_is_separate_from_personal_and_private_boards(loaded_conf
             fluid.from_context(context)
         with kb_scope.searching_across((loaded_config.knowledge_base_id,)):
             _, restricted = fluid.builder_context(context)
-            assert restricted != owner
+            assert restricted == owner
     finally:
         reset_identity(token)
 

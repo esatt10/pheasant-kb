@@ -12,10 +12,13 @@ from fastapi.testclient import TestClient  # noqa: E402
 from pheasant.api.app import create_app  # noqa: E402
 from pheasant.api.local_account_routes import COOKIE  # noqa: E402
 from pheasant.config.schema import PheasantConfig  # noqa: E402
+from pheasant.mcp_server import kb_endpoints  # noqa: E402
 from pheasant.mcp_server.tools import PheasantTools  # noqa: E402
+from pheasant.search.criteria import path_of  # noqa: E402
 from pheasant.security import entra  # noqa: E402
 from pheasant.security.identity import Identity, bind_identity, reset_identity  # noqa: E402
-from pheasant.services import kb_scope, local_account  # noqa: E402
+from pheasant.services import fluid, kb_scope, local_account  # noqa: E402
+from pheasant.services.errors import ServiceError  # noqa: E402
 from tests.conftest import seed_source  # noqa: E402
 from tests.test_entra_identity import CLIENT, TENANT  # noqa: E402
 from tests.test_entra_identity import Tenant as FakeIssuer  # noqa: E402
@@ -59,6 +62,11 @@ def _doc(state: Any, doc_id: str, source: str, path: str, text: str) -> None:
         "INSERT INTO artifacts(id,source_id,type,path,relative_path,sha256,size_bytes)"
         " VALUES(?,?,?,?,?,?,?)",
         (doc_id, source, "document", path, path, f"sha-{doc_id}", len(text)),
+    )
+    state.execute(
+        "INSERT INTO chunks(id,artifact_id,source_id,chunk_index,text,text_hash)"
+        " VALUES(?,?,?,?,?,?)",
+        (f"chunk-{doc_id}", doc_id, source, 0, text, f"hash-{doc_id}"),
     )
     state.execute(
         "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
@@ -132,6 +140,7 @@ def region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         for kb, source, text in (
             ("engineering", "engineering~docs", "scanner firmware engineeringnote"),
             ("delivery", "delivery~plans", "friday cutover deliveryplan"),
+            ("archive", "archive~old", "retired archivenote"),
         ):
             made = client.post(
                 "/knowledge-bases", headers=auth, json={"name": kb, "visibility": "everyone"}
@@ -198,12 +207,53 @@ def test_every_read_route_answers_for_a_composed_kb(region: Region, who: str) ->
     assert client.get("/documents", headers=headers).json()["total"] == 4
     found = client.post("/search", headers=headers, json={"query": "deliveryplan1"})
     assert found.status_code == 200, found.text
-    assert [h["artifact_id"] for h in found.json()["results"]] == ["delivery-1"]
+    assert {path_of(h) for h in found.json()["results"]} == {"notes/delivery-1.md"}
     chat = client.post("/assistant/chat", headers=headers, json={"question": "deliveryplan1"})
     assert chat.status_code == 200, chat.text
     part = client.post("/assistant/chat", headers=headers, json={"question": "@pheasant overview"})
     assert part.status_code == 200, part.text
     assert "Composed from `delivery`, `engineering`: 4 files" in part.json()["answer"]
+
+
+@pytest.mark.parametrize("who", SIGN_INS)
+def test_document_reads_answer_inside_the_composition_and_404_outside(
+    region: Region, who: str
+) -> None:
+    name = f"launch-{who}"
+    assert region.compose(who, name).status_code == 200
+    client = region.as_(who)
+    headers = region.headers(who, name)
+    inside = "path=notes/delivery-1.md&source_name=delivery~plans"
+    outside = "path=notes/archive-1.md&source_name=archive~old"
+    content = client.get(f"/documents/content?{inside}", headers=headers)
+    assert content.status_code == 200, content.text
+    assert "deliveryplan1" in content.json()["content"]
+    detail = client.get(f"/documents/detail?{inside}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["document"]["path"] == "notes/delivery-1.md"
+    links = client.get(
+        "/documents/links?document=notes/delivery-1.md&source_name=delivery~plans",
+        headers=headers,
+    )
+    assert links.status_code == 200, links.text
+    assert client.get("/documents/links", headers=headers).status_code == 200
+    for kind in ("raw", "page"):
+        refused = client.get(f"/documents/{kind}?{inside}", headers=headers)
+        assert refused.json()["code"] == "INVALID_REQUEST", refused.text
+    overview = client.get("/sources/delivery~plans/overview", headers=headers)
+    assert overview.status_code == 200, overview.text
+    assert overview.json()["totals"]["documents"] == 2
+    for path in (
+        f"/documents/content?{outside}",
+        f"/documents/detail?{outside}",
+        f"/documents/raw?{outside}",
+        f"/documents/page?{outside}",
+        "/documents/content?path=notes/archive-1.md",
+        "/documents/links?document=notes/archive-1.md",
+        "/sources/archive~old/overview",
+    ):
+        missing = client.get(path, headers=headers)
+        assert missing.status_code == 404, (path, missing.text)
 
 
 @pytest.mark.parametrize("who", SIGN_INS)
@@ -257,12 +307,80 @@ def test_mcp_lists_searches_answers_and_explains_a_composed_kb(region: Region) -
         listed = tools.list_documents("launch-mcp")
         assert listed["total"] == 4
         found = tools.search_context("launch-mcp", "engineeringnote1", composition_v1=True)
-        assert [h["artifact_id"] for h in found["results"]] == ["engineering-1"]
+        assert {path_of(h) for h in found["results"]} == {"notes/engineering-1.md"}
         answer = tools.ask_knowledge_base("launch-mcp", "engineeringnote1", composition_v1=True)
         assert answer.get("answer") is not None
         explained = tools.describe_knowledge_base("launch-mcp")
         assert explained["kind"] == "composed"
         assert explained["file_count"] == 4
+        doc = tools.read_document("launch-mcp", "notes/engineering-2.md", "engineering~docs")
+        assert "engineeringnote2" in doc["content"]
+        described = tools.describe_document("launch-mcp", "notes/engineering-2.md")
+        assert described["document"]["source"] == "engineering~docs"
+        assert tools.list_document_links("launch-mcp")["available"] in (True, False)
+        assert tools.describe_source("launch-mcp", "delivery~plans")["totals"]["documents"] == 2
+        for call in (
+            lambda: tools.read_document("launch-mcp", "notes/archive-1.md"),
+            lambda: tools.describe_document("launch-mcp", "notes/archive-1.md"),
+            lambda: tools.describe_source("launch-mcp", "archive~old"),
+        ):
+            with pytest.raises(ServiceError) as refused:
+                call()
+            assert refused.value.status == 404
+        with kb_endpoints.serving_workspace(("engineering", "delivery")):
+            with kb_scope.searching_across(("engineering", "delivery")):
+                service, actor = fluid.builder_context(tools.services)
+                contents = service.explain(actor, "launch-mcp")
+        paths = sorted(d["path"] for d in contents["documents"]["launch-mcp"])
+        assert paths == [
+            "notes/delivery-1.md",
+            "notes/delivery-2.md",
+            "notes/engineering-1.md",
+            "notes/engineering-2.md",
+        ]
     finally:
         kb_scope.unbind_capabilities(capability)
+        reset_identity(token)
+
+
+def _alice() -> Identity:
+    return Identity(
+        principal="alice@example.com",
+        method="entra_token",
+        roles=("Contributor",),
+        tenant_id=TENANT,
+    )
+
+
+def test_one_actor_whichever_surface_saved_the_composition(region: Region) -> None:
+    tools = PheasantTools(region.app.state.config)
+    token = bind_identity(_alice())
+    try:
+        with kb_endpoints.serving_workspace(("engineering", "delivery")):
+            with kb_scope.searching_across(("engineering", "delivery")):
+                service, actor = fluid.builder_context(tools.services)
+                plan = service.plan_union(actor, "from-mcp", ["engineering", "delivery"], 0, "m")
+                service.apply(actor, plan, service.preview(actor, plan)["token"])
+    finally:
+        reset_identity(token)
+    client = region.as_("entra")
+    overview = client.get("/knowledge-base/overview", headers=region.headers("entra", "from-mcp"))
+    assert overview.status_code == 200, overview.text
+    assert overview.json()["file_count"] == 4
+    explained = client.get("/scopes/from-mcp/explain", headers=region.headers("entra"))
+    assert explained.status_code == 200, explained.text
+
+    assert region.compose("entra", "from-ui").status_code == 200
+    token = bind_identity(_alice())
+    try:
+        with kb_endpoints.serving_workspace(("engineering", "delivery")):
+            with kb_scope.searching_across(("engineering", "delivery")):
+                service, actor = fluid.builder_context(tools.services)
+                assert len(service.explain(actor, "from-ui")["documents"]["from-ui"]) == 4
+        with kb_endpoints.serving_workspace(("engineering",)):
+            with kb_scope.searching_across(("engineering",)):
+                service, actor = fluid.builder_context(tools.services)
+                with pytest.raises(ValueError, match="origin unavailable"):
+                    service.plan_union(actor, "too-far", ["engineering", "delivery"], 0, "far")
+    finally:
         reset_identity(token)

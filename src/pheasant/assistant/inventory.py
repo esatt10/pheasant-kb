@@ -168,7 +168,8 @@ _SYNC = (
     ),
 )
 _OVERVIEW = (
-    _rx(rf"what is (?:in|inside) {_KB_STRICT}"),
+    _rx(rf"what(?: is|'s|s| are) (?:in|inside|part of) {_KB_STRICT}"),
+    _rx(rf"what is {_KB_STRICT} (?:made (?:up )?of|composed of|built from)"),
     _rx(rf"what (?:do|does) {_KB_STRICT} (?:contain|hold|have(?: in it)?)"),
     _rx(r"what do you have indexed"),
     _rx(

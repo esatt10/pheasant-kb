@@ -66,7 +66,7 @@ class InventoryTools:
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ) -> dict:
-        self._require_knowledge_base(knowledge_base)
+        self._require_readable(knowledge_base)
         from pheasant.services import inventory_detail
 
         return inventory_detail.source(
@@ -81,7 +81,7 @@ class InventoryTools:
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ) -> dict:
-        self._require_knowledge_base(knowledge_base)
+        self._require_readable(knowledge_base)
         from pheasant.services import inventory_detail
 
         return inventory_detail.document(
@@ -150,7 +150,7 @@ class InventoryTools:
         document: str | None = None,
         direction: str | None = None,
     ) -> dict:
-        self._require_knowledge_base(knowledge_base)
+        self._require_readable(knowledge_base)
         from pheasant.services import inventory_detail
 
         return inventory_detail.links(
@@ -180,7 +180,7 @@ class InventoryTools:
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ) -> dict:
-        self._require_knowledge_base(knowledge_base)
+        self._require_readable(knowledge_base)
         from pheasant.services import source_browser
 
         return source_browser.browse(
@@ -205,7 +205,7 @@ class InventoryTools:
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ) -> dict:
-        self._require_knowledge_base(knowledge_base)
+        self._require_readable(knowledge_base)
         from pheasant.services import source_browser
 
         return source_browser.read_document(

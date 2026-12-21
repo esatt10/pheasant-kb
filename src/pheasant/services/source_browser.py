@@ -222,9 +222,11 @@ def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
 
 
 def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    kb_id = context.knowledge_base(request.knowledge_base)
-    row = _resolve(context, request.path, request.source_name, request)
-    kb_scope.require_source(context, kb_id, str(row["source_id"]))
+    from pheasant.services import fluid_cut_views
+
+    kb_id, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
+    row = _resolve(context, request.path, request.source_name, request, cut)
+    fluid_cut_views.require_source(context, kb_id, cut, str(row["source_id"]))
     artifact_id = str(row["id"])
     relative = str(row["relative_path"] or "")
     fetched = is_fetched_page(row["path"], relative, row["mime_type"])
@@ -291,8 +293,10 @@ def _content(context: ServiceContext, row: Any) -> tuple[str | None, str | None,
 
 
 def raw_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    context.knowledge_base(request.knowledge_base)
-    row = _resolve(context, request.path, request.source_name, request)
+    from pheasant.services import fluid_cut_views
+
+    _kb, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
+    row = _resolve(context, request.path, request.source_name, request, cut)
     relative = str(row["relative_path"] or "")
     mime = RAW_TYPES.get(PurePosixPath(relative).suffix.lower())
     if mime is None:
@@ -462,7 +466,11 @@ def _batches(ids: list[str], size: int = 500) -> list[list[str]]:
 
 
 def _resolve(
-    context: ServiceContext, path: str, source_name: str | None, request: ReadRequest
+    context: ServiceContext,
+    path: str,
+    source_name: str | None,
+    request: ReadRequest,
+    cut: Any = None,
 ) -> Any:
     from pheasant.services.inventory_detail import _clean_path, _find, _registered
 
@@ -471,7 +479,9 @@ def _resolve(
         raise InvalidRequest("path must name a document")
     if source_name:
         _registered(context, source_name)
-    found = _find(context, wanted, source_name, request.principal, request.principal_groups)
+    found = _find(
+        context, wanted, source_name, request.principal, request.principal_groups, cut=cut
+    )
     if not found:
         raise DocumentNotFound(path)
     if len(found) > 1:

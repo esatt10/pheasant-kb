@@ -494,6 +494,38 @@ def taxonomy(cut: Any, outline: Any, source: str | None, path: str | None) -> di
     }
 
 
+def scope_of(context: Any, knowledge_base: str | None) -> tuple[str, Any]:
+    cut = cut_for(context, knowledge_base)
+    if cut is not None:
+        return cut.kb_id, cut
+    return context.knowledge_base(knowledge_base), None
+
+
+def require_source(context: Any, kb_id: str, cut: Any, name: str) -> str:
+    from pheasant.services import kb_scope
+    from pheasant.services.errors import SourceNotFound
+
+    if cut is None:
+        return kb_scope.require_source(context, kb_id, name)
+    if name not in cut.allowed_sources:
+        raise SourceNotFound(name)
+    return name
+
+
+def keep(cut: Any, rows: Any) -> list[Any]:
+    if cut is None:
+        return list(rows)
+    return [r for r in rows if cut.document_for(str(r["source_id"]), str(r["relative_path"]))]
+
+
+def origin_of(cut: Any, source: str) -> str | None:
+    for doc in cut.documents:
+        for path in doc.get("permitted_paths") or [doc]:
+            if str(path["source"]) == source:
+                return str(doc["origin"])
+    return None
+
+
 def artifact_rows(context: Any, cut: Any) -> list[dict[str, Any]]:
     ids = sorted(cut.allowed_artifacts)
     if not ids:

@@ -191,7 +191,7 @@ def test_a_composed_kb_opens_answers_searches_and_draws_under_each_sign_in(
                 page = context.new_page()
                 _check_sources(page, url, name, sync_api)
                 page.goto(f"{url}/")
-                _ask(page, "@pheasant overview", "Composed from", sync_api)
+                _ask(page, "what's part of this KB", "Composed from", sync_api)
                 _ask(page, "@search engineeringnote1", "engineering-1", sync_api)
                 _check_graph(page, url, sync_api)
             finally:
