@@ -6,10 +6,20 @@ import type { Group } from "./BuilderAsk";
 export type CanvasRef = {kind:"kb"|"built"|"catalog";kb:string};
 type Point = {x:number;y:number};
 export type Layout = {
-  positions: Record<string,Point>; target:Point|null; pinned:boolean;right:boolean;
+  positions: Record<string,Point>; target:Point|null; pinned:boolean;
   mode:"Folders"|"Taxonomy"; expanded:string[];hidden:string[];
   name:string; files:Member[]; explicit:Member[]|null; groups:Group[]; rules:SelectionRule[];
 };
+export const LAYOUT_VERSION = 2;
+export const LAYOUT_VERSION_KEY = "pheasant:layout-version";
+export function stampLayout(positions:Record<string,Point>):Record<string,Point> {
+  return {...positions,[LAYOUT_VERSION_KEY]:{x:LAYOUT_VERSION,y:0}};
+}
+export function currentPositions(saved:Record<string,Point>|null|undefined):Record<string,Point> {
+  if(!saved || (saved[LAYOUT_VERSION_KEY]?.x ?? 0) < LAYOUT_VERSION)return {};
+  const {[LAYOUT_VERSION_KEY]:_,...positions}=saved;
+  return positions;
+}
 export function canvasRequest(ref:CanvasRef,layout?:Layout,expected?:number) {
   const body=JSON.stringify({...ref,layout,expected});
   return request<{revision:number;layout?:Layout|null}>("/builder/canvas",{
