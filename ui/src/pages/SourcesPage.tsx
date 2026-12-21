@@ -16,6 +16,7 @@ import { TaxonomyOutline } from "../sources/TaxonomyOutline";
 import { QuickAdd } from "../components/QuickAdd";
 import { LiveSourcesPanel } from "../sources/LiveSources";
 import { ConnectionsPanel } from "../sources/Connections";
+import { ExaWebsetLink } from "../sources/ExaWebsetLink";
 import { NeedsBrowser, SourceStatus } from "../components/SourceStatus";
 import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
@@ -368,6 +369,8 @@ export function SourcesPage() {
       </div>
 
       <ConnectionsPanel />
+
+      <ExaWebsetLink />
 
       <TablesPanel />
 

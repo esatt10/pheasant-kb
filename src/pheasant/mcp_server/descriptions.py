@@ -275,6 +275,11 @@ TOOLS: dict[str, str] = {
         "Exa spend (security.manage): totals by workspace, KB (with cap), feature,\n"
         "day and outcome."
     ),
+    "preview_exa_webset": "Exa Webset by id: title, entity, criteria, enrichments.",
+    "link_exa_webset": (
+        "Link an Exa Webset by id as a read-only source: item documents plus\n"
+        "table/<table_name>.csv; then sync_source."
+    ),
     "conflicts": (
         "Pairs of documents answers found disagreeing (claim, both quotes and\n"
         "dates, stance), and deciding one. action: list (status open, resolved\n"
@@ -1642,6 +1647,8 @@ FACADE_SUMMARIES: dict[str, str] = {
     "configure_web_search": "",
     "get_exa_spend": "",
     "list_exa_calls": "",
+    "link_exa_webset": "",
+    "preview_exa_webset": "",
     "connect_organization": "",
     "connect_service": "",
     "create_knowledge_base": "",

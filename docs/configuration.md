@@ -764,6 +764,25 @@ disable that limit.
 
 A source can override the whole block with `sources[].limits`.
 
+### Exa Webset sources (`sources[].exa_webset`)
+
+A source of type `exa_webset` links an existing Exa Webset by id, read-only
+(`link_exa_webset`, `POST /sources/exa-websets`, Sources > Link an Exa Webset).
+A sync writes one document per item under `items/<entity>/`, plus
+`table/<table_name>.csv`, `table/evidence.csv`, `table/references.csv` and
+`table/schema.md`; CSV bytes are kept under `<state>/media`. The key is the
+workspace's Exa connection (`sources[].connector.connection`, default
+`assistant.web.exa_connection`), or `sources[].connector.api_key_env` for a
+config-declared source. Every Websets request is in the Exa call log as
+`webset_sync`; it spends no search credits.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `exa_webset.webset_id` | string | required | Letters, digits, `-`, `_`; at most 128. |
+| `exa_webset.table_name` | string | `webset` | Lowercase identifier for `table/<name>.csv`; not `evidence`, `references` or `schema`. |
+| `exa_webset.evidence` | bool | `true` | Also write `table/evidence.csv` and `table/references.csv`. |
+| `exa_webset.contact_enrichments` | bool | `false` | Keep email and phone enrichments in documents and the table. |
+
 ### Fleet-wide source processing (`sync.source_processing`)
 
 These optional overrides apply to **every source at indexing time**, including

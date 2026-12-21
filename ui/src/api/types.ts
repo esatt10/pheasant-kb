@@ -523,6 +523,24 @@ export interface ExaStatus {
   over_cap: boolean;
 }
 
+export interface ExaWebsetPreview {
+  webset_id: string;
+  title: string;
+  status: string;
+  entity: string;
+  criteria: string[];
+  enrichments: { id: string; title: string; description: string; format: string; contact: boolean }[];
+  item_count?: number;
+  websets_available: boolean;
+}
+
+export interface ExaWebsetLinked {
+  registered: boolean;
+  source: { name: string; type: string; knowledge_base: string; webset_id: string; table_name: string; connection: string; tables: string[] };
+  preview: ExaWebsetPreview;
+  next: string;
+}
+
 export interface WebSearchWorkspace {
   settings: { exa_connection: string; exa_workspace_monthly_cap_dollars: number | null; exa_features: string[] };
   defaults: Record<string, unknown>;

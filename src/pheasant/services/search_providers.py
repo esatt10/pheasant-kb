@@ -246,6 +246,38 @@ def _guard(context: ServiceContext, kb_id: str, token: str, settings: AssistantW
     return check
 
 
+def client_for(
+    context: ServiceContext,
+    kb_id: str,
+    workspace: str,
+    settings: AssistantWebSettings,
+    feature: str,
+    caller: str | None,
+    connection: str | None = None,
+) -> Any:
+    from pheasant.connections import resolve
+    from pheasant.telemetry.usage import current_channel
+    from pheasant.web import exa_ledger
+
+    if FEATURE_GROUPS.get(feature) not in settings.exa_features:
+        return None
+    name = connection or settings.exa_connection
+    key = resolve.exact_secret(name, workspace)
+    if not key:
+        return None
+    return exa_ledger.client(
+        context.state,
+        key,
+        settings,
+        workspace=workspace,
+        kb_id=kb_id,
+        feature=feature,
+        connection=name,
+        caller=caller or current_channel(),
+        redacted=_private(context, kb_id),
+    )
+
+
 def _exa(
     context: ServiceContext,
     kb_id: str,
@@ -254,41 +286,17 @@ def _exa(
     feature: str,
     caller: str | None,
 ) -> Any:
-    import hashlib
+    from pheasant.telemetry.usage import workspace_token
+    from pheasant.web import exa
 
-    from pheasant.connections import resolve
-    from pheasant.telemetry.usage import current_channel, workspace_token
-    from pheasant.web import exa, exa_ledger
-
-    if FEATURE_GROUPS.get(feature) not in settings.exa_features:
+    client = client_for(context, kb_id, workspace, settings, feature, caller)
+    if client is None:
         return None
-    key = resolve.exact_secret(settings.exa_connection, workspace)
-    if not key:
-        return None
-    token = workspace_token(workspace)
-    record = exa_ledger.recorder(
-        context.state,
-        workspace=token,
-        kb_id=kb_id,
-        feature=feature,
-        connection=settings.exa_connection,
-        caller=caller or current_channel(),
-        redacted=_private(context, kb_id),
-        log_days=settings.exa_log_days,
-    )
-    client = exa.ExaClient(
-        key,
-        endpoint=settings.exa_endpoint,
-        websets_path=settings.exa_websets_path,
-        timeout=settings.exa_timeout_seconds,
-        recorder=record,
-        user_identifier=hashlib.sha256(f"pheasant:{workspace}".encode()).hexdigest()[:32],
-    )
     return exa.ExaSearch(
         client,
         search_type=settings.exa_type,
         passages=settings.exa_passages and feature in PASSAGE_FEATURES,
-        guard=_guard(context, kb_id, token, settings),
+        guard=_guard(context, kb_id, workspace_token(workspace), settings),
         over_cap_final=settings.exa_over_cap == "refuse",
         timeout=settings.exa_timeout_seconds,
     )

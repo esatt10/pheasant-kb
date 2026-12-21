@@ -9202,6 +9202,41 @@
     },
     "name": "knowledge_builder_canvas"
    },
+   "link_exa_webset": {
+    "description": "Link an Exa Webset by id as a read-only source: item documents plus\ntable/<table_name>.csv; then sync_source.",
+    "inputSchema": {
+     "properties": {
+      "connection": {
+       "default": "",
+       "type": "string"
+      },
+      "description": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "table_name": {
+       "default": "",
+       "type": "string"
+      },
+      "webset_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "name",
+      "webset_id"
+     ],
+     "type": "object"
+    },
+    "name": "link_exa_webset"
+   },
    "list_access": {
     "description": "Who has access to this knowledge base and what you may grant.\n\n``people`` are the grants (``pending`` until that person first signs\nin), ``grantable_roles`` the roles you may hand out, ``organizations``\nthe connected customer directories with their sign-in links. A\nContributor sees their own organization; a Reader is refused.",
     "inputSchema": {
@@ -11752,6 +11787,29 @@
      "type": "object"
     },
     "name": "plan_pilot_entity_change"
+   },
+   "preview_exa_webset": {
+    "description": "Exa Webset by id: title, entity, criteria, enrichments.",
+    "inputSchema": {
+     "properties": {
+      "connection": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "webset_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "webset_id"
+     ],
+     "type": "object"
+    },
+    "name": "preview_exa_webset"
    },
    "preview_pilot_task_promotion": {
     "description": "Review a private composition promotion of a live task.",

@@ -106,3 +106,38 @@ def recorder(
             logger.warning("could not prune the Exa call log", exc_info=True)
 
     return record
+
+
+def client(
+    state: Any,
+    key: str,
+    settings: Any,
+    *,
+    workspace: str,
+    kb_id: str,
+    feature: str,
+    connection: str,
+    caller: str = "",
+    redacted: bool = False,
+) -> Any:
+    import hashlib
+
+    from pheasant.web.exa import ExaClient
+
+    return ExaClient(
+        key,
+        endpoint=settings.exa_endpoint,
+        websets_path=settings.exa_websets_path,
+        timeout=settings.exa_timeout_seconds,
+        recorder=recorder(
+            state,
+            workspace=metering.workspace_token(workspace),
+            kb_id=kb_id,
+            feature=feature,
+            connection=connection,
+            caller=caller,
+            redacted=redacted,
+            log_days=settings.exa_log_days,
+        ),
+        user_identifier=hashlib.sha256(f"pheasant:{workspace}".encode()).hexdigest()[:32],
+    )

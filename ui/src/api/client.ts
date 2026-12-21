@@ -100,6 +100,8 @@ import type {
   ExaCallsPage,
   ExaCallsQuery,
   ExaSpend,
+  ExaWebsetLinked,
+  ExaWebsetPreview,
   GuardPolicy,
   GuardFindingPage,
   SettingScopes,
@@ -1107,6 +1109,10 @@ export const api = {
     }),
   exaCalls: (params: ExaCallsQuery = {}) =>
     request<ExaCallsPage>(`/research/exa/calls${qs({ ...params })}`, { headers: { "x-pheasant-knowledge-base": "" } }),
+  previewExaWebset: (webset_id: string) =>
+    request<ExaWebsetPreview>("/sources/exa-websets/preview", { method: "POST", body: JSON.stringify({ webset_id }) }),
+  linkExaWebset: (body: { name: string; webset_id: string; table_name?: string | null }) =>
+    request<ExaWebsetLinked>("/sources/exa-websets", { method: "POST", body: JSON.stringify(body) }),
   exaSpend: (days = 30) =>
     request<ExaSpend>(`/research/exa/spend${qs({ days })}`, { headers: { "x-pheasant-knowledge-base": "" } }),
   settingScopes: (knowledgeBase?: string | null) =>
