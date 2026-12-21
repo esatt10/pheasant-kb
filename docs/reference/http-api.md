@@ -291,6 +291,20 @@ skip reuse for one question.
 | GET / PUT | `/assistant/reuse/settings` | Answer reuse in force (`mode`, `ttl_seconds`) and how many answers are kept; PUT changes it for every replica (`settings.manage`). MCP `configure_answer_reuse`. |
 | DELETE | `/assistant/reuse` | Forget every kept answer of this knowledge base (`settings.manage`). |
 
+## Captures (the `capture` extension)
+
+Installed with `pip install ./extensions/capture`. Every route needs a signed-in
+person (`extension_oauth`, `mcp_oauth`, an Entra token or a personal key); the
+shared token is refused with `PERSON_SIGN_IN_REQUIRED`.
+
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/captures` | Save a page as one Markdown document: `{url, title?, html? \| markdown? \| text?, note?, highlights?: [{exact, prefix?, suffix?, note?}], origin?: "capture" \| "added", knowledge_base?, private?}`. Lands in the caller's default knowledge base. HTML is cleaned on the server (forms, inputs, textareas, selects and editable regions removed) and read with the indexer's HTML reader. Answers `{capture_id, knowledge_base, source, path, origin, url, title, note, highlights, version, captured_at, updated_at, private, receipt, visibility, duplicate, sync?}`. The same URL again (tracking parameters and fragments ignored) updates the one document and adds a version; the identical request returns the same receipt with `duplicate: true`. Refusals: `KNOWLEDGE_BASE_FULL` 507, `CONTENT_GUARD_BLOCKED` 403 with `detectors`, `PRIVATE_NEEDS_ROW_SECURITY` 409. Indexing is published as live work. |
+| GET | `/captures` | The caller's captures, newest first; `origin`, `url` (is this page kept?), `knowledge_base`, `limit`. |
+| GET | `/captures/{id}` | One capture with `highlight_items` and `versions`. |
+| PATCH | `/captures/{id}` | `{private: true \| false}`: marks the document private to its owner or shared again (audited). |
+| DELETE | `/captures/{id}` | Removes the document through the archive path (rows, chunks, vectors, graph). |
+
 ## Slack and Teams (the `workplace` extension)
 
 Installed with `pip install ./extensions/workplace` and on when the

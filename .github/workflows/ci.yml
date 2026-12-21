@@ -62,7 +62,7 @@ jobs:
 
       - name: Install project and test dependencies
         run: |
-          python -m pip install -e ".[${{ matrix.extras }}]" -e ./extensions/gtm -e ./extensions/workplace \
+          python -m pip install -e ".[${{ matrix.extras }}]" -e ./extensions/gtm -e ./extensions/workplace -e ./extensions/capture \
             pytest-xdist==3.8.0 execnet==2.1.1
 
       - name: Check lint, formatting and version alignment

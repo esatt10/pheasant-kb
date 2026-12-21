@@ -118,6 +118,7 @@ class Extension:
     entity_seeds: Callable[[Any, str], Iterable[Mapping[str, Any]]] | None = None
     page_renderer: Callable[[], Callable[[str], tuple[str, str, str]] | None] | None = None
     public_paths: tuple[str, ...] = ()
+    private_tables: Mapping[str, str] = field(default_factory=dict)
 
 
 @cache

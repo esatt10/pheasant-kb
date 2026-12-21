@@ -74,7 +74,10 @@ def test_a_tool_outside_the_profile_is_refused_with_where_it_is(monkeypatch):
     with pytest.raises(ToolError, match=r"grant_access is not served at /mcp/agent; connect /mcp"):
         asyncio.run(call())
     for extension in extensions.installed_extensions():
-        hidden = sorted(set(extension.mcp_permissions) - nominated())[0]
+        outside = sorted(set(extension.mcp_permissions) - nominated())
+        if not outside:
+            continue
+        hidden = outside[0]
 
         async def extension_call(name=hidden):
             with profiles.serving(profiles.AGENT):

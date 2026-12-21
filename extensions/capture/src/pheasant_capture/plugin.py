@@ -1,0 +1,64 @@
+from pheasant.extensions import Command, Extension, Skill
+from pheasant_capture.permissions import AGENT_TOOLS, HTTP, MCP
+from pheasant_capture.schema import MIGRATIONS, PRIVATE_TABLES
+
+
+def register_http(app, services):
+    from pheasant_capture.http import register_capture_routes
+
+    register_capture_routes(app, services=services)
+
+
+def register_mcp(server, tools, anticipated):
+    from pheasant_capture.mcp import register_capture_tools
+
+    register_capture_tools(server, tools, anticipated)
+
+
+def telemetry(services, window_hours):
+    from pheasant_capture.service import telemetry as summary
+
+    return summary(services, window_hours)
+
+
+def activity(services, knowledge_base, limit):
+    from pheasant_capture.service import activity as recent
+
+    return recent(services, knowledge_base, limit)
+
+
+def configure_command(parser):
+    from pheasant_capture.watch import configure
+
+    configure(parser)
+
+
+def run_command(args):
+    from pheasant_capture.watch import run
+
+    return run(args)
+
+
+def extension() -> Extension:
+    return Extension(
+        id="capture",
+        api_version=1,
+        register_http=register_http,
+        http_permissions=HTTP,
+        register_mcp=register_mcp,
+        mcp_permissions=MCP,
+        commands=(
+            Command(
+                "capture",
+                "Capture pages and files into your knowledge base",
+                configure_command,
+                run_command,
+            ),
+        ),
+        migrations=MIGRATIONS,
+        telemetry=telemetry,
+        activity=activity,
+        mcp_profiles={"agent": AGENT_TOOLS},
+        skills=(Skill("pheasant-capture", __package__, "skills/pheasant-capture/SKILL.md"),),
+        private_tables=PRIVATE_TABLES,
+    )

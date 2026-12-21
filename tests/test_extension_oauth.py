@@ -78,7 +78,7 @@ def test_the_extension_signs_in_with_pkce_and_is_a_person(client, tenant) -> Non
         True,
     )
     held = _ext(pair["access_token"], **{"X-Pheasant-Extension": EXTENSION})
-    assert client.get("/captures", headers=held).status_code == 404
+    assert client.get("/captures", headers=held).status_code in (200, 404)
 
 
 def test_a_token_presented_by_another_extension_is_refused(client, tenant) -> None:
@@ -133,7 +133,7 @@ def test_the_shared_token_is_refused_on_capture_routes(client, path) -> None:
 
 def test_an_mcp_oauth_or_entra_person_may_use_capture_routes(client, tenant) -> None:
     token = tenant.sign(tenant.claims())
-    assert client.get("/captures", headers=_bearer(token)).status_code == 404
+    assert client.get("/captures", headers=_bearer(token)).status_code in (200, 404)
 
 
 def test_disabling_the_person_revokes_the_extension_at_once(client, tenant) -> None:

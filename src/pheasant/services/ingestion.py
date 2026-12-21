@@ -96,6 +96,12 @@ def _check_guard(scanner: Any, relative: str, content: bytes) -> None:
         raise ContentGuardBlocked(relative, blocked)
 
 
+def check_content_guard(context: ServiceContext, kb_id: str, relative: str, content: bytes) -> None:
+    scanner = _blocking_scanner(context, kb_id)
+    if scanner is not None:
+        _check_guard(scanner, relative, content)
+
+
 def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any]:
     _require_submitter(context, request)
     if not request.items:

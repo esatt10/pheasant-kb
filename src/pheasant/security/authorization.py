@@ -2,10 +2,17 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
+from dataclasses import replace
 from typing import Any
 
-from pheasant.security.identity import Identity, current_identity
+from pheasant.security.identity import (
+    Identity,
+    bind_identity,
+    current_identity,
+    reset_identity,
+)
 
 logger = logging.getLogger("pheasant.authorization")
 
@@ -89,6 +96,23 @@ def require_permission(permission: str) -> None:
             permission,
         )
         raise PermissionDenied(permission)
+
+
+@contextmanager
+def granted(permission: str):
+    identity = current_identity()
+    if identity is None or allowed(permission):
+        yield
+        return
+    held = permissions(effective_identity()) | {permission}
+    raised = replace(identity, roles=tuple(ROLE_PERMISSIONS), permissions=tuple(sorted(held)))
+    token = bind_identity(raised)
+    refresh = _REFRESH.set(None)
+    try:
+        yield
+    finally:
+        _REFRESH.reset(refresh)
+        reset_identity(token)
 
 
 def scoped_principal(asserted: str | None, groups: list[str] | None = None):

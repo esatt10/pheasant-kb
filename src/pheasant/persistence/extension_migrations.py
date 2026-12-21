@@ -4,6 +4,7 @@ from pheasant.extensions import installed_extensions
 
 
 def migrate_extensions(state) -> None:
+    applied_any = False
     for extension in installed_extensions():
         if not extension.migrations:
             continue
@@ -13,6 +14,7 @@ def migrate_extensions(state) -> None:
         if not 0 <= applied <= len(extension.migrations):
             raise RuntimeError(f"Unsupported storage revision {applied} for {extension.id}")
         for revision, migration in enumerate(extension.migrations[applied:], start=applied + 1):
+            applied_any = True
             with state.conn:
                 for statement in migration:
                     state.conn.execute(statement)
@@ -22,3 +24,7 @@ def migrate_extensions(state) -> None:
                     "updated_at=excluded.updated_at",
                     (key, str(revision), datetime.now(UTC).isoformat()),
                 )
+    if applied_any and any(extension.private_tables for extension in installed_extensions()):
+        from pheasant.persistence import private_scope
+
+        private_scope.migrate(state)

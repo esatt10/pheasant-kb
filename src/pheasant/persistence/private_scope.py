@@ -82,6 +82,7 @@ def scoped_tables(store: Any) -> dict[str, tuple[str, str | None]]:
         out[table] = (column, None)
     out[workspace_rls.PARTITIONED] = ("source_id", None)
     out.update({table: (column, None) for table, column in EXTRA_TABLES.items()})
+    out.update({table: (column, None) for table, column in extension_tables().items()})
     out.update(
         {table: (ARTIFACT_SOURCE.format(row=""), "artifact_id") for table in ARTIFACT_TABLES}
     )
@@ -141,8 +142,18 @@ def _functions(store: Any) -> None:
     )
 
 
+def extension_tables() -> dict[str, str]:
+    from pheasant.extensions import installed_extensions
+
+    return {
+        table: column
+        for extension in installed_extensions()
+        for table, column in extension.private_tables.items()
+    }
+
+
 def _needs_base(table: str) -> bool:
-    return table in EXTRA_TABLES or table in ARTIFACT_TABLES
+    return table in EXTRA_TABLES or table in ARTIFACT_TABLES or table in extension_tables()
 
 
 def _fill_name(source_column: str, artifact_column: str | None) -> str:
