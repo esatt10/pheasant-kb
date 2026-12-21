@@ -544,3 +544,10 @@ def cut_for(context: Any, knowledge_base: str | None) -> Any:
     if not fluid_cut.involves_virtual(context, knowledge_base, None):
         return None
     return fluid_cut.resolve(context, (knowledge_base or "").strip() or kb_scope.requested() or "")
+
+
+def outlined(context: Any, outline: Any, source: str | None, path: str | None) -> dict[str, Any]:
+    from pheasant.services import fluid_cut
+
+    cut = fluid_cut.cut_for(context, None)
+    return outline(source, path) if cut is None else taxonomy(cut, outline, source, path)

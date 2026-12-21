@@ -3413,12 +3413,11 @@ def create_app(
         ),
     )
     def taxonomy(source: str | None = None, path: str | None = None, max_nodes: int = 2000) -> dict:
-        from pheasant.services import fluid_cut, fluid_cut_views
+        from pheasant.services import fluid_cut_views
 
-        cut = fluid_cut.cut_for(services, None)
-        if cut is None:
-            return _outline(source, path, max_nodes)
-        return fluid_cut_views.taxonomy(cut, lambda s, p: _outline(s, p, max_nodes), source, path)
+        return fluid_cut_views.outlined(
+            services, lambda s, p: _outline(s, p, max_nodes), source, path
+        )
 
     def _outline(source: str | None, path: str | None, max_nodes: int) -> dict:
         from pheasant.ingestion.taxonomy import (

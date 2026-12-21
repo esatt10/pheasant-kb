@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pheasant.mcp_server.private_descriptions import PRIVATE_TOOLS
+
 TOOLS: dict[str, str] = {
     "acknowledge_ingest": "Cross the index barrier for receipts whose artifacts now exist.",
     "add_source": (
@@ -1385,21 +1387,6 @@ TOOLS: dict[str, str] = {
         "Admin the deployment pinned, or the shared token) may call it:\n"
         "OPERATOR_REQUIRED otherwise. Returns get_region_controls."
     ),
-    "default_knowledge_base": (
-        "Read or set your default knowledge base: the one every upload lands in\n"
-        "when no knowledge base is named. With no arguments it returns the\n"
-        "current one. knowledge_base names an existing one; create with name\n"
-        "makes a new one you own (visibility defaults to private). Same as\n"
-        "GET/PUT /me/default-knowledge-base."
-    ),
-    "set_visibility": (
-        "Make a knowledge base, folder or document private or shared. target is\n"
-        "knowledge_base (visibility: private, owner, members or everyone),\n"
-        "folder or document (source, path, private: true|false). Private content\n"
-        "is readable only by its owner, Admins included, enforced by forced row\n"
-        "security; PRIVATE_NEEDS_ROW_SECURITY when the region runs without it.\n"
-        "Every change is audited."
-    ),
     "set_source_owner": (
         "Hand a source to someone by sign-in name or email (owner null clears\n"
         "it). The person who adds a source owns it; the current owner or an Admin\n"
@@ -1579,6 +1566,7 @@ TOOLS: dict[str, str] = {
         "already_watching."
     ),
 }
+TOOLS.update(PRIVATE_TOOLS)
 
 RESOURCES: dict[str, str] = {
     "artifact_records_resource": (
