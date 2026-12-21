@@ -267,6 +267,14 @@ TOOLS: dict[str, str] = {
         "exa_workspace_monthly_cap_dollars, exa_features (answers, gtm, websets);\n"
         "reset names settings to default."
     ),
+    "list_exa_calls": (
+        "Exa query log (security.manage): query, KB, feature, cost, outcome.\n"
+        "Filters; before takes the previous page's next."
+    ),
+    "get_exa_spend": (
+        "Exa spend (security.manage): totals by workspace, KB (with cap), feature,\n"
+        "day and outcome."
+    ),
     "conflicts": (
         "Pairs of documents answers found disagreeing (claim, both quotes and\n"
         "dates, stance), and deciding one. action: list (status open, resolved\n"
@@ -1632,6 +1640,8 @@ FACADE_SUMMARIES: dict[str, str] = {
     "configure_sync_pipeline": "",
     "configure_web_research": "",
     "configure_web_search": "",
+    "get_exa_spend": "",
+    "list_exa_calls": "",
     "connect_organization": "",
     "connect_service": "",
     "create_knowledge_base": "",

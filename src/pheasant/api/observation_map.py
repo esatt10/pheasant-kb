@@ -86,6 +86,7 @@ RULES: tuple[Rule, ...] = (
     _r(WRITES, "/search/batch", "search"),
     _r(WRITES, "/relevant-files", "search"),
     _r(READS, "/usage*", "admin_read"),
+    _r(READS, "/research/exa/*", "admin_read"),
     _r(READS, "/access*", "admin_read"),
     _r(READS, "/audit*", "admin_read"),
     _r(READS, "/jobs", "poll"),

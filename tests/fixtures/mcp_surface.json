@@ -7901,6 +7901,19 @@
     },
     "name": "get_evaluation_status"
    },
+   "get_exa_spend": {
+    "description": "Exa spend (security.manage): totals by workspace, KB (with cap), feature,\nday and outcome.",
+    "inputSchema": {
+     "properties": {
+      "days": {
+       "default": 30,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    },
+    "name": "get_exa_spend"
+   },
    "get_file_summary": {
     "description": "Return summary and provenance for one indexed file.",
     "inputSchema": {
@@ -10010,6 +10023,39 @@
      "type": "object"
     },
     "name": "list_documents"
+   },
+   "list_exa_calls": {
+    "description": "Exa query log (security.manage): query, KB, feature, cost, outcome.\nFilters; before takes the previous page's next.",
+    "inputSchema": {
+     "properties": {
+      "before": {
+       "default": "",
+       "type": "string"
+      },
+      "days": {
+       "default": 30,
+       "type": "integer"
+      },
+      "feature": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "default": "",
+       "type": "string"
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "workspace": {
+       "default": "",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_exa_calls"
    },
    "list_fleet": {
     "description": "List the knowledge bases you administer in this fleet and its capacity.\n\n``capacity.free`` is how many more knowledge bases can be created now\nwithout the operator provisioning anything. ``knowledge_bases`` gives\neach one's name, address, admins and size against its ceiling; the\nregion's operator also sees unclaimed slots and each knowledge base's\nlast thirty days of usage. ``requests`` are capacity requests and\ntheir answers. FLEET_NOT_ENABLED means this region stands alone.",

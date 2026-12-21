@@ -16,6 +16,7 @@ from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
 from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.descriptions import PROMPTS, RESOURCES, TOOLS
+from pheasant.mcp_server.exa_tools import register_exa_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
 from pheasant.mcp_server.fluid_ask_tools import register_fluid_ask_tools
 from pheasant.mcp_server.fluid_canvas_tools import register_fluid_canvas_tools
@@ -646,6 +647,7 @@ def create_mcp_server(
     register_access_tools(mcp, tools, anticipated)
     register_model_tools(mcp, tools, anticipated)
     register_web_research_tools(mcp, tools, anticipated)
+    register_exa_tools(mcp, tools, anticipated)
     register_answer_tools(mcp, tools, anticipated)
     register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
