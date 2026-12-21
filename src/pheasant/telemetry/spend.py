@@ -238,7 +238,7 @@ def month_spend(
             return
         spent += amount
 
-    kinds = metering.MODEL_KINDS
+    kinds = metering.PRICED_KINDS
     try:
         rows = state.rows(
             "SELECT model, (cost_micros IS NULL) AS unpriced, SUM(cost_micros) AS cost_micros, "
