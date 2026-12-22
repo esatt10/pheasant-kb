@@ -36,7 +36,7 @@ class ReferenceCatalog:
                 attrs = edge_attrs_dict(row)
                 if self.nodes[b]["type"] != "external_reference":
                     if attrs.get("enrichment_pass") in RESOLUTION_PASSES:
-                        self.resolved[a, b, attrs["type"]] = {}
+                        self.resolved.setdefault((a, b, attrs["type"]), attrs)
                     continue
                 self.references.setdefault(a, []).append(
                     (a, b, attrs["type"], attrs.get("reference_type"))
