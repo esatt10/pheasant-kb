@@ -1,25 +1,29 @@
 import { lazy } from "react";
 import type { UiExtension } from "@pheasant/ui/extensions";
 
-const CapturesPage = lazy(() => import("./CapturesPage").then((module) => ({ default: module.CapturesPage })));
-const TrailPage = lazy(() => import("./TrailPage").then((module) => ({ default: module.TrailPage })));
-const AgentResearchPage = lazy(() => import("./AgentResearchPage").then((module) => ({ default: module.AgentResearchPage })));
+import { registerActivityDetail } from "@pheasant/ui/activity/details";
+import { UnreadPagesDetail } from "./UnreadPagesDetail";
 import "./styles.css";
+
+const CaptureHub = lazy(() => import("./CaptureHub").then((module) => ({ default: module.CaptureHub })));
+
+registerActivityDetail("capture:browser_job", UnreadPagesDetail);
 
 export default {
   id: "capture",
   apiVersion: 1,
   routes: [
-    { path: "/captures", label: "Captures", Page: CapturesPage },
-    { path: "/trail", label: "Trail", Page: TrailPage },
-    { path: "/agent-research", label: "Agent research", Page: AgentResearchPage },
+    { path: "/captures", label: "Captures", Page: CaptureHub },
+    { path: "/trail", label: "Trail", Page: CaptureHub },
+    { path: "/agent-research", label: "Agent research", Page: CaptureHub },
   ],
-  nav: { section: "Workspace", order: 30 },
+  nav: { section: "Workspace", order: 30, icon: "capture", landing: "/captures", label: "Captures and research" },
   activityKinds: {
     capture: { label: "Captured page" },
     added: { label: "Added page" },
     trail: { label: "Trail" },
     agent: { label: "Agent read" },
+    browser_job: { label: "Unread pages" },
   },
   commands: [
     { id: "captures", label: "Captures", keywords: ["saved", "highlights", "pages"], to: "/captures" },

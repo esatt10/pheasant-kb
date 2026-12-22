@@ -121,6 +121,7 @@ async function signIn(regionUrl) {
   }
   await store.write("session", tokensFrom(await response.json(), null, Date.now()));
   const who = await regionCall("GET", "auth/me");
+  await browserJobs();
   return { principal: who.data?.principal ?? "" };
 }
 
@@ -433,6 +434,18 @@ async function rescue(job) {
   return outcome;
 }
 
+async function rescueAll(jobs) {
+  const results = [];
+  for (const job of jobs ?? []) {
+    try {
+      results.push(await rescue(job));
+    } catch (error) {
+      results.push({ outcome: "error", error: messageOf(error) });
+    }
+  }
+  return { results };
+}
+
 async function handle(message) {
   switch (message?.type) {
     case "state":
@@ -469,6 +482,8 @@ async function handle(message) {
       return browserJobs();
     case "rescue":
       return rescue(message.job);
+    case "rescueAll":
+      return rescueAll(message.jobs);
     default:
       throw new Error(`unknown request "${message?.type}"`);
   }

@@ -647,6 +647,7 @@ def activity(
             "source": r["source_id"],
             "state": "done",
             "outcome": "succeeded",
+            "clearable": False,
             "origin": r["url"],
             "started_at": r["updated_at"],
             "finished_at": r["updated_at"],

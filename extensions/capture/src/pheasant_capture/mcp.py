@@ -2,12 +2,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from pheasant_capture import agent_log, rescue, service, trail
+from pheasant_capture import agent_log, guide, rescue, service, trail
 from pheasant_capture.descriptions import TOOLS
 
 
 def register_capture_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     services = tools.services
+
+    @mcp.tool(description=TOOLS["get_capture_guide"])
+    @anticipated
+    def get_capture_guide() -> dict:
+        return guide.capture_guide(services)
 
     @mcp.tool(description=TOOLS["list_browser_jobs"])
     @anticipated

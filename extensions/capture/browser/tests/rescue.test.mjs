@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { manifestFor } from "../src/manifest.mjs";
 import {
@@ -8,7 +9,11 @@ import {
   MAX_IN_FLIGHT,
   originPattern,
   prompt,
+  jobsSummary,
   readJob,
+  releaseSiteAccess,
+  requestSiteAccess,
+  rescueText,
   runJob,
   tabQueue,
 } from "../src/rescue.mjs";
@@ -136,4 +141,42 @@ test("the manifest asks for no cookies and only optional site access", () => {
     assert.deepEqual(manifest.host_permissions, []);
   }
   assert.deepEqual(manifestFor("chromium").optional_permissions, ["pageCapture"]);
+});
+
+test("access already granted from the page is not asked for again without a click", async () => {
+  const asked = [];
+  const permissions = {
+    contains: async () => true,
+    request: async (wanted) => {
+      asked.push(wanted);
+      throw new Error("This function must be called during a user gesture");
+    },
+    remove: async () => {
+      throw new Error("You cannot remove required permissions");
+    },
+  };
+  assert.equal(await requestSiteAccess(permissions, "https://a.example"), true);
+  assert.deepEqual(asked, []);
+  assert.equal(await releaseSiteAccess(permissions, "https://a.example"), false);
+});
+
+test("waiting pages are summed over sites and the outcome says what was read", () => {
+  const summary = jobsSummary([
+    { status: "open", pages: 5, site: "https://a.example" },
+    { status: "open", pages: 1, site: "https://b.example" },
+    { status: "done", pages: 9, site: "https://c.example" },
+  ]);
+  assert.equal(summary.open.length, 2);
+  assert.equal(summary.text, "6 pages on 2 sites could not be read by your region");
+  assert.equal(
+    rescueText([{ outcome: "sent", result: { stored: [1, 2] }, failed: [{}] }, { outcome: "nothing", failed: [] }]),
+    "Read 2 pages. 1 did not open in your browser either. 1 site sent nothing.",
+  );
+});
+
+test("the popup offers the waiting pages and asks for access from the click itself", () => {
+  const popup = readFileSync(new URL("../src/popup.mjs", import.meta.url), "utf8");
+  assert.match(popup, /popup\.html\?jobs=1/);
+  assert.match(popup, /api\.permissions\.request\([\s\S]{0,120}originPattern\(job\.site\)/);
+  assert.match(popup, /type: "rescueAll"/);
 });

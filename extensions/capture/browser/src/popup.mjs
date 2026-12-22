@@ -1,4 +1,5 @@
 import { collectionText } from "./collection.mjs";
+import { jobsSummary, originPattern, prompt, rescueText } from "./rescue.mjs";
 const api = globalThis.browser ?? globalThis.chrome;
 const app = document.getElementById("app");
 const params = new URLSearchParams(location.search);
@@ -118,6 +119,64 @@ async function loadKnowledgeBases(pick) {
   pick.replaceChildren(...knowledgeBases.map((entry) => el("option", { value: entry.id }, entry.name)));
 }
 
+async function jobsLine() {
+  const { jobs } = await send({ type: "browserJobs" });
+  const summary = jobsSummary(jobs);
+  if (!summary.open.length) return;
+  document.getElementById("jobs-line")?.replaceChildren(
+    `${summary.text}. `,
+    button("Review", () => api.tabs.create({ url: api.runtime.getURL("popup.html?jobs=1") }), { id: "jobs-open" }),
+  );
+}
+
+async function readJobs(jobs) {
+  if (!(await api.permissions.request({ origins: [...new Set(jobs.map((job) => originPattern(job.site)))] }))) {
+    await renderJobs("Nothing was read: the browser was not given access.");
+    return;
+  }
+  app.querySelectorAll("button").forEach((node) => {
+    node.disabled = true;
+  });
+  app.append(notice("Reading. Keep this tab open."));
+  const { results } = await send({ type: "rescueAll", jobs });
+  await renderJobs(rescueText(results));
+}
+
+async function renderJobs(note) {
+  let jobs;
+  try {
+    ({ jobs } = await send({ type: "browserJobs" }));
+  } catch (error) {
+    app.replaceChildren(notice(error.message));
+    return;
+  }
+  const summary = jobsSummary(jobs);
+  const act = (list) => async () => {
+    try {
+      await readJobs(list);
+    } catch (error) {
+      await renderJobs(error.message);
+    }
+  };
+  app.replaceChildren(...[
+    el("h1", { text: summary.open.length ? summary.text : "No pages are waiting" }),
+    note ? notice(note) : null,
+    summary.open.length
+      ? el("p", { class: "muted" }, "Your browser opens them with your own sign-ins and sends only the page text. Cookies stay here.")
+      : null,
+    summary.open.length > 1
+      ? button(`Read all ${summary.open.length} sites`, act(summary.open), { id: "read-all" })
+      : null,
+    el("ul", { id: "jobs" }, summary.open.map((job) => {
+      const words = prompt(job);
+      return el("li", { class: "job" },
+        el("strong", {}, words.title),
+        el("p", { class: "muted" }, words.body),
+        button("Read with my browser", act([job])));
+    })),
+  ].filter(Boolean));
+}
+
 function renderMain(state, tab, status, note) {
   const privacy = el("input", {
     type: "checkbox",
@@ -184,9 +243,11 @@ function renderMain(state, tab, status, note) {
     toast,
     marks.length ? el("section", {}, el("h2", {}, "Your highlights on this page"), el("ul", { id: "highlights" }, marks)) : null,
     spoolLine(state),
+    el("p", { id: "jobs-line" }),
     note ? notice(note) : null,
   ];
   app.replaceChildren(...lines.filter(Boolean));
+  jobsLine().catch(() => undefined);
 }
 
 function toastFor(last, tab) {
@@ -231,7 +292,9 @@ async function render(note) {
   renderMain(state, tab, status, note);
 }
 
-if (params.has("setup")) {
+if (params.has("jobs")) {
+  renderJobs("");
+} else if (params.has("setup")) {
   send({ type: "state" }).then((state) => renderSetup(state, ""));
 } else {
   render("");

@@ -20,6 +20,7 @@ from pheasant.services import ServiceContext, audit, ingestion
 from pheasant.services.errors import InvalidRequest, NotPermitted, ServiceError
 from pheasant.sync import change_feed
 from pheasant.sync.health import rescue_reasons
+from pheasant_capture import browser_pages
 
 CONSUMER = "capture.rescue"
 REASONS = frozenset({"http_401", "http_403", "sign_in_page", "script_shell"})
@@ -29,6 +30,7 @@ MAX_ITEMS = 2_000
 MAX_ITEM_BYTES = 5 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MANIFEST = "manifest.json"
+SWEEP_SECONDS = 900.0
 
 
 class BrowserJobNotFound(ServiceError):
@@ -109,6 +111,10 @@ def _upsert(
     pages: list[dict[str, Any]],
     event_id: str,
 ) -> str | None:
+    aside = browser_pages.set_aside(state, source_id, site)
+    pages = [page for page in pages if page["url"] not in aside]
+    if not pages:
+        return None
     rows = state.rows(
         "SELECT * FROM browser_jobs WHERE source_id=? AND site=? AND status='open'",
         (source_id, site),
@@ -484,27 +490,6 @@ def submit_archive(
     return submit_items(context, job_id, token, items)
 
 
-def activity(context: ServiceContext, knowledge_base: str | None, limit: int) -> list[dict]:
-    try:
-        jobs = list_jobs(context, status=None, knowledge_base=knowledge_base)["jobs"]
-    except ServiceError:
-        return []
-    return [
-        {
-            "id": job["job_id"],
-            "kind": "browser_job",
-            "label": f"Needs your browser: {job['pages']} pages of {job['site']}",
-            "source": job["source"],
-            "state": "waiting" if job["status"] == "open" else "done",
-            "outcome": None if job["status"] == "open" else "succeeded",
-            "origin": job["site"],
-            "started_at": job["opened_at"],
-            "finished_at": job["read_at"] if job["status"] != "open" else None,
-        }
-        for job in jobs[: max(1, int(limit or 20))]
-    ]
-
-
 class RescueBeat:
     def __init__(self, state: Any, configured_kb: str, interval: float = 15.0) -> None:
         import threading
@@ -522,8 +507,12 @@ class RescueBeat:
         self._stop.set()
 
     def _run(self) -> None:
+        swept: float | None = None
         while not self._stop.wait(self.interval):
             try:
                 tick(self.state, self.configured_kb)
+                if swept is None or time.monotonic() - swept >= SWEEP_SECONDS:
+                    browser_pages.sweep(self.state)
+                    swept = time.monotonic()
             except Exception:  # noqa: BLE001 - the next beat reads the feed again
                 continue

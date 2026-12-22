@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Field, TextInput, serviceErrorMessage } from "@pheasant/ui/components/form";
 import { captureApi } from "./api";
+import { EmptyTab } from "./EmptyTab";
 import { dayLabel, hasAgentFilters, safeHref } from "./model";
 import type { AgentFilters, AgentSearch } from "./types";
 
@@ -37,13 +38,12 @@ export function AgentResearchPage() {
       ? serviceErrorMessage(deleteMatching.error, "The searches were not deleted.")
       : null;
   return (
-    <div className="page agent-research-page">
-      <h1>Agent research</h1>
+    <div className="agent-research-page">
       <p className="muted">
         What your agents searched and fetched through pheasant, with the pages they kept. Filter by agent, repository
         or knowledge base; delete what you filtered.
       </p>
-      <form
+      {rows.length > 0 || filtered ? <form
         className="agent-research-page__filters"
         onSubmit={(event) => {
           event.preventDefault();
@@ -61,11 +61,20 @@ export function AgentResearchPage() {
         <Button type="submit" variant="primary" size="small">
           Apply filters
         </Button>
-      </form>
+      </form> : null}
       {searches.isLoading ? <p className="muted">Loading…</p> : null}
       {searches.isError ? <p className="error">{serviceErrorMessage(searches.error, "Agent research could not be loaded.")}</p> : null}
       {failure ? <p className="error">{failure}</p> : null}
-      {searches.data && rows.length === 0 ? <p className="muted">No agent searches match.</p> : null}
+      {searches.data && rows.length === 0 && filtered ? <p className="muted">No agent searches match.</p> : null}
+      {searches.data && rows.length === 0 && !filtered ? (
+        <EmptyTab title="No agent searches yet">
+          <p>
+            When an agent such as Claude Code searches the web for you, each search and the pages it found are kept
+            here. Agents check this log before searching again, so the same ground is not covered twice.
+          </p>
+          <p>Connect your agent with the plugin under Get started, then let it search once. Only you can see this log.</p>
+        </EmptyTab>
+      ) : null}
       {filtered && rows.length > 0 ? (
         <div className="agent-research-page__bulk">
           {confirming ? (
@@ -111,7 +120,7 @@ function SearchRow({ search, pending, onDelete }: { search: AgentSearch; pending
       </div>
       <p className="small muted">
         {dayLabel(search.at)} · {search.knowledge_base}
-        {search.kept > 0 ? ` · ${search.kept} kept` : ""}
+        {search.kept.length > 0 ? ` · ${search.kept.length} kept` : ""}
       </p>
       {search.results.length > 0 ? (
         <ol className="agent-search__results">

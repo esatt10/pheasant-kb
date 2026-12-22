@@ -99,8 +99,48 @@ export interface AgentSearch {
   run: string | null;
   at: string;
   results: AgentSearchResult[];
-  kept: number;
+  kept: string[];
   prompt: string | null;
+}
+
+export type GuideArea = "captures" | "trail" | "agents";
+
+export interface GuideStep {
+  id: string;
+  area: GuideArea;
+  title: string;
+  done: boolean;
+  available: boolean;
+  state: string;
+  action: string;
+  commands: { label: string; command: string }[];
+  link: string | null;
+}
+
+export interface GuideQuestion {
+  area: GuideArea;
+  where: "ask" | "agent";
+  ready: boolean;
+  text: string;
+}
+
+export interface UnreadPages {
+  source: string;
+  pages: number;
+  sites: number;
+  why: string;
+  waiting: number;
+  can_dismiss: boolean;
+}
+
+export interface CaptureGuide {
+  region: string | null;
+  signed_in: boolean;
+  steps: GuideStep[];
+  next: string | null;
+  used: boolean;
+  questions: GuideQuestion[];
+  unread_pages: UnreadPages[];
 }
 
 export interface AgentFilters {

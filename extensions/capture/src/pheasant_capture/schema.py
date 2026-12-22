@@ -187,9 +187,15 @@ CREATE TABLE IF NOT EXISTS rescued_pages (
 )
 """
 
+_REVISION_5 = (
+    "ALTER TABLE browser_jobs ADD COLUMN IF NOT EXISTS closed_by TEXT",
+    "CREATE INDEX IF NOT EXISTS idx_browser_jobs_source ON browser_jobs(source_id, status)",
+)
+
 MIGRATIONS = (
     _statements(_REVISION_1),
     _statements(_REVISION_2),
     _REVISION_3,
     _statements(_REVISION_4),
+    _REVISION_5,
 )

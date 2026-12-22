@@ -8,6 +8,9 @@ description: Before searching the web, check what you already searched with prio
 Every search and fetch an agent makes for you is kept in your own log in your region.
 Nobody else, an Admin included, can read it.
 
+When the person asks how to use this, captures or the trail, call `get_capture_guide` and
+give them the first step that is available and not done.
+
 ## Before a web search
 
 1. Call `prior_searches(query, days=7)`.

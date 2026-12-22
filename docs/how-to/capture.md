@@ -7,6 +7,42 @@ from the browser extension, from the HTTP API, and from the MCP tools that
 agents call. Trail (the passive side) is in [Trail](trail.md); the agent log
 and the plugin are in [the research plugin](agent-research-plugin.md).
 
+## Where it is, and how to start
+
+**Captures and research** is one entry in the web app with three tabs:
+Captures (`/captures`), [Trail](trail.md) (`/trail`) and
+[Agent research](agent-research-plugin.md) (`/agent-research`). Each address
+opens its tab, and `?capture=<id>` opens Captures at that page.
+
+**Get started**, at the top, is read from your own state: whether the extension
+is signed in, whether you have saved a page, whether an agent has logged a
+search, and whether your trail is on. Each step has the commands to copy, with
+this region's address filled in, and example questions to try. It folds away
+once you have used any of the three. A step this region cannot offer says *Off
+here* and why. The same answer is `GET /capture-guide` and the MCP tool
+`get_capture_guide`, so you can ask a connected agent "how do I use captures
+here?" and it reads your state rather than guessing.
+
+### Get the browser extension
+
+There is no store listing. Build it from a checkout of this repository and load
+it unpacked:
+
+```bash
+npm --prefix ui ci
+node extensions/capture/browser/build.mjs
+```
+
+- Chrome or Edge: `chrome://extensions`, Developer mode, **Load unpacked**,
+  `extensions/capture/browser/dist/chromium`.
+- Firefox: `about:debugging`, **Load Temporary Add-on**,
+  `extensions/capture/browser/dist/firefox/manifest.json`. It is gone when
+  Firefox restarts.
+
+Open it, enter the region's address and sign in. It signs in with Microsoft
+Entra ID, so a region without `security.entra` cannot use it; save with an
+agent's `capture_page` or `pheasant capture watch <folder>` there.
+
 ## Three ways in
 
 | Route | Who uses it | What it sends |
@@ -117,11 +153,23 @@ A web collection's sync records why each page could not be read
 A change-feed consumer in the capture extension opens one **browser job** per
 source and site for those pages, so every sign-in failure becomes a job.
 
-- **Sources** shows *Needs your browser* with the job's page count, and
-  **Activity** lists the job. The extension shows a badge.
-- The extension's prompt names the site, the page count, the knowledge base and
-  who can read it, with *Read with my browser*, *Export a file instead* and a
-  switch to do it on every scheduled sync.
+- **Sources** shows *Needs your browser* with the page count. **Activity** shows
+  one item per source under **Needs attention**. It is not running work and is
+  not counted as active. It says why the pages could not be read and offers
+  three ways out: read them with your browser, upload them as files, or drop
+  them from the source.
+- **Dismiss** sets one site or the whole source aside, for people who can manage
+  sources. A set-aside site is not asked for again on the next sync; a page that
+  was not in it is. An item nobody acts on sets itself aside after 14 days.
+  **Ask again** on the Captures tab brings them back. Either way the count stays
+  on the source's health (`health.rescue.unread`), because the pages are still
+  missing from your answers.
+- Rows recorded by an earlier version are cleaned up by the same pass, on the
+  process that indexes, every 15 minutes: a page that is no longer listed, was
+  read since, or belongs to a removed source leaves the item.
+- The extension shows a badge and a **Review** button. It lists each site with
+  its page count, the knowledge base and who can read it, and reads one site or
+  all of them. Keep its tab open while it reads.
 - *Read with my browser* asks for access to that one site
   (`optional_host_permissions`) on your click and removes it when the job ends.
   It fetches with GET only, to the job's pages, refuses a redirect to another

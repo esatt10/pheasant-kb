@@ -7,11 +7,21 @@ relevant the page is to your knowledge base, and a threshold; a page that
 clears all four is uploaded into your knowledge base as `origin: trail`, and
 the rest is kept only as a trail row you can read and remove.
 
+It is the second tab of **Captures and research** in the web app (`/trail`).
+To use it, switch on *Work folders on this computer* or *Pages my agents read*
+under Passive collection. A work folder also needs the watcher running where the
+folder is, with a personal key:
+
+```bash
+pip install -e . -e ./extensions/capture
+PHEASANT_PERSONAL_KEY=... pheasant capture watch ./notes --trail --region https://kb.example.com
+```
+
 ## Collectors
 
 | Collector | Reports | Turned on by |
 |---|---|---|
-| `extension` | pages you visit in the browser | the extension's trail setting |
+| `extension` | pages you visit in the browser. **The extension does not send these yet**, so this switch keeps nothing today | the settings |
 | `folder` | files in folders you name (`pheasant capture watch <folder> --trail`) | the settings and the watcher |
 | `agent` | what your agents searched and fetched (see the [plugin](agent-research-plugin.md)) | the settings |
 
@@ -89,6 +99,8 @@ work, hand-added pages trail had already uploaded) is in
 
 ## Stated gaps
 
+- The browser extension saves pages you choose; it does not report the pages you
+  only browse. Work folders and agent reads are what fill the trail today.
 - The labelled two-week replay does not exist yet. The scorer is built, so
   P-PERF-3 can be measured as soon as someone labels a fortnight of their own
   browsing; until then the O5 targets are not measured.

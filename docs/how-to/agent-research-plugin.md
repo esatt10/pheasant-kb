@@ -12,11 +12,12 @@ a checkout of this repository.
 ## Install
 
 ```bash
-claude plugin marketplace add ./extensions/capture/plugin
+claude plugin marketplace add ./
 claude plugin install pheasant-kb@pheasant
 ```
 
-Claude Code asks for two settings at install time:
+Run them from the root of the checkout, where `.claude-plugin/marketplace.json`
+is. Claude Code asks for two settings at install time:
 
 - **Region URL**: your region, for example `https://kb.example.com`, with no
   trailing `/mcp`.
@@ -36,6 +37,10 @@ keep the research log:
 | `scripts/log-event` | POSIX `sh`, so it runs in Claude Code's Git Bash on Windows; `headers` prints the bearer header for the MCP connection, and `event`/`prompt` post or spool a row |
 | `skills/pheasant-retrieval`, `pheasant-ingest`, `pheasant-compose` | How to search, add content, and offload a composition |
 | `skills/pheasant-research-log` | Check `prior_searches` before a web search and reuse what was already found |
+
+The log is the **Agent research** tab of Captures and research in the web app.
+Ask your agent "how do I use captures and agent research here?" and it calls
+`get_capture_guide`, which answers from what you have set up.
 
 The agent reads its own log with `agent_searches` and `prior_searches`.
 

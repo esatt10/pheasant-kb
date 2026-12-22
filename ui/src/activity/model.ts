@@ -1,6 +1,22 @@
-export const STATES = ["requested", "waiting", "claimed", "running", "stalled", "done"] as const;
+export const STATES = ["requested", "waiting", "claimed", "running", "stalled", "attention", "done"] as const;
 export type ActivityState = (typeof STATES)[number];
 export type ActivityOutcome = "succeeded" | "failed" | "cancelled" | "dead" | "published" | "partial";
+
+export interface UnreadSite {
+  job_id: string;
+  site: string;
+  pages: number;
+  why: string;
+}
+
+export interface ActivityAttention {
+  source: string;
+  pages: number;
+  site_count: number;
+  why: string;
+  sites: UnreadSite[];
+  expires_at: string | null;
+}
 
 export interface ActivityItem {
   id: string;
@@ -49,6 +65,7 @@ export interface ActivityItem {
   extension?: string | null;
   clearable?: boolean;
   link?: string | null;
+  attention?: ActivityAttention | null;
   attempts?: number | null;
   max_attempts?: number | null;
 }
@@ -205,6 +222,8 @@ export function caption(item: ActivityItem): string {
       if (item.state === "stalled") parts.unshift("No progress lately");
       return parts.join(" · ");
     }
+    case "attention":
+      return progress.detail ?? "";
     case "done":
       if (item.error) return item.error;
       if (item.outcome === "dead") return "Ran out of attempts.";
@@ -217,6 +236,7 @@ export function caption(item: ActivityItem): string {
 export function stateLabel(item: ActivityItem): string {
   if (item.state === "done") return item.outcome ?? "done";
   if (item.state === "waiting" && item.retry) return "retrying";
+  if (item.state === "attention") return "needs attention";
   return item.state;
 }
 

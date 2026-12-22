@@ -360,6 +360,10 @@ def test_the_capture_extension_declares_the_three_workspace_pages() -> None:
     assert {"/captures", "/trail", "/agent-research"} <= routes
 
 
+def _tab(page: Any) -> str:
+    return page.locator('[role="tab"][aria-selected="true"]').first.inner_text().strip()
+
+
 def _signed_in(context: Any, region: Region) -> None:
     token = region.tokens["access_token"]
     context.add_init_script(f"sessionStorage.setItem('pheasant.api.token', {token!r})")
@@ -392,18 +396,25 @@ def test_the_workspace_pages_list_captures_and_open_them_with_highlights(
                 _signed_in(context, region)
                 page = context.new_page()
                 page.goto(f"{region.url}/captures")
-                page.get_by_role("heading", name="Captures").wait_for(timeout=30000)
+                page.get_by_role("heading", name="Captures and research").wait_for(timeout=30000)
+                assert _tab(page) == "Captures"
                 page.get_by_text(S12_PAGE).wait_for(timeout=30000)
                 page.get_by_role("radio", name="Added").click()
-                page.get_by_text("Nothing added yet.").wait_for(timeout=30000)
+                page.get_by_text("Nothing added yet").wait_for(timeout=30000)
                 page.get_by_role("radio", name="All").click()
                 page.get_by_role("button", name="Open").first.click()
                 page.wait_for_function("CSS.highlights.has('pheasant-capture')", timeout=60000)
                 page.goto(f"{region.url}/trail")
-                page.get_by_role("heading", name="Trail").wait_for(timeout=30000)
                 page.get_by_text("Passive collection").wait_for(timeout=30000)
+                assert _tab(page) == "Trail"
                 page.goto(f"{region.url}/agent-research")
-                page.get_by_role("heading", name="Agent research").wait_for(timeout=30000)
+                page.get_by_role("heading", name="No agent searches yet").wait_for(timeout=30000)
+                assert _tab(page) == "Agent research"
+                page.get_by_role("tab", name="Trail").click()
+                page.wait_for_url("**/trail")
+                page.goto(f"{region.url}/trail?capture={capture_id}")
+                page.locator(".capture-row--focus").wait_for(timeout=30000)
+                assert _tab(page) == "Captures"
                 page.goto(f"{region.url}/?capture={capture_id}")
                 page.get_by_title(re.compile(r"^Questions are answered only from")).first.wait_for(
                     timeout=30000
@@ -478,6 +489,63 @@ class _SignInSite(BaseHTTPRequestHandler):
         return
 
 
+def _refuse(region: Region, urls: list[str]) -> None:
+    from pheasant_capture import rescue
+
+    from pheasant.sync.change_feed import Change
+
+    state, config = region.app.state.state, region.app.state.config
+    reasons = [[f"p/{n}.html", url, "http_403"] for n, url in enumerate(urls)]
+    rescue.open_jobs(
+        state,
+        config.knowledge_base_id,
+        [
+            Change(
+                "evt-many", "docs", "degraded", "2026-12-21T00:00:00Z", {"rescue_reasons": reasons}
+            )
+        ],
+    )
+
+
+def test_refused_sites_are_one_attention_item_with_dismiss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync_api = _playwright()
+    _require_capture_ui()
+    region = Region(tmp_path, monkeypatch)
+    try:
+        _refuse(region, [f"https://site{n}.example/a" for n in range(29)])
+        with sync_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                context = browser.new_context()
+                _signed_in(context, region)
+                page = context.new_page()
+                page.goto(f"{region.url}/activity")
+                group = page.get_by_role("region", name="Needs attention")
+                group.get_by_text("29 pages of docs on 29 sites could not be read").wait_for(
+                    timeout=30000
+                )
+                assert group.locator("li.activity-row").count() == 1
+                page.get_by_text("Nothing running.").wait_for(timeout=30000)
+                assert page.get_by_role("region", name="In progress").count() == 0
+                group.get_by_text("Show all 29 sites").click()
+                group.get_by_role("button", name="Dismiss site3.example").click()
+                group.get_by_text("28 pages of docs on 28 sites could not be read").wait_for(
+                    timeout=30000
+                )
+                group.get_by_role("button", name=re.compile("^Dismiss 28 pages")).click()
+                group.wait_for(state="detached", timeout=30000)
+                page.goto(f"{region.url}/captures")
+                notes = page.get_by_role("region", name="Pages your sources could not read")
+                notes.get_by_role("button", name="Ask again").click()
+                notes.get_by_role("link", name="Decide in Activity").wait_for(timeout=30000)
+            finally:
+                browser.close()
+    finally:
+        region.close()
+
+
 def test_a_sign_in_job_is_read_with_the_browser_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -511,6 +579,7 @@ def test_a_sign_in_job_is_read_with_the_browser_session(
                 worker.evaluate(
                     "() => { globalThis.__asked = [];"
                     " const note = (k) => async (p) => { __asked.push([k, p]); return true; };"
+                    " chrome.permissions.contains = async () => false;"
                     " chrome.permissions.request = note('request');"
                     " chrome.permissions.remove = note('remove'); }"
                 )
@@ -518,9 +587,11 @@ def test_a_sign_in_job_is_read_with_the_browser_session(
                 assert listed["ok"], listed
                 job = next(j for j in listed["jobs"] if j["job_id"] == job_id)
                 assert job["pages"] == len(urls)
-                done = _message(popup, {"type": "rescue", "job": job})
-                assert done["ok"] and done["outcome"] == "sent", done
-                assert done["result"]["pages_read"] == len(urls)
+                popup.goto(f"{POPUP}?jobs=1")
+                popup.get_by_role("heading", name="6 pages on 1 site").wait_for(timeout=30000)
+                popup.get_by_role("button", name="Read with my browser").click()
+                popup.get_by_text("Read 6 pages.").wait_for(timeout=60000)
+                popup.get_by_role("heading", name="No pages are waiting").wait_for(timeout=30000)
                 asked = worker.evaluate("() => globalThis.__asked")
                 origin = {"origins": [f"{site}/*"]}
                 assert asked == [["request", origin], ["remove", origin]]

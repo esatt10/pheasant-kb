@@ -1,10 +1,18 @@
 import { request } from "@pheasant/ui/api/client";
 import { agentQuery, queryString } from "./model";
-import type { AgentFilters, AgentSearch, CaptureDetail, CaptureSummary, TrailEvent, TrailSession, TrailSettings } from "./types";
+import type { AgentFilters, AgentSearch, CaptureDetail, CaptureGuide, CaptureSummary, TrailEvent, TrailSession, TrailSettings } from "./types";
 
 const enc = encodeURIComponent;
 
 export const captureApi = {
+  guide: () => request<CaptureGuide>("/capture-guide"),
+  dropPages: (source: string, site?: string) =>
+    request<{ pages: number }>("/browser-jobs/dismiss", {
+      method: "POST",
+      body: JSON.stringify({ source, site: site ?? null, drop_pages: true }),
+    }),
+  askAgain: (source: string) =>
+    request<{ reopened: number }>("/browser-jobs/reopen", { method: "POST", body: JSON.stringify({ source }) }),
   captures: (query: string) =>
     request<{ captures: CaptureSummary[]; count: number }>(`/captures${query}`),
   capture: (id: string) => request<CaptureDetail>(`/captures/${enc(id)}`),

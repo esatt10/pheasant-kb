@@ -1,6 +1,13 @@
 from __future__ import annotations
 
 TOOLS: dict[str, str] = {
+    "get_capture_guide": (
+        "Call this whenever someone asks how to use, set up or get value from captures, "
+        "highlights, the browser extension, the trail, agent research or the pheasant plugin. "
+        "Returns what this person has set up in this region, the next steps with their exact "
+        "commands and links, what is switched off here, and example questions. Read-only. Tell "
+        "them the first unfinished step; do not promise a step whose available is false."
+    ),
     "capture_page": (
         "Save a web page into your default knowledge base (or the one named) as one document "
         "with its note and highlights. Send html, markdown or text. Re-saving the same URL "

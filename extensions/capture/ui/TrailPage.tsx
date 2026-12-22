@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Button, serviceErrorMessage } from "@pheasant/ui/components/form";
 import { builderFolderLink } from "@pheasant/ui/browser/builderLink";
 import { captureApi } from "./api";
+import { EmptyTab } from "./EmptyTab";
 import { TRAIL_SETTINGS_KEY, TrailSettings, useTrailSettings } from "./TrailSettings";
 import { dayLabel, decisionText, eventActions, hostOf, reasonText, safeHref, withEntry } from "./model";
 import type { TrailEvent, TrailSession } from "./types";
@@ -38,8 +39,7 @@ export function TrailPage() {
   const failures = [notWork, remove, makePrivate, neverSite].find((mutation) => mutation.isError);
   const list = sessions.data?.sessions ?? [];
   return (
-    <div className="page trail-page">
-      <h1>Trail</h1>
+    <div className="trail-page">
       <p className="muted">
         What you read and what your agents read, by session. Remove and Make private act on what was captured;
         Not work teaches the trail to leave similar pages out.
@@ -47,7 +47,19 @@ export function TrailPage() {
       {sessions.isLoading ? <p className="muted">Loading…</p> : null}
       {sessions.isError ? <p className="error">{serviceErrorMessage(sessions.error, "The trail could not be loaded.")}</p> : null}
       {failures ? <p className="error">{serviceErrorMessage(failures.error, "That change was not saved.")}</p> : null}
-      {sessions.data && list.length === 0 ? <p className="muted">Nothing on your trail yet.</p> : null}
+      {sessions.data && list.length === 0 ? (
+        <EmptyTab title={Object.values(settings.data?.collectors ?? {}).some(Boolean) ? "Nothing on your trail yet" : "Your trail is off"}>
+          <p>
+            The trail is a private list of what you and your agents read. Pages that match your knowledge base are kept
+            and become searchable; the rest are only listed here, and forgotten after{" "}
+            {settings.data?.retention_days ?? 14} days.
+          </p>
+          <p>
+            To fill it, switch on work folders or agent reads below. It stays off until you do, and nobody else can see
+            it, Admins included.
+          </p>
+        </EmptyTab>
+      ) : null}
       {list.map((session) => (
         <SessionBlock
           key={session.session_id}

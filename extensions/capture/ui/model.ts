@@ -1,4 +1,4 @@
-import type { AgentFilters, CaptureOrigin, TrailEvent, TrailSchedule, TrailSession, TrailSettings } from "./types";
+import type { AgentFilters, CaptureGuide, CaptureOrigin, GuideStep, TrailEvent, TrailSchedule, TrailSession, TrailSettings } from "./types";
 
 export const PRESET_LABELS: Readonly<Record<string, string>> = {
   banking: "Banking",
@@ -15,6 +15,33 @@ export const COLLECTOR_LABELS: Readonly<Record<string, string>> = {
 };
 
 export type CaptureFilter = "all" | "added";
+
+export const HUB_TABS = [
+  { id: "captures", to: "/captures", label: "Captures" },
+  { id: "trail", to: "/trail", label: "Trail" },
+  { id: "agents", to: "/agent-research", label: "Agent research" },
+] as const;
+export type HubTab = (typeof HUB_TABS)[number]["id"];
+
+export function hubTab(pathname: string, capture: string | null): HubTab {
+  if (capture) return "captures";
+  return HUB_TABS.find((tab) => pathname === tab.to || pathname.startsWith(`${tab.to}/`))?.id ?? "captures";
+}
+
+export function guideOpen(guide: Pick<CaptureGuide, "used">, stored: string | null): boolean {
+  if (stored === "open") return true;
+  if (stored === "closed") return false;
+  return !guide.used;
+}
+
+export function stepOpen(step: GuideStep, tab: HubTab, steps: readonly GuideStep[]): boolean {
+  return steps.find((entry) => entry.area === tab && entry.available && !entry.done)?.id === step.id;
+}
+
+export function stepBadge(step: GuideStep): string {
+  if (step.done) return "Done";
+  return step.available ? "To do" : "Off here";
+}
 
 export function queryString(values: Readonly<Record<string, string | number | boolean | null | undefined>>): string {
   const params = new URLSearchParams();

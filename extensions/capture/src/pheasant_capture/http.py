@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from pheasant.services.guard_errors import ContentGuardBlocked
-from pheasant_capture import agent_log, rescue, service, trail
+from pheasant_capture import agent_log, browser_pages, guide, rescue, service, trail
 
 
 class HighlightBody(BaseModel):
@@ -77,6 +77,15 @@ class CheckBody(BaseModel):
     url: str
 
 
+class BrowserPages(BaseModel):
+    source: str
+    site: str | None = None
+
+
+class DismissPages(BrowserPages):
+    drop_pages: bool = False
+
+
 def guard_refusal(exc: ContentGuardBlocked) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status,
@@ -110,6 +119,16 @@ def register_capture_routes(app: FastAPI, *, services: Any) -> None:
             return service.capture(services, request)
         except ContentGuardBlocked as exc:
             return guard_refusal(exc)
+
+    @app.get(
+        "/capture-guide",
+        description="How to use captures, trail and agent research here, from your real state.",
+    )
+    def capture_guide(request: Request) -> dict:
+        from pheasant.api.mcp_connect import request_origin
+
+        origin = request_origin(request.headers, request.url.scheme, request.url.netloc)
+        return guide.capture_guide(services, region_url=origin)
 
     @app.get("/captures", description="Your captures, newest first.")
     def list_captures(
@@ -274,6 +293,20 @@ def register_rescue_routes(app: FastAPI, *, services: Any) -> None:
         return rescue.list_jobs(
             services, status=status or None, knowledge_base=knowledge_base, source=source
         )
+
+    @app.post(
+        "/browser-jobs/dismiss",
+        description=(
+            "Set a source's unread pages aside, all of them or one site's; "
+            "drop_pages also takes them off the source's URL list."
+        ),
+    )
+    def dismiss_browser_pages(body: DismissPages) -> Any:
+        return browser_pages.dismiss(services, body.source, body.site, drop_pages=body.drop_pages)
+
+    @app.post("/browser-jobs/reopen", description="Ask again for pages that were set aside.")
+    def reopen_browser_pages(body: BrowserPages) -> Any:
+        return browser_pages.reopen(services, body.source, body.site)
 
     @app.get("/browser-jobs/{job_id}", description="One sync rescue with its page list.")
     def browser_job(job_id: str) -> Any:

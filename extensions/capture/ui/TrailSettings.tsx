@@ -91,6 +91,10 @@ export function TrailSettings() {
             onCheckedChange={(on) => save.mutate({ collectors: { ...current.collectors, [key]: on } })}
           />
         ))}
+        <p className="small muted">
+          The browser extension does not report the pages you only browse yet, so that switch keeps nothing today. Work
+          folders need <code>pheasant capture watch</code> running on the computer that holds them.
+        </p>
       </Fieldset>
       <Fieldset legend="Pause">
         <Switch

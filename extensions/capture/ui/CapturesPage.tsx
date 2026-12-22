@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Button, SegmentedControl, serviceErrorMessage, type SegmentedOption } from "@pheasant/ui/components/form";
@@ -6,6 +6,7 @@ import { getActiveKnowledgeBase } from "@pheasant/ui/api/client";
 import { knowledgeBases } from "@pheasant/ui/api/knowledgeBases";
 import { useSession } from "@pheasant/ui/state/session";
 import { captureApi } from "./api";
+import { EmptyTab } from "./EmptyTab";
 import { PrivacyMark } from "./Marks";
 import { capturesQuery, dayLabel, hostOf, originLabel, safeHref, seenIn, type CaptureFilter } from "./model";
 import type { CaptureSummary } from "./types";
@@ -15,7 +16,7 @@ const FILTER_OPTIONS: SegmentedOption<CaptureFilter>[] = [
   { value: "added", label: "Added" },
 ];
 
-export function CapturesPage() {
+export function CapturesPage({ focus = null }: { focus?: string | null }) {
   const [filter, setFilter] = useState<CaptureFilter>("all");
   const navigate = useNavigate();
   const { dispatch } = useSession();
@@ -53,10 +54,21 @@ export function CapturesPage() {
   });
   const trail = useQuery({ queryKey: ["trail-sessions"], queryFn: () => captureApi.trailSessions(), retry: false });
   const sessions = trail.data?.sessions ?? [];
-  const rows = captures.data?.captures ?? [];
+  const listed = captures.data?.captures ?? [];
+  const asked = useQuery({
+    queryKey: ["captures", "one", focus],
+    queryFn: () => captureApi.capture(focus as string),
+    enabled: Boolean(focus) && captures.data !== undefined && !listed.some((row) => row.capture_id === focus),
+    retry: false,
+  });
+  const rows = asked.data ? [asked.data, ...listed] : listed;
+  const focused = useRef<HTMLLIElement>(null);
+  const focusShown = rows.some((row) => row.capture_id === focus);
+  useEffect(() => {
+    if (focusShown) focused.current?.scrollIntoView({ block: "center" });
+  }, [focusShown, focus]);
   return (
-    <div className="page captures-page">
-      <h1>Captures</h1>
+    <div className="captures-page">
       <p className="muted">
         Pages you saved, with the highlights and notes you made. Each one is searchable like any document.
       </p>
@@ -78,9 +90,20 @@ export function CapturesPage() {
       {captures.isLoading ? <p className="muted">Loading…</p> : null}
       {captures.isError ? <p className="error">{serviceErrorMessage(captures.error, "Captures could not be loaded.")}</p> : null}
       {captures.data && rows.length === 0 ? (
-        <p className="muted">
-          {filter === "added" ? "Nothing added yet." : "No captures yet. Save a page with the browser extension."}
-        </p>
+        filter === "added" ? (
+          <p className="muted">Nothing added yet. Added pages are the ones an agent keeps for you.</p>
+        ) : (
+          <EmptyTab title="Nothing saved yet">
+            <p>
+              A capture is a page you chose to keep, with the passages you highlighted and your note. It becomes
+              searchable like any document, and an answer that uses it says it is yours.
+            </p>
+            <p>
+              Press Ctrl+Shift+S on a page once the browser extension is connected, or ask your agent to save the page
+              it is reading. The steps are under Get started.
+            </p>
+          </EmptyTab>
+        )
       ) : null}
       {mark.isError ? <p className="error">{serviceErrorMessage(mark.error, "The mark could not be changed.")}</p> : null}
       {open.isError ? <p className="error">{serviceErrorMessage(open.error, "The capture could not be opened.")}</p> : null}
@@ -88,7 +111,11 @@ export function CapturesPage() {
         {rows.map((capture) => {
           const href = safeHref(capture.url);
           return (
-            <li key={capture.capture_id} className="capture-row">
+            <li
+              key={capture.capture_id}
+              ref={capture.capture_id === focus ? focused : undefined}
+              className={`capture-row${capture.capture_id === focus ? " capture-row--focus" : ""}`}
+            >
               <div className="capture-row__head">
                 <h2 className="capture-row__title">{capture.title || hostOf(capture.url)}</h2>
                 <span className="pill">{originLabel(capture.origin)}</span>

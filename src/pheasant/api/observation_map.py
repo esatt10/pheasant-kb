@@ -163,6 +163,7 @@ RULES: tuple[Rule, ...] = (
             "/workspaces",
             "/me",
             "/captures",
+            "/capture-guide",
             "/trail",
             "/browser-jobs",
             "/agent-searches",

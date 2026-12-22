@@ -10,7 +10,7 @@ from pheasant.services import ServiceContext
 from pheasant.services import index_queue as index_queue_service
 from pheasant.services.errors import InvalidRequest
 
-STATES = ("requested", "waiting", "claimed", "running", "stalled", "done")
+STATES = ("requested", "waiting", "claimed", "running", "stalled", "attention", "done")
 
 OUTCOMES = ("succeeded", "failed", "cancelled", "dead", "published", "partial")
 
@@ -206,12 +206,17 @@ def ordered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         key=lambda item: str(item.get("started_at") or ""),
         reverse=True,
     )
+    attention = sorted(
+        (item for item in items if item["state"] == "attention"),
+        key=lambda item: str(item.get("started_at") or ""),
+        reverse=True,
+    )
     done = sorted(
-        (item for item in items if not item["active"]),
+        (item for item in items if not item["active"] and item["state"] != "attention"),
         key=lambda item: str(item.get("finished_at") or item.get("started_at") or ""),
         reverse=True,
     )
-    return active + done
+    return active + attention + done
 
 
 def version(items: list[dict[str, Any]]) -> str:
@@ -361,7 +366,9 @@ def _extension_items(
         for entry in raw:
             item = from_extension(extension.id, entry)
             if item is not None:
-                if extension.clear_activity is not None and not item["active"]:
+                if extension.clear_activity is not None and entry.get(
+                    "clearable", not item["active"]
+                ):
                     item["clearable"] = True
                 items.append(item)
     return items, unavailable
@@ -373,8 +380,8 @@ def from_extension(extension_id: str, entry: Any) -> dict[str, Any] | None:
     state = str(entry.get("state") or "")
     if state not in STATES:
         return None
-    active = state != "done"
-    outcome = entry.get("outcome") if not active else None
+    active = state not in ("done", "attention")
+    outcome = entry.get("outcome") if state == "done" else None
     if outcome is not None and outcome not in OUTCOMES:
         outcome = "failed"
     kind = str(entry.get("kind") or "work")
@@ -415,6 +422,7 @@ def from_extension(extension_id: str, entry: Any) -> dict[str, Any] | None:
         "request_id": None,
         "extension": extension_id,
         "link": entry.get("link"),
+        **({"attention": entry.get("attention")} if state == "attention" else {}),
     }
 
 

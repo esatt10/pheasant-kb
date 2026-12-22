@@ -35,12 +35,38 @@ export function badgeForJobs(jobs) {
   return open ? String(open) : "";
 }
 
+export function jobsSummary(jobs) {
+  const open = (jobs || []).filter((job) => job.status === "open");
+  const pages = open.reduce((total, job) => total + job.pages, 0);
+  return {
+    open,
+    pages,
+    text: `${pages} ${pages === 1 ? "page" : "pages"} on ${open.length} ${open.length === 1 ? "site" : "sites"} could not be read by your region`,
+  };
+}
+
+export function rescueText(results) {
+  const read = results.reduce((total, one) => total + (one.outcome === "sent" ? one.result?.stored?.length ?? 0 : 0), 0);
+  const failed = results.filter((one) => one.outcome !== "sent").length;
+  const partial = results.reduce((total, one) => total + (one.failed?.length ?? 0), 0);
+  const parts = [`Read ${read} ${read === 1 ? "page" : "pages"}.`];
+  if (partial) parts.push(`${partial} did not open in your browser either.`);
+  if (failed) parts.push(`${failed} ${failed === 1 ? "site" : "sites"} sent nothing.`);
+  return parts.join(" ");
+}
+
 export async function requestSiteAccess(permissions, site) {
-  return permissions.request({ origins: [originPattern(site)] });
+  const wanted = { origins: [originPattern(site)] };
+  if (await permissions.contains?.(wanted)) return true;
+  return permissions.request(wanted);
 }
 
 export async function releaseSiteAccess(permissions, site) {
-  return permissions.remove({ origins: [originPattern(site)] });
+  try {
+    return await permissions.remove({ origins: [originPattern(site)] });
+  } catch {
+    return false;
+  }
 }
 
 export function looksLikeShell(html) {

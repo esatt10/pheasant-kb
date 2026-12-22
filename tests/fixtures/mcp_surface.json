@@ -1268,6 +1268,14 @@
     },
     "name": "get_capture"
    },
+   "get_capture_guide": {
+    "description": "Call this whenever someone asks how to use, set up or get value from captures, highlights, the browser extension, the trail, agent research or the pheasant plugin. Returns what this person has set up in this region, the next steps with their exact commands and links, what is switched off here, and example questions. Read-only. Tell them the first unfinished step; do not promise a step whose available is false.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "get_capture_guide"
+   },
    "get_evaluation_report": {
     "description": "Return the latest knowledge-effectiveness report, with its gates and limits.",
     "inputSchema": {
@@ -7613,6 +7621,14 @@
      "type": "object"
     },
     "name": "get_capture"
+   },
+   "get_capture_guide": {
+    "description": "Call this whenever someone asks how to use, set up or get value from captures, highlights, the browser extension, the trail, agent research or the pheasant plugin. Returns what this person has set up in this region, the next steps with their exact commands and links, what is switched off here, and example questions. Read-only. Tell them the first unfinished step; do not promise a step whose available is false.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "get_capture_guide"
    },
    "get_composition_evidence": {
     "description": "Read your own receipt only while its evidence remains authorized.",
@@ -16856,6 +16872,14 @@
      "type": "object"
     },
     "name": "get_capture"
+   },
+   "get_capture_guide": {
+    "description": "Call this whenever someone asks how to use, set up or get value from captures, highlights, the browser extension, the trail, agent research or the pheasant plugin. Returns what this person has set up in this region, the next steps with their exact commands and links, what is switched off here, and example questions. Read-only. Tell them the first unfinished step; do not promise a step whose available is false.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "get_capture_guide"
    },
    "get_job": {
     "description": "Inspect phase, counts, messages, and outcome of a background job.",

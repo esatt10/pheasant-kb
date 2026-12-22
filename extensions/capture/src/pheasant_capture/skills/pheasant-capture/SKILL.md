@@ -3,6 +3,17 @@ name: pheasant-capture
 description: Save pages an agent or person read into their knowledge base with capture_page or add_page, and find them again with list_captures.
 ---
 
+# When someone asks how to use this
+
+- Call `get_capture_guide()` first. It reads what this person has set up in this region.
+- Tell them the first step in `steps` that is not `done` and has `available: true`, with its
+  `commands` as given. Say in one sentence what they get from it.
+- A step with `available: false` does not work in this region. Say why, from `state`, and do
+  not walk them through it. There is no store listing for the browser extension.
+- Offer the `questions` that are `ready`. `where: "ask"` is for the web app's Ask;
+  `where: "agent"` is something to say to you.
+- `unread_pages` are pages their sources could not read. They are not running work.
+
 # Capturing pages
 
 - `add_page(url, markdown)` keeps a page you read in the caller's default knowledge base.

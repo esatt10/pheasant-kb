@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip("pheasant_capture")
 
-from pheasant_capture import rescue  # noqa: E402
+from pheasant_capture import browser_pages, rescue  # noqa: E402
 
 from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.security.identity import Identity, bind_identity, reset_identity  # noqa: E402
@@ -337,3 +337,169 @@ def test_a_shared_kb_keeps_rescued_pages_private_until_checked(region: dict[str,
         ]
     assert {"browser_job.opened", "browser_job.started", "browser_job.rescued"} <= set(actions)
     assert "browser_job.checked" in actions
+
+
+SITES = 29
+
+
+def _refused_event(source: str, urls: list[str], number: int = 1) -> Any:
+    from pheasant.sync.change_feed import Change
+
+    return Change(
+        id=f"evt-{number}",
+        source_id=source,
+        status="degraded",
+        finished_at="2026-12-21T00:00:00Z",
+        details={
+            "rescue_reasons": [[f"p/{i}.html", url, "http_403"] for i, url in enumerate(urls)]
+        },
+    )
+
+
+def _many() -> list[str]:
+    return [f"https://site{i}.example/page" for i in range(SITES)]
+
+
+def _activity(tools) -> dict[str, Any]:
+    from pheasant.jobs import JobRegistry
+    from pheasant.services import activity
+
+    return activity.list_activity(tools.services, JobRegistry())
+
+
+def _listed(tools, urls: list[str]) -> None:
+    from pheasant.services import source_urls
+
+    source_urls.edit_urls(
+        tools.services, source_urls.UrlEditRequest(source_name="intranet", add=urls, sync=False)
+    )
+
+
+def test_refused_sites_are_one_item_needing_attention_and_never_active_work(tools) -> None:
+    state, kb = tools.engine.state, tools.services.config.knowledge_base_id
+    assert len(rescue.open_jobs(state, kb, [_refused_event("intranet", _many())])) == SITES
+    listing = _activity(tools)
+    items = [i for i in listing["items"] if i["kind"] == "capture:browser_job"]
+    assert listing["active_count"] == 0
+    assert len(items) == 1
+    item = items[0]
+    assert item["id"] == "capture:pages:intranet"
+    assert item["state"] == "attention" and item["active"] is False and item["clearable"] is True
+    assert item["label"] == "29 pages of intranet on 29 sites could not be read"
+    assert "Not running" in item["progress"]["detail"] and "HTTP 403" in item["progress"]["detail"]
+    assert item["attention"]["pages"] == SITES and len(item["attention"]["sites"]) == SITES
+    assert listing["counts"]["attention"] == 1 and listing["counts"]["waiting"] == 0
+
+
+def test_dismissing_a_site_or_the_group_holds_until_the_pages_change(tools) -> None:
+    from pheasant.services import activity
+    from pheasant.sync.health import source_health
+
+    state, kb = tools.engine.state, tools.services.config.knowledge_base_id
+    urls = _many()
+    rescue.open_jobs(state, kb, [_refused_event("intranet", urls)])
+    assert activity.clear_extension_activity(tools.services) == {"cleared": 0}
+    one = activity.clear_extension_activity(
+        tools.services, None, "capture:pages:intranet|https://site3.example"
+    )
+    assert one == {"cleared": 1}
+    held = browser_pages.groups(tools.services)[0]
+    assert held["site_count"] == SITES - 1
+    assert "https://site3.example" not in {s["site"] for s in held["sites"]}
+    assert activity.clear_extension_activity(tools.services, None, "capture:pages:intranet") == {
+        "cleared": SITES - 1
+    }
+    assert browser_pages.groups(tools.services) == []
+    assert rescue.open_jobs(state, kb, [_refused_event("intranet", urls, 2)]) == []
+    assert browser_pages.groups(tools.services) == []
+    fresh = "https://site3.example/new"
+    assert len(rescue.open_jobs(state, kb, [_refused_event("intranet", [*urls, fresh], 3)])) == 1
+    again = browser_pages.groups(tools.services)[0]
+    assert (again["pages"], again["sites"][0]["site"]) == (1, "https://site3.example")
+    assert browser_pages.dismiss(tools.services, "intranet")["dismissed"] == 1
+    assert browser_pages.reopen(tools.services, "intranet")["reopened"] == SITES
+    back = browser_pages.groups(tools.services)[0]
+    assert (back["site_count"], back["pages"]) == (SITES, SITES + 1)
+    browser_pages.dismiss(tools.services, "intranet")
+    _sync_and_open(tools)
+    health = source_health(state, dict(state.get_source("intranet")))
+    assert health["rescue"]["unread"]["pages"] >= SITES + 1
+    assert "not readable by the region" in health["rescue"]["text"]
+
+
+def test_a_reader_cannot_set_a_shared_sources_pages_aside(tools) -> None:
+    from pheasant.security.authorization import PermissionDenied
+
+    state, kb = tools.engine.state, tools.services.config.knowledge_base_id
+    rescue.open_jobs(state, kb, [_refused_event("intranet", _many()[:2])])
+    token = bind_identity(
+        Identity(principal="rae@example.com", method="entra_token", roles=("Reader",))
+    )
+    try:
+        assert browser_pages.groups(tools.services)[0]["can_dismiss"] is False
+        with pytest.raises((PermissionDenied, ServiceError)):
+            browser_pages.dismiss(tools.services, "intranet")
+    finally:
+        reset_identity(token)
+    assert browser_pages.groups(tools.services)[0]["site_count"] == 2
+
+
+def test_the_sweep_recovers_rows_already_stored_and_can_run_twice(tools) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    state, kb = tools.engine.state, tools.services.config.knowledge_base_id
+    urls = _many()[:4]
+    _listed(tools, urls[:3])
+    rescue.open_jobs(state, kb, [_refused_event("intranet", urls)])
+    rescue.open_jobs(state, kb, [_refused_event("gone-source", ["https://gone.example/a"], 2)])
+    first = browser_pages.sweep(state)
+    assert first == {"resolved": 2, "trimmed": 0, "expired": 0}
+    assert browser_pages.groups(tools.services)[0]["site_count"] == 3
+    assert browser_pages.sweep(state) == {"resolved": 0, "trimmed": 0, "expired": 0}
+    kept = browser_pages.groups(tools.services)[0]["sites"][0]["job_id"]
+    rescue.set_every_sync(tools.services, kept, True)
+    later = datetime.now(UTC) + timedelta(days=browser_pages.EXPIRE_DAYS, minutes=1)
+    assert browser_pages.sweep(state, later)["expired"] == 2
+    assert [s["job_id"] for s in browser_pages.groups(tools.services)[0]["sites"]] == [kept]
+    assert rescue.open_jobs(state, kb, [_refused_event("intranet", urls[:3], 3)]) == []
+
+
+def test_a_page_read_since_leaves_the_list(tools) -> None:
+    state, kb = tools.engine.state, tools.services.config.knowledge_base_id
+    _sync_and_open(tools)
+    held = state.rows("SELECT relative_path FROM artifacts WHERE source_id='intranet'")
+    path = next(str(r["relative_path"]) for r in held if "open" in str(r["relative_path"]))
+    from pheasant.sync.change_feed import Change
+
+    rescue.open_jobs(
+        state,
+        kb,
+        [
+            Change(
+                id="evt-9",
+                source_id="intranet",
+                status="healthy",
+                finished_at="2026-12-21T00:00:00Z",
+                details={"rescue_reasons": [[path, tools.urls["open"][0], "http_403"]]},
+            )
+        ],
+    )
+    before = browser_pages.groups(tools.services)[0]["pages"]
+    state.execute(
+        "UPDATE artifacts SET last_indexed_at='2099-01-01T00:00:00Z' WHERE relative_path=?", (path,)
+    )
+    assert browser_pages.sweep(state)["trimmed"] == 1
+    assert browser_pages.groups(tools.services)[0]["pages"] == before - 1
+
+
+def test_dropping_the_pages_takes_them_off_the_source(tools) -> None:
+    state, kb = tools.engine.state, tools.services.config.knowledge_base_id
+    urls = _many()[:2]
+    _listed(tools, urls)
+    rescue.open_jobs(state, kb, [_refused_event("intranet", urls)])
+    done = browser_pages.dismiss(
+        tools.services, "intranet", "https://site0.example", drop_pages=True
+    )
+    assert done["dropped"]["removed"] == [urls[0]]
+    listed = json.loads(state.get_source("intranet")["config_json"])["urls"]
+    assert urls[0] not in listed and urls[1] in listed

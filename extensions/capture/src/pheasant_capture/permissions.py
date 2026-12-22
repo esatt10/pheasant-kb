@@ -1,4 +1,7 @@
 HTTP = {
+    ("GET", "/capture-guide"): "knowledge.use",
+    ("POST", "/browser-jobs/dismiss"): "knowledge.use",
+    ("POST", "/browser-jobs/reopen"): "knowledge.use",
     ("POST", "/captures"): "knowledge.use",
     ("GET", "/captures"): "knowledge.use",
     ("GET", "/captures/{capture_id}"): "knowledge.use",
@@ -25,6 +28,7 @@ HTTP = {
 }
 
 MCP = {
+    "get_capture_guide": "knowledge.use",
     "capture_page": "knowledge.use",
     "list_captures": "knowledge.use",
     "get_capture": "knowledge.use",
@@ -42,6 +46,7 @@ MCP = {
 }
 
 AGENT_TOOLS = (
+    "get_capture_guide",
     "capture_page",
     "list_captures",
     "get_capture",

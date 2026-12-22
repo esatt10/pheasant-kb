@@ -94,7 +94,8 @@ test("every capture origin the server writes has an activity kind the Activity p
   const block = extension.match(/activityKinds: \{([\s\S]*?)\n  \},/);
   assert.ok(block, "extension.tsx registers activityKinds");
   const kinds = Object.fromEntries([...block[1].matchAll(/(\w+): \{ label: "([^"]+)" \}/g)].map((m) => [m[1], m[2]]));
-  assert.deepEqual(Object.keys(kinds).sort(), origins);
+  assert.deepEqual(Object.keys(kinds).filter((kind) => kind !== "browser_job").sort(), origins);
+  assert.equal(kinds.browser_job, "Unread pages");
   for (const origin of origins) assert.ok(kinds[origin].trim().length > 0, `${origin} has a label`);
   const types = readFileSync(join(root, "extensions", "capture", "ui", "types.ts"), "utf8");
   const union = types.match(/export type CaptureOrigin = ([^;]+);/)[1];
@@ -125,4 +126,54 @@ test("a kept capture lists the trail sessions it was seen in, by topic and day",
   const page = read("CapturesPage.tsx");
   assert.match(page, /Seen in /);
   assert.match(page, /queryKey: \["trail-sessions"\]/);
+});
+
+test("captures, trail and agent research are one place with three tabs, and the old URLs choose the tab", async () => {
+  const { hubTab, HUB_TABS } = await model();
+  assert.deepEqual(HUB_TABS.map((tab) => tab.to), ["/captures", "/trail", "/agent-research"]);
+  assert.equal(hubTab("/captures", null), "captures");
+  assert.equal(hubTab("/trail", null), "trail");
+  assert.equal(hubTab("/agent-research", null), "agents");
+  assert.equal(hubTab("/trail", "cap-1"), "captures");
+  const extension = read("extension.tsx");
+  assert.match(extension, /landing: "\/captures"/);
+  assert.equal([...extension.matchAll(/Page: CaptureHub/g)].length, 3);
+  const { navigation } = await load("shell/places.ts");
+  const nav = { section: "Workspace", order: 30, icon: "capture", landing: "/captures", label: "Captures and research" };
+  const routes = HUB_TABS.map((tab) => ({ path: tab.to, label: tab.label }));
+  const mine = navigation([{ id: "capture", routes, nav }], () => true).more.filter((place) => place.id.startsWith("capture"));
+  assert.equal(mine.length, 1);
+  assert.deepEqual(mine[0].matches, ["/trail", "/agent-research"]);
+});
+
+test("the guide opens until something is used, then stays as the person left it", async () => {
+  const { guideOpen, stepOpen, stepBadge } = await model();
+  assert.equal(guideOpen({ used: false }, null), true);
+  assert.equal(guideOpen({ used: true }, null), false);
+  assert.equal(guideOpen({ used: true }, "open"), true);
+  assert.equal(guideOpen({ used: false }, "closed"), false);
+  const steps = [
+    { id: "extension", area: "captures", done: false, available: false },
+    { id: "first_capture", area: "captures", done: false, available: true },
+    { id: "agent", area: "agents", done: true, available: true },
+  ];
+  assert.deepEqual(steps.map((step) => stepOpen(step, "captures", steps)), [false, true, false]);
+  assert.deepEqual(steps.map((step) => stepOpen(step, "agents", steps)), [false, false, false]);
+  assert.deepEqual(steps.map(stepBadge), ["Off here", "To do", "Done"]);
+});
+
+test("pages a site refused are attention, not running work, on the Activity page and its badge", async () => {
+  const { badge, caption, stateLabel } = await load("activity/model.ts");
+  const item = {
+    id: "capture:pages:web", kind: "capture:browser_job", state: "attention", active: false, outcome: null, lapsed: false,
+    retry: false, started_at: "2026-12-21T00:00:00Z", finished_at: null, progress: { detail: "Not running. 29 refused." },
+  };
+  assert.deepEqual(badge([item]), { count: 0, tone: "none" });
+  assert.equal(stateLabel(item), "needs attention");
+  assert.equal(caption(item), "Not running. 29 refused.");
+  const page = readFileSync(join(ROOT, "ui", "src", "pages", "ActivityPage.tsx"), "utf8");
+  assert.match(page, /aria-label="Needs attention"/);
+  assert.match(page, /item\.state === "attention" \|\|/);
+  assert.match(read("extension.tsx"), /registerActivityDetail\("capture:browser_job", UnreadPagesDetail\)/);
+  assert.match(read("UnreadPagesDetail.tsx"), /clearExtensionActivity\(`\$\{item\.id\}\|\$\{site\}`\)/);
 });

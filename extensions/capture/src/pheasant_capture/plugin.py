@@ -24,10 +24,16 @@ def telemetry(services, window_hours):
 
 
 def activity(services, knowledge_base, limit):
-    from pheasant_capture.rescue import activity as jobs
+    from pheasant_capture.browser_pages import activity as jobs
     from pheasant_capture.service import activity as recent
 
     return jobs(services, knowledge_base, limit) + recent(services, knowledge_base, limit)
+
+
+def clear_activity(services, knowledge_base, item_id):
+    from pheasant_capture.browser_pages import clear_activity as clear
+
+    return clear(services, knowledge_base, item_id)
 
 
 def configure_command(parser):
@@ -100,6 +106,7 @@ def extension() -> Extension:
         ui_routes=UI_ROUTES,
         telemetry=telemetry,
         activity=activity,
+        clear_activity=clear_activity,
         mcp_profiles={"agent": AGENT_TOOLS},
         skills=(
             Skill("pheasant-capture", __package__, "skills/pheasant-capture/SKILL.md"),
