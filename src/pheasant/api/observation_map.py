@@ -75,8 +75,84 @@ _SETTINGS = (
     "/guard/policy",
 )
 
+_BUILDER_QUESTIONS = (
+    "/builder/summary",
+    "/compositions/ask",
+    "/pilot/tasks/{task_id}/ask",
+)
+_BUILDER_SEARCHES = (
+    "/builder/concepts",
+    "/builder/packages",
+    "/compositions/search",
+    "/pilot/tasks/{task_id}/search",
+)
+_BUILDER_POST_READS = (
+    "/builder/questions",
+    "/builder/question-rollup",
+    "/builder/question-exports",
+    "/builder/question-companions",
+    "/builder/question-companions/get",
+    "/builder/question-companions/inspect",
+    "/composition-history/compare",
+    "/evidence/compare",
+    "/pilot/tasks/{task_id}/history-compare",
+)
+_BUILDER_READS = (
+    "/composition-evidence-by-document",
+    "/composition-evidence/{run_id}",
+    "/composition-history",
+    "/composition-history/{run_id}",
+    "/composition-history/{run_id}/replay",
+    "/pilot/boards",
+    "/pilot/boards/{board_id}",
+    "/pilot/boards/{board_id}/proposals",
+    "/pilot/entities/{entity_id}",
+    "/pilot/tasks/{task_id}",
+    "/pilot/tasks/{task_id}/evidence/{run_id}",
+    "/pilot/tasks/{task_id}/history",
+    "/pilot/tasks/{task_id}/history/{run_id}",
+    "/pilot/tasks/{task_id}/history/{run_id}/replay",
+    "/question-companions/{question_id}",
+    "/scopes",
+    "/scopes/{scope_id}/explain",
+)
+_BUILDER_POLLS = (
+    "/question-companion-jobs",
+    "/question-companion-jobs/{job_id}",
+)
+_BUILDER_WRITES = (
+    "/builder/canvas",
+    "/pilot/boards",
+    "/pilot/boards/{board_id}/operations",
+    "/pilot/boards/{board_id}/proposals",
+    "/pilot/boards/{board_id}/proposals/{proposal_id}/accept",
+    "/pilot/boards/{board_id}/proposals/{proposal_id}/dismiss",
+    "/pilot/entity-operations/{operation_id}/undo",
+    "/pilot/entity-plans",
+    "/pilot/entity-plans/{operation_id}/apply",
+    "/pilot/tasks",
+    "/pilot/tasks/{task_id}/end",
+    "/pilot/tasks/{task_id}/extend",
+    "/pilot/tasks/{task_id}/promotion-apply",
+    "/pilot/tasks/{task_id}/promotion-preview",
+    "/question-companion-jobs",
+    "/question-companion-jobs/{job_id}/cancel",
+    "/scope-operations/{operation_id}/undo",
+    "/scope-plans",
+    "/scope-plans/split",
+    "/scope-plans/union",
+    "/scope-plans/{plan_id}/apply",
+)
+_POST = frozenset({"POST"})
+
 RULES: tuple[Rule, ...] = (
     _r(ANY, "/internal/*", "internal"),
+    *(_r(_POST, path, "question") for path in _BUILDER_QUESTIONS),
+    *(_r(_POST, path, "search") for path in _BUILDER_SEARCHES),
+    *(_r(_POST, path, "read") for path in _BUILDER_POST_READS),
+    *(_r(READS, path, "read") for path in _BUILDER_READS),
+    *(_r(READS, path, "poll") for path in _BUILDER_POLLS),
+    *(_r(_POST, path, "action", summary) for path in _BUILDER_WRITES),
     _r(WRITES, "/assistant/chat", "question"),
     _r(WRITES, "/assistant/chat/stream", "question"),
     _r(WRITES, "/assistant/assess", "question"),
