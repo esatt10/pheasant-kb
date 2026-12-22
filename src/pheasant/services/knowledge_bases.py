@@ -21,6 +21,7 @@ from pheasant.services.errors import (
     RemovalConfirmationRequired,
     UnknownKnowledgeBase,
 )
+from pheasant.services.kb_dependencies import _impact
 
 logger = logging.getLogger(__name__)
 
@@ -399,16 +400,23 @@ def list_for_mcp(
     *,
     overview_mode: bool = False,
     access: bool = False,
+    composition_v1: bool = False,
 ) -> dict[str, Any]:
     from pheasant.services import kb_access
 
-    result = overview(context) if overview_mode else {"knowledge_bases": list_all(context)}
+    result = (
+        overview(context)
+        if overview_mode
+        else {"knowledge_bases": list_all(context, composition_v1=composition_v1)}
+    )
     if access:
         result["access"] = kb_access.access_map(context)
     return result
 
 
-def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[dict[str, Any]]:
+def list_all(
+    context: ServiceContext, *, include_archived: bool = True, composition_v1: bool = False
+) -> list[dict[str, Any]]:
     from pheasant.services import kb_scope
 
     configured = context.config.knowledge_base_id
@@ -441,7 +449,20 @@ def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[
                 True,
             )
         )
-    listed.sort(key=lambda entry: (entry["kind"] != "configured", entry["name"].lower()))
+    if composition_v1:
+        from pheasant.services import fluid_cut
+
+        for entry in listed:
+            entry.setdefault("composition_mode", "owned")
+            entry.setdefault("lifetime_mode", "managed")
+        listed.extend(fluid_cut.list_virtual(context))
+    listed.sort(
+        key=lambda entry: (
+            entry["kind"] != "configured",
+            entry["kind"] in {"composed", "task"},
+            entry["name"].lower(),
+        )
+    )
     return listed
 
 
@@ -524,22 +545,45 @@ def restore(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     return describe(context, kb_id)
 
 
-def _mark_for_removal(context, kb_id, when, archived_at):
-    _set(
-        context,
-        kb_id,
-        status="purge_scheduled",
-        purge_after=_iso(when),
-        archived_at=archived_at or _iso(_now()),
-    )
+def removal_impact(context: ServiceContext, kb_id: str) -> dict[str, Any]:
+    from pheasant.persistence import fluid as storage
+    from pheasant.services.fluid import builder_context, shared_builder_identity
+
+    row = _require_pooled(context, kb_id)
+    _require_manager(row)
+    shared_owner = builder_context(context)[1] if shared_builder_identity() else None
+    storage.initialize(context.state)
+    with context.state.backend.conn as conn:
+        storage.lock(conn)
+        return _impact(conn, kb_id, shared_owner)
 
 
-def schedule_purge(context: ServiceContext, kb_id: str) -> dict[str, Any]:
+def _mark_for_removal(context, kb_id, acknowledged, when, archived_at):
+    from pheasant.persistence import fluid as storage
+    from pheasant.services.kb_errors import DependentsAcknowledgementRequired
+
+    storage.initialize(context.state)
+    with context.state.backend.conn as conn:
+        storage.lock(conn)
+        if not acknowledged and _impact(conn, kb_id)["has_dependents"]:
+            raise DependentsAcknowledgementRequired()
+        _set(
+            context,
+            kb_id,
+            status="purge_scheduled",
+            purge_after=_iso(when),
+            archived_at=archived_at or _iso(_now()),
+        )
+
+
+def schedule_purge(
+    context: ServiceContext, kb_id: str, acknowledge_dependents: bool = False
+) -> dict[str, Any]:
     row = _require_pooled(context, kb_id)
     _require_manager(row)
     if row["status"] != "purge_scheduled":
         when = _now() + timedelta(hours=int(_settings(context).purge_grace_hours))
-        _mark_for_removal(context, kb_id, when, row.get("archived_at"))
+        _mark_for_removal(context, kb_id, acknowledge_dependents, when, row.get("archived_at"))
         _pause_sources(context, kb_id, paused=True)
         _tell_private_owner(context, kb_id, "deleted")
     return describe(context, kb_id)
@@ -586,12 +630,13 @@ def remove_now(
     kb_id: str,
     confirm: str | None,
     remove_source: Callable[[str], Any],
+    acknowledge_dependents: bool = False,
 ) -> dict[str, Any]:
     row = _require_pooled(context, kb_id)
     require_permission("security.manage")
     if (confirm or "").strip() != kb_id:
         raise RemovalConfirmationRequired(kb_id)
-    _mark_for_removal(context, kb_id, _now(), row.get("archived_at"))
+    _mark_for_removal(context, kb_id, acknowledge_dependents, _now(), row.get("archived_at"))
     _pause_sources(context, kb_id, paused=True)
     _tell_private_owner(context, kb_id, "deleted")
     from pheasant.services import audit, kb_scope

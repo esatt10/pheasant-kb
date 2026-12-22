@@ -333,7 +333,19 @@ def test_returning_to_a_page_shows_it_at_once_and_boards_live_in_the_builder(chr
         page.unroute("**/sources")
 
         assert main.get_by_role("link", name="Private boards").count() == 0
-        assert main.get_by_role("link", name="Knowledge Builder").count() == 0
+        main.get_by_role("link", name="Knowledge Builder").click()
+        tabs = page.get_by_role("navigation", name="Knowledge Builder")
+        expect(tabs.get_by_role("link", name="Compose")).to_have_attribute("aria-current", "page")
+        expect(page.get_by_text("verified person required")).to_have_count(0)
+        page.wait_for_timeout(800)
+        _shot(page, "builder-1280")
+        tabs.get_by_role("link", name="Boards").click()
+        assert page.url.endswith("/boards")
+        expect(main.get_by_role("link", name="Knowledge Builder")).to_have_attribute(
+            "aria-current", "page"
+        )
+        page.wait_for_timeout(500)
+        _shot(page, "boards-1280")
         assert errors == []
     finally:
         page.close()

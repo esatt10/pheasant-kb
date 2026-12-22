@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { pollEvery } from "../api/polling";
 import { preloadPage } from "./pages";
 import { badge } from "../activity/model";
-import { useUiExtensions } from "../extensions";
+import { useBuilderAvailable, useUiExtensions } from "../extensions";
 import { usePermissions } from "../state/permissions";
 import { Icon } from "./Icon";
 import { isCurrent, navigation, sections, type Place } from "./places";
@@ -15,6 +15,7 @@ import { Button } from "../components/form";
 
 export function AppNav() {
   const extensions = useUiExtensions();
+  const builder = useBuilderAvailable();
   const { can } = usePermissions();
   const { items } = useActivity();
   const location = useLocation();
@@ -29,7 +30,7 @@ export function AppNav() {
   });
   const navRef = useRef<HTMLElement>(null);
 
-  const { primary, more } = navigation(extensions, can);
+  const { primary, more } = navigation(extensions, can, builder === false ? ["builder"] : []);
   const activity = badge(items);
   const watched = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), refetchInterval: pollEvery(60_000), retry: false });
   const watchCount = (watched.data?.unread ?? 0) + (watched.data?.unread_notices ?? 0);
@@ -147,6 +148,7 @@ function PlaceLink({
         ) : null}
       </span>
       <span className="appnav__label">{place.label}</span>
+      {place.id === "builder" && <span className="appnav__short-name" aria-hidden="true">Build</span>}
       {count && count.count ? <span className="visually-hidden">, {count.count} {count.noun ?? "running"}</span> : null}
     </Link>
   );

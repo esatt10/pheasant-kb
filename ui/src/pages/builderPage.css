@@ -1,0 +1,9 @@
+.builder-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.builder-page__tabs { display: flex; gap: 4px; flex: none; padding: 0 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
+.builder-page__tab { padding: 9px 10px 7px; font-size: 13px; color: var(--text-soft); text-decoration: none; border-bottom: 2px solid transparent; }
+.builder-page__tab:hover { color: var(--text); }
+.builder-page__tab.active { color: var(--accent-text); border-bottom-color: var(--accent); font-weight: 600; }
+.builder-page__tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.builder-page__body { flex: 1; min-height: 0; }
+.builder-page__body--boards { overflow: auto; }
+@media (pointer: coarse) { .builder-page__tab { min-height: 44px; display: inline-flex; align-items: center; } }

@@ -8,6 +8,7 @@ from urllib.request import Request, urlopen
 
 from pheasant.request_budget import remaining_seconds
 
+CAPABILITY = "composition_v1"
 VISITED_HEADER = "X-Pheasant-Visited-Regions"
 DEADLINE_HEADER = "X-Pheasant-Deadline-Ms"
 
@@ -37,6 +38,7 @@ def search_peer(
     )
     headers = {
         "Content-Type": "application/json",
+        "X-Pheasant-Capabilities": CAPABILITY,
         VISITED_HEADER: ",".join(sorted(seen | {me})),
         DEADLINE_HEADER: str(int(effective_timeout * 1000)),
     }

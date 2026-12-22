@@ -138,6 +138,7 @@ class SearchRequest:
     trace_id: str | None = None
     expand: Any = None
     knowledge_bases: list[str] | None = None
+    composition_v1: bool = False
     include_trail: bool = False
     complete: bool = False
 
@@ -179,8 +180,10 @@ class FilesRequest:
 
 
 def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
-    from pheasant.services import models
+    from pheasant.services import fluid_cut, models
 
+    if (hit := fluid_cut.maybe_search(context, request)) is not None:
+        return hit
     if workspace_search.wanted(request) is not None:
         return workspace_search.run(context, request)
     kb_id = context.knowledge_base(request.knowledge_base)
@@ -410,6 +413,10 @@ class BatchSearchRequest:
 
 def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[str, Any]:
     queries = _batch_queries(request.queries, request.criteria.max_results)
+    from pheasant.services import fluid_cut
+
+    if (hit := fluid_cut.maybe_search_batch(context, request, queries)) is not None:
+        return hit
     if workspace_search.wanted(request.criteria) is not None:
         return workspace_search.run_batch(context, request, queries)
     kb_id = context.knowledge_base(request.criteria.knowledge_base)

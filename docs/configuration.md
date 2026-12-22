@@ -1414,13 +1414,18 @@ or endpoint.
 
 ---
 
-## Entity edit tools (`PHEASANT_ENTITY_EDIT_TOOLS`)
+## Knowledge Builder (`PHEASANT_FLUID_PILOT`)
 
-An environment variable on the API, not a YAML key. `1` lists the four MCP tools
-that merge, split and undo entity cards (`get_pilot_entity`,
-`plan_pilot_entity_change`, `apply_pilot_entity_change`,
-`undo_pilot_entity_change`). Unset, they are left out of `tools/list` to keep it
-short; the entity card's editor and its HTTP routes work either way.
+An environment variable on the API, not a YAML key.
+
+| Value | Web pages and HTTP routes | MCP tools |
+|---|---|---|
+| unset | on | not listed |
+| `1` | on | listed: compositions, boards and tasks |
+| `0` | off (the routes answer 404) | not listed |
+
+Set it to `1` when agents build compositions or boards. The tools are about 16 kB
+of every `tools/list` answer, which is why they are not listed by default.
 pheasant-kb's `compose.yaml` sets `1`.
 
 ## `fleet` (several knowledge bases side by side, optional)

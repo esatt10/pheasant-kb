@@ -16,6 +16,7 @@ export function SourceCard({
   counted,
   shownDocuments,
   check,
+  readOnly,
   onToggle,
   onOpen,
 }: {
@@ -24,6 +25,7 @@ export function SourceCard({
   counted: boolean;
   shownDocuments: number;
   check: SourceCheck;
+  readOnly: boolean;
   onToggle: () => void;
   onOpen: () => void;
 }) {
@@ -87,24 +89,26 @@ export function SourceCard({
         </span>
         {sync.state === "running" ? <ProgressBar fraction={sync.fraction} compact /> : null}
       </Button>
-      <div className="source-item__actions">
-        <Button variant="ghost" size="small" data-permission="sources.manage"
-          disabled={busy || sync.state === "unconfirmed"}
-          onClick={() => void startSync(source.name)}
-          aria-label={`Sync ${label}`}
-          title={sync.detail ?? `Read ${label} again and index what changed`}
-        >
-          {sync.state === "running" ? "syncing…" : sync.state === "queued" ? "queued" : "sync"}
-        </Button>
-        {sync.state === "unconfirmed" ? (
+      {readOnly ? null : (
+        <div className="source-item__actions">
           <Button variant="ghost" size="small" data-permission="sources.manage"
-            onClick={() => forgetSyncReceipt(source.name)}
-            aria-label={`Dismiss the unconfirmed sync of ${label}`}
+            disabled={busy || sync.state === "unconfirmed"}
+            onClick={() => void startSync(source.name)}
+            aria-label={`Sync ${label}`}
+            title={sync.detail ?? `Read ${label} again and index what changed`}
           >
-            dismiss
+            {sync.state === "running" ? "syncing…" : sync.state === "queued" ? "queued" : "sync"}
           </Button>
-        ) : null}
-      </div>
+          {sync.state === "unconfirmed" ? (
+            <Button variant="ghost" size="small" data-permission="sources.manage"
+              onClick={() => forgetSyncReceipt(source.name)}
+              aria-label={`Dismiss the unconfirmed sync of ${label}`}
+            >
+              dismiss
+            </Button>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

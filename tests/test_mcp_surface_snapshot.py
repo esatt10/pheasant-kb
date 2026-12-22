@@ -28,7 +28,7 @@ def _dump(items) -> list:
 
 
 def surface(monkeypatch) -> dict:
-    monkeypatch.setenv("PHEASANT_ENTITY_EDIT_TOOLS", "1")
+    monkeypatch.setenv("PHEASANT_FLUID_PILOT", "1")
     monkeypatch.setenv("PHEASANT_TABLES_PILOT", "1")
     monkeypatch.setattr(server, "create_mcp_tools", lambda config, vector=None: _Facade())
     mcp = server.create_mcp_server(PheasantConfig())

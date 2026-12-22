@@ -18,7 +18,11 @@ TOOLS: dict[str, str] = {
         "registers and (with ``sync_now``) starts indexing; follow it with\n"
         "``wait_for_sync``."
     ),
+    "apply_composition": "Apply an unchanged, actor-owned composition preview.",
     "apply_pilot_entity_change": "Apply a reviewed entity overlay after rechecking scope.",
+    "apply_pilot_task_promotion": (
+        "Apply an unchanged, explicitly previewed private composition promotion."
+    ),
     "apply_tuning_bundle": (
         "Make a bundle this region's live retrieval overlay, for every replica."
     ),
@@ -47,6 +51,7 @@ TOOLS: dict[str, str] = {
         "(up to 5000 a call; a source's root is refused -- remove_source does\n"
         "that). An artifacts folder retires the artifacts in it."
     ),
+    "ask_composition": "Return indexed excerpts from a composition or draft.",
     "ask_knowledge_base": (
         "Answer a question from the knowledge base with citations and facts.\n"
         "\n"
@@ -78,6 +83,7 @@ TOOLS: dict[str, str] = {
         "attachments: submit_documents receipt ids. live: same as search_context.\n"
         'reuse: "off" skips cache. "receipt": time, calls, tokens.'
     ),
+    "ask_pilot_task": "Return extractive evidence from the task's frozen eligible revisions.",
     "assess_evidence": (
         "Judge whether YOUR evidence answers a question, and whether an answer is "
         "supported.\n"
@@ -143,6 +149,8 @@ TOOLS: dict[str, str] = {
         "the source is running or waiting. ``reason`` and ``requested_by`` are\n"
         "recorded with the cancel."
     ),
+    "compare_composition_history": "Compare two retained, currently authorized evidence runs.",
+    "compare_pilot_task_history": "Compare retained runs in the same live task generation.",
     "compose_artifact": (
         "Offload building a NEW artifact to the region: a configuration, a\n"
         "script, a module or a set of files assembled from parts the sources\n"
@@ -319,6 +327,8 @@ TOOLS: dict[str, str] = {
         "``placement: slot`` claims a fleet slot (Admin, with ``admins``);\n"
         "FLEET_NO_CAPACITY: call request_capacity."
     ),
+    "create_pilot_board": "Create a private board.",
+    "create_pilot_task": "Freeze an authorized composition for a short task.",
     "create_visual": (
         "Draw a visual grounded in the knowledge base, in any shape, or show its images.\n"
         "\n"
@@ -450,6 +460,8 @@ TOOLS: dict[str, str] = {
         "accepted unless ``security.allow_agent_private_urls`` is set; a\n"
         "SharePoint source takes OneDrive and SharePoint links only."
     ),
+    "end_pilot_task": "End a task and close all task-bound reads.",
+    "explain_composition": "Resolve a private composition against current permissions.",
     "explain_node": "Explain what an indexed graph node represents.",
     "explain_retrieval_measures": (
         "What every tuning measure means, and the misreading each one invites.\n"
@@ -507,6 +519,10 @@ TOOLS: dict[str, str] = {
         "(2,000 rows a page). The same rows as GET /usage/traces/export and\n"
         "GET /usage/sessions/{session}/export."
     ),
+    "extend_pilot_task": "Extend a live task and advance its generation.",
+    "find_composition_evidence": (
+        "Find your authorized receipts referring to an indexed document."
+    ),
     "get_artifact": (
         "One kept artifact with its contents, shown in pheasant's artifact view.\n"
         "\n"
@@ -523,6 +539,10 @@ TOOLS: dict[str, str] = {
         "settings is what is in force, defaults what the config says, changed\n"
         "the keys somebody changed (and updated_by, updated_at)."
     ),
+    "get_composition_evidence": (
+        "Read your own receipt only while its evidence remains authorized."
+    ),
+    "get_composition_history": "Read retained indexed passages, subject to current access.",
     "get_entity": (
         "One entity's card, by entity_id (an entity or mention node) or name.\n"
         "\n"
@@ -608,7 +628,13 @@ TOOLS: dict[str, str] = {
     "get_model_routing": (
         "Get automatic model routing settings, defaults and whether you can save them."
     ),
+    "get_pilot_board": "Read the current authorized board revision.",
     "get_pilot_entity": "Read cited mentions, related entities and visible change history.",
+    "get_pilot_task": "Read a live task after reauthorizing its frozen snapshot.",
+    "get_pilot_task_evidence": "Read task evidence only while the task and snapshot remain live.",
+    "get_pilot_task_history": (
+        "Read or replay retained evidence while its task generation remains live."
+    ),
     "get_readiness_contract": (
         "Report what this build supports, with a digest a harness can pin.\n"
         "\n"
@@ -747,6 +773,9 @@ TOOLS: dict[str, str] = {
         "``sign_in_url``: give it to the person. Nobody can change their own\n"
         "access."
     ),
+    "knowledge_builder_canvas": (
+        "Read a kb or built canvas. Supply layout and expected revision together to save."
+    ),
     "list_access": (
         "Who has access to this knowledge base and what you may grant.\n"
         "\n"
@@ -808,6 +837,8 @@ TOOLS: dict[str, str] = {
         'times. before is the previous page\'s next. format "csv" or "jsonl"\n'
         "returns every match as one file in content instead of a page."
     ),
+    "list_composition_history": "List retained runs still authorized for the current person.",
+    "list_compositions": "List compositions for the current personal or shared workspace.",
     "list_connections": (
         "List connected accounts and what can be connected.\n"
         "\n"
@@ -867,7 +898,8 @@ TOOLS: dict[str, str] = {
     "list_knowledge_bases": (
         "This region's knowledge bases: size, freshness, kind, expiry.\n"
         "\n"
-        "``overview`` (Admin): totals, activity; ``access``: who can open each."
+        "``overview`` (Admin): totals, activity; ``access``: who can open each;\n"
+        "``composition_v1``: include saved compositions and active task KBs."
     ),
     "list_models": (
         "List the models this region offers, by kind, and the default of each.\n"
@@ -882,6 +914,8 @@ TOOLS: dict[str, str] = {
         "means the operator listed a model this process holds no credential\n"
         "for."
     ),
+    "list_pilot_boards": "List private authorized boards.",
+    "list_pilot_task_history": "List retained runs in a live task generation.",
     "list_pipeline_documents": (
         "List a pipeline's documents with when each was read, changed and is next "
         "checked.\n"
@@ -993,13 +1027,14 @@ TOOLS: dict[str, str] = {
     "manage_knowledge_base": (
         "Describe or change a knowledge base made on this region.\n"
         "\n"
-        "``action``: describe; archive (read-only); restore; remove "
+        "``action``: describe; removal_impact; archive (read-only); restore; remove "
         "(after a\n"
         "grace period; cancel_removal undoes it); remove_now (admin, no grace,\n"
         "``confirm`` its id); update (the other fields;\n"
         "``visibility`` everyone, owner or members); members, add_member and\n"
         "remove_member (``member``: a sign-in name or email) for a team space;\n"
-        "access; set_access (visibility, owner, add_/remove_members at once)."
+        "access; set_access (visibility, owner, add_/remove_members at once).\n"
+        "Removal requires ``acknowledge_dependents`` when compositions depend on it."
     ),
     "mark_unanswered": (
         "Mark that an answer did not answer its question (give the question or\n"
@@ -1017,6 +1052,7 @@ TOOLS: dict[str, str] = {
         "``sessions``: the session limits; with ``session_hours`` or\n"
         "``session_idle_minutes`` it shortens them (0 resets one)."
     ),
+    "operate_pilot_board": "Apply or replay an actor-owned board operation.",
     "workspaces": (
         "The company workspace this call is served in, and (operator admin)\n"
         "the region's workspaces.\n"
@@ -1034,9 +1070,11 @@ TOOLS: dict[str, str] = {
     "pin_retrieval_parameters": (
         "Settle ranking parameters so no tuning batch proposes them again."
     ),
+    "plan_composition": "Plan and preview an explicit composition change.",
     "plan_pilot_entity_change": (
         "Review an actor-bound, per-KB merge or split without changing the graph."
     ),
+    "preview_pilot_task_promotion": "Review a private composition promotion of a live task.",
     "preview_retrieval": (
         "Try retrieval criteria and see how they differ from the configuration.\n"
         "\n"
@@ -1051,6 +1089,9 @@ TOOLS: dict[str, str] = {
     ),
     "promote_runtime_source_to_config": (
         "Return a deterministic YAML patch or write a source into durable config."
+    ),
+    "propose_canvas_changes": (
+        "Submit proposed cards, assertions or edges to a board's proposal tray."
     ),
     "read_document": (
         "Read one indexed document's whole content, as the index holds it.\n"
@@ -1140,6 +1181,9 @@ TOOLS: dict[str, str] = {
         "``force`` (those sources then stop syncing until it is reconnected)."
     ),
     "remove_source": "Remove a source and its indexed state.",
+    "replay_composition_history": (
+        "Reconstruct retained output without executing a historical search."
+    ),
     "request_capacity": (
         "Ask the region's operator for more capacity (Admin only).\n"
         "\n"
@@ -1235,6 +1279,10 @@ TOOLS: dict[str, str] = {
         "the guarantee is that two runs naming one snapshot cannot silently have\n"
         "seen different corpora."
     ),
+    "search_builder_concepts": "Find authorized files by metadata or indexed full text.",
+    "search_composition": (
+        "Search an authorized composition or draft expression using indexed retrieval."
+    ),
     "search_context": (
         "Search indexed context and return compact results with provenance.\n"
         "\n"
@@ -1295,6 +1343,7 @@ TOOLS: dict[str, str] = {
         "the merged results; the per-query result sets under searches are not\n"
         "expanded."
     ),
+    "search_pilot_task": "Search the task's frozen eligible document revisions.",
     "select_embedding_model": (
         "Switch the embedding model the whole region indexes and searches with\n"
         "(application Admin only).\n"
@@ -1414,6 +1463,7 @@ TOOLS: dict[str, str] = {
         "Acceptance is not searchability: sync the source, then call\n"
         "`acknowledge_ingest`."
     ),
+    "summarize_builder_file": "Summarize one currently authorized indexed document.",
     "sync_all": "Sync all enabled configured sources.",
     "sync_source": (
         "Sync one configured source.\n"
@@ -1435,6 +1485,7 @@ TOOLS: dict[str, str] = {
         "``trace_id`` names the span, and for a collector ``query`` is the KQL\n"
         "that finds it in Application Insights a few minutes later."
     ),
+    "undo_composition": "Restore an actor-owned operation's prior expressions.",
     "undo_pilot_entity_change": (
         "Undo your latest per-KB overlay change, preserving native mention IDs."
     ),

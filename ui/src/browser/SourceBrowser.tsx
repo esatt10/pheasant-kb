@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getActiveKnowledgeBase, onApiAuthChanged } from "../api/client";
@@ -11,6 +12,7 @@ import { ArchivedList } from "./ArchivedList";
 import { DragHandle } from "./DragHandle";
 import { ExportButton } from "./ExportButton";
 import { FolderMark } from "./FolderMark";
+import { builderFolderLink } from "./builderLink";
 import { RemoveButton } from "./RemoveButton";
 import { ScopeToggle } from "./ScopeToggle";
 import { SourceLevel, type SourceListing } from "./SourceLevel";
@@ -147,7 +149,7 @@ export function SourceBrowser({
           ))}
         </nav>
         <div className="pane__actions">
-          {atSources ? (
+          {atSources && !sourceListing.readOnly ? (
             <Button variant="primary" size="small" data-permission="sources.manage"
               onClick={sourceListing.onAdd}
               title="Add a folder, repo or URL"
@@ -163,6 +165,11 @@ export function SourceBrowser({
           ) : null}
           {browser.source && first?.source === browser.source && first.path ? (
             <FolderMark key={`mark:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
+          ) : null}
+          {browser.source && first?.source === browser.source && first.path && getActiveKnowledgeBase() ? (
+            <Link className="small" to={builderFolderLink(getActiveKnowledgeBase(), browser.source, first.path)}>
+              Open in Builder
+            </Link>
           ) : null}
           {emptySourceRoot && browser.source ? (
             <RemoveButton

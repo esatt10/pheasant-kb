@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import commit_fence
+from pheasant.persistence import commit_fence, retired_tables
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
@@ -1011,8 +1011,6 @@ class StateStore:
         placeholders = ",".join("?" for _ in ids)
         params = tuple(ids)
         with self.conn:
-            from pheasant.persistence import retired_tables
-
             retired_tables.forget_documents(self, ids)
             self.conn.execute(
                 f"DELETE FROM chunks_fts WHERE artifact_id IN ({placeholders})", params
@@ -1032,8 +1030,6 @@ class StateStore:
 
     def delete_source(self, source_id: str) -> None:
         with self.conn:
-            from pheasant.persistence import retired_tables
-
             retired_tables.forget_source(self, source_id)
             self.conn.execute(
                 "INSERT INTO removed_sources(source_id, removed_at) VALUES(?,?) "

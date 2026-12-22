@@ -6,6 +6,7 @@ import { sourceLabel } from "../util/sourceLabel";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
 import type {
@@ -334,6 +335,7 @@ export function ChatPanel({
           source_name: scopedSources ? null : (pathScope?.source ?? sourceFilter),
           source_names: unionKbs.length ? null : scopedSources,
           knowledge_bases: unionKbs.length ? [...unionKbs] : null,
+          composition_v1: unionKbs.length > 0 ? true : undefined,
           path_prefix: pathScope?.path ?? null,
           exclude_documents: omitted.length ? omitted : null,
           current_document: browser.open && browser.file ? `${browser.file.source}/${browser.file.path}` : null,
@@ -455,14 +457,14 @@ export function ChatPanel({
           {unionKbs.length ? (
             <span
               className="pill pill--accent scope-pill"
-              title={`Answered from: ${unionKbs.join(", ")}`}
+              title={`Answered across union: ${unionKbs.join(", ")}`}
             >
-              <span className="scope-pill__label">{unionKbs.join(" + ")}</span>
+              <span className="scope-pill__label">union: {unionKbs.join(" + ")}</span>
               <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => setUnionKbs([])}
-                aria-label="Ask only the open knowledge base"
+                aria-label="Clear KB union"
                 title="Return to active knowledge base"
               >
                 ✕
@@ -713,7 +715,7 @@ export function ChatPanel({
             {canUnion ? (
               <details className="answer-settings__union" open={unionKbs.length > 0}>
                 <summary>Ask several knowledge bases together{unionKbs.length ? ` (${unionKbs.length})` : ""}</summary>
-                <div role="group" aria-label="Knowledge bases to ask together">
+                <div role="group" aria-label="Select knowledge bases to union">
                   {(kbList.data?.knowledge_bases ?? [])
                     .filter((k) => k.lifecycle !== "purged")
                     .map((kb) => {
@@ -733,12 +735,25 @@ export function ChatPanel({
                             }
                           />
                           <span>
+                            {kb.kind === "composed" || kb.composition_mode === "reference"
+                              ? "◇ "
+                              : kb.kind === "task"
+                                ? "⏱ "
+                                : ""}
                             {kb.name}
                           </span>
                         </label>
                       );
                     })}
                 </div>
+                {unionKbs.length ? (
+                  <div className="answer-settings__row">
+                    <Link to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>Save union in Builder</Link>
+                    <Link to={`/boards?union=${encodeURIComponent(unionKbs.join(","))}&q=${encodeURIComponent(draft.trim())}&from=ask`}>
+                      Open on a board
+                    </Link>
+                  </div>
+                ) : null}
               </details>
             ) : null}
     </div>

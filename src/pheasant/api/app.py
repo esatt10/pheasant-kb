@@ -28,6 +28,7 @@ from pheasant.api.control_routes import register_control_routes
 from pheasant.api.exa_routes import register_exa_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
+from pheasant.api.fluid_pilot import register_fluid_pilot, start_fluid_upkeep
 from pheasant.api.gap_routes import register_gap_routes
 from pheasant.api.guard_routes import register_guard_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
@@ -1706,9 +1707,7 @@ def create_app(
     from pheasant.api.scale_routes import register_scale_routes
 
     register_scale_routes(app, services=services)
-    from pheasant.api.entity_edit_routes import register_entity_edit_routes
-
-    register_entity_edit_routes(app, services=services)
+    register_fluid_pilot(app, services=services)
     if os.environ.get("PHEASANT_TABLES_PILOT", "1") != "0":
         register_table_pilot_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
@@ -1733,6 +1732,11 @@ def create_app(
 
     @app.get("/sources")
     def sources() -> list[dict]:
+        from pheasant.services import fluid_cut, fluid_cut_views
+
+        cut = fluid_cut.cut_for(services, None)
+        if cut is not None:
+            return _with_sync_state(fluid_cut_views.sources(services, cut))
         kb_id = services.knowledge_base(None)
         return _with_sync_state(SourceRegistry(config, state).list_sources(knowledge_base=kb_id))
 
@@ -3398,7 +3402,11 @@ def create_app(
         ),
     )
     def taxonomy(source: str | None = None, path: str | None = None, max_nodes: int = 2000) -> dict:
-        return _outline(source, path, max_nodes)
+        from pheasant.services import fluid_cut_views
+
+        return fluid_cut_views.outlined(
+            services, lambda s, p: _outline(s, p, max_nodes), source, path
+        )
 
     def _outline(source: str | None, path: str | None, max_nodes: int) -> dict:
         from pheasant.ingestion.taxonomy import (
@@ -3583,7 +3591,9 @@ def create_app(
         )
 
     def _graph_scope() -> graph_views.GraphScope:
-        return graph_views.scope_for(state, config.knowledge_base_id, kb_scope.requested())
+        return graph_views.scope_for(
+            state, config.knowledge_base_id, kb_scope.requested(), context=services
+        )
 
     @app.get(
         "/graph/diagnostics",
@@ -4580,9 +4590,7 @@ def create_app(
         }
 
     register_artifact_routes(app, services=services)
-    from pheasant.persistence import retired_tables
-
-    app.state.scheduler_upkeep.append(lambda: retired_tables.forget_expired(state))
+    start_fluid_upkeep(app, services=services)
     register_web_research_routes(app, services=services)
     register_exa_routes(app, services=services)
     register_setting_scope_routes(app, services=services)

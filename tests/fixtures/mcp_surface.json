@@ -275,6 +275,10 @@
        ],
        "default": null
       },
+      "composition_v1": {
+       "default": false,
+       "type": "boolean"
+      },
       "current_directory": {
        "anyOf": [
         {
@@ -1840,10 +1844,14 @@
     "name": "list_documents"
    },
    "list_knowledge_bases": {
-    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each.",
+    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each;\n``composition_v1``: include saved compositions and active task KBs.",
     "inputSchema": {
      "properties": {
       "access": {
+       "default": false,
+       "type": "boolean"
+      },
+      "composition_v1": {
        "default": false,
        "type": "boolean"
       },
@@ -3030,6 +3038,10 @@
        ],
        "default": null
       },
+      "composition_v1": {
+       "default": false,
+       "type": "boolean"
+      },
       "exclude_documents": {
        "anyOf": [
         {
@@ -3351,6 +3363,10 @@
         }
        ],
        "default": null
+      },
+      "composition_v1": {
+       "default": false,
+       "type": "boolean"
       },
       "exclude_source_types": {
        "anyOf": [
@@ -4259,6 +4275,29 @@
     },
     "name": "agent_searches"
    },
+   "apply_composition": {
+    "description": "Apply an unchanged, actor-owned composition preview.",
+    "inputSchema": {
+     "properties": {
+      "composition_v1": {
+       "type": "boolean"
+      },
+      "plan_id": {
+       "type": "string"
+      },
+      "preview_token": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "composition_v1",
+      "plan_id",
+      "preview_token"
+     ],
+     "type": "object"
+    },
+    "name": "apply_composition"
+   },
    "apply_pilot_entity_change": {
     "description": "Apply a reviewed entity overlay after rechecking scope.",
     "inputSchema": {
@@ -4281,6 +4320,33 @@
      "type": "object"
     },
     "name": "apply_pilot_entity_change"
+   },
+   "apply_pilot_task_promotion": {
+    "description": "Apply an unchanged, explicitly previewed private composition promotion.",
+    "inputSchema": {
+     "properties": {
+      "expected_generation": {
+       "type": "integer"
+      },
+      "preview_token": {
+       "type": "string"
+      },
+      "promotion_id": {
+       "type": "string"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "expected_generation",
+      "promotion_id",
+      "preview_token"
+     ],
+     "type": "object"
+    },
+    "name": "apply_pilot_task_promotion"
    },
    "apply_tuning_bundle": {
     "description": "Make a bundle this region's live retrieval overlay, for every replica.",
@@ -4472,6 +4538,75 @@
     },
     "name": "archive_documents"
    },
+   "ask_composition": {
+    "description": "Return indexed excerpts from a composition or draft.",
+    "inputSchema": {
+     "properties": {
+      "composition_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "composition_v1": {
+       "type": "boolean"
+      },
+      "expression": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "idempotency_key": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 3,
+       "type": "integer"
+      },
+      "question": {
+       "default": "",
+       "type": "string"
+      },
+      "target": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "composition_v1"
+     ],
+     "type": "object"
+    },
+    "name": "ask_composition"
+   },
    "ask_knowledge_base": {
     "_meta": {
      "ui": {
@@ -4524,6 +4659,10 @@
         }
        ],
        "default": null
+      },
+      "composition_v1": {
+       "default": false,
+       "type": "boolean"
       },
       "current_directory": {
        "anyOf": [
@@ -4849,6 +4988,44 @@
      "type": "object"
     },
     "name": "ask_knowledge_base"
+   },
+   "ask_pilot_task": {
+    "description": "Return extractive evidence from the task's frozen eligible revisions.",
+    "inputSchema": {
+     "properties": {
+      "expected_generation": {
+       "type": "integer"
+      },
+      "idempotency_key": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 3,
+       "type": "integer"
+      },
+      "question": {
+       "type": "string"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "expected_generation",
+      "question"
+     ],
+     "type": "object"
+    },
+    "name": "ask_pilot_task"
    },
    "ask_table": {
     "description": "",
@@ -5205,6 +5382,52 @@
      "type": "object"
     },
     "name": "capture_page"
+   },
+   "compare_composition_history": {
+    "description": "Compare two retained, currently authorized evidence runs.",
+    "inputSchema": {
+     "properties": {
+      "left_run_id": {
+       "type": "string"
+      },
+      "right_run_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "left_run_id",
+      "right_run_id"
+     ],
+     "type": "object"
+    },
+    "name": "compare_composition_history"
+   },
+   "compare_pilot_task_history": {
+    "description": "Compare retained runs in the same live task generation.",
+    "inputSchema": {
+     "properties": {
+      "generation": {
+       "type": "integer"
+      },
+      "left_run_id": {
+       "type": "string"
+      },
+      "right_run_id": {
+       "type": "string"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "generation",
+      "left_run_id",
+      "right_run_id"
+     ],
+     "type": "object"
+    },
+    "name": "compare_pilot_task_history"
    },
    "compose_artifact": {
     "description": "Offload building a NEW artifact to the region: a configuration, a\nscript, a module or a set of files assembled from parts the sources\ndocument, when no single passage contains the finished thing.\n\nUse it instead of searching and assembling yourself when the artifact\nhas many components spread across many documents (an infrastructure\nconfiguration of two dozen resources, a pipeline spanning several\ntools). The region plans one search per component, reads each\ncomponent's own reference page, writes the artifact in one pass, then\nchecks it: every argument against its component's page, required\narguments, undeclared references, invented types, components the\nrequest asks for and the artifact omits, and components that would not\ndo what the request says they are for. What it finds it corrects in an\nedit of the draft before returning. Values the sources do not give\nbecome placeholder variables. For a question with an answer in the\nsources, use ask_knowledge_base; for passages to judge yourself,\nsearch_context.\n\nrequest says what to build and how it must behave. Best results come\nfrom naming the output files, listing each component as a numbered\nrequirement with what it is for (\"failover: two backends ... so that\nwhen one is unavailable the other serves the same requests\"), and\nstating conventions (one resource per sub-component, every\nenvironment-specific value a variable). source_names keeps every\nsearch inside the sources that document the parts (list_sources shows\nthem).\n\nBy default it returns a job at once: call get_job(job_id) until status\nis \"succeeded\" or \"failed\" (several minutes). The job's result is\n{summary, files: [{name, language, content}], not_covered (what the\nsources do not document and the reader must fill in), citations\n[{index, source, path, section}] for the [n] comments in the files,\ntrace (the plan, review and edits), route, error}. wait=true blocks\nand returns that result directly, for clients without a short tool\ntimeout.\n\nThe region cannot run the artifact's own tool (a compiler, terraform\nvalidate, a linter). Run it yourself, and review what it cannot judge.\nTo revise, call again with previous_job=<that job_id> and a request\nnaming exactly what to change (the validator's errors, a design fix):\nthe region edits the earlier artifact from its own job, keeping what\nthe request does not change, so you send only the changes. The\nresult's dropped_from_previous lists component types the revision no\nlonger declares. (Without the job -- another region, or after a\nrestart -- pass history=[{\"question\": request, \"answer\": <the files>}];\nan artifact in the last turn is used as the draft to edit, whole.)\nWhile a job runs, get_job's progress.phase names the last workflow step\nit finished (plan, retrieve, decide, synthesize, review, revise) and its\nlog lists every step so far.\n\nsave=true keeps the result as an artifact (the job's result then names\nartifact_id); unset follows the region's auto_save. session files it\nunder that conversation.",
@@ -6230,6 +6453,79 @@
     },
     "name": "create_knowledge_base"
    },
+   "create_pilot_board": {
+    "description": "Create a private board.",
+    "inputSchema": {
+     "properties": {
+      "board_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "board_id"
+     ],
+     "type": "object"
+    },
+    "name": "create_pilot_board"
+   },
+   "create_pilot_task": {
+    "description": "Freeze an authorized composition for a short task.",
+    "inputSchema": {
+     "properties": {
+      "composition_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "composition_ids": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_bases": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "task_id": {
+       "type": "string"
+      },
+      "ttl_seconds": {
+       "default": 120,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "task_id"
+     ],
+     "type": "object"
+    },
+    "name": "create_pilot_task"
+   },
    "create_visual": {
     "_meta": {
      "ui": {
@@ -6879,6 +7175,44 @@
     },
     "name": "edit_source_urls"
    },
+   "end_pilot_task": {
+    "description": "End a task and close all task-bound reads.",
+    "inputSchema": {
+     "properties": {
+      "expected_generation": {
+       "type": "integer"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "expected_generation"
+     ],
+     "type": "object"
+    },
+    "name": "end_pilot_task"
+   },
+   "explain_composition": {
+    "description": "Resolve a private composition against current permissions.",
+    "inputSchema": {
+     "properties": {
+      "composition_id": {
+       "type": "string"
+      },
+      "composition_v1": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "composition_v1",
+      "composition_id"
+     ],
+     "type": "object"
+    },
+    "name": "explain_composition"
+   },
    "explain_node": {
     "description": "Explain what an indexed graph node represents.",
     "inputSchema": {
@@ -7207,6 +7541,80 @@
     },
     "name": "export_usage_traces"
    },
+   "extend_pilot_task": {
+    "description": "Extend a live task and advance its generation.",
+    "inputSchema": {
+     "properties": {
+      "add_composition_ids": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "add_knowledge_bases": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "expected_generation": {
+       "type": "integer"
+      },
+      "task_id": {
+       "type": "string"
+      },
+      "ttl_seconds": {
+       "default": 120,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "task_id",
+      "expected_generation"
+     ],
+     "type": "object"
+    },
+    "name": "extend_pilot_task"
+   },
+   "find_composition_evidence": {
+    "description": "Find your authorized receipts referring to an indexed document.",
+    "inputSchema": {
+     "properties": {
+      "composition_v1": {
+       "type": "boolean"
+      },
+      "document_id": {
+       "type": "string"
+      },
+      "origin": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "composition_v1",
+      "origin",
+      "document_id"
+     ],
+     "type": "object"
+    },
+    "name": "find_composition_evidence"
+   },
    "forget_trail": {
     "description": "Delete your trail by site, time range, url or all=true. Uploaded items leave the index with their chunks, vectors and graph edges; the answer says what was deleted.",
     "inputSchema": {
@@ -7337,6 +7745,40 @@
      "type": "object"
     },
     "name": "get_capture_guide"
+   },
+   "get_composition_evidence": {
+    "description": "Read your own receipt only while its evidence remains authorized.",
+    "inputSchema": {
+     "properties": {
+      "composition_v1": {
+       "type": "boolean"
+      },
+      "run_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "composition_v1",
+      "run_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_composition_evidence"
+   },
+   "get_composition_history": {
+    "description": "Read retained indexed passages, subject to current access.",
+    "inputSchema": {
+     "properties": {
+      "run_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "run_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_composition_history"
    },
    "get_entity": {
     "description": "One entity's card, by entity_id (an entity or mention node) or name.\n\nThe spellings it goes by, its sources, and the documents mentioning it,\ncounted only from documents the caller may read; none readable is an\nUNKNOWN_ENTITY refusal.",
@@ -7954,6 +8396,21 @@
     },
     "name": "get_model_routing"
    },
+   "get_pilot_board": {
+    "description": "Read the current authorized board revision.",
+    "inputSchema": {
+     "properties": {
+      "board_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "board_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_pilot_board"
+   },
    "get_pilot_entity": {
     "description": "Read cited mentions, related entities and visible change history.",
     "inputSchema": {
@@ -7972,6 +8429,71 @@
      "type": "object"
     },
     "name": "get_pilot_entity"
+   },
+   "get_pilot_task": {
+    "description": "Read a live task after reauthorizing its frozen snapshot.",
+    "inputSchema": {
+     "properties": {
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_pilot_task"
+   },
+   "get_pilot_task_evidence": {
+    "description": "Read task evidence only while the task and snapshot remain live.",
+    "inputSchema": {
+     "properties": {
+      "generation": {
+       "type": "integer"
+      },
+      "run_id": {
+       "type": "string"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "generation",
+      "run_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_pilot_task_evidence"
+   },
+   "get_pilot_task_history": {
+    "description": "Read or replay retained evidence while its task generation remains live.",
+    "inputSchema": {
+     "properties": {
+      "generation": {
+       "type": "integer"
+      },
+      "replay": {
+       "default": false,
+       "type": "boolean"
+      },
+      "run_id": {
+       "type": "string"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "generation",
+      "run_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_pilot_task_history"
    },
    "get_readiness_contract": {
     "description": "Report what this build supports, with a digest a harness can pin.\n\nRead this before assuming a tool name or a capability. Every row names\nthe readiness gap it closes and reports `proven`, `supported`,\n`declared_untested` or `unsupported` \u2014 and an unsupported row carries\nits reason, because \"this region cannot\" and \"this region did not\nmention it\" call for different responses.\n\nThe `refusal_codes` table is how an MCP client maps a refusal's text\nonto a machine-readable code: this transport carries a string and\nnothing else, so the mapping is published rather than inlined.",
@@ -8565,6 +9087,48 @@
     },
     "name": "inspect_gtm_persistence"
    },
+   "knowledge_builder_canvas": {
+    "description": "Read a kb or built canvas. Supply layout and expected revision together to save.",
+    "inputSchema": {
+     "properties": {
+      "expected": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kb": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "layout": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "kind",
+      "kb"
+     ],
+     "type": "object"
+    },
+    "name": "knowledge_builder_canvas"
+   },
    "link_exa_webset": {
     "description": "Link an Exa Webset by id as a read-only source: item documents plus\ntable/<table_name>.csv; then sync_source.",
     "inputSchema": {
@@ -9093,6 +9657,34 @@
     },
     "name": "list_captures"
    },
+   "list_composition_history": {
+    "description": "List retained runs still authorized for the current person.",
+    "inputSchema": {
+     "properties": {
+      "limit": {
+       "default": 25,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_composition_history"
+   },
+   "list_compositions": {
+    "description": "List compositions for the current personal or shared workspace.",
+    "inputSchema": {
+     "properties": {
+      "composition_v1": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "composition_v1"
+     ],
+     "type": "object"
+    },
+    "name": "list_compositions"
+   },
    "list_connections": {
     "description": "List connected accounts and what can be connected.\n\n``connections`` names each one's provider, the account its service\nreported, a four-character hint and which sources read with it -- never\nthe secret. ``providers`` is the catalog: each provider's ``methods``\nand the ``fields`` each method takes, which is what ``connect_service``\nexpects. ``vault.available`` false means this region holds no key to\nstore accounts with (its ``reason`` says what to set).",
     "inputSchema": {
@@ -9522,10 +10114,14 @@
     "name": "list_jobs"
    },
    "list_knowledge_bases": {
-    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each.",
+    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each;\n``composition_v1``: include saved compositions and active task KBs.",
     "inputSchema": {
      "properties": {
       "access": {
+       "default": false,
+       "type": "boolean"
+      },
+      "composition_v1": {
        "default": false,
        "type": "boolean"
       },
@@ -9552,6 +10148,37 @@
      "type": "object"
     },
     "name": "list_models"
+   },
+   "list_pilot_boards": {
+    "description": "List private authorized boards.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "list_pilot_boards"
+   },
+   "list_pilot_task_history": {
+    "description": "List retained runs in a live task generation.",
+    "inputSchema": {
+     "properties": {
+      "generation": {
+       "type": "integer"
+      },
+      "limit": {
+       "default": 25,
+       "type": "integer"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "generation"
+     ],
+     "type": "object"
+    },
+    "name": "list_pilot_task_history"
    },
    "list_pipeline_documents": {
     "description": "List a pipeline's documents with when each was read, changed and is next checked.\n\nEach document has ``last_read_at``, ``last_changed_at``,\n``next_check_at`` (web pages; ``next_check`` says \"on change\" or \"next\nbeat\" for files), ``interval_seconds``, ``server_said`` (200, 304, or the\nHTTP error), ``validator`` and its quality: ``status`` and ``flags``\nwith reasons. ``state`` filters: all, due_soon (next hour), changed_week,\nattention, unreadable, stale, little_text; ``totals`` counts each.\n``path`` (a path, URL or id) returns one document instead, with the\nrecent runs that could not read it.",
@@ -10531,9 +11158,13 @@
     "name": "log_agent_search"
    },
    "manage_knowledge_base": {
-    "description": "Describe or change a knowledge base made on this region.\n\n``action``: describe; archive (read-only); restore; remove (after a\ngrace period; cancel_removal undoes it); remove_now (admin, no grace,\n``confirm`` its id); update (the other fields;\n``visibility`` everyone, owner or members); members, add_member and\nremove_member (``member``: a sign-in name or email) for a team space;\naccess; set_access (visibility, owner, add_/remove_members at once).",
+    "description": "Describe or change a knowledge base made on this region.\n\n``action``: describe; removal_impact; archive (read-only); restore; remove (after a\ngrace period; cancel_removal undoes it); remove_now (admin, no grace,\n``confirm`` its id); update (the other fields;\n``visibility`` everyone, owner or members); members, add_member and\nremove_member (``member``: a sign-in name or email) for a team space;\naccess; set_access (visibility, owner, add_/remove_members at once).\nRemoval requires ``acknowledge_dependents`` when compositions depend on it.",
     "inputSchema": {
      "properties": {
+      "acknowledge_dependents": {
+       "default": false,
+       "type": "boolean"
+      },
       "action": {
        "type": "string"
       },
@@ -10799,6 +11430,34 @@
     },
     "name": "offboarding"
    },
+   "operate_pilot_board": {
+    "description": "Apply or replay an actor-owned board operation.",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "board_id": {
+       "type": "string"
+      },
+      "expected_revision": {
+       "type": "integer"
+      },
+      "operation_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "board_id",
+      "expected_revision",
+      "operation_id",
+      "action"
+     ],
+     "type": "object"
+    },
+    "name": "operate_pilot_board"
+   },
    "pin_retrieval_parameters": {
     "description": "Settle ranking parameters so no tuning batch proposes them again.",
     "inputSchema": {
@@ -10820,6 +11479,64 @@
      "type": "object"
     },
     "name": "pin_retrieval_parameters"
+   },
+   "plan_composition": {
+    "description": "Plan and preview an explicit composition change.",
+    "inputSchema": {
+     "properties": {
+      "bounds": {
+       "anyOf": [
+        {
+         "items": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "string"
+           }
+          ],
+          "type": "array"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "changes": {
+       "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "type": "object"
+      },
+      "composition_v1": {
+       "type": "boolean"
+      },
+      "expected": {
+       "additionalProperties": {
+        "type": "integer"
+       },
+       "type": "object"
+      },
+      "idempotency_key": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "composition_v1",
+      "changes",
+      "expected",
+      "idempotency_key"
+     ],
+     "type": "object"
+    },
+    "name": "plan_composition"
    },
    "plan_pilot_entity_change": {
     "description": "Review an actor-bound, per-KB merge or split without changing the graph.",
@@ -10903,6 +11620,33 @@
      "type": "object"
     },
     "name": "preview_exa_webset"
+   },
+   "preview_pilot_task_promotion": {
+    "description": "Review a private composition promotion of a live task.",
+    "inputSchema": {
+     "properties": {
+      "expected_generation": {
+       "type": "integer"
+      },
+      "promotion_id": {
+       "type": "string"
+      },
+      "target_id": {
+       "type": "string"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "expected_generation",
+      "promotion_id",
+      "target_id"
+     ],
+     "type": "object"
+    },
+    "name": "preview_pilot_task_promotion"
    },
    "preview_retrieval": {
     "description": "Try retrieval criteria and see how they differ from the configuration.\n\nRuns the given criteria and the region's configured retrieval over the\nsame query, then reports both result sets and the delta (added,\ndropped, kept). Use it to test a setting against real content before\nanyone writes it into pheasant.yaml. Read-only \u2014 nothing is persisted.",
@@ -11133,6 +11877,37 @@
      "type": "object"
     },
     "name": "promote_runtime_source_to_config"
+   },
+   "propose_canvas_changes": {
+    "description": "Submit proposed cards, assertions or edges to a board's proposal tray.",
+    "inputSchema": {
+     "properties": {
+      "actions": {
+       "items": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "board_id": {
+       "type": "string"
+      },
+      "proposer": {
+       "default": "agent",
+       "type": "string"
+      },
+      "summary": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "board_id",
+      "summary",
+      "actions"
+     ],
+     "type": "object"
+    },
+    "name": "propose_canvas_changes"
    },
    "query_gtm_catalog": {
     "description": "Search and sort companies by name, domain, industry, technology or field.",
@@ -12367,6 +13142,21 @@
     },
     "name": "remove_source"
    },
+   "replay_composition_history": {
+    "description": "Reconstruct retained output without executing a historical search.",
+    "inputSchema": {
+     "properties": {
+      "run_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "run_id"
+     ],
+     "type": "object"
+    },
+    "name": "replay_composition_history"
+   },
    "request_capacity": {
     "description": "Ask the region's operator for more capacity (Admin only).\n\n``kind`` is \"slots\" (``quantity`` more knowledge bases) or \"storage\"\n(``quantity`` more gigabytes for this one). This files a request the\noperator answers; nothing is provisioned by calling it. Say why in\n``reason``. Follow it in list_fleet.",
     "inputSchema": {
@@ -12965,6 +13755,115 @@
     },
     "name": "seal_snapshot"
    },
+   "search_builder_concepts": {
+    "description": "Find authorized files by metadata or indexed full text.",
+    "inputSchema": {
+     "properties": {
+      "depth": {
+       "type": "string"
+      },
+      "files": {
+       "items": {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "knowledge_bases": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "limit": {
+       "default": 10,
+       "type": "integer"
+      },
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query",
+      "depth",
+      "knowledge_bases",
+      "files"
+     ],
+     "type": "object"
+    },
+    "name": "search_builder_concepts"
+   },
+   "search_composition": {
+    "description": "Search an authorized composition or draft expression using indexed retrieval.",
+    "inputSchema": {
+     "properties": {
+      "composition_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "composition_v1": {
+       "type": "boolean"
+      },
+      "expression": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "idempotency_key": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 10,
+       "type": "integer"
+      },
+      "query": {
+       "default": "",
+       "type": "string"
+      },
+      "target": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "composition_v1"
+     ],
+     "type": "object"
+    },
+    "name": "search_composition"
+   },
    "search_context": {
     "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of is the instant memory validity is evaluated at, accepted here as\nwell as inside artifact_policy so it reaches the lineage block even\nwhere the region holds no records at all.",
     "inputSchema": {
@@ -13008,6 +13907,10 @@
         }
        ],
        "default": null
+      },
+      "composition_v1": {
+       "default": false,
+       "type": "boolean"
       },
       "exclude_documents": {
        "anyOf": [
@@ -13331,6 +14234,10 @@
        ],
        "default": null
       },
+      "composition_v1": {
+       "default": false,
+       "type": "boolean"
+      },
       "exclude_source_types": {
        "anyOf": [
         {
@@ -13553,6 +14460,44 @@
      "type": "object"
     },
     "name": "search_context_batch"
+   },
+   "search_pilot_task": {
+    "description": "Search the task's frozen eligible document revisions.",
+    "inputSchema": {
+     "properties": {
+      "expected_generation": {
+       "type": "integer"
+      },
+      "idempotency_key": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 10,
+       "type": "integer"
+      },
+      "query": {
+       "type": "string"
+      },
+      "task_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "task_id",
+      "expected_generation",
+      "query"
+     ],
+     "type": "object"
+    },
+    "name": "search_pilot_task"
    },
    "select_embedding_model": {
     "description": "Switch the embedding model the whole region indexes and searches with\n(application Admin only).\n\n``embedding`` is an id from list_models. Every chunk already indexed is\nre-embedded with the new model (no source is re-read), which on a large\nknowledge base takes a while and costs one embedding call per chunk;\nuntil ``embedding.state`` reads ``ready`` in list_models, semantic\nsearch is partial and answers lean on the text and graph arms.",
@@ -14603,6 +15548,37 @@
     },
     "name": "submit_documents"
    },
+   "summarize_builder_file": {
+    "description": "Summarize one currently authorized indexed document.",
+    "inputSchema": {
+     "properties": {
+      "composition_v1": {
+       "type": "boolean"
+      },
+      "id": {
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "source": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "composition_v1",
+      "knowledge_base",
+      "source",
+      "path",
+      "id"
+     ],
+     "type": "object"
+    },
+    "name": "summarize_builder_file"
+   },
    "sync_all": {
     "description": "Sync all enabled configured sources.",
     "inputSchema": {
@@ -15003,6 +15979,29 @@
      "type": "object"
     },
     "name": "unbind_workplace_channel"
+   },
+   "undo_composition": {
+    "description": "Restore an actor-owned operation's prior expressions.",
+    "inputSchema": {
+     "properties": {
+      "composition_v1": {
+       "type": "boolean"
+      },
+      "idempotency_key": {
+       "type": "string"
+      },
+      "operation_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "composition_v1",
+      "operation_id",
+      "idempotency_key"
+     ],
+     "type": "object"
+    },
+    "name": "undo_composition"
    },
    "undo_pilot_entity_change": {
     "description": "Undo your latest per-KB overlay change, preserving native mention IDs.",
@@ -16023,10 +17022,14 @@
     "name": "list_captures"
    },
    "list_knowledge_bases": {
-    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each.",
+    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each;\n``composition_v1``: include saved compositions and active task KBs.",
     "inputSchema": {
      "properties": {
       "access": {
+       "default": false,
+       "type": "boolean"
+      },
+      "composition_v1": {
        "default": false,
        "type": "boolean"
       },
@@ -16958,10 +17961,14 @@
     "name": "list_gtm_technologies"
    },
    "list_knowledge_bases": {
-    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each.",
+    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each;\n``composition_v1``: include saved compositions and active task KBs.",
     "inputSchema": {
      "properties": {
       "access": {
+       "default": false,
+       "type": "boolean"
+      },
+      "composition_v1": {
        "default": false,
        "type": "boolean"
       },
@@ -18396,10 +19403,14 @@
     "name": "list_activity"
    },
    "list_knowledge_bases": {
-    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each.",
+    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each;\n``composition_v1``: include saved compositions and active task KBs.",
     "inputSchema": {
      "properties": {
       "access": {
+       "default": false,
+       "type": "boolean"
+      },
+      "composition_v1": {
        "default": false,
        "type": "boolean"
       },

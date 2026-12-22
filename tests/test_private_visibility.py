@@ -258,6 +258,34 @@ def test_graph_walks_return_nothing_private_to_others(region: dict[str, Any]) ->
     assert owner.status_code == 200, owner.text
 
 
+def test_a_composition_digest_never_names_a_private_document(region: dict[str, Any]) -> None:
+    from pheasant.services import ServiceContext, fluid_cut
+
+    context = ServiceContext(config=region["tools"].config, state=region["state"], searcher=None)
+    documents = (
+        {"origin": "o", "id": "a", "source": f"{KB}~notes", "path": "plan.md", "sha256": "x"},
+        {"origin": "o", "id": "b", "source": "docs", "path": "guide.md", "sha256": "y"},
+        {
+            "origin": "o",
+            "id": "c",
+            "source": "docs",
+            "path": "guide.md",
+            "permitted_paths": [
+                {"source": f"{KB}~notes", "path": "plan.md"},
+                {"source": "docs", "path": "guide.md"},
+            ],
+        },
+    )
+    with workspace_scope.as_principal("eve@example.com"):
+        seen = fluid_cut.admitted_documents(context, documents)
+    assert [d["id"] for d in seen] == ["b", "c"]
+    assert seen[1]["permitted_paths"] == [{"source": "docs", "path": "guide.md"}]
+    with workspace_scope.as_principal("dana@example.com"):
+        owner = fluid_cut.admitted_documents(context, documents)
+    assert len(owner) == 3
+    assert fluid_cut._digest(seen, 1) != fluid_cut._digest(owner, 1)
+
+
 def test_worker_threads_carry_the_callers_scope_or_see_nothing_private(
     region: dict[str, Any],
 ) -> None:

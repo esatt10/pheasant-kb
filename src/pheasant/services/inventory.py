@@ -37,6 +37,11 @@ class DocumentsRequest:
 
 
 def documents(context: ServiceContext, request: DocumentsRequest) -> dict[str, Any]:
+    from pheasant.services import fluid_cut
+
+    cut = fluid_cut.cut_for(context, request.knowledge_base)
+    if cut is not None:
+        return fluid_cut.documents(context, cut, request)
     kb_id = context.knowledge_base(request.knowledge_base)
     if request.order not in ORDERS:
         raise InvalidRequest(f"order must be one of {', '.join(ORDERS)}; got {request.order!r}")
@@ -136,6 +141,11 @@ def overview(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
+    from pheasant.services import fluid_cut
+
+    cut = fluid_cut.cut_for(context, knowledge_base)
+    if cut is not None:
+        return fluid_cut.overview(context, cut)
     kb_id = context.knowledge_base(knowledge_base)
     from pheasant.registry.source_registry import SourceRegistry
     from pheasant.services import kb_scope

@@ -8,7 +8,8 @@ from datetime import UTC, datetime
 
 from pheasant.graph.provenance import REFERS_TO
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.persistence import entity_edits as storage
+from pheasant.persistence import fluid as metadata
+from pheasant.persistence import fluid_entities as storage
 from pheasant.security.authorization import require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import kb_scope
@@ -186,7 +187,7 @@ class Entities:
         if not isinstance(entity, str) or not entity:
             raise ValueError("entity required")
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            metadata.lock(conn)
             catalog = self._catalog(conn)
             if entity in catalog["mentions"]:
                 if entity not in self._visible_mentions(catalog, {entity}):
@@ -310,7 +311,7 @@ class Entities:
             "expected_revision": expected_revision,
         }
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            metadata.lock(conn)
             previous = conn.execute(
                 "SELECT operation_id,request_json,after_json,preview_token,state "
                 "FROM pilot_entity_operations WHERE kb_id=? AND actor=? AND idempotency_key=?",
@@ -378,7 +379,7 @@ class Entities:
     def apply(self, operation_id, preview_token):
         require_permission("sources.manage")
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            metadata.lock(conn)
             row = conn.execute(
                 "SELECT request_json,before_json,after_json,preview_token,state,result_revision "
                 "FROM pilot_entity_operations WHERE operation_id=? AND kb_id=? AND actor=?",
@@ -473,7 +474,7 @@ class Entities:
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
             raise ValueError("a reason of at most 1000 characters is required")
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            metadata.lock(conn)
             row = conn.execute(
                 "SELECT before_json,after_json,state,result_revision FROM pilot_entity_operations "
                 "WHERE operation_id=? AND kb_id=? AND actor=?",

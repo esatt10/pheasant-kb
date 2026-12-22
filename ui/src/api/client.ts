@@ -33,6 +33,7 @@ import type {
   GraphSlice,
   McpInfo,
   NeighborsResponse,
+  CompositionOverview,
   NodeLinkGraph,
   Overview,
   QuickAddResponse,
@@ -314,6 +315,9 @@ export function requestHeaders(initial?: HeadersInit, json = true, poll = false)
   if (knowledgeBase && !headers.has("x-pheasant-knowledge-base")) {
     headers.set("x-pheasant-knowledge-base", knowledgeBase);
   }
+  if (!headers.has("x-pheasant-capabilities")) {
+    headers.set("x-pheasant-capabilities", "composition_v1");
+  }
   const token = getApiToken();
   if (token && !headers.has("authorization")) {
     headers.set("authorization", `Bearer ${token}`);
@@ -590,6 +594,7 @@ export const api = {
   indexingTimings: (hours = 24, recent = 20) =>
     request<IndexingTimings>(`/indexing/timings?hours=${hours}&recent=${recent}`),
   overview: () => request<Overview>("/overview"),
+  compositionOverview: () => request<CompositionOverview>("/knowledge-base/overview"),
   currentWorkspace: () => request<CurrentWorkspace>("/workspaces/current"),
 
   graph: (options: GraphQueryOptions = {}) =>
@@ -930,6 +935,7 @@ export const api = {
     decision_model?: string | null;
     model_routing?: Partial<ModelRoutingPolicy> | null;
     knowledge_bases?: string[] | null;
+    composition_v1?: boolean;
   }) =>
     request<ChatAnswer>("/assistant/chat", {
       method: "POST",
@@ -945,6 +951,7 @@ export const api = {
       source_name?: string | null;
       source_names?: string[] | null;
       knowledge_bases?: string[] | null;
+      composition_v1?: boolean;
       intent?: "knowledge" | "procedural" | "compose" | null;
       path_prefix?: string | null;
       live?: "include" | "exclude" | "only" | null;

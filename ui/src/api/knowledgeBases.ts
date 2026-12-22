@@ -4,7 +4,7 @@ export interface KnowledgeBaseEntry {
   id: string;
   name: string;
   description: string | null;
-  kind: "configured" | "short" | "long";
+  kind: "configured" | "short" | "long" | "composed" | "task";
   lifecycle: "active" | "archived" | "purge_scheduled" | "purged";
   visibility: "everyone" | "owner" | "members";
   owner: string | null;
@@ -18,6 +18,12 @@ export interface KnowledgeBaseEntry {
   last_indexed_at: string | null;
   created_at: string | null;
   copied_from: string | null;
+  composition_mode?: "owned" | "reference";
+  lifetime_mode?: "managed" | "saved" | "leased";
+  scope_revision?: number | null;
+  lease_expires_at?: string | null;
+  origins?: string[];
+  read_only?: boolean;
   activity?: { requests_7d: number; last_request_at: string | null };
   storage?: KnowledgeBaseStorage;
 }
@@ -63,6 +69,13 @@ export interface KnowledgeBaseOverview {
   };
 }
 
+export interface KnowledgeBaseRemovalImpact {
+  knowledge_base: string;
+  has_dependents: boolean;
+  dependents: { id: string; revision: number }[];
+  other_dependents: boolean;
+}
+
 export interface NewKnowledgeBase {
   name: string;
   description?: string;
@@ -86,12 +99,13 @@ export const knowledgeBases = {
     request<KnowledgeBaseEntry>(path(id), { method: "PATCH", ...json(body) }),
   archive: (id: string) => request<KnowledgeBaseEntry>(`${path(id)}/archive`, { method: "POST", ...unbound }),
   restore: (id: string) => request<KnowledgeBaseEntry>(`${path(id)}/restore`, { method: "POST", ...unbound }),
-  remove: (id: string) =>
-    request<KnowledgeBaseEntry>(path(id), { method: "DELETE", ...unbound }),
+  removalImpact: (id: string) => request<KnowledgeBaseRemovalImpact>(`${path(id)}/removal-impact`, unbound),
+  remove: (id: string, acknowledgeDependents = false) =>
+    request<KnowledgeBaseEntry>(`${path(id)}${acknowledgeDependents ? "?acknowledge_dependents=true" : ""}`, { method: "DELETE", ...unbound }),
   cancelRemoval: (id: string) =>
     request<KnowledgeBaseEntry>(`${path(id)}/cancel-removal`, { method: "POST", ...unbound }),
-  removeNow: (id: string, confirm: string) =>
-    request<RemovedNow>(`${path(id)}/remove-now`, { method: "POST", ...json({ confirm }) }),
+  removeNow: (id: string, confirm: string, acknowledgeDependents = false) =>
+    request<RemovedNow>(`${path(id)}/remove-now`, { method: "POST", ...json({ confirm, acknowledge_dependents: acknowledgeDependents }) }),
   access: () => request<KnowledgeBaseAccess>("/knowledge-bases/access", unbound),
   setAccess: (id: string, body: AccessChange) =>
     request<KnowledgeBaseAccessEntry | { id: string; hidden_from_you: true }>(`${path(id)}/access`, {

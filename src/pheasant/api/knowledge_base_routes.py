@@ -12,12 +12,18 @@ from pheasant.registry.kb_names import KB_ID, owner_of
 from pheasant.services import kb_scope
 from pheasant.services import knowledge_bases as kb_service
 from pheasant.services.errors import (
+    CompositionUnsupported,
     KnowledgeBaseScopeUnsupported,
+    ReadOnlyComposition,
     SourceNotFound,
     UnknownKnowledgeBase,
 )
 
 HEADER = "x-pheasant-knowledge-base"
+CAPABILITIES_HEADER = "x-pheasant-capabilities"
+_VIRTUAL_POST_READ_PATHS = re.compile(
+    r"^/(?:api/)?(?:search(?:/batch)?|assistant/chat(?:/stream)?|mcp(?:/.*)?)/?$"
+)
 _PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
 _SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
 _SOURCE_QUERY = ("source", "source_name")
@@ -40,6 +46,7 @@ class CreateBody(BaseModel):
 
 class RemoveNowBody(BaseModel):
     confirm: str | None = None
+    acknowledge_dependents: bool = False
 
 
 class AccessBody(BaseModel):
@@ -81,9 +88,14 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         "/knowledge-bases",
         description="Transport adapter. The operation is `services.knowledge_bases.list_all`.",
     )
-    def list_knowledge_bases(include_archived: bool = True) -> dict:
+    def list_knowledge_bases(include_archived: bool = True, composition_v1: bool = False) -> dict:
+        negotiated = composition_v1 or kb_scope.has_capability("composition_v1")
         return {
-            "knowledge_bases": kb_service.list_all(services, include_archived=include_archived),
+            "knowledge_bases": kb_service.list_all(
+                services,
+                include_archived=include_archived,
+                composition_v1=negotiated,
+            ),
             "configured": services.config.knowledge_base_id,
         }
 
@@ -201,14 +213,18 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
             ),
         )
 
+    @app.get("/knowledge-bases/{kb_id}/removal-impact")
+    def knowledge_base_removal_impact(kb_id: str) -> dict:
+        return kb_service.removal_impact(services, kb_id)
+
     @app.delete(
         "/knowledge-bases/{kb_id}",
         description=(
             "Schedules the removal; `cancel-removal` undoes it until the grace period ends."
         ),
     )
-    def remove_knowledge_base(kb_id: str) -> dict:
-        return kb_service.schedule_purge(services, kb_id)
+    def remove_knowledge_base(kb_id: str, acknowledge_dependents: bool = False) -> dict:
+        return kb_service.schedule_purge(services, kb_id, acknowledge_dependents)
 
     @app.post(
         "/knowledge-bases/{kb_id}/remove-now",
@@ -217,7 +233,9 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         ),
     )
     def remove_knowledge_base_now(kb_id: str, body: RemoveNowBody) -> dict:
-        return kb_service.remove_now(services, kb_id, body.confirm, remove_source)
+        return kb_service.remove_now(
+            services, kb_id, body.confirm, remove_source, body.acknowledge_dependents
+        )
 
     @app.post("/knowledge-bases/{kb_id}/archive")
     def archive_knowledge_base(kb_id: str) -> dict:
@@ -276,7 +294,17 @@ class KnowledgeBaseBinding:
         kb_id = requested or configured
         query = scope.get("query_string") or b""
         parsed = parse_qs(query.decode("latin-1")) if query else {}
-        refusal = self._check(path, kb_id, configured, parsed)
+        caps: set[str] = set()
+        for name, value in scope.get("headers") or []:
+            if name == CAPABILITIES_HEADER.encode():
+                for part in value.decode("latin-1").split(","):
+                    token_name = part.strip()
+                    if token_name:
+                        caps.add(token_name)
+        for val in parsed.get("composition_v1") or []:
+            if val.strip().lower() in {"1", "true", "yes"}:
+                caps.add("composition_v1")
+        refusal = self._check(scope, path, kb_id, configured, parsed, caps)
         if refusal is not None:
             if scope["type"] == "http":
                 await self._send(send, *refusal)
@@ -284,26 +312,46 @@ class KnowledgeBaseBinding:
                 await send({"type": "websocket.close", "code": 4404})
             return
         token = kb_scope.bind(requested)
+        cap_token = kb_scope.bind_capabilities(caps)
         try:
             await self.app(scope, receive, send)
         finally:
+            kb_scope.unbind_capabilities(cap_token)
             kb_scope.unbind(token)
 
     def _check(
         self,
+        scope: dict,
         path: str,
         kb_id: str,
         configured: str,
         parsed: dict[str, list[str]],
+        caps: set[str],
     ) -> tuple[int, bytes] | None:
+        is_virtual = False
         if kb_id != configured:
             if not KB_ID.match(kb_id):
                 return _refusal(UnknownKnowledgeBase(kb_id))
             row = kb_scope.lifecycle_row(self.services.state, kb_id)
             if row is None or row.get("status") == "purged":
-                return _refusal(UnknownKnowledgeBase(kb_id))
+                from pheasant.services import fluid_cut
+
+                if fluid_cut.known_virtual_kb(self.services.state, kb_id):
+                    is_virtual = True
+                    if "composition_v1" not in caps:
+                        return _refusal(CompositionUnsupported(kb_id))
+                    method = str(scope.get("method") or "GET").upper()
+                    if method in {"POST", "PUT", "PATCH", "DELETE"} and not (
+                        method == "POST" and _VIRTUAL_POST_READ_PATHS.match(path)
+                    ):
+                        return _refusal(ReadOnlyComposition(kb_id))
+                else:
+                    return _refusal(UnknownKnowledgeBase(kb_id))
+        if kb_id != configured and not (is_virtual and _TAXONOMY.match(path)):
             if _UNSCOPED.match(path) or (_TAXONOMY.match(path) and not parsed.get("source")):
                 return _refusal(KnowledgeBaseScopeUnsupported(kb_id))
+        if is_virtual:
+            return None
         names: list[str] = []
         found = _SOURCE_PATHS.match(path)
         if found and found.group(1) not in _SOURCE_WORDS:

@@ -52,6 +52,7 @@ class ChatRequest(BaseModel):
     web: str | bool | None = None
     reuse: str | None = None
     knowledge_bases: list[str] | None = None
+    composition_v1: bool = False
 
     def service_request(self, channel: str = "api") -> assistant_service.AnswerRequest:
         return assistant_service.AnswerRequest(
@@ -87,6 +88,7 @@ class ChatRequest(BaseModel):
             web=self.web,
             reuse=self.reuse,
             knowledge_bases=self.knowledge_bases,
+            composition_v1=self.composition_v1,
         )
 
 

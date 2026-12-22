@@ -100,11 +100,11 @@ def test_local_cookie_precedes_shared_token_and_enforces_csrf():
         assert client.post("/who", headers=headers).json()["principal"] == "local:test"
 
 
-def test_local_allowlist_still_requires_membership(loaded_config, monkeypatch):
+def test_local_allowlist_still_requires_membership_and_supports_union(loaded_config, monkeypatch):
     import json
 
     from pheasant.security.identity import LOCAL_SESSION, Identity, bind_identity, reset_identity
-    from pheasant.services import ServiceContext, kb_scope, workspace_answer
+    from pheasant.services import ServiceContext, fluid, kb_scope
     from pheasant.services.identity import IdentityService
     from tests.conftest import seed_source
 
@@ -151,8 +151,12 @@ def test_local_allowlist_still_requires_membership(loaded_config, monkeypatch):
                     (kb, kb, "member", "", principal, "operator", stamp, stamp),
                 )
             kb_scope.invalidate()
-            assert context.knowledge_base("first") == "first"
-            assert workspace_answer.resolve(context, ["first", "second"]) == ("first", "second")
+            service, actor = fluid.from_context(context)
+            operation = service.plan_union(actor, "joined", ["first", "second"], 0, "test")
+            preview = service.preview(actor, operation)
+            service.apply(actor, operation, preview["token"])
+            docs = service.explain(actor, "joined")["documents"]["joined"]
+            assert {doc["origin"] for doc in docs} == {"first", "second"}
             assert identity.as_dict()["principal"] == principal
             state.execute(
                 "INSERT INTO auth_tokens(id,kind,secret_hash,principal,subject,roles_json,"

@@ -251,6 +251,18 @@ export interface Overview {
   config_path: string;
 }
 
+export interface CompositionOverview {
+  knowledge_base: string;
+  name: string;
+  kind: string;
+  origins: string[];
+  selectors: Record<string, unknown>[];
+  file_count: number;
+  revision: number | null;
+  digest: string;
+  description?: string;
+}
+
 export type AssistantProviderId = "anthropic" | "openai" | "gemini" | "azure";
 
 export interface AssistantProvider {
@@ -875,7 +887,7 @@ export interface ChatAnswer {
   entities?: { id: string; label: string; text: string }[];
   withheld?: number;
   verification?: Verification & { artifact_id?: string };
-  workspace_scope?: { knowledge_bases: string[] };
+  workspace_scope?: { knowledge_bases: string[]; native?: string[]; compositions?: unknown[] };
   attachments?: AttachmentState[];
   confirmation?: AttachmentConfirmation;
   models?: { chat: string | null; decision: string | null };

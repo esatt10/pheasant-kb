@@ -48,9 +48,20 @@ export function WorkspacePage() {
               <h2>{entry.name}</h2>
               {entry.id === active ? <span className="pill pill--accent">Open</span> : null}
               {entry.id === configured ? <span className="pill">Region's own</span> : null}
+              {entry.kind === "composed" || entry.composition_mode === "reference" ? (
+                <span className="pill">◇ Composed · read-only</span>
+              ) : null}
+              {entry.kind === "task" ? (
+                <span className="pill">
+                  ⏱ Task{entry.lease_expires_at ? ` · expires ${new Date(entry.lease_expires_at).toLocaleTimeString()}` : ""}
+                </span>
+              ) : null}
               {entry.lifecycle !== "active" ? <span className="pill">{lifecycleLabel(entry)}</span> : null}
             </div>
             {entry.description ? <p className="small">{entry.description}</p> : null}
+            {entry.origins?.length ? (
+              <p className="small muted">References: {entry.origins.join(", ")}</p>
+            ) : null}
             <dl className="workspace__facts small">
               <dt>Documents</dt>
               <dd>{entry.documents.toLocaleString()}</dd>

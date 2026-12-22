@@ -23,6 +23,9 @@ import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
 import { TablesPanel } from "../sources/TablesPanel";
 import { pollEvery, pollWhile } from "../api/polling";
+import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
+import { ComposedFrom } from "../sources/ComposedFrom";
+import { isComposed, readOnlyActions } from "../sources/composed";
 
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
   { mode: "full", label: "Full re-sync" },
@@ -50,6 +53,8 @@ export function SourcesPage() {
     queryFn: api.sources,
     refetchInterval: pollWhile<SourceRecord[]>((data) => (data?.some((s) => s.syncing) ? 1000 : false)),
   });
+  const active = useActiveKnowledgeBase();
+  const composed = isComposed(active.entry);
   const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
   const me = useQuery({ queryKey: ["capabilities"], queryFn: api.me, retry: false, staleTime: 10_000 });
   const browserJobs = useQuery({ queryKey: ["browser-jobs"], queryFn: api.browserJobs, enabled: me.data?.person === true, refetchInterval: pollEvery(60_000) });
@@ -146,19 +151,22 @@ export function SourcesPage() {
     <div className="page page--wide sources-page">
       <div className="page__header sources-page__header">
         <div><p className="sources-page__eyebrow">Knowledge base</p><h1>Sources</h1><p className="muted">Bring your knowledge together and keep it up to date.</p></div>
-        <div className="button-row">
-          <Button data-permission="sources.manage" onClick={() => setShowWizard(true)}>
-            Advanced…
-          </Button>
-          {sourceExtensions.map(({ type, addLabel, Editor }) => (
-            <Button key={type} data-permission="sources.manage" onClick={() => setExtensionEditor({ Editor })}>
-              {addLabel}
+        {composed ? null : (
+          <div className="button-row">
+            <Button data-permission="sources.manage" onClick={() => setShowWizard(true)}>
+              Advanced…
             </Button>
-          ))}
-        </div>
+            {sourceExtensions.map(({ type, addLabel, Editor }) => (
+              <Button key={type} data-permission="sources.manage" onClick={() => setExtensionEditor({ Editor })}>
+                {addLabel}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>
+      {composed && active.id ? <ComposedFrom id={active.id} /> : null}
+      {composed ? null : <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>}
 
       {sources.isLoading && (
         <SkeletonRows label="Loading sources" />
@@ -277,10 +285,11 @@ export function SourcesPage() {
                 ) : null}
               </td>
               <td className="actions-cell">
-                <SourceSyncButton source={source.name} syncing={Boolean(source.syncing)} queued={pendingBySource.has(source.name)} onSync={() => void startSync(source.name)} />
+                {composed ? null : <SourceSyncButton source={source.name} syncing={Boolean(source.syncing)} queued={pendingBySource.has(source.name)} onSync={() => void startSync(source.name)} />}
                 <OverflowMenu
                   label={`More for ${source.name}`}
                   items={sourceActions({
+                    readOnly: composed,
                     source,
                     appearance,
                     exporting: exportFor === source.name,
@@ -446,6 +455,7 @@ function repositoryVerificationPending(source: SourceRecord): boolean {
 }
 
 function sourceActions({
+  readOnly,
   source,
   appearance,
   exporting,
@@ -460,6 +470,7 @@ function sourceActions({
   onDisable,
   onRemove,
 }: {
+  readOnly: boolean;
   source: SourceRecord;
   appearance: ReturnType<SourceUi["appearance"]> | undefined;
   exporting: boolean;
@@ -498,7 +509,7 @@ function sourceActions({
       onSelect: onRemove,
     },
   );
-  return items;
+  return readOnlyActions(items, readOnly);
 }
 
 function titleCase(text: string): string {

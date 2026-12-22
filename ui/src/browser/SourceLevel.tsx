@@ -9,11 +9,12 @@ export interface SourceListing {
   sources: SourceRecord[];
   waiting: boolean;
   error: string | null;
+  readOnly: boolean;
   onAdd: () => void;
 }
 
 export function SourceLevel({
-  listing: { sources, waiting, error },
+  listing: { sources, waiting, error, readOnly },
   folders,
   counted,
   needle,
@@ -112,6 +113,7 @@ export function SourceLevel({
             counted={counted}
             shownDocuments={documents}
             check={sourceCheck(state, source.name)}
+            readOnly={readOnly}
             onToggle={() => dispatch({ type: "toggle-source", source: source.name })}
             onOpen={() => onOpen(source.name)}
           />
