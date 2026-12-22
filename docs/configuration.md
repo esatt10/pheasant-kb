@@ -573,7 +573,7 @@ this is a number rather than a suspicion. On a Postgres region you want
 |---|---|---|
 | `pg_textsearch` | `index` | One read of the BM25 index. The normal case. |
 | `pg_textsearch` | `widened` | A selective filter (a folder scope, a section) left too few rows, so the scan was read deeper. Still the index. |
-| `pg_textsearch` | `unfenced` | A filter so selective that the widest scan (8,192 rows) still fell short. Postgres picks the plan, which scores the few passing rows directly. Cheap because so few rows pass. |
+| `pg_textsearch` | `unfenced` | A filter so selective that the widest scan (8,192 rows) still fell short. The rows that pass the filter are scored directly, at most 2,000 of them; past that the scan's own rows are kept beside them, so no search ever scores the whole corpus. |
 | `tsvector` | `weights_differ` | An applied tuning bundle moved a column weight off the index's. **Every search on the region takes this path** until the config's `search.ranking` matches or the bundle is rolled back (`pheasant tune show`, `pheasant tune rollback`). |
 | `tsvector` | `configured` | `storage.lexical_index: tsvector`. |
 | `tsvector` | `no_terms` | The query had no plain letters or digits for BM25 to read. |
