@@ -409,7 +409,8 @@ def register_default_metrics(version: str) -> None:
 
     REGISTRY.counter(
         "pheasant_retrieval_arm_total",
-        "Arm executions, by arm and outcome ('ok', 'empty', 'failed'). "
+        "Arm executions, by arm and outcome ('ok', 'empty', 'failed', 'skipped'). "
+        "'skipped' is the graph arm passing its time limit in a hybrid search. "
         "'empty' and 'failed' are separate because 'the vector index is down' "
         "and 'the vector index has nothing for this query' call for opposite "
         "responses and are indistinguishable downstream.",

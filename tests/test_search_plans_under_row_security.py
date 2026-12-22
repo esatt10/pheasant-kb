@@ -1,18 +1,24 @@
 from __future__ import annotations
 
+import json
+import time
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
+from pheasant import request_budget
 from pheasant.artifacts.policy import MemoryPolicy
-from pheasant.persistence import workspace_rls, workspace_scope
+from pheasant.persistence import derived_indexes, workspace_rls, workspace_scope
 from pheasant.persistence.backends import PostgresBackend
+from pheasant.persistence.graph_candidates import edge_types
 from pheasant.persistence.graph_rows import GraphRowStore
 from pheasant.persistence.state_store import StateStore
-from pheasant.search import pg_textsearch
+from pheasant.search import hybrid, pg_textsearch
+from pheasant.search.hybrid import HybridSearch
 from pheasant.search.node_index import NodeIndex
 from pheasant.search.text_store import SearchStore
+from pheasant.telemetry import metrics
 
 ROWS = 2500
 PRIVATE = 7
@@ -155,16 +161,123 @@ def test_the_scan_never_reaches_another_persons_rows(store: StateStore) -> None:
     assert "c1" not in ids(EVE)
 
 
-def test_graph_candidates_read_the_full_text_index(
+def test_graph_candidates_read_the_full_text_index_and_read_ahead(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    plans = _plans(store, monkeypatch, "graph_nodes_fts, to_tsquery")
+    seen: list[tuple[str, str]] = []
+    rows = store.backend.rows
+
+    def spy(sql: str, params: tuple[Any, ...] = ()) -> list[Any]:
+        if "graph_nodes_fts, to_tsquery" in sql:
+            plan = "\n".join(str(r["QUERY PLAN"]) for r in rows("EXPLAIN (VERBOSE) " + sql, params))
+            ahead = rows("SELECT current_setting('effective_io_concurrency') AS n")[0]["n"]
+            seen.append((plan, ahead))
+        return rows(sql, params)
+
+    monkeypatch.setattr(store.backend, "rows", spy)
     subquery, params = NodeIndex(store).candidate_query(["kestrel"])
     with workspace_scope.as_principal(EVE):
         found = GraphRowStore(store).nodes_matching("region", subquery, params)
     assert found and not {f"a{n}" for n in range(1, PRIVATE + 1)} & set(found)
-    assert "Bitmap Index Scan on idx_graph_nodes_fts_vector" in plans[0], plans[0]
-    assert "Seq Scan" not in plans[0], plans[0]
+    ((plan, ahead),) = seen
+    assert "Bitmap Index Scan on idx_graph_nodes_fts_vector" in plan, plan
+    assert "Bitmap Heap Scan on public.graph_nodes " in plan, plan
+    assert "Index Scan using graph_nodes_pkey" not in plan, plan
+    assert "Seq Scan" not in plan, plan
+    assert int(ahead) > 1
+    proof = store.rows(
+        "SELECT bool_and(proleakproof) AS ok FROM pg_proc WHERE proname IN (?, ?)",
+        ("ts_match_vq", "ts_match_qv"),
+    )
+    assert proof[0]["ok"] is True
+
+
+def test_the_edge_vocabulary_seeks_each_type_instead_of_reading_every_edge(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with workspace_scope.system():
+        store.conn.execute(
+            "INSERT INTO graph_edges(kb_id, source, target, type, seq, source_id, attrs, digest) "
+            "SELECT 'region', 'a' || g, 'a' || (g + 1), "
+            "(ARRAY['calls', 'imports', 'mentions'])[1 + g % 3], 0, 'docs', '{}', 'x' "
+            "FROM generate_series(1, 3000) g"
+        )
+        store.conn.execute("ANALYZE graph_edges")
+        store.conn.commit()
+        pages = store.rows("SELECT pg_relation_size('graph_edges') / 8192 AS n")[0]["n"]
+    read: list[int] = []
+    rows = store.backend.rows
+
+    def spy(sql: str, params: tuple[Any, ...] = ()) -> list[Any]:
+        if "FROM graph_edges" in sql:
+            plan = rows("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql, params)[0]["QUERY PLAN"]
+            top = (json.loads(plan) if isinstance(plan, str) else plan)[0]["Plan"]
+            read.append(top["Shared Hit Blocks"] + top["Shared Read Blocks"])
+        return rows(sql, params)
+
+    monkeypatch.setattr(store.backend, "rows", spy)
+    with workspace_scope.as_principal(EVE):
+        assert edge_types(GraphRowStore(store), "region") == ("calls", "imports", "mentions")
+    assert len(read) == 1 and read[0] < pages / 2, (read, pages)
+
+
+def test_a_half_built_index_is_built_again(store: StateStore) -> None:
+    def valid() -> bool:
+        return store.rows(
+            "SELECT indisvalid AS ok FROM pg_index WHERE indexrelid = to_regclass(?)",
+            (derived_indexes.EDGE_TYPE_INDEX,),
+        )[0]["ok"]
+
+    with workspace_scope.system():
+        store.execute(
+            "UPDATE pg_index SET indisvalid = false WHERE indexrelid = to_regclass(?)",
+            (derived_indexes.EDGE_TYPE_INDEX,),
+        )
+        store.execute("DELETE FROM pheasant_schema_meta WHERE key = 'graph_edge_types_v1'")
+        assert not valid()
+        derived_indexes._graph_edge_types(store)
+        assert valid()
+
+
+def _hybrid(store: StateStore, monkeypatch: pytest.MonkeyPatch, seconds: float) -> HybridSearch:
+    def slow(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+        store.rows("SELECT pg_sleep(?)", (seconds,))
+        return [{"kind": "node", "node_id": "a20", "title": "a20", "score": 1.0}]
+
+    monkeypatch.setattr(hybrid, "search_graph", slow)
+    search = HybridSearch(SearchStore(store))
+    search.graph_arm_seconds = 0.5
+    return search
+
+
+def test_a_slow_graph_arm_is_skipped_and_said_so(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    metrics.register_default_metrics("test")
+    counter = ("pheasant_retrieval_arm_total", {"arm": "graph", "outcome": "skipped"})
+    before = metrics.REGISTRY.value(counter[0], **counter[1]) or 0.0
+    search = _hybrid(store, monkeypatch, 60.0)
+    alone = search.search_context("region", "orchard quince", "text", 5)
+    began = time.monotonic()
+    found = search.search_context("region", "orchard quince", "hybrid", 5, graph=object())
+    assert time.monotonic() - began < 30
+    assert found["arms_skipped"] == ["graph"] and "arm_failures" not in found
+    assert [r["chunk_id"] for r in found["results"]] == [r["chunk_id"] for r in alone["results"]]
+    assert metrics.REGISTRY.value(counter[0], **counter[1]) == before + 1
+
+
+def test_a_graph_search_on_its_own_and_a_spent_request_are_not_a_skip(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    search = _hybrid(store, monkeypatch, 1.0)
+    alone = search.search_context("region", "orchard", "graph", 5, graph=object())
+    assert [r["node_id"] for r in alone["results"]] == ["a20"] and "arms_skipped" not in alone
+    search.graph_arm_seconds = 60.0
+    with (
+        request_budget.activate(time.monotonic() + 0.5),
+        pytest.raises(request_budget.DeadlineExceeded),
+    ):
+        search.search_context("region", "orchard", "hybrid", 5, graph=object())
 
 
 def test_an_older_policy_is_rewritten_and_admits_the_same_rows(store: StateStore) -> None:

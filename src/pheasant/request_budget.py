@@ -62,6 +62,16 @@ def activate(deadline: float | RequestBudget | None) -> Iterator[None]:
         _ACTIVE_DEADLINE.reset(deadline_token)
 
 
+@contextmanager
+def tightened(seconds: float) -> Iterator[None]:
+    held, wanted = _ACTIVE_DEADLINE.get(), time.monotonic() + max(0.0, float(seconds))
+    token = _ACTIVE_DEADLINE.set(wanted if held is None else min(held, wanted))
+    try:
+        yield
+    finally:
+        _ACTIVE_DEADLINE.reset(token)
+
+
 def remaining_seconds() -> float | None:
     deadline = _ACTIVE_DEADLINE.get()
     return None if deadline is None else max(0.0, deadline - time.monotonic())

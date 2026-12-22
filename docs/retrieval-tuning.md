@@ -179,7 +179,7 @@ counters exposed on `/metrics`:
 
 | Metric | What it separates |
 |---|---|
-| `pheasant_retrieval_arm_total{arm,outcome}` | `ok` / `empty` / **`failed`** — "the vector index is down" and "it has nothing for this query" call for opposite responses |
+| `pheasant_retrieval_arm_total{arm,outcome}` | `ok` / `empty` / **`failed`** — "the vector index is down" and "it has nothing for this query" call for opposite responses. `skipped` is the graph arm of a hybrid search passing its 3 s limit: the search answers from the other arms and its response says `arms_skipped: ["graph"]` |
 | `pheasant_retrieval_arm_candidates{arm}` | how much each arm actually found, before any filter |
 | `pheasant_retrieval_filtered_total{filter,arm}` | a filter dropping most of what the arms found is either an over-narrow policy or an under-sized over-fetch window |
 | `pheasant_retrieval_fusion_contributions_total{arms}` | agreement between arms is what RRF promotes; a corpus where nothing is ever multi-arm is paying latency for one arm's ordering |

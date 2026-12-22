@@ -4296,6 +4296,17 @@ they stay for the lesson, not as a description of the code.
   The scope is also a query, so `SET TRANSACTION` after it is refused:
   `Backend.begin_snapshot` opens the transaction at its isolation level.
 
+- **On network storage a page read alone is a round trip, so count the reads
+  a query waits for.** One cold graph search read ~3,500 pages of a 110k-node
+  graph, half of them one primary-key lookup at a time; warm it was
+  milliseconds, so only prod showed it. `graph_rows.read_ahead` fetches
+  many nodes as a bitmap scan with `effective_io_concurrency`, which asks for
+  heap pages before they are needed (the same rows, ~500 single reads), and
+  the edge vocabulary seeks `idx_graph_edges_type` once per type (19 pages)
+  where a `DISTINCT` read the whole edge table after every commit. A graph
+  arm past 3 s is skipped in a hybrid search (`arms_skipped`, outcome
+  `skipped`); a graph search on its own is not.
+
 ---
 
 ## 7. Pointers

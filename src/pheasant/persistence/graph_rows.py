@@ -52,6 +52,24 @@ _NODE_READ = ("node_id", *PROMOTED_NODE_KEYS, "attrs")
 _EDGE_READ = (*EDGE_KEY, "source_id", "attrs")
 
 
+READ_AHEAD_KEYS = 32
+READ_AHEAD_PAGES = 128
+
+
+def read_ahead(state: Any) -> dict[str, str]:
+    held = getattr(state, "_read_ahead", None)
+    if held is None:
+        rows = state.rows(
+            "SELECT max_val AS most FROM pg_settings WHERE name = 'effective_io_concurrency'"
+        )
+        most = int(rows[0]["most"] or 0) if rows else 0
+        held = {"enable_seqscan": "off", "enable_indexscan": "off"}
+        if most:
+            held["effective_io_concurrency"] = str(min(most, READ_AHEAD_PAGES))
+        state._read_ahead = held
+    return held
+
+
 class GraphRowStore:
     def __init__(self, state: Any) -> None:
         self.state = state
@@ -323,10 +341,13 @@ class GraphRowStore:
             if not batch:
                 continue
             clause, params = self.state.dialect.in_clause("node_id", batch)
-            for row in self.state.rows(
-                f"SELECT * FROM graph_nodes WHERE kb_id=? AND {clause}",
-                (kb_id, *params),
-            ):
+            many = len(batch) >= READ_AHEAD_KEYS
+            with planner_settings(**(read_ahead(self.state) if many else {})):
+                rows = self.state.rows(
+                    f"SELECT * FROM graph_nodes WHERE kb_id=? AND {clause}",
+                    (kb_id, *params),
+                )
+            for row in rows:
                 found[str(row["node_id"])] = decode(row)
         return found
 
@@ -339,9 +360,9 @@ class GraphRowStore:
     ) -> dict[str, dict[str, Any]]:
         decode = node_attrs_dict if materialized else node_attrs
         found: dict[str, dict[str, Any]] = {}
-        with planner_settings(enable_seqscan="off"):
+        with planner_settings(**read_ahead(self.state)):
             rows = self.state.rows(
-                f"SELECT * FROM graph_nodes WHERE kb_id=? AND node_id IN ({subquery}) "
+                f"SELECT * FROM graph_nodes WHERE kb_id=? AND node_id = ANY(ARRAY({subquery})) "
                 "ORDER BY node_id",
                 (kb_id, *params),
             )
