@@ -262,7 +262,7 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
 
   return <div className={`private-canvas zoom-${zoomTier}`}>
     <header className="private-canvas__header">
-      <div><small>Graph / Canvas · {zoomTier} ({Math.round(zoom * 100)}%){sharedWorkspace ? " · Shared token workspace" : ""}{!online ? " · Offline" : ""}</small><h1>{board?.id || "Your workspaces"}</h1></div>
+      <div><small>Boards · {zoomTier} ({Math.round(zoom * 100)}%){sharedWorkspace ? " · Shared token workspace" : ""}{!online ? " · Offline" : ""}</small><h1>{board?.id || "Your workspaces"}</h1></div>
       {board && <span role="status">{busy ? "Working…" : `Rev ${board.revision}`}</span>}
       {buffered.length > 0 && <Button size="small" onClick={() => void run(syncBuffered)}>Offline · Sync {buffered.length} buffered</Button>}
       <Button variant="plain" onClick={onExplore}>Explore graph</Button>

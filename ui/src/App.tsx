@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Telemetry } from "./components/Telemetry";
@@ -7,7 +7,7 @@ import { SuspendedNotice } from "./components/SuspendedNotice";
 import { Notebook } from "./pages/Notebook";
 import { SourcesPage } from "./pages/SourcesPage";
 import { ActivityPage } from "./pages/ActivityPage";
-import { ExtensionsProvider, bundledUiExtensions, useUiExtensions } from "./extensions";
+import { ExtensionsProvider, bundledUiExtensions, useExtensionsSettled, useUiExtensions } from "./extensions";
 import { SessionProvider } from "./state/session";
 import { PermissionProvider, PermissionPage } from "./state/permissions";
 import { ActivityProvider } from "./activity/ActivityProvider";
@@ -16,18 +16,19 @@ import { CommandBar } from "./shell/CommandBar";
 import { RegionNotice } from "./shell/RegionNotice";
 import { WriteReceipts } from "./components/WriteReceipts";
 import { ToastHost } from "./components/Toast";
+import { PageSkeleton } from "./components/Skeleton";
+import {
+  AdminPage,
+  ArtifactsPage,
+  BuilderPage,
+  EvaluationPage,
+  GapsPage,
+  GraphPage,
+  TuningPage,
+  WatchesPage,
+  WorkspacePage,
+} from "./shell/pages";
 import "./shell/shell.css";
-
-const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
-const BoardsRoute = lazy(() => import("./shell/BoardsRoute").then((m) => ({ default: m.BoardsRoute })));
-const KnowledgeBuilder = lazy(() => import("./pages/KnowledgeBuilder").then((m) => ({ default: m.KnowledgeBuilder })));
-const WatchesPage = lazy(() => import("./pages/WatchesPage").then((m) => ({ default: m.WatchesPage })));
-const ArtifactsPage = lazy(() => import("./pages/ArtifactsPage").then((m) => ({ default: m.ArtifactsPage })));
-const EvaluationPage = lazy(() => import("./pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
-const GapsPage = lazy(() => import("./pages/GapsPage").then((m) => ({ default: m.GapsPage })));
-const TuningPage = lazy(() => import("./pages/TuningPage").then((m) => ({ default: m.TuningPage })));
-const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
-const AdminPage = lazy(() => import("./pages/AdminPage").then((m) => ({ default: m.AdminPage })));
 
 function RouteBoundary({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -53,12 +54,12 @@ export function App() {
                 <WriteReceipts />
                 <main className="app__main" id="main">
                   <RouteBoundary>
-                  <Suspense fallback={<PageLoading />}>
+                  <Suspense fallback={<PageSkeleton />}>
                     <Routes>
                       <Route path="/" element={<Notebook />} />
                       <Route path="/graph" element={<GraphPage />} />
-                      <Route path="/boards" element={<BoardsRoute />} />
-                      <Route path="/builder" element={<KnowledgeBuilder />} />
+                      <Route path="/boards" element={<BuilderPage />} />
+                      <Route path="/builder" element={<BuilderPage />} />
                       {bundledUiExtensions.flatMap((extension) =>
                         extension.routes.map(({ path, Page }) => (
                           <Route
@@ -106,14 +107,15 @@ export function App() {
   );
 }
 
-function PageLoading() {
+function ExtensionPage({ id, children }: { id: string; children: ReactNode }) {
+  const active = useUiExtensions().some((extension) => extension.id === id);
+  const settled = useExtensionsSettled();
+  if (active) return <>{children}</>;
+  if (!settled) return <PageSkeleton />;
   return (
-    <div className="page page--loading" role="status" aria-live="polite">
-      <span className="spinner" /> <span className="muted">Loading…</span>
+    <div className="page">
+      <h1>This page is not available</h1>
+      <p className="muted">This region does not have it installed, or your sign-in may not open it.</p>
     </div>
   );
-}
-
-function ExtensionPage({ id, children }: { id: string; children: ReactNode }) {
-  return useUiExtensions().some((extension) => extension.id === id) ? <>{children}</> : null;
 }

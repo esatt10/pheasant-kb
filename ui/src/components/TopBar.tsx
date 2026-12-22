@@ -17,6 +17,7 @@ import { LocalAccount } from "./LocalAccount";
 import { KnowledgeBaseSwitcher } from "./KnowledgeBaseSwitcher";
 import { McpDialog } from "./McpDialog";
 import { useTheme } from "../hooks/useTheme";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { PheasantMark } from "./PheasantMark";
 import { Icon } from "../shell/Icon";
 import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
@@ -80,11 +81,12 @@ export function TopBar() {
   }, [apiToken, identityGeneration]);
 
   useEffect(() => {
-    const changed = () => { setIdentity(null); setIdentityGeneration((value) => value + 1); void queryClient.resetQueries(); };
+    const changed = () => { setIdentity(null); setIdentityGeneration((value) => value + 1); };
     window.addEventListener("pheasant:local-auth-changed", changed);
     return () => window.removeEventListener("pheasant:local-auth-changed", changed);
   }, [queryClient]);
 
+  const standalone = useMediaQuery("(display-mode: standalone)");
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000, enabled: !central });
   const workspace = useQuery({ queryKey: ["workspace", "current"], queryFn: api.currentWorkspace, staleTime: 300_000, retry: false });
   const workspaceName = workspace.data?.scope === "workspace" && !workspace.data.default ? workspace.data.name : null;
@@ -149,6 +151,11 @@ export function TopBar() {
               <Button variant="plain" type="button" role="menuitem" className="menu__item" onClick={() => choose(toggleTheme)}>
                 <Icon name="theme" size={16} /> {theme === "dark" ? "Light theme" : "Dark theme"}
               </Button>
+              {standalone ? (
+                <Button variant="plain" type="button" role="menuitem" className="menu__item" onClick={() => window.location.reload()}>
+                  <Icon name="sync" size={16} /> Reload
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -160,7 +167,6 @@ export function TopBar() {
           onClose={() => setShowApiAuth(false)}
           onSaved={() => {
             setApiTokenState(getApiToken());
-            void queryClient.invalidateQueries();
           }}
         />
       ) : null}

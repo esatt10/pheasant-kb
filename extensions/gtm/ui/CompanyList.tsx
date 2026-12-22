@@ -1,3 +1,4 @@
+import { SkeletonRows } from "@pheasant/ui/components/Skeleton";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -83,7 +84,7 @@ export function CompanyList({source,rows,standing,criteria,change,link,loading,m
           <td><Button variant="plain" className="crm-link" aria-label={"Preview "+r.company} onClick={()=>setPreview(id)}>Preview</Button></td>
         </tr>})}</tbody></table>
     </div>
-    {!rows.length&&<div className="crm-empty" role="status">{loading?"Loading companies…":standing.length&&!search&&!filterCount?"Research results will appear here as companies are indexed.":"No companies match this view."}</div>}
+    {!rows.length&&<div className="crm-empty" role="status">{loading?<SkeletonRows rows={5} label="Loading companies" />:standing.length&&!search&&!filterCount?"Research results will appear here as companies are indexed.":"No companies match this view."}</div>}
     <div className="crm-footer"><span aria-live="polite">{selected.length?selected.length+" selected":rows.length?"Showing "+(offset+1)+"–"+(offset+rows.length)+(more?"":" of "+(offset+rows.length)):"0 companies"}</span>
       <span className="crm-spacer"/><Button size="small" disabled={!offset} onClick={()=>change({...criteria,offset:Math.max(0,offset-limit)})}>Previous</Button>
       <Button size="small" disabled={!more} onClick={()=>change({...criteria,offset:offset+limit})}>Next</Button></div>

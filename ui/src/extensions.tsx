@@ -1,4 +1,4 @@
-import { createContext, useContext, type ComponentType, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ComponentType, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import bundledExtensions from "virtual:pheasant-extensions";
 import { request } from "./api/client";
@@ -71,21 +71,40 @@ for (const extension of bundledExtensions) {
   if (extension.graphColors) registerExtensionGraphColors(extension.graphColors);
 }
 const ActiveExtensions = createContext<readonly UiExtension[]>([]);
+const RegionFeatures = createContext<{ settled: boolean; builder: boolean | undefined }>({ settled: false, builder: undefined });
+
+interface RegionExtensions {
+  api_version: number;
+  extensions: { id: string; ui_routes: string[] }[];
+  features?: { builder?: boolean };
+}
+
+export function useBuilderAvailable(): boolean | undefined {
+  return useContext(RegionFeatures).builder;
+}
+
+export function useExtensionsSettled(): boolean {
+  return useContext(RegionFeatures).settled;
+}
 
 export function ExtensionsProvider({ children }: { children: ReactNode }) {
-  const { can } = usePermissions();
+  const { can, ready } = usePermissions();
   const connected = can("knowledge.use");
   const installed = useQuery({
-    queryKey: ["region-extensions", connected],
-    enabled: connected && bundledExtensions.length > 0,
-    queryFn: () => request<{ api_version: number; extensions: { id: string; ui_routes: string[] }[] }>("/extensions"),
-    retry: 2,
+    queryKey: ["region-extensions"],
+    enabled: connected || !ready,
+    queryFn: () => request<RegionExtensions>("/extensions"),
   });
   const active = connected && installed.data?.api_version === 1
     ? bundledExtensions.filter((extension) => installed.data?.extensions.some((entry) =>
       entry.id === extension.id && extension.routes.every((route) => entry.ui_routes.includes(route.path))))
     : [];
-  return <ActiveExtensions.Provider value={active}>{children}</ActiveExtensions.Provider>;
+  const settled = ready && (!connected || installed.data !== undefined || installed.isError);
+  const builder = installed.data?.features?.builder;
+  const features = useMemo(() => ({ settled, builder }), [settled, builder]);
+  return <RegionFeatures.Provider value={features}>
+    <ActiveExtensions.Provider value={active}>{children}</ActiveExtensions.Provider>
+  </RegionFeatures.Provider>;
 }
 
 export function useUiExtensions() {

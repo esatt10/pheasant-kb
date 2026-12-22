@@ -175,7 +175,7 @@ jobs:
           PHEASANT_REQUIRE_BROWSER: "1"
           PHEASANT_TEST_POSTGRES_DSN: postgresql://pheasant:pheasant@127.0.0.1:5432/pheasant_ci
         run: |
-          python -m pytest tests/test_mcp_app_expand.py tests/test_dictation_browser.py tests/test_sources_browser.py tests/test_composed_kb_browser.py -q
+          python -m pytest tests/test_mcp_app_expand.py tests/test_dictation_browser.py tests/test_sources_browser.py tests/test_composed_kb_browser.py tests/test_shell_phone_browser.py -q
           # Capture's pages live in the extension bundle built above.
           PHEASANT_UI_DIST="$RUNNER_TEMP/ui-extensions" python -m pytest tests/test_capture_browser.py -q
 

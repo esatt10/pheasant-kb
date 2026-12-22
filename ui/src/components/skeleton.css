@@ -1,0 +1,12 @@
+.skeleton { display: flex; flex-direction: column; }
+.skeleton__row { display: flex; align-items: center; gap: 12px; padding: 14px 4px; border-bottom: 1px solid var(--border); }
+.skeleton__bar { display: block; height: 12px; border-radius: 6px; background: var(--bg-hover); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.skeleton__bar--dot { width: 18px; height: 18px; border-radius: 50%; flex: none; }
+.skeleton__bar--short { width: 72px; margin-left: auto; flex: none; }
+.skeleton__title { width: 200px; height: 24px; margin: 4px 0 20px; }
+.skeleton-graph { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; }
+.skeleton-graph svg { width: min(400px, 80%); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.skeleton-graph path { stroke: var(--border); stroke-width: 2; fill: none; }
+.skeleton-graph circle { fill: var(--bg-hover); stroke: var(--border); }
+@keyframes skeleton-pulse { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .skeleton__bar, .skeleton-graph svg { animation: none; } }

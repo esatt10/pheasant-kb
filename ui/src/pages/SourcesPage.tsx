@@ -17,10 +17,11 @@ import { QuickAdd } from "../components/QuickAdd";
 import { LiveSourcesPanel } from "../sources/LiveSources";
 import { ConnectionsPanel } from "../sources/Connections";
 import { NeedsBrowser, SourceStatus } from "../components/SourceStatus";
+import { SkeletonRows } from "../components/Skeleton";
 import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
 import { TablesPanel } from "../sources/TablesPanel";
-import { pollWhile } from "../api/polling";
+import { pollEvery, pollWhile } from "../api/polling";
 import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
 import { ComposedFrom } from "../sources/ComposedFrom";
 import { isComposed, readOnlyActions } from "../sources/composed";
@@ -54,7 +55,8 @@ export function SourcesPage() {
   const active = useActiveKnowledgeBase();
   const composed = isComposed(active.entry);
   const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
-  const browserJobs = useQuery({ queryKey: ["browser-jobs"], queryFn: api.browserJobs, refetchInterval: 60_000 });
+  const me = useQuery({ queryKey: ["capabilities"], queryFn: api.me, retry: false, staleTime: 10_000 });
+  const browserJobs = useQuery({ queryKey: ["browser-jobs"], queryFn: api.browserJobs, enabled: me.data?.person === true, refetchInterval: pollEvery(60_000) });
   const [showWizard, setShowWizard] = useState(false);
   const [editingSource, setEditingSource] = useState<SourceRecord | null>(null);
   const [extensionEditor, setExtensionEditor] = useState<{ Editor: SourceUi["Editor"]; source?: SourceRecord } | null>(null);
@@ -166,9 +168,7 @@ export function SourcesPage() {
       {composed ? null : <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>}
 
       {sources.isLoading && (
-        <p className="muted">
-          <span className="spinner" /> Loading sources…
-        </p>
+        <SkeletonRows label="Loading sources" />
       )}
       {notice && !superseded(notice, pendingBySource) ? (
         <div className={`banner banner--${notice.kind} sync-notice`} role="status">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import CytoscapeComponent from "react-cytoscapejs";
 import type { Core } from "cytoscape";
 import type { GraphLink, GraphNode } from "../api/types";
@@ -16,9 +16,15 @@ import {
   toElements,
 } from "./graphStyles";
 import { useAppliedTheme } from "../hooks/useTheme";
-import { Button } from "../components/form";
+
+export interface GraphView {
+  fit: () => void;
+  zoomBy: (factor: number) => void;
+}
 
 interface GraphCanvasProps {
+  view?: Ref<GraphView>;
+  coveredBelow?: number;
   nodes: GraphNode[];
   links: GraphLink[];
   selectedId: string | null;
@@ -33,6 +39,7 @@ interface GraphCanvasProps {
 }
 
 const FORCE_LAYOUT_ELEMENT_LIMIT = 1000;
+const CLOSEST_FIT = 1.5;
 
 export function GraphCanvas({
   nodes,
@@ -46,12 +53,16 @@ export function GraphCanvas({
   shapeAlgorithm,
   onSelect,
   onRecenter,
+  view,
+  coveredBelow = 0,
 }: GraphCanvasProps) {
   const cyRef = useRef<Core | null>(null);
   const onSelectRef = useRef(onSelect);
   const onRecenterRef = useRef(onRecenter);
   const listenerBoundRef = useRef<Core | null>(null);
   const selectedRef = useRef<string | null>(null);
+  const coveredRef = useRef(coveredBelow);
+  coveredRef.current = coveredBelow;
   const columns = useMemo(
     () => (layoutName === "columns" ? planColumns(nodes, links, spacing, sizeForNodeType) : null),
     [layoutName, nodes, links, spacing],
@@ -84,6 +95,15 @@ export function GraphCanvas({
       const finish = () => {
         if (finished) return;
         finished = true;
+        if (cy.zoom() > CLOSEST_FIT) {
+          cy.zoom(CLOSEST_FIT);
+          cy.center();
+        }
+        const selected = selectedRef.current;
+        if (selected && cy.getElementById(selected).nonempty()) {
+          cy.stop();
+          cy.pan(panTo(cy, selected, coveredRef.current));
+        }
         setLayouting(false);
       };
       cy.one("layoutstop", finish);
@@ -126,11 +146,12 @@ export function GraphCanvas({
       const node = cy.getElementById(selectedId);
       node.addClass("selected");
       if (node.nonempty()) {
-        cy.animate({ center: { eles: node }, duration: 220, easing: "ease-out" });
+        cy.stop();
+        cy.animate({ pan: panTo(cy, selectedId, coveredBelow) }, { duration: 220, easing: "ease-out" });
       }
     }
     selectedRef.current = selectedId;
-  }, [selectedId, elements.length]);
+  }, [selectedId, elements.length, coveredBelow]);
 
   const shellRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -175,19 +196,10 @@ export function GraphCanvas({
     );
   };
 
+  useImperativeHandle(view, () => ({ fit: fitView, zoomBy }));
+
   return (
     <div className="graph-canvas-shell" ref={shellRef}>
-      <div className="graph-zoom" role="group" aria-label="Zoom and pan">
-        <Button variant="plain" className="graph-zoom__btn" onClick={() => zoomBy(1.3)} title="Zoom in" aria-label="Zoom in">
-          +
-        </Button>
-        <Button variant="plain" className="graph-zoom__btn" onClick={() => zoomBy(1 / 1.3)} title="Zoom out" aria-label="Zoom out">
-          −
-        </Button>
-        <Button variant="plain" className="graph-zoom__btn graph-zoom__btn--wide" onClick={fitView} title="Fit the whole graph in view" aria-label="Fit to view">
-          Fit
-        </Button>
-      </div>
       {layouting ? <div className="graph-busy">Arranging graph…</div> : null}
       {columns ? <EdgeKey links={links} drawn={columns.columnOf} /> : null}
       <CytoscapeComponent
@@ -211,6 +223,12 @@ export function GraphCanvas({
       />
     </div>
   );
+}
+
+function panTo(cy: Core, nodeId: string, coveredBelow: number) {
+  const at = cy.getElementById(nodeId).position();
+  const zoom = cy.zoom();
+  return { x: cy.width() / 2 - at.x * zoom, y: (cy.height() - coveredBelow) / 2 - at.y * zoom };
 }
 
 function EdgeKey({

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { awaitingFirstAnswer, isRefusal, pollWhile } = await load("api/polling.ts");
+const { awaitingFirstAnswer, isRefusal, noteDuration, paced, pollEvery, pollWhile } = await load("api/polling.ts");
 
 test("a client refusal is a refusal, and a transient status is not", () => {
   assert.equal(isRefusal({ status: 400 }), true);
@@ -42,4 +42,20 @@ test("a panel is waiting only until it has an answer or an error", () => {
   assert.equal(awaitingFirstAnswer({ data: undefined, isError: false }), true);
   assert.equal(awaitingFirstAnswer({ data: undefined, isError: true }), false);
   assert.equal(awaitingFirstAnswer({ data: { sources: [] }, isError: false }), false);
+});
+
+test("a poll waits longer than its request takes, and longer still when nobody is there", () => {
+  assert.equal(paced(1000), 1000);
+  assert.equal(paced(1000, 200), 1000);
+  assert.equal(paced(1000, 9000), 27_000);
+  assert.equal(paced(1000, 90_000), 60_000);
+  assert.equal(paced(1000, 0, true), 15_000);
+  assert.equal(paced(8000, 0, true), 32_000);
+});
+
+test("a panel's poll reads how long that panel's last request took", () => {
+  noteDuration("slow", 5000);
+  const state = { data: {}, error: null };
+  assert.equal(pollEvery(1000)({ queryHash: "slow", state }), 15_000);
+  assert.equal(pollEvery(1000)({ queryHash: "quick", state }), 1000);
 });

@@ -1,3 +1,4 @@
+import { ambientSignal } from "./ambientSignal";
 import type { VisibilityToken } from "../activity/receipt";
 import { browserTraceparent } from "../telemetry";
 import type {
@@ -184,6 +185,12 @@ export function setActiveKnowledgeBase(id: string | null): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(KNOWLEDGE_BASE_CHANGED_EVENT));
   }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === KNOWLEDGE_BASE_KEY) window.dispatchEvent(new Event(KNOWLEDGE_BASE_CHANGED_EVENT));
+  });
 }
 
 export function onKnowledgeBaseChanged(listener: () => void): () => void {
@@ -443,6 +450,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const { headers: initialHeaders, ...requestInit } = init ?? {};
   const fetchInit = {
     ...requestInit,
+    signal: requestInit.signal ?? ambientSignal(),
     headers: requestHeaders(initialHeaders, true, isPoll(path, requestInit.method)),
   };
   let requestPath = `${API_BASE}${path}`;

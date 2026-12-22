@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { SearchResultItem } from "../api/types";
 import { useActivity } from "../activity/ActivityProvider";
-import { useUiExtensions } from "../extensions";
+import { useBuilderAvailable, useUiExtensions } from "../extensions";
 import { usePermissions } from "../state/permissions";
 import { useSession } from "../state/session";
 import { Icon } from "./Icon";
@@ -43,6 +43,7 @@ export function CommandBar() {
 function Palette({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const extensions = useUiExtensions();
+  const builder = useBuilderAvailable();
   const { can } = usePermissions();
   const { dispatch } = useSession();
   const { noteRequested, refresh } = useActivity();
@@ -83,7 +84,7 @@ function Palette({ onClose }: { onClose: () => void }) {
 
   const commands = useMemo<Command[]>(() => {
     const go = (to: string) => () => navigate(to);
-    const { all } = navigation(extensions, can);
+    const { all } = navigation(extensions, can, builder === false ? ["builder"] : []);
     const places: Command[] = all.map((place) => ({
       id: `go:${place.id}`,
       label: place.label,
@@ -147,7 +148,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       })),
     );
     return [...places, ...actions, ...extensionCommands, ...sourceCommands];
-  }, [extensions, can, navigate, noteRequested, refresh, dispatch, sources.data, queryClient]);
+  }, [extensions, builder, can, navigate, noteRequested, refresh, dispatch, sources.data, queryClient]);
 
   const ranked = useMemo(() => rank(commands, query, 40), [commands, query]);
   const askCommand: Command | null = query.trim()

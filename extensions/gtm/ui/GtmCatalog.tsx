@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { gtmApi } from "./api";
+import { pollEvery } from "@pheasant/ui/api/polling";
+import { SkeletonRows } from "@pheasant/ui/components/Skeleton";
 import type { SourceRecord } from "@pheasant/ui/api/types";
 import type { GtmCatalogCompanyStatus, GtmCatalogQuery, GtmCompanyProfile, GtmEnrichmentSettings } from "./types";
 import { useSession } from "@pheasant/ui/state/session";
@@ -155,21 +157,23 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
   const companies = useQuery({
     queryKey: ["gtm-catalog", source, "query", criteria],
     queryFn: () => gtmApi.queryGtmCatalog(source, criteria),
-    refetchInterval: 8000,
+    refetchInterval: pollEvery(8000),
+    placeholderData: keepPreviousData,
   });
   const standing = useQuery({
     queryKey: ["gtm-catalog", source, "standing"],
     queryFn: () => gtmApi.readGtmCollection(source),
-    refetchInterval: 15000,
+    refetchInterval: pollEvery(15000),
   });
   const catalogStatus = standing.data?.companies ?? [];
   const selectedStatus = catalogStatus.find((row) => row.company_id === selected);
 
   const profile = useQuery({
     queryKey: ["gtm-catalog", source, "company", selected],
-    enabled: selected !== null && (selectedStatus?.published ?? !standing.isFetching),
+    enabled: selected !== null && (selectedStatus?.published ?? true),
+    retry: false,
     queryFn: () => gtmApi.readGtmCompany(source, selected!),
-    refetchInterval: 8000,
+    refetchInterval: pollEvery(8000),
   });
   const refresh = useMutation({
     mutationFn: ({ company, ...settings }: { company: string; deep?: boolean; productPageLimit?: number; enrichment?: GtmEnrichmentSettings; pageLimit?: number; excerptLimit?: number }) =>
@@ -219,6 +223,7 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
   }
 
   const data = profile.data;
+  const profileError = standing.isLoading || selectedStatus?.published === false ? null : profile.error;
   const review=catalogStatus.filter(needsReview);
   const pending=catalogStatus.filter(row=>!row.published && row.status!=="failed");
   const hasFilters=[criteria.industry_code,criteria.naics_code,criteria.technology,criteria.field].filter(Boolean).length;
@@ -236,12 +241,12 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
 
   if(selected)return <section aria-label="Company profile">
     <Link className="crm-back" to={gtmLocation(source)}>← All companies</Link>
-    {standing.isLoading || profile.isLoading ? <p role="status">Opening company…</p> : null}
+    {!data && (standing.isLoading || profile.isLoading) ? <SkeletonRows rows={5} label="Opening company" /> : null}
     {selectedStatus && !selectedStatus.published && <div className="crm-blank">
       <h2>{companyName(selected)}</h2><p role="status">{researchProgress(selectedStatus) ?? (selectedStatus.failure ? failureText(selectedStatus.failure) : "Registered and waiting for research.")}</p>
       <Button variant="primary" data-permission="sources.manage" disabled={refresh.isPending || !!researchProgress(selectedStatus)} onClick={()=>refresh.mutate({company:selected})}>Request research</Button>
       <ManualEntry source={source} company={selected}/></div>}
-    {(profile.error || refresh.error || remove.error) && <p className="error" role="alert">{(profile.error ?? refresh.error ?? remove.error)?.message}</p>}
+    {(profileError || refresh.error || remove.error) && <p className="error" role="alert">{(profileError ?? refresh.error ?? remove.error)?.message}</p>}
     {data && <GtmCompanyDetail key={data.company_id} profile={data} openDocument={openDocument}
       onRefresh={()=>refresh.mutate({company:selected})} onResearchOfferings={()=>refresh.mutate({company:selected,productPageLimit:48})}
       onEnableDeepResearch={()=>refresh.mutate({company:selected,deep:true})}

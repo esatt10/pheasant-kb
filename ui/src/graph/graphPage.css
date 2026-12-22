@@ -1,0 +1,39 @@
+.graph-page { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; background: var(--graph-bg); }
+.graph-page--panel { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
+.graph-page__canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.graph-page .graph-canvas-shell { touch-action: none; }
+.graph-page__side { background: var(--bg); }
+.graph-page .side { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+.graph-status { position: absolute; top: 10px; left: calc(10px + env(safe-area-inset-left, 0px)); right: calc(64px + env(safe-area-inset-right, 0px)); z-index: 20; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+.graph-status > * { pointer-events: auto; }
+.graph-status__chip { min-width: 0; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--float-edge); border-radius: 16px; background: var(--float-bg); color: var(--float-ink); font-size: 12px; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.graph-status__chip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.graph-status__chip span:last-child { flex: none; white-space: nowrap; }
+
+.graph-depth { position: absolute; left: calc(10px + env(safe-area-inset-left, 0px)); bottom: 10px; z-index: 20; display: flex; gap: 8px; pointer-events: none; }
+.graph-depth > * { pointer-events: auto; }
+.graph-depth__value { align-self: center; min-width: 18px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.graph-popover { position: absolute; top: 10px; right: calc(64px + env(safe-area-inset-right, 0px)); z-index: 25; width: min(300px, calc(100% - 78px)); max-height: calc(100% - 80px); overflow-y: auto; overscroll-behavior: contain; padding: 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-raised); box-shadow: var(--shadow-lg); }
+.graph-choices { display: flex; flex-direction: column; }
+.graph-choice { width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 14px; text-align: left; cursor: pointer; }
+.graph-choice:hover { background: var(--bg-hover); }
+.graph-choice[aria-checked="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.graph-popover .graph-legend { flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 0; border: 0; font-size: 13px; }
+.graph-popover .legend-entry { min-height: 36px; padding: 4px 8px; border-radius: 8px; }
+.graph-popover .legend-entry:hover { background: var(--bg-hover); }
+.graph-popover .legend-entry .muted { margin-left: auto; }
+.graph-popover .legend-entry--off { opacity: 0.6; text-decoration: line-through; }
+.graph-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.graph-find__results, .graph-find > p { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; }
+.graph-find__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.graph-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 60px 70px; text-align: center; color: var(--text-soft); font-size: 14px; }
+.graph-page .graph-edge-key { left: 10px; bottom: 64px; max-width: min(440px, calc(100% - 84px)); max-height: 76px; overflow: hidden; font-size: 12px; }
+.graph-page .graph-busy { top: 52px; }
+
+@media (hover: none), (max-width: 899px) { .graph-zoom-step { display: none; } }
+@media (max-width: 899px) { .graph-status--behind { display: none; } }
+@media (pointer: coarse) { .graph-choice, .graph-popover .legend-entry { min-height: 44px; } }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .graph-status__chip { background: var(--float-solid); } }

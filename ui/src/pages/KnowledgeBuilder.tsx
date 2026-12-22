@@ -821,7 +821,6 @@ function BuilderSession({canvas,navigate,seed}:{canvas:CanvasRef|null;navigate:(
       {label:"Add all results",icon:"add",disabled:!mutable || !visible.length,onClick:()=>void addAllResults()},
       ...(removal.hiddenIds.size>0 ? [{label:`Restore hidden (${removal.hiddenIds.size})`,icon:"restore",onClick:removal.restoreAll}] : []),
       ...(canvas ? [{label:"Catalog",icon:"catalog",disabled:!!busy,onClick:()=>void switchCanvas(null)}] : []),
-      ...(shared ? [] : [{label:"Private boards",icon:"boards",to:"/boards"}]),
       {label:"Back to knowledge base",icon:"back",to:"/"},
     ]} />
     <div className="builder-surface" ref={board} style={{visibility:persistence.ready?"visible":"hidden"}}>

@@ -102,12 +102,12 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       last.current = next;
       setListing(next);
       setNow(Date.now());
-      if (!previous || transitions(previous.items, next.items)) {
-        void client.invalidateQueries({ queryKey: ["sources"] });
-        void client.invalidateQueries({ queryKey: ["overview"] });
-        void client.invalidateQueries({ queryKey: ["source-rail-summary"] });
-        void client.invalidateQueries({ queryKey: ["pipelines"] });
-        void client.invalidateQueries({ queryKey: ["index-queue"] });
+      if (previous && transitions(previous.items, next.items)) {
+        void client.invalidateQueries({ queryKey: ["sources"] }, { cancelRefetch: false });
+        void client.invalidateQueries({ queryKey: ["overview"] }, { cancelRefetch: false });
+        void client.invalidateQueries({ queryKey: ["source-rail-summary"] }, { cancelRefetch: false });
+        void client.invalidateQueries({ queryKey: ["pipelines"] }, { cancelRefetch: false });
+        void client.invalidateQueries({ queryKey: ["index-queue"] }, { cancelRefetch: false });
       }
       for (const item of exportsReady(next.items, takeExport)) {
         for (const file of item.files) void api.downloadJobFile(item.job_id!, file.part, file.filename);
