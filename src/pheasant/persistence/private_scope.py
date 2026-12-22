@@ -229,6 +229,13 @@ def police(store: Any, table: str) -> None:
 
 
 def _drop(store: Any, tables: dict[str, tuple[str, str | None]]) -> None:
+    held = store.rows(
+        "SELECT 1 AS x FROM pg_policies WHERE policyname IN (?, ?) UNION ALL "
+        "SELECT 1 AS x FROM pg_trigger WHERE tgname = 'pheasant_private_fill' LIMIT 1",
+        (POLICY, BASE_POLICY),
+    )
+    if not held:
+        return
     for table in tables:
         for target in [table, *_partitions(store, table)]:
             store.conn.execute(f"DROP POLICY IF EXISTS {POLICY} ON {target}")

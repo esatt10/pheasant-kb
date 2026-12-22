@@ -197,6 +197,12 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
     if companions is not None:
         companions.start()
     background = _extension_background(app_obj, cfg, config_path, policy)
+    if policy.indexes_locally:
+        from pheasant.sync.index_builder import IndexBuilder
+
+        builder = IndexBuilder(app_obj.state.engine.state)
+        builder.start()
+        background.append(builder)
     if not policy.is_default:
         print(f"role: {policy.name}")
     try:

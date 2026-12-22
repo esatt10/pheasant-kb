@@ -643,7 +643,7 @@ def test_the_edge_type_vocabulary_is_read_once_per_generation(tmp_path: Path) ->
             assert "contains" in types
             list(rows.candidate_edges(KB, ["contains"]))
             list(rows.candidate_edges(KB, ["zzzznotaword"]))
-            distinct = [sql for sql in seen if "WITH RECURSIVE each" in sql]
+            distinct = [sql for sql in seen if "DISTINCT type" in sql]
             assert len(distinct) == 1, "the vocabulary was re-read for one generation"
             assert not any("LOWER(e.type) LIKE" in sql for sql in seen)
             published = rows.published_generation(KB)
@@ -651,7 +651,7 @@ def test_the_edge_type_vocabulary_is_read_once_per_generation(tmp_path: Path) ->
             moved = {**published, "generation_id": "moved"}
             with mock.patch.object(rows, "published_generation", return_value=moved):
                 rows.edge_types(KB)
-            assert len([sql for sql in seen if "WITH RECURSIVE each" in sql]) == 2
+            assert len([sql for sql in seen if "DISTINCT type" in sql]) == 2
     finally:
         engine.close()
 

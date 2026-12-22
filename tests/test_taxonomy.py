@@ -1060,9 +1060,7 @@ def test_a_section_that_matches_nothing_returns_no_results_not_an_error(tmp_path
 
 def _deterministic(payload: dict) -> dict:
     stripped = json.loads(json.dumps(payload))
-    timing = (stripped.get("lineage") or {}).get("timing")
-    if isinstance(timing, dict):
-        timing.pop("retrieval_ms", None)
+    (stripped.get("lineage") or {}).pop("timing", None)
     return stripped
 
 

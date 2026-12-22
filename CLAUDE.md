@@ -4309,6 +4309,15 @@ they stay for the lesson, not as a description of the code.
   Whatever compares or stores a search passes `complete=True`, which has no
   limit, and treats `arms_skipped` as unknown, never as a changed corpus
   (`tests/test_skipped_graph_arm.py`).
+- **`CREATE INDEX CONCURRENTLY` waits for every open snapshot, and a process
+  waiting for a lock has one.** Built inside the boot migration, it waited for
+  the other starting processes, which waited (`SELECT pg_advisory_lock`) for
+  the schema lock its own process held. Postgres sees two sessions and no
+  cycle, so every start on prod ran to the 120 s timeout. A search index is
+  built by `sync/index_builder.py` now: on the indexer, after it serves, under
+  a lease, cancelling itself when a process is starting or anyone waits on it.
+  A migration never builds one concurrently, and a repeat start waits for no
+  writer (`tests/test_concurrent_starts.py`).
 
 ---
 

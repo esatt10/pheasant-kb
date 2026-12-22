@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import logging
 from datetime import UTC, datetime
 from typing import Any
 
 HIERARCHY_EDGE_TYPE = "contains"
 EDGE_TYPE_INDEX = "idx_graph_edges_type"
-BUILD_TIMEOUT = "120s"
-
-logger = logging.getLogger(__name__)
+BACKGROUND_INDEXES = {EDGE_TYPE_INDEX: "graph_edges(kb_id, type)"}
 
 
 def migrate_derived_indexes(store: Any) -> None:
@@ -19,20 +16,28 @@ def migrate_derived_indexes(store: Any) -> None:
     _artifact_terms_node_lookup(store)
     _graph_edges_hierarchy(store)
     _graph_artifact_lookup(store)
-    _graph_edge_types(store)
     _pending_links(store)
     _source_mutation_lookup(store)
     _chunks_text_hash_lookup(store)
     _large_text_compression(store)
     from pheasant.persistence import workspace_rls
-    from pheasant.persistence.node_index_schema import POSTGRES_SCHEMA
+    from pheasant.persistence.node_index_schema import NODE_INDEXES, POSTGRES_SCHEMA
 
-    store.conn.executescript(POSTGRES_SCHEMA)
-    store.conn.commit()
+    if not _present(store, NODE_INDEXES):
+        store.conn.executescript(POSTGRES_SCHEMA)
+        store.conn.commit()
     workspace_rls.migrate(store)
     from pheasant.persistence import private_scope
 
     private_scope.migrate(store)
+
+
+def _present(store: Any, relations: tuple[str, ...]) -> bool:
+    row = store.rows(
+        "SELECT bool_and(to_regclass(name) IS NOT NULL) AS ok FROM unnest(?::text[]) AS name",
+        (list(relations),),
+    )
+    return bool(row and row[0]["ok"])
 
 
 def _applied(store: Any, marker: str) -> bool:
@@ -81,48 +86,6 @@ def _graph_edges_hierarchy(store: Any) -> None:
         f"ON graph_edges(kb_id, source, target) WHERE type = '{HIERARCHY_EDGE_TYPE}'"
     )
     _record(store, marker)
-
-
-def _graph_edge_types(store: Any) -> None:
-    marker = "graph_edge_types_v1"
-    if _applied(store, marker):
-        return
-    store.conn.commit()
-    if _build_beside_writers(
-        store,
-        EDGE_TYPE_INDEX,
-        f"CREATE INDEX CONCURRENTLY {EDGE_TYPE_INDEX} ON graph_edges(kb_id, type)",
-    ):
-        _record(store, marker)
-
-
-def _build_beside_writers(store: Any, name: str, statement: str) -> bool:
-    from pheasant.persistence import pg_driver
-
-    valid = "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)"
-    try:
-        conn = pg_driver.connect(
-            store.backend.dsn,
-            autocommit=True,
-            scoped=False,
-            settings={"statement_timeout": BUILD_TIMEOUT},
-        )
-    except pg_driver.Error:
-        logger.warning("%s was not built; the next start tries again", name, exc_info=True)
-        return False
-    try:
-        found = conn.execute(valid, (name,)).rows
-        if found and found[0][0]:
-            return True
-        if found:
-            conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
-        conn.execute(statement)
-        return True
-    except pg_driver.Error:
-        logger.warning("%s was not built; the next start tries again", name, exc_info=True)
-        return False
-    finally:
-        conn.close()
 
 
 def _pending_links(store: Any) -> None:

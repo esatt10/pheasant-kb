@@ -251,6 +251,7 @@ def _search(
         )
     ranking = context.searcher.ranking_parameters()
     fetch = ranking.overfetch(request.max_results, filtering=request.filtering)
+    arm_ms: dict[str, float] = {}
     started = time.perf_counter()
     try:
         payload = context.searcher.search_context(
@@ -274,6 +275,7 @@ def _search(
             **_scope_kwargs(request.source_names, request.exclude_sources),
             **({"live": live} if live is not None else {}),
             **({"complete": True} if request.complete else {}),
+            arm_ms=arm_ms,
         )
     except Exception:
         metrics.REGISTRY.inc("pheasant_search_total", mode=request.mode, outcome="error")
@@ -318,6 +320,7 @@ def _search(
         snapshot=snapshot,
         payload=payload,
         elapsed_ms=(time.perf_counter() - started) * 1000.0,
+        arm_ms=arm_ms,
     )
     if request.expand is not None:
         payload["results"], payload["expansion"] = _expand(
@@ -552,6 +555,7 @@ def _lineage(
     snapshot: dict[str, Any] | None,
     payload: dict[str, Any],
     elapsed_ms: float,
+    arm_ms: dict[str, float],
 ) -> dict[str, Any]:
     results = payload.get("results") or []
     memory_policy = payload.get("memory_policy")
@@ -580,6 +584,7 @@ def _lineage(
         },
         "timing": {
             "retrieval_ms": round(elapsed_ms, 3),
+            "arms_ms": {name: arm_ms[name] for name in sorted(arm_ms)},
             "truncated": len(results) >= request.max_results,
             "returned": len(results),
         },

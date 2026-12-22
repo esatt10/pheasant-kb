@@ -415,8 +415,10 @@ true first.
 
 Every search response carries a `lineage` block: `state` (snapshot, ranking
 bundle, memory policy, principal, `as_of`, criteria — all functions of the
-request and the region) and `timing` (`retrieval_ms`, `truncated`, `returned`).
-`retrieval_ms` is the only non-deterministic field a search returns.
+request and the region) and `timing` (`retrieval_ms`, `arms_ms`, `truncated`,
+`returned`). `arms_ms` is the milliseconds each arm took (`text`, `vector`,
+`graph`, `live`), so a slow or skipped arm can be told apart. The `timing`
+block is the only non-deterministic part of a search response.
 
 Refusals carry `code` and `retryable` beside the unchanged `detail` text. The
 full code table is in the readiness contract.

@@ -627,6 +627,7 @@ def _row_security(store: Any, enforced: bool) -> None:
         _indexable_text_match(store)
         for table in tables:
             _policy(store, table)
+            store.conn.commit()
     else:
         for table in tables:
             on = store.rows(

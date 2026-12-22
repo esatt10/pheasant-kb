@@ -11,3 +11,9 @@ CREATE INDEX IF NOT EXISTS idx_graph_nodes_fts_vector
   ON graph_nodes_fts USING GIN (search_vector);
 CREATE INDEX IF NOT EXISTS idx_graph_nodes_fts_source ON graph_nodes_fts(source_id);
 """
+
+NODE_INDEXES = (
+    "graph_nodes_fts",
+    "idx_graph_nodes_fts_vector",
+    "idx_graph_nodes_fts_source",
+)

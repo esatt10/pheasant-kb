@@ -65,6 +65,17 @@ def _within(seconds: float, search: Any) -> list[dict[str, Any]]:
             raise
 
 
+def _clocked(name: str, search: Any, arm_ms: dict[str, float]) -> Any:
+    def timed() -> Any:
+        began = time.perf_counter()
+        try:
+            return search()
+        finally:
+            arm_ms[name] = round((time.perf_counter() - began) * 1000.0, 3)
+
+    return timed
+
+
 def _bounded_top_level_search(fn):
     @wraps(fn)
     def wrapped(self, *args, **kwargs):
@@ -145,6 +156,7 @@ class HybridSearch:
         source_names: list[str] | None = None,
         live: Any = None,
         complete: bool = False,
+        arm_ms: dict[str, float] | None = None,
     ) -> dict:
         principal, principal_groups = scoped_principal(principal, principal_groups)
         mode = mode if mode in VALID_MODES else "hybrid"
@@ -273,6 +285,8 @@ class HybridSearch:
 
         if live is not None:
             jobs = {**(jobs if live.local else {}), "live": lambda: live.run(query, max_results)}
+        if arm_ms is not None:
+            jobs = {name: _clocked(name, job, arm_ms) for name, job in jobs.items()}
         failed_arms: list[str] = []
         skipped_arms: list[str] = []
         if len(jobs) == 1:

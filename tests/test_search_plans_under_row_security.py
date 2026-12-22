@@ -9,7 +9,7 @@ import pytest
 
 from pheasant import request_budget
 from pheasant.artifacts.policy import MemoryPolicy
-from pheasant.persistence import derived_indexes, workspace_rls, workspace_scope
+from pheasant.persistence import workspace_rls, workspace_scope
 from pheasant.persistence.backends import PostgresBackend
 from pheasant.persistence.graph_candidates import edge_types
 from pheasant.persistence.graph_rows import GraphRowStore
@@ -18,6 +18,7 @@ from pheasant.search import hybrid, pg_textsearch
 from pheasant.search.hybrid import HybridSearch
 from pheasant.search.node_index import NodeIndex
 from pheasant.search.text_store import SearchStore
+from pheasant.sync import index_builder
 from pheasant.telemetry import metrics
 
 ROWS = 2500
@@ -205,6 +206,7 @@ def test_the_edge_vocabulary_seeks_each_type_instead_of_reading_every_edge(
         store.conn.execute("ANALYZE graph_edges")
         store.conn.commit()
         pages = store.rows("SELECT pg_relation_size('graph_edges') / 8192 AS n")[0]["n"]
+    assert index_builder.IndexBuilder(store).pass_once() == index_builder.DONE
     read: list[int] = []
     rows = store.backend.rows
 
@@ -219,24 +221,6 @@ def test_the_edge_vocabulary_seeks_each_type_instead_of_reading_every_edge(
     with workspace_scope.as_principal(EVE):
         assert edge_types(GraphRowStore(store), "region") == ("calls", "imports", "mentions")
     assert len(read) == 1 and read[0] < pages / 2, (read, pages)
-
-
-def test_a_half_built_index_is_built_again(store: StateStore) -> None:
-    def valid() -> bool:
-        return store.rows(
-            "SELECT indisvalid AS ok FROM pg_index WHERE indexrelid = to_regclass(?)",
-            (derived_indexes.EDGE_TYPE_INDEX,),
-        )[0]["ok"]
-
-    with workspace_scope.system():
-        store.execute(
-            "UPDATE pg_index SET indisvalid = false WHERE indexrelid = to_regclass(?)",
-            (derived_indexes.EDGE_TYPE_INDEX,),
-        )
-        store.execute("DELETE FROM pheasant_schema_meta WHERE key = 'graph_edge_types_v1'")
-        assert not valid()
-        derived_indexes._graph_edge_types(store)
-        assert valid()
 
 
 def _hybrid(store: StateStore, monkeypatch: pytest.MonkeyPatch, seconds: float) -> HybridSearch:

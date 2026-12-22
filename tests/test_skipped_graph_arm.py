@@ -201,6 +201,8 @@ def test_every_surface_says_the_graph_arm_was_skipped_and_nothing_otherwise(regi
 
     region["arm"].slow = True
     answers, told, found = surfaces("Which day do deploys freeze?")
+    clocked = found[0]["lineage"]["timing"]["arms_ms"]
+    assert clocked["graph"] >= LIMIT * 900 and set(clocked) >= {"graph", "text"}
     assert all(note in text for text in told), told
     assert all(payload["arms_skipped"] == ["graph"] for payload in [*answers, *found])
 

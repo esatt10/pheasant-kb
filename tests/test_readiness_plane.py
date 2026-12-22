@@ -293,14 +293,17 @@ def test_the_query_id_is_content_addressed_and_clock_free(region: dict[str, Any]
     assert different != first
 
 
-def test_the_only_non_deterministic_field_in_a_search_response_is_the_duration(
+def test_the_only_non_deterministic_part_of_a_search_response_is_its_timing_block(
     region: dict[str, Any],
 ) -> None:
     request = retrieval_service.SearchRequest(query="coordination protocol")
     first = retrieval_service.search(region["services"], request)
     second = retrieval_service.search(region["services"], request)
     for payload in (first, second):
-        payload["lineage"]["timing"].pop("retrieval_ms")
+        timing = payload["lineage"].pop("timing")
+        assert set(timing) == {"retrieval_ms", "arms_ms", "truncated", "returned"}
+        assert "text" in timing["arms_ms"]
+        assert all(0 <= ms <= timing["retrieval_ms"] for ms in timing["arms_ms"].values())
     assert first == second
 
 
