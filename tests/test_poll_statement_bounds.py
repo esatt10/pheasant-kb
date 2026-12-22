@@ -162,3 +162,25 @@ def test_slow_graph_diagnostics_run_once_and_serve_while_the_graph_moves(monkeyp
     assert graph_views.diagnostics(graph, scope, 5, "g2") == {"generation": "g2"}
     assert graph_views.diagnostics(graph, graph_views.GraphScope(exclude=frozenset("x")), 5, "g2")
     assert ran == ["g1", "g2", "g2"]
+
+
+def test_kept_graph_diagnostics_are_never_shared_between_people(monkeypatch) -> None:
+    from pheasant.persistence import workspace_scope
+
+    monkeypatch.setattr(graph_views, "SLOW_SECONDS", 0.0)
+    monkeypatch.setattr(
+        graph_views,
+        "_diagnose",
+        lambda graph, scope, top, generation: {
+            "reader": workspace_scope.request_principal(),
+            "workspace": workspace_scope.current(),
+        },
+    )
+    graph = SimpleNamespace(kb_id="kb")
+    scope = graph_views.GraphScope()
+    for generation in ("g1", "g2"):
+        for person in ("dana@example.com", "eve@example.com"):
+            for workspace in ("one", "two"):
+                with workspace_scope.as_principal(person), workspace_scope.bind(workspace):
+                    found = graph_views.diagnostics(graph, scope, 5, generation)
+                assert found == {"reader": person, "workspace": workspace}

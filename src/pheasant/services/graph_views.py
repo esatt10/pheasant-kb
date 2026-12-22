@@ -143,7 +143,11 @@ def diagnostics(
         return dict(remote(top=top, **scope.wire()))
     key = (
         cache_key.of(getattr(getattr(graph, "rows", None), "state", None) or graph),
-        workspace_scope.current(),
+        (
+            workspace_scope.current(),
+            workspace_scope.request_principal(),
+            workspace_scope.is_system(),
+        ),
         getattr(graph, "kb_id", None),
         generation,
         scope.include,
