@@ -19,6 +19,7 @@ import { BuilderRail } from "./BuilderRail";
 import { BuilderCard, Glyph, type CardApi, type CardNode } from "./BuilderCard";
 import { BuilderQuestions, QuestionChip } from "./BuilderQuestions";
 import { BuilderCompanionHistory } from "./BuilderCompanionHistory";
+import { unionPlan, unionRequest } from "./builderUnion";
 import { usePermissions } from "../state/permissions";
 import { BuilderTopBar, type ExternalAskRequest } from "./BuilderTopBar";
 
@@ -46,11 +47,13 @@ export function KnowledgeBuilder() {
   const source=params.get("source"), folder=params.get("folder");
   const canvas:CanvasRef|null=kb?{kind:"kb",kb}:built?{kind:"built",kb:built}:null;
   const seed=kb&&source&&folder?{kb,source,folder}:null;
-  return <BuilderSession key={JSON.stringify([version,canvas,seed])} canvas={canvas} seed={seed}
+  const union=canvas?[]:unionRequest(params.get("union"));
+  return <BuilderSession key={JSON.stringify([version,canvas,seed])} canvas={canvas} seed={seed} union={union}
+    settleUnion={()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("union");return next;},{replace:true})}
     navigate={next=>setParams(next?{[next.kind]:next.kb}:{})} />;
 }
 
-function BuilderSession({canvas,navigate,seed}:{canvas:CanvasRef|null;navigate:(next:CanvasRef|null)=>void;seed:{kb:string;source:string;folder:string}|null}) {
+function BuilderSession({canvas,navigate,seed,union,settleUnion}:{union:string[];settleUnion:()=>void;canvas:CanvasRef|null;navigate:(next:CanvasRef|null)=>void;seed:{kb:string;source:string;folder:string}|null}) {
   const {can}=usePermissions();
   const [bases, setBases] = useState<KnowledgeBaseEntry[]>([]);
   const [scopes, setScopes] = useState<Scope[]>([]);
@@ -507,18 +510,6 @@ function BuilderSession({canvas,navigate,seed}:{canvas:CanvasRef|null;navigate:(
     return () => { active = false; off(); };
   }, []);
 
-  const appliedUnion = useRef(false);
-  useEffect(() => {
-    if (appliedUnion.current || !bases.length || !mutable || files.length > 0) return;
-    const raw = new URLSearchParams(window.location.search).get("union") ?? "";
-    const wanted = raw.split(",").map(s => s.trim()).filter(Boolean);
-    if (!wanted.length) return;
-    appliedUnion.current = true;
-    for (const id of wanted) {
-      const kb = bases.find(b => b.id === id);
-      if (kb) void addBase(kb);
-    }
-  }, [bases, mutable, files.length]);
 
   function inspect(node: Focus) {
     focused.current = node.id;
@@ -560,6 +551,27 @@ function BuilderSession({canvas,navigate,seed}:{canvas:CanvasRef|null;navigate:(
       change(docs.map(doc => ({...doc, origin: kb.id})),false,{type:"kb",kb:kb.id});
     } catch (e) { setError(message(e)); }
   }
+  async function addUnion(wanted: KnowledgeBaseEntry[]) {
+    if (!mutable) return;
+    settleUnion();
+    try {
+      const loaded = await Promise.all(wanted.map(async kb => ({kb, docs: catalogs[kb.id] ?? await loadCatalog(kb.id)})));
+      setCatalogs(prev => ({...prev, ...Object.fromEntries(loaded.map(({kb, docs})=>[kb.id, docs]))}));
+      for(const {kb,docs} of loaded) change(docs.map(doc=>({...doc,origin:kb.id})),false,{type:"kb",kb:kb.id});
+    } catch(e) { setError(message(e)); }
+  }
+  const asked = unionPlan(union, bases.map(kb=>kb.id), rules);
+  const draftHasWork = files.length>0 || groups.length>0 || rules.length>0 || !!name;
+  const unionReady = union.length>0 && mutable && !initial;
+  const askedBases = bases.filter(kb=>asked.add.includes(kb.id));
+  const unionStarted = useRef(false);
+  useEffect(() => {
+    if (!unionReady || unionStarted.current) return;
+    if (!askedBases.length) { settleUnion(); if(asked.unavailable)setError("None of those knowledge bases can be opened here."); return; }
+    if (draftHasWork) return;
+    unionStarted.current = true;
+    void addUnion(askedBases);
+  }, [unionReady]);
   async function addAllResults() {
     if (!mutable) return;
     try {
@@ -809,6 +821,11 @@ function BuilderSession({canvas,navigate,seed}:{canvas:CanvasRef|null;navigate:(
     </header>
     {persistence.failure && <div className="builder-error" role="alert">{persistence.failure} <Button variant="plain" onClick={()=>window.location.reload()}>Reload canvas</Button> <Button variant="plain" onClick={()=>navigate(null)}>Return to catalog</Button></div>}
     {error && <div className="builder-error" role="alert">{error} <Button variant="plain" onClick={() => setError("")}>Dismiss</Button></div>}
+    {unionReady && draftHasWork && askedBases.length>0 && <div className="builder-union" role="status">
+      You have an unsaved draft here. Add {askedBases.map(kb=>kb.name).join(" and ")} to it?{" "}
+      <Button size="small" variant="primary" onClick={()=>void addUnion(askedBases)}>Add to this draft</Button>{" "}
+      <Button size="small" onClick={settleUnion}>Leave the draft as it is</Button>
+    </div>}
     {!persistence.ready && !persistence.failure && <p role="status">Opening canvas…</p>}
     <div className="builder-body">
     <BuilderRail items={[

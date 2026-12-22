@@ -15,7 +15,9 @@ from tests.fake_realtime import free_port, serve, stop
 from tests.test_composed_kb_reads import BASE, PASSWORD, SHARED, Region, _config, _doc
 from tests.test_entra_identity import Tenant as FakeIssuer
 
-DIST = Path(__file__).resolve().parents[1] / "ui" / "dist"
+DIST = Path(
+    os.environ.get("PHEASANT_UI_DIST") or Path(__file__).resolve().parents[1] / "ui" / "dist"
+)
 SIGN_INS = ("local", "shared", "entra")
 WAIT = 30000
 
@@ -194,6 +196,58 @@ def test_a_composed_kb_opens_answers_searches_and_draws_under_each_sign_in(
                 _ask(page, "what's part of this KB", "Composed from", sync_api)
                 _ask(page, "@search engineeringnote1", "engineering-1", sync_api)
                 _check_graph(page, url, sync_api)
+            finally:
+                browser.close()
+    finally:
+        stop(server, thread)
+        region.app.state.engine.close()
+
+
+def test_a_union_link_fills_an_empty_draft_and_never_overwrites_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    required = os.environ.get("PHEASANT_REQUIRE_BROWSER") == "1"
+    if not (DIST / "index.html").is_file():
+        (pytest.fail if required else pytest.skip)("Build the web UI before running browser tests")
+    if required:
+        from playwright import sync_api
+    else:
+        sync_api = pytest.importorskip("playwright.sync_api")
+
+    port = free_port()
+    monkeypatch.setenv("PHEASANT_LOCAL_ORIGINS", f"{BASE},http://127.0.0.1:{port}")
+    region = _region(tmp_path, monkeypatch)
+    server, thread, url = serve(region.app, port)
+    try:
+        with sync_api.sync_playwright() as playwright:
+            try:
+                browser = playwright.chromium.launch()
+            except sync_api.Error as exc:
+                (pytest.fail if required else pytest.skip)(f"Chromium unavailable: {exc}")
+            try:
+                context = browser.new_context(viewport={"width": 1440, "height": 900})
+                _sign_in(context, "shared", region, url, "")
+                page = context.new_page()
+                expect = sync_api.expect
+                page.goto(f"{url}/builder?union=engineering,not-mine")
+                expect(page.get_by_text("2 files from 1 KB")).to_be_visible(timeout=WAIT)
+                page.wait_for_url(f"{url}/builder")
+                expect(page.get_by_text("not-mine")).to_have_count(0)
+                page.get_by_role("button", name="Save now").click()
+                expect(page.locator(".builder-header [role=status]")).to_contain_text("Saved")
+
+                page.goto(f"{url}/builder?union=engineering,delivery")
+                offer = page.locator(".builder-union")
+                expect(offer).to_contain_text("delivery", timeout=WAIT)
+                expect(offer).not_to_contain_text("engineering")
+                expect(page.get_by_text("2 files from 1 KB")).to_be_visible()
+                offer.get_by_role("button", name="Leave the draft as it is").click()
+                expect(offer).to_have_count(0)
+                expect(page.get_by_text("2 files from 1 KB")).to_be_visible()
+
+                page.goto(f"{url}/builder?union=engineering,delivery")
+                offer.get_by_role("button", name="Add to this draft").click(timeout=WAIT)
+                expect(page.get_by_text("4 files from 2 KBs")).to_be_visible(timeout=WAIT)
             finally:
                 browser.close()
     finally:

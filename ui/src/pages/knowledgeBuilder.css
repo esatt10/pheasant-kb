@@ -226,3 +226,4 @@
   .builder-question-chip { width: 100%; min-height: 44px; padding: 10px 12px; line-height: 1.4; }
   .builder-question-list { max-height: 18dvh; }
 }
+.builder-union { padding: 8px 14px; background: var(--accent-soft); color: var(--accent-text); border-bottom: 1px solid var(--accent-border); }

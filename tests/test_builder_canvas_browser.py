@@ -6,7 +6,9 @@ import pytest
 
 from tests.fake_realtime import serve, stop
 
-DIST = Path(__file__).resolve().parents[1] / "ui" / "dist"
+DIST = Path(
+    os.environ.get("PHEASANT_UI_DIST") or Path(__file__).resolve().parents[1] / "ui" / "dist"
+)
 FOLDERS = 3
 FILES = 12
 TOKEN = "builder-canvas-browser-token"
