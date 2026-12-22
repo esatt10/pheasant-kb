@@ -446,6 +446,8 @@ under `<state_path>/uploads/<source>`:
 
 ### What leaves the region at question time
 
+**Exa.** With Exa in a knowledge base's `providers`, the egress-screened query goes to Exa under the workspace's own key (sealed in the vault, never returned), with a hashed `userIdentifier`. Every call is logged in `exa_calls`; reading the log needs `security.manage` and a workspace Admin sees only their workspace. Private knowledge bases' rows keep no query text. See [Exa](how-to/exa.md).
+
 The assistant sends the question and the evidence it retrieved — passages the
 asking principal is allowed to read, and nothing else — to the configured chat
 provider. With `assistant.decisions.mode` at its default (`beta`) and an OpenAI

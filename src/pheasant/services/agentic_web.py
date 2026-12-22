@@ -53,9 +53,11 @@ def attach(context: ServiceContext, request: Any, question: str, live: Any) -> A
     if decided_by == "region" and web_research.scoped(request):
         return live
     settings = web_research.current(context)
-    from pheasant.web.search import provider_for
+    from pheasant.services import search_providers
 
-    provider = provider_for(settings)
+    provider = search_providers.provider_chain(
+        context, getattr(request, "knowledge_base", None), "agentic"
+    )
     if provider is None:
         return live
     return compose(context, request, question, live, settings, provider)
@@ -232,15 +234,14 @@ def for_search(
     knowledge_base: str | None = None,
     reader: Any = None,
 ) -> tuple[Any, dict[str, Any]]:
-    from pheasant.services import web_research
-    from pheasant.web.search import provider_for
+    from pheasant.services import search_providers, web_research
 
     block: dict[str, Any] = {"asked": True, "ran": False, "effort": effort}
     settings = web_research.current(context, knowledge_base)
     if settings.mode == "off":
         block["reason"] = "web research is off in this region"
         return live, block
-    provider = provider_for(settings)
+    provider = search_providers.provider_chain(context, knowledge_base, "search")
     if provider is None:
         block["reason"] = "no web search service is connected"
         return live, block

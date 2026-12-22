@@ -26,6 +26,7 @@ from pheasant.mcp_server.answer_tools import AnswerTools
 from pheasant.mcp_server.archive_tools import ArchiveTools
 from pheasant.mcp_server.assistant_tools import AssistantTools
 from pheasant.mcp_server.connection_tools import ConnectionTools
+from pheasant.mcp_server.exa_tools import ExaTools
 from pheasant.mcp_server.fleet_tools import FleetTools
 from pheasant.mcp_server.gap_tools import GapTools
 from pheasant.mcp_server.guard_tools import GuardTools
@@ -97,6 +98,7 @@ class PheasantTools(
     AccessTools,
     ModelTools,
     WebResearchTools,
+    ExaTools,
     AnswerTools,
     GuardTools,
     FleetTools,

@@ -1,0 +1,14 @@
+{
+  "requestId": "req-2",
+  "results": [
+    {
+      "url": "https://a.example.com/one",
+      "title": "One",
+      "publishedDate": "2026-12-01T00:00:00.000Z",
+      "highlights": [
+        "Alpha first.",
+        "Alpha second."
+      ]
+    }
+  ]
+}

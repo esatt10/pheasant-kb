@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import inspect
 import json
 import os
@@ -22,9 +23,23 @@ class SearchHit:
     url: str
     title: str = ""
     snippet: str = ""
+    passage: str = ""
+    published: str = ""
+    provider: str = ""
+    cost_micros: int | None = None
 
     def as_dict(self) -> dict[str, str]:
         return {"url": self.url, "title": self.title, "snippet": self.snippet}
+
+    def public(self) -> dict[str, Any]:
+        out: dict[str, Any] = dict(self.as_dict())
+        for name in ("passage", "published", "provider"):
+            value = getattr(self, name)
+            if value:
+                out[name] = value
+        if self.cost_micros is not None:
+            out["cost_micros"] = self.cost_micros
+        return out
 
 
 class SearchProvider(Protocol):
@@ -95,15 +110,27 @@ def parse_searxng(body: bytes | str, count: int = 20) -> list[SearchHit]:
         return []
     if not results and payload.get("unresponsive_engines"):
         raise SearchUnavailable("web search returned no hits and reported engine failures")
-    hits: list[SearchHit] = []
-    deferred: list[SearchHit] = []
-    seen: set[tuple] = set()
-    hosts: dict[str, int] = {}
+    found: list[SearchHit] = []
     for item in results:
         if not isinstance(item, dict):
             continue
         url = item.get("url")
-        if not isinstance(url, str) or len(url) > 2048:
+        if not isinstance(url, str):
+            continue
+        found.append(
+            SearchHit(url=url, title=_text(item.get("title")), snippet=_text(item.get("content")))
+        )
+    return _dedupe(found, count)
+
+
+def _dedupe(items: list[SearchHit], count: int) -> list[SearchHit]:
+    hits: list[SearchHit] = []
+    deferred: list[SearchHit] = []
+    seen: set[tuple] = set()
+    hosts: dict[str, int] = {}
+    for hit in items:
+        url = hit.url
+        if len(url) > 2048:
             continue
         try:
             parts = urlsplit(url)
@@ -121,7 +148,6 @@ def parse_searxng(body: bytes | str, count: int = 20) -> list[SearchHit]:
         if key in seen:
             continue
         seen.add(key)
-        hit = SearchHit(url=url, title=_text(item.get("title")), snippet=_text(item.get("content")))
         hosts[host] = hosts.get(host, 0) + 1
         if hosts[host] > 2:
             deferred.append(hit)
@@ -201,12 +227,54 @@ def provider_for(settings: Any, *, getter: Getter | None = None) -> SearchProvid
     return factory(settings, getter) if factory is not None else None
 
 
-def accepts_time_range(search: Any) -> bool:
+def accepts(search: Any, name: str) -> bool:
     try:
         parameters = inspect.signature(search).parameters.values()
     except (TypeError, ValueError):
         return True
     return any(
-        parameter.name == "time_range" or parameter.kind is inspect.Parameter.VAR_KEYWORD
+        parameter.name == name or parameter.kind is inspect.Parameter.VAR_KEYWORD
         for parameter in parameters
     )
+
+
+def accepts_time_range(search: Any) -> bool:
+    return accepts(search, "time_range")
+
+
+class ProviderChain:
+    def __init__(self, providers: list[Any]) -> None:
+        self.providers = list(providers)
+        self.name = "+".join(str(getattr(p, "name", "?")) for p in self.providers)
+        timeouts = [float(p._timeout) for p in self.providers if hasattr(p, "_timeout")]
+        self._timeout = min(timeouts) if timeouts else 10.0
+        self.last_provider = ""
+        self.last_cost_micros: int | None = None
+        self.fallbacks: list[dict[str, str]] = []
+
+    def search(self, query: str, count: int = 6, **kwargs: Any) -> list[SearchHit]:
+        from pheasant import outbound
+
+        self.fallbacks = []
+        self.last_provider = ""
+        self.last_cost_micros = None
+        for provider in self.providers:
+            child = copy.copy(provider)
+            if hasattr(child, "_timeout"):
+                child._timeout = min(float(child._timeout), float(self._timeout))
+            passed = {k: v for k, v in kwargs.items() if accepts(child.search, k)}
+            try:
+                hits = child.search(query, count, **passed)
+            except (SearchUnavailable, outbound.OutboundRefused) as exc:
+                name = str(getattr(provider, "name", "?"))
+                self.fallbacks.append({"provider": name, "reason": str(exc)[:300]})
+                if getattr(exc, "halt", False):
+                    raise
+                continue
+            self.last_provider = str(getattr(provider, "name", ""))
+            self.last_cost_micros = getattr(child, "last_cost_micros", None)
+            return hits
+        raise SearchUnavailable(
+            "web search unavailable: "
+            + "; ".join(f"{f['provider']}: {f['reason']}" for f in self.fallbacks)
+        )

@@ -764,6 +764,25 @@ disable that limit.
 
 A source can override the whole block with `sources[].limits`.
 
+### Exa Webset sources (`sources[].exa_webset`)
+
+A source of type `exa_webset` links an existing Exa Webset by id, read-only
+(`link_exa_webset`, `POST /sources/exa-websets`, Sources > Link an Exa Webset).
+A sync writes one document per item under `items/<entity>/`, plus
+`table/<table_name>.csv`, `table/evidence.csv`, `table/references.csv` and
+`table/schema.md`; CSV bytes are kept under `<state>/media`. The key is the
+workspace's Exa connection (`sources[].connector.connection`, default
+`assistant.web.exa_connection`), or `sources[].connector.api_key_env` for a
+config-declared source. Every Websets request is in the Exa call log as
+`webset_sync`; it spends no search credits.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `exa_webset.webset_id` | string | required | Letters, digits, `-`, `_`; at most 128. |
+| `exa_webset.table_name` | string | `webset` | Lowercase identifier for `table/<name>.csv`; not `evidence`, `references` or `schema`. |
+| `exa_webset.evidence` | bool | `true` | Also write `table/evidence.csv` and `table/references.csv`. |
+| `exa_webset.contact_enrichments` | bool | `false` | Keep email and phone enrichments in documents and the table. |
+
 ### Fleet-wide source processing (`sync.source_processing`)
 
 These optional overrides apply to **every source at indexing time**, including
@@ -2471,7 +2490,7 @@ them in the knowledge base. Nothing runs at indexing time.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `mode` | str | `off` | `off` \| `fallback` (only when the knowledge base's answer cited nothing) \| `always` \| `agentic` (the web is searched inside the answer's own search loop, beside the knowledge base and live sources, and the answer is written once). The region's default: an Admin or Contributor changes it at runtime with `PUT /research/settings`, MCP `configure_web_research` or `@web on` / `@web off` in the chat, and one question overrides it with `web` on `POST /assistant/chat` / MCP `ask_knowledge_base` (`auto`, `fallback`, `always`, `off`, or `true`/`false`) or `@web` / `@noweb` as its first word. |
-| `provider` | str | `searxng` | The search service. `searxng` (a free, open-source metasearch instance you run, no account or key) is the only one; `brave` was removed and is refused with this advice. |
+| `provider` | str | `searxng` | The search service. `searxng` (a free, open-source metasearch instance you run, no account or key) is the default; `exa` (a managed service, one key per workspace) is the other; `brave` was removed and is refused with this advice. |
 | `search_url` | str | (empty) | The SearXNG instance, e.g. `http://searxng:8080` (`/search` is added). The deployment's own setting: it may be a private address, it is never changeable at runtime, and `GET /research/settings` does not show it. |
 | `search_url_env` | str | `PHEASANT_WEB_SEARCH_URL` | Read when `search_url` is empty; `deploy/compose/docker-compose.web-search.yml` sets it. With neither, nothing is fetched and the answer says `WEB_SEARCH_NOT_CONNECTED`. |
 | `results_per_search` | int | `6` | Results asked for (1-20). |
@@ -2484,6 +2503,18 @@ them in the knowledge base. Nothing runs at indexing time.
 | `keep` | bool | `true` | Register the cited pages as a source. Changeable at runtime with `mode`. |
 | `keep_source` | str | `web-research` | The web collection they are kept in. |
 | `effort` | str | `medium` | `agentic` only: how much of the web one answer may use. `low` is 1 search and 2 pages, `medium` 3 and 4, `high` 6 and 10. One question overrides it with `options.web_effort`. |
+| `providers` | list | `[]` | Search order per knowledge base, from `searxng` and `exa`; empty means `[provider]`. Changeable at runtime (`PUT /research/settings`, MCP `configure_web_research`), with workspace defaults through scope `workspace`. |
+| `exa_type` | str | `auto` | Exa search type: `lite` \| `auto` \| `deep-lite` \| `deep`. Per knowledge base. |
+| `exa_passages` | bool | `true` | Ask Exa for passages (highlights). Per knowledge base. |
+| `exa_monthly_cap_dollars` | float | (none) | This knowledge base's monthly Exa spend cap; 0 or more. |
+| `exa_over_cap` | str | `fallback` | Past a cap: `fallback` (the next provider) \| `refuse`. |
+| `exa_connection` | str | `exa` | Workspace setting (`PUT /research/workspace`, MCP `configure_web_search`, `security.manage`): the connection holding this workspace's Exa key, added under Sources > Connections > Exa. No environment variable stands in for it. |
+| `exa_workspace_monthly_cap_dollars` | float | (none) | Workspace setting: monthly Exa cap across its knowledge bases. |
+| `exa_features` | list | `[answers, gtm, websets]` | Workspace setting: which features may use Exa. |
+| `exa_endpoint` | str | `https://api.exa.ai` | https only. |
+| `exa_websets_path` | str | `/websets/v0/websets` | Websets API path under the endpoint. |
+| `exa_timeout_seconds` | float | `15.0` | Per Exa request (1-60). |
+| `exa_log_days` | int | `180` | Days the Exa call log (`exa_calls`: every query, its cost and outcome) is kept (1-3660). |
 
 Pages are read only from public addresses (every redirect checked again),
 robots.txt is honoured, and a page that fails is skipped rather than failing

@@ -136,6 +136,20 @@ def _resolve_col(columns: list[str], name: str) -> str:
     return matches[0]
 
 
+_SQL_TYPES = {
+    "integer": "BIGINT",
+    "decimal": "DECIMAL(38,9)",
+    "boolean": "BOOLEAN",
+    "date": "DATE",
+    "timestamp": "TIMESTAMP",
+}
+
+
+def _load_columns(con: Any, table: str, sql_types: list[str], lists: list[list[Any]]) -> None:
+    selects = ", ".join(f"CAST(unnest(?::VARCHAR[]) AS {t})" for t in sql_types)
+    con.execute(f"INSERT INTO {table} SELECT {selects}", lists)
+
+
 def evaluate_in_memory(
     columns: list[str],
     types: list[str],
@@ -152,22 +166,18 @@ def evaluate_in_memory(
     try:
         con.execute("SET enable_external_access = false")
         con.execute("SET lock_configuration = true")
+        sql_types = [_SQL_TYPES.get(t, "VARCHAR") for t in types]
         col_defs = ", ".join(
-            f'"{c.replace(chr(34), chr(34) * 2)}" '
-            + {
-                "integer": "BIGINT",
-                "decimal": "DECIMAL(38,9)",
-                "boolean": "BOOLEAN",
-                "date": "DATE",
-                "timestamp": "TIMESTAMP",
-            }.get(t, "VARCHAR")
-            for c, t in zip(columns, types, strict=True)
+            f'"{c.replace(chr(34), chr(34) * 2)}" {t}'
+            for c, t in zip(columns, sql_types, strict=True)
         )
         con.execute(f"CREATE TABLE data ({col_defs})")
+        lists = [
+            [None if row["cells"][i] == "" else row["cells"][i] for row in rows]
+            for i in range(len(columns))
+        ]
         if rows:
-            placeholders = ", ".join(["?"] * len(columns))
-            converted = [[None if cell == "" else cell for cell in row["cells"]] for row in rows]
-            con.executemany(f"INSERT INTO data VALUES ({placeholders})", converted)
+            _load_columns(con, "data", sql_types, lists)
         cur = con.execute(clean_sql)
         out_cols = [desc[0] for desc in (cur.description or [])]
         fetched = cur.fetchall()
@@ -182,12 +192,12 @@ def evaluate_in_memory(
         if where_m:
             con.execute(f"CREATE TABLE _pheasant_rows (_row_num BIGINT, {col_defs})")
             if rows:
-                ph = ", ".join(["?"] * (len(columns) + 1))
-                conv = [
-                    [int(row["number"]), *[None if c == "" else c for c in row["cells"]]]
-                    for row in rows
-                ]
-                con.executemany(f"INSERT INTO _pheasant_rows VALUES ({ph})", conv)
+                _load_columns(
+                    con,
+                    "_pheasant_rows",
+                    ["BIGINT", *sql_types],
+                    [[str(int(row["number"])) for row in rows], *lists],
+                )
             try:
                 rcur = con.execute(
                     "SELECT _row_num FROM _pheasant_rows "

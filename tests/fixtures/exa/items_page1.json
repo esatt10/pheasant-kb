@@ -1,0 +1,204 @@
+{
+  "data": [
+    {
+      "id": "wi_1",
+      "source": "search",
+      "properties": {
+        "type": "company",
+        "url": "https://co1.example.com",
+        "description": "Company 1",
+        "company": {
+          "name": "Co 1",
+          "location": "Boston",
+          "employees": 10,
+          "industry": "Robotics",
+          "foundedYear": 2021
+        }
+      },
+      "evaluations": [
+        {
+          "criterion": "Builds robots",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        },
+        {
+          "criterion": "Raised a seed round",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        }
+      ],
+      "enrichments": [
+        {
+          "enrichmentId": "en_emp",
+          "format": "number",
+          "result": [
+            "10"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_found",
+          "format": "date",
+          "result": [
+            "2021-01-01"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_stage",
+          "format": "options",
+          "result": [
+            "Seed"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_mail",
+          "format": "email",
+          "result": [
+            "hi@co1.example.com"
+          ],
+          "status": "completed"
+        }
+      ],
+      "createdAt": "2026-12-01T00:00:00Z",
+      "updatedAt": "2026-12-02T00:00:00Z"
+    },
+    {
+      "id": "wi_2",
+      "source": "search",
+      "properties": {
+        "type": "company",
+        "url": "https://co2.example.com",
+        "description": "Company 2",
+        "company": {
+          "name": "Co 2",
+          "location": "Boston",
+          "employees": 20,
+          "industry": "Robotics",
+          "foundedYear": 2022
+        }
+      },
+      "evaluations": [
+        {
+          "criterion": "Builds robots",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        },
+        {
+          "criterion": "Raised a seed round",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        }
+      ],
+      "enrichments": [
+        {
+          "enrichmentId": "en_emp",
+          "format": "number",
+          "result": [
+            "20"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_found",
+          "format": "date",
+          "result": [
+            "2022-01-01"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_stage",
+          "format": "options",
+          "result": [
+            "Seed"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_mail",
+          "format": "email",
+          "result": [
+            "hi@co2.example.com"
+          ],
+          "status": "completed"
+        }
+      ],
+      "createdAt": "2026-12-01T00:00:00Z",
+      "updatedAt": "2026-12-02T00:00:00Z"
+    },
+    {
+      "id": "wi_3",
+      "source": "search",
+      "properties": {
+        "type": "company",
+        "url": "https://co3.example.com",
+        "description": "Company 3",
+        "company": {
+          "name": "Co 3",
+          "location": "Boston",
+          "employees": 30,
+          "industry": "Robotics",
+          "foundedYear": 2023
+        }
+      },
+      "evaluations": [
+        {
+          "criterion": "Builds robots",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        },
+        {
+          "criterion": "Raised a seed round",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        }
+      ],
+      "enrichments": [
+        {
+          "enrichmentId": "en_emp",
+          "format": "number",
+          "result": [
+            "30"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_found",
+          "format": "date",
+          "result": [
+            "2023-01-01"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_stage",
+          "format": "options",
+          "result": [
+            "Seed"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_mail",
+          "format": "email",
+          "result": [
+            "hi@co3.example.com"
+          ],
+          "status": "completed"
+        }
+      ],
+      "createdAt": "2026-12-01T00:00:00Z",
+      "updatedAt": "2026-12-02T00:00:00Z"
+    }
+  ],
+  "hasMore": true,
+  "nextCursor": "cur_2"
+}

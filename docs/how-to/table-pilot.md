@@ -40,3 +40,7 @@ the source. A changed or unavailable source makes the receipt unavailable.
 
 Open a matching row in Sources to inspect its cells. The API and MCP expose
 the same values through the authorized response in `lineage[].cells[].value`.
+
+## SQL mode, Webset tables and fast loading
+
+The Tables panel has a *Question* mode and a *SQL over data* mode. Tables synced from an Exa Webset show a Webset pill and are listed by `list_tables` with origin `exa_webset`; each result row's lineage opens the item document (**Open item**). Queries load each column into the in-memory DuckDB at once instead of row by row (identical answers; a 2,000 x 20 aggregate answers in under 300 ms), with external access still off. See [Exa](exa.md#7-query-webset-tables).
