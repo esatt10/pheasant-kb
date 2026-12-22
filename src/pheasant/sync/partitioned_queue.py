@@ -30,6 +30,7 @@ GROUP = "indexers"
 
 FETCH_SECONDS = 0.2
 IDLE_POLL_SECONDS = 2.0
+CONSUMER_PAGE = 256
 
 PARTITION_KEY = "_partition"
 WORKSPACE_KEY = "_workspace"
@@ -346,11 +347,16 @@ class PartitionedNatsQueue(NatsQueue):
             counts = self.subject_counts()
             mine = (f"{self.durable}-p", f"{self.durable}-w")
 
-            async def listing() -> Any:
-                return await self._js.consumers_info(self.stream)
+            async def listing() -> list[Any]:
+                found: list[Any] = []
+                while True:
+                    page = await self._js.consumers_info(self.stream, offset=len(found))
+                    found.extend(page or [])
+                    if len(page or []) < CONSUMER_PAGE:
+                        return found
 
             inflight = done = 0
-            for consumer in self._run(listing()) or []:
+            for consumer in self._run(listing()):
                 name = str(getattr(getattr(consumer, "config", None), "durable_name", "") or "")
                 name = name or str(getattr(consumer, "name", "") or "")
                 if not name.startswith(mine):

@@ -11,7 +11,8 @@ from pheasant.config.loader import config_hash
 from pheasant.config.schema import PheasantConfig, SourceConfig
 from pheasant.ingestion.landing import owned_upload_directory
 from pheasant.persistence.state_store import StateStore
-from pheasant.sync.health import scored_status, source_health
+from pheasant.sync.checkpoint_view import views as checkpoint_views
+from pheasant.sync.health import health_by_source, scored_status
 
 logger = logging.getLogger(__name__)
 
@@ -118,10 +119,6 @@ class SourceRegistry:
         offset: int = 0,
         knowledge_base: str | None = None,
     ) -> list[dict]:
-        checkpoints = {
-            checkpoint["source_id"]: checkpoint
-            for checkpoint in self.state.list_source_checkpoints()
-        }
         where = [
             "NOT EXISTS (SELECT 1 FROM removed_sources "
             "WHERE removed_sources.source_id = sources.id)"
@@ -149,13 +146,16 @@ class SourceRegistry:
         clause = "WHERE " + " AND ".join(where) if where else ""
         params.extend([limit, offset])
         sources = []
-        for row in self.state.rows(
+        rows = self.state.rows(
             f"SELECT * FROM sources {clause} ORDER BY name LIMIT ? OFFSET ?",
             tuple(params),
-        ):
+        )
+        checkpoints = checkpoint_views(self.state, [str(row["id"]) for row in rows])
+        health = health_by_source(self.state, [dict(row) for row in rows])
+        for row in rows:
             source = dict(row)
-            source["checkpoint"] = checkpoints.get(source["id"])
-            source["health"] = source_health(self.state, source)
+            checkpoint = checkpoints.get(str(source["id"]))
+            source["health"] = health.get(str(source["name"]))
             source["last_status"] = scored_status(source.get("last_status"), source["health"])
             upload_dir = owned_upload_directory(
                 self.config.pheasant.state_path,
@@ -180,9 +180,7 @@ class SourceRegistry:
                 configured = {}
             repo = configured.get("repo") if isinstance(configured, dict) else None
             if isinstance(repo, dict) and repo.get("clone_url"):
-                checkpoint = source.get("checkpoint") or {}
-                high_watermark = checkpoint.get("high_watermark") or {}
-                evidence = dict(high_watermark.get("repository") or {})
+                evidence = dict(checkpoint.repository) if checkpoint is not None else {}
                 evidence.setdefault("managed", True)
                 evidence.setdefault("remote_url", repo.get("clone_url"))
                 evidence.setdefault("requested_ref", repo.get("clone_ref"))
@@ -190,7 +188,7 @@ class SourceRegistry:
                     evidence.get("fresh") and source.get("last_status") == "healthy"
                 )
                 source["repository"] = evidence
-            source["checkpoint"] = summarized_checkpoint(source["checkpoint"])
+            source["checkpoint"] = dict(checkpoint.summary) if checkpoint is not None else None
             sources.append(source)
         if sources:
             from pheasant.registry import source_owners

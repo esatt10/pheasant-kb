@@ -15,6 +15,7 @@ def queue_status(
     *,
     limit: int = 50,
     now: datetime | None = None,
+    with_depth: bool = True,
 ) -> dict[str, Any]:
     kb_id = context.knowledge_base(knowledge_base)
     settings = getattr(context.config.sync, "queue", None)
@@ -32,11 +33,13 @@ def queue_status(
         }
     clock = now or datetime.now(UTC)
     try:
-        try:
-            depth: dict[str, int] | None = queue.depth()
-        except QueueUnavailable:
-            depth = None
         rows = queue.outstanding(limit=max(1, min(int(limit), 500)))
+        depth: dict[str, int] | None = None
+        if with_depth or rows is None:
+            try:
+                depth = queue.depth()
+            except QueueUnavailable:
+                depth = None
     finally:
         queue.close()
     tasks = [] if rows is None else [_task(row, clock) for row in rows]

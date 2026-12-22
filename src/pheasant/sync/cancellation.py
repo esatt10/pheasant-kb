@@ -243,6 +243,20 @@ def running(
     return dict(rows[0]) if rows else None
 
 
+def running_by_source(
+    state: Any, source_ids: list[str], *, stale_after_s: float = SOURCE_STALE_SECONDS
+) -> dict[str, dict[str, Any]]:
+    if not source_ids:
+        return {}
+    clause, params = state.dialect.in_clause("source_id", source_ids)
+    rows = state.rows(
+        "SELECT source_id, run_id, owner, started_at, heartbeat_at, cancel_requested_at, "
+        f"cancel_requested_by FROM sync_runs WHERE {clause} AND heartbeat_at >= ?",
+        (*params, _stale_before(stale_after_s)),
+    )
+    return {str(row["source_id"]): dict(row) for row in rows}
+
+
 def cancel_source(
     state: Any,
     source_id: str,

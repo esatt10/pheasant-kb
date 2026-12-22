@@ -41,22 +41,36 @@ CONNECTOR_FIELDS = ("max_refresh_seconds",)
 RECENT_RUNS = 10
 
 
+@dataclass(frozen=True)
+class _Seen:
+    events: dict[str, dict[str, Any]]
+    runs: dict[str, dict[str, Any]]
+
+
 def pipelines(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
     kb_id = context.knowledge_base(knowledge_base)
     from pheasant.registry.source_registry import SourceRegistry
     from pheasant.services.index_queue import queue_status
 
     try:
-        queue = queue_status(context, kb_id, limit=500)
+        queue = queue_status(context, kb_id, limit=500, with_depth=False)
     except Exception:  # noqa: BLE001 - an unreachable queue is a missing column, not an error
         queue = {"tasks": [], "listing": "unavailable", "depth": {}}
-    rows = [
-        _row(context, source, queue)
+    from pheasant.sync.cancellation import running_by_source
+    from pheasant.sync.health import latest_events
+    from pheasant.sync.pipeline import one_default_interval
+
+    sources = [
+        source
         for source in SourceRegistry(context.config, context.state).list_sources(
             limit=10_000, knowledge_base=kb_id
         )
         if not str(source.get("name") or "").startswith("__")
     ]
+    names = [str(source["name"]) for source in sources]
+    seen = _Seen(latest_events(context.state, names), running_by_source(context.state, names))
+    with one_default_interval(context.config, context.state):
+        rows = [_row(context, source, queue, seen) for source in sources]
     counts = Counter(row["state"] for row in rows)
     return {
         "knowledge_base": kb_id,
@@ -133,7 +147,7 @@ def pipeline(
     source = _registered(context, name)
     kb_scope.require_source(context, kb_id, str(source["name"]))
     try:
-        queue = queue_status(context, kb_id, limit=500)
+        queue = queue_status(context, kb_id, limit=500, with_depth=False)
     except Exception:  # noqa: BLE001
         queue = {"tasks": [], "listing": "unavailable", "depth": {}}
     row = _row(context, source, queue)
@@ -251,7 +265,12 @@ def _check(key: str, value: Any) -> None:
             raise InvalidRequest(f"{key} must be a number of seconds, 0 or more")
 
 
-def _row(context: ServiceContext, source: dict[str, Any], queue: dict[str, Any]) -> dict[str, Any]:
+def _row(
+    context: ServiceContext,
+    source: dict[str, Any],
+    queue: dict[str, Any],
+    seen: _Seen | None = None,
+) -> dict[str, Any]:
     from pheasant.services.quality import source_quality
     from pheasant.sync.cancellation import running
     from pheasant.sync.health import source_health
@@ -260,8 +279,12 @@ def _row(context: ServiceContext, source: dict[str, Any], queue: dict[str, Any])
     config = _source_config(context, name)
     kind = str(source.get("type"))
     health = source.get("health") if "health" in source else source_health(context.state, source)
-    events = context.state.list_sync_events(name, limit=1)
-    run = running(context.state, name)
+    if seen is None:
+        events = context.state.list_sync_events(name, limit=1)
+        run = running(context.state, name)
+    else:
+        events = [seen.events[name]] if name in seen.events else []
+        run = seen.runs.get(name)
     job = _job(context, name) if run else None
     validators, watermark = _web_schedule(context, name) if kind in WEB_TYPES else ({}, {})
     now = time.time()

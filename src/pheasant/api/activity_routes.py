@@ -11,6 +11,7 @@ from starlette.responses import StreamingResponse
 from pheasant.services import activity as activity_service
 
 POLL_SECONDS = 0.5
+IDLE_POLL_SECONDS = 2.0
 PING_SECONDS = 15.0
 RETRY_MILLISECONDS = 3000
 MAX_STREAM_SECONDS = 300.0
@@ -89,10 +90,11 @@ def register_activity_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
                 elif since_ping >= PING_SECONDS:
                     since_ping = 0.0
                     yield ": ping\n\n"
+                pause = POLL_SECONDS if snapshot["active_count"] else IDLE_POLL_SECONDS
                 snapshot = None
-                await asyncio.sleep(POLL_SECONDS)
-                since_ping += POLL_SECONDS
-                elapsed += POLL_SECONDS
+                await asyncio.sleep(pause)
+                since_ping += pause
+                elapsed += pause
 
         return StreamingResponse(
             publish(),

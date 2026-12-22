@@ -116,7 +116,7 @@ def _observe(
 
     row = context.state.get_source(name) or {}
     last_indexed_at = row.get("last_indexed_at")
-    queue = queue_status(context, kb_id, limit=500)
+    queue = queue_status(context, kb_id, limit=500, with_depth=False)
     queued = [task for task in queue["tasks"] if task["source"] == name and task["state"] != "dead"]
     unlisted = queue["listing"] == "unavailable" and _depth(queue) > 0
     run = running(context.state, name)
