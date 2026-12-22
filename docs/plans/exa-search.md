@@ -506,6 +506,8 @@ Must stay green: `tests/test_table_pilot.py`, `tests/test_table_answers*.py`, th
 
 ### S10. "More like this" from Exa (optional, phase 2; Haiku)
 
+**Status: not built.** Skipped on purpose; no `find_similar`, `exa_similar` service, route or MCP tool exists. The `similar` value stays in `exa_usage.FEATURES` for a later slice.
+
 Cut this slice if time is short; nothing else depends on it.
 
 **Files**
@@ -550,6 +552,20 @@ Cut this slice if time is short; nothing else depends on it.
 **Commit:** `Docs for Exa search, the query log and Webset sources`
 
 ---
+
+## 2a. As built (deviations; the code wins over this plan)
+
+- **S1 client.** `ExaClient` takes `since` (from `exa.since_for(time_range)`), not `time_range`, and `sleep=` for tests. `ExaResult.cost_micros` holds an estimate (`PRICE_MICROS`) when Exa gives no cost; `ExaCall.cost_source` says which. A query the egress screen empties is never sent and is logged `rejected`. Webset ids are validated as path segments. Every call runs under `outbound.bind(None)` (kept in S4: `WebArm` already charges the answer budget). `ExaError.status` carries the HTTP code. Cited URLs drop `utm_*`, `gclid`, `fbclid` and similar tracking parameters (`exa.clean_url`, S11).
+- **S2 ledger.** `telemetry.usage.PRICED_KINDS = (*MODEL_KINDS, WEB_SEARCH)` feeds `month_spend`; `MODEL_KINDS` is unchanged. The recorder does the redaction (subject `''`, `redacted=1`). `SpendLimitReached` now names "models and paid web search such as Exa".
+- **S3 settings.** `AssistantWebSettings.provider_order()`; `search_providers.workspace_settings` overlays the workspace section. The connection check treats 401 as rejected and falls back to one lite search on 402/403/404. `configure_web_search` with no arguments describes; `reset=[names]` clears. Refusals over HTTP are 422 with `detail`.
+- **S4 chain.** The chain stops only on `exc.halt`; `ExaCapped` sets halt from `exa_over_cap`. `provider_chain` always binds the KB's own workspace. The research block always carries `provider`, and `fallbacks` when any.
+- **S5 answers and GTM.** Passages are cleared when `exa_passages` is off. Read records carry `via: "exa"`. GTM passes `time_range`/`since`/`until`/`category` per key only when the provider accepts it.
+- **S6 log surfaces.** `GET /research/exa/calls` pages with `before`=`next`; `GET /research/exa/spend`. A bound workspace sees only itself even as Admin; `workspace=` from a non-operator is refused.
+- **S7 UI.** Admin > Web research and Admin > Web search panels. `web_research.describe` gained `searxng_connected` in S11, which the UI's `missingProviderNote` now uses.
+- **S8 Websets.** The connector resolves the KB's workspace itself; item docs at `items/<entity>/<slug>-<id8>.md`; CSVs stored in MediaStore and read by the table pilot; 64-column cap keeps the last three. Route `POST /sources/exa-websets/preview` added. No UI test for `ExaWebsetLink.tsx` (it has no testable helpers and the UI tests have no DOM).
+- **S9 tables.** `table_answers._load_columns` loads one array per column. `list_tables` marks origin `exa_webset`. SQL mode and "Open item" live in `ui/src/sources/tablesQuery.ts` and `TablesPanel`. Projection cost at 10,000 rows through `table_pilot.query` was not measured.
+- **S10** not built (see above).
+- MCP core catalog ceiling raised from 149_200 to 152_200 over S3, S6 and S8.
 
 ## 3. What stays as it is
 

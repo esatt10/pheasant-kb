@@ -500,6 +500,7 @@ export interface WebResearchSettings {
   connected: boolean;
   provider: string;
   providers: string[];
+  searxng_connected?: boolean;
   exa?: ExaStatus;
   key: string;
   source: string;

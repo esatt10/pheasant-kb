@@ -43,6 +43,7 @@ stack as its reference.
 | Ask questions and browse sources in the web UI | [Ask your knowledge base](how-to/chat-and-ui.md) |
 | Get longer answers, follow-ups and diagrams | [Answers, conversations and visuals](how-to/conversations-and-visuals.md) |
 | Answer from the web when the sources fall short | [Web research](how-to/web-research.md) |
+| Search with Exa, cap and log its spend, link Websets | [Exa](how-to/exa.md) |
 | Research a business for GTM and HubSpot | [GTM company research](how-to/gtm-research.md) |
 | Build or install an extension | [Extension protocol](extensions.md) |
 | Keep composed files, reports and threads | [Keep what pheasant generates](how-to/artifacts.md) |

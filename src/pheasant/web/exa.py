@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pheasant import outbound
 from pheasant.security import egress
@@ -192,6 +192,34 @@ def _passage(item: dict[str, Any]) -> str:
     return text.strip()[:PASSAGE_CHARS] if isinstance(text, str) else ""
 
 
+TRACKING_PARAMS = frozenset(
+    {
+        "fbclid",
+        "gclid",
+        "dclid",
+        "msclkid",
+        "mc_cid",
+        "mc_eid",
+        "_hsenc",
+        "_hsmi",
+        "ref_src",
+        "igshid",
+    }
+)
+
+
+def clean_url(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    kept = [
+        (name, value)
+        for name, value in parse_qsl(parts.query, keep_blank_values=True)
+        if not name.lower().startswith("utm_") and name.lower() not in TRACKING_PARAMS
+    ]
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
+
 def parse_results(payload: dict[str, Any], count: int) -> list[SearchHit]:
     results = payload.get("results")
     if not isinstance(results, list):
@@ -205,7 +233,7 @@ def parse_results(payload: dict[str, Any], count: int) -> list[SearchHit]:
         published = item.get("publishedDate")
         found.append(
             SearchHit(
-                url=item["url"],
+                url=clean_url(item["url"]),
                 title=_text(item.get("title")),
                 snippet=snippet,
                 passage=passage,

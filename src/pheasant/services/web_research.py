@@ -81,6 +81,7 @@ def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict
         "changeable": list(CHANGEABLE),
         "modes": list(MODES),
         "connected": connected(context),
+        "searxng_connected": _searxng_connected(context, knowledge_base),
         "provider": settings.provider,
         "providers": settings.provider_order(),
         "exa": _exa_status(context, knowledge_base),
@@ -88,6 +89,12 @@ def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict
         "source": keep_source(context, knowledge_base),
         **meta,
     }
+
+
+def _searxng_connected(context: ServiceContext, knowledge_base: str | None) -> bool:
+    from pheasant.services import search_providers
+
+    return search_providers.searxng_connected(context, knowledge_base)
 
 
 def _exa_status(context: ServiceContext, knowledge_base: str | None) -> dict[str, Any]:

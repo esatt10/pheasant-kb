@@ -298,3 +298,12 @@ def test_the_log_table_round_trips():
     assert (
         exa_calls.spent_micros(state, workspace="w1", kb_id="kb1", since_day="2026-01-01") == 7000
     )
+
+
+def test_tracking_parameters_are_stripped_from_cited_urls():
+    hits = [{"url": "https://a.example.com/p?id=7&utm_source=x&UTM_medium=y&gclid=z", "title": "a"}]
+    fake, calls = FakeExa(search={"results": hits, "costDollars": {"total": 0.007}}), []
+    found = _client(fake, calls).search("robotics startups").hits
+    assert [h.url for h in found] == ["https://a.example.com/p?id=7"]
+    assert exa.clean_url("https://a.example.com/x") == "https://a.example.com/x"
+    assert exa.clean_url("https://a.example.com/x?utm_campaign=q") == "https://a.example.com/x"

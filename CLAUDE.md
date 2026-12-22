@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 349 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 357 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1963,7 +1963,10 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   nothing): the question's own words go to a search service
   (a SearXNG instance at `PHEASANT_WEB_SEARCH_URL` or `assistant.web.search_url`,
   free and keyless, behind `web.search.FACTORIES`; Bing's API is retired and
-  Google's closed to new customers; `docker-compose.web-search.yml` runs one; none is
+  Google's closed to new customers; `docker-compose.web-search.yml` runs one; Exa
+  is a second provider resolved by `services/search_providers.provider_chain`,
+  not `FACTORIES`, because its key is per workspace (docs/how-to/exa.md);
+  Webset tables use the table pilot (`table_answers._load_columns`); none is
   `NOT_CONNECTED` and fetches nothing, so the suite stays offline), up to
   `max_pages` public pages are read (every redirect re-checked, robots.txt
   honoured, HTML only, bounded), and the answer is rewritten with them as
@@ -2759,6 +2762,11 @@ never a correctness dependency.
 Each of these cost real time. They are listed because the shape recurs.
 Several name SQLite, the `local` queue or the graph file, which 2.0 removed;
 they stay for the lesson, not as a description of the code.
+
+- **Exa search and table loads (2026-12).** `ExaClient` runs its inner
+  `outbound.call` under `bind(None)` because `WebArm` already charges each
+  search to the answer's budget; binding again spends it twice. The table
+  pilot's row-by-row `executemany` was its bottleneck; columns now load at once.
 
 - **A new table reaches an existing Postgres region only through
   `_migrate_postgres`'s `required` map.** On Postgres the DDL is skipped
@@ -4251,6 +4259,8 @@ they stay for the lesson, not as a description of the code.
 - **Architecture:** `docs/architecture.md` · **Graph taxonomy:**
   `docs/graph_model.md` · **Config:** `docs/configuration.md`
 - **Setup:** `docs/how-to/setup.md` (the wizard is `src/pheasant/setup_wizard.py`)
+- **Exa search, query/cost log, Websets:** `docs/how-to/exa.md`,
+  `docs/plans/exa-search.md`
 - **MCP:** `docs/mcp_tools.md`, `docs/mcp_client.md` ·
   **HTTP:** `docs/reference/http-api.md`
 - **Scale:** `docs/how-to/capacity-planning.md`,

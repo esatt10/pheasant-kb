@@ -144,3 +144,7 @@ settings. Enable discovery on the company target to let the indexer look for
 sources that fill missing fields. Keeping discovery disabled on a target
 continues to restrict research to its configured sources. A search result
 alone does not verify a company or establish a field value.
+
+## Exa as a second provider
+
+Set `providers` per knowledge base (`[searxng, exa]`, `[exa, searxng]`, ...) to add Exa, a managed search service whose key an Admin connects once per workspace. Exa passages are cited without a page fetch, caps and a fallback keep spend bounded, and every query and its cost is logged. See [Exa](exa.md).

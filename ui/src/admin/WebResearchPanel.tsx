@@ -41,7 +41,7 @@ export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
   const providers = data.providers ?? data.settings.providers ?? [data.provider];
   const choice = providerChoice(providers);
   const exaReady = Boolean(data.exa?.connected);
-  const note = missingProviderNote({ connected: data.connected, key: data.key, providers, exa: data.exa });
+  const note = missingProviderNote({ connected: data.connected, searxng: data.searxng_connected, key: data.key, providers, exa: data.exa });
   return (
     <section className="section controls-card" aria-labelledby="web-research-title">
       <div className="controls-card__head">

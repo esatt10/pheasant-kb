@@ -302,6 +302,16 @@ def _exa(
     )
 
 
+def searxng_connected(context: ServiceContext, knowledge_base: str | None = None) -> bool:
+    from pheasant.services.workspaces import workspace_of_kb
+    from pheasant.web import search
+
+    kb_id = context.knowledge_base(knowledge_base)
+    with workspace_scope.bind(workspace_of_kb(context, kb_id)):
+        settings = workspace_settings(context, kb_id)
+    return search.provider_for(replace(settings, provider="searxng")) is not None
+
+
 def provider_chain(
     context: ServiceContext,
     knowledge_base: str | None,

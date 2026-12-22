@@ -149,6 +149,7 @@ def test_kb_keys_round_trip_on_both_surfaces_with_the_same_refusals(
     assert settings["exa_over_cap"] == "refuse"
     assert http.json()["providers"] == ["searxng", "exa"]
     assert http.json()["exa"]["connected"] is False
+    assert isinstance(http.json()["searxng_connected"], bool)
 
     mcp = tools.configure_web_research(
         tools.config.knowledge_base_id,
