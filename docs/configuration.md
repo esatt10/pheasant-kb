@@ -1395,6 +1395,20 @@ or endpoint.
 
 ---
 
+## Knowledge Builder (`PHEASANT_FLUID_PILOT`)
+
+An environment variable on the API, not a YAML key.
+
+| Value | Web pages and HTTP routes | MCP tools |
+|---|---|---|
+| unset | on | not listed |
+| `1` | on | listed: compositions, boards, tasks and question companions |
+| `0` | off (the routes answer 404) | not listed |
+
+Set it to `1` when agents build compositions or boards. The tools are about 16 kB
+of every `tools/list` answer, which is why they are not listed by default.
+pheasant-kb's `compose.yaml` sets `1`.
+
 ## `fleet` (several knowledge bases side by side, optional)
 
 One region is one knowledge base. A fleet is several stacks an operator
