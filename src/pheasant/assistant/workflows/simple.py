@@ -16,6 +16,7 @@ from pheasant.assistant.chat import (
     system_prompt_for,
 )
 from pheasant.assistant.providers import ProviderError, collect_token_usage
+from pheasant.assistant.retrieval import skip_note
 from pheasant.assistant.workflows import WorkflowRequest, WorkflowResult, WorkflowStep, evidence
 
 
@@ -92,10 +93,13 @@ class SimpleWorkflow:
         steps.append(
             WorkflowStep(
                 name="retrieve",
-                detail=f"{request.mode} search for the question as asked"
-                if not request.search_question
-                else f"{request.mode} search for “{request.search_question}”, keeping the "
-                "previous question's sources",
+                detail=(
+                    f"{request.mode} search for the question as asked"
+                    if not request.search_question
+                    else f"{request.mode} search for “{request.search_question}”, keeping the "
+                    "previous question's sources"
+                )
+                + skip_note(retriever),
                 passages=len(citations),
                 duration_seconds=time.perf_counter() - retrieve_started,
                 fanout_timings=fanout_timings,

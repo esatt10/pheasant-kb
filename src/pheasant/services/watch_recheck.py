@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from pheasant.services import ServiceContext
+from pheasant.services.errors import EvidenceUnknown
 from pheasant.services.watch_notices import prune_notices
 from pheasant.services.watches import (
     ACTIVE,
@@ -54,9 +55,12 @@ def evidence(
             principal=None if principal == ANONYMOUS else principal,
             artifacts="exclude",
             source_names=list(sources) or None,
+            complete=True,
             **(scope or {}),
         ),
     )
+    if found.get("arms_skipped"):
+        raise EvidenceUnknown(found["arms_skipped"])
     hits = found.get("results") or []
     documents = [str(h.get("artifact_id")) for h in hits if h.get("artifact_id")]
     shas: dict[str, Any] = {}
@@ -136,6 +140,7 @@ def _due(context: ServiceContext, changed_sources: set[str] | None) -> list[dict
         if (
             changed_sources is None
             or watch_state.get("dirty")
+            or watch_state.get("unread")
             or not sources
             or sources & changed_sources
         ):
@@ -203,10 +208,20 @@ def recheck_one(
         return "unchanged"
     who = record.get("owner") or ANONYMOUS
     sources = list(watch_state.get("sources") or [])
-    entries = evidence(context, question, who, sources)
+    unread = watch_state.pop("unread", False)
+    try:
+        entries = evidence(context, question, who, sources)
+    except EvidenceUnknown:
+        if not unread:
+            payload["watch"] = {**watch_state, "unread": True}
+            _save_version(context, record, payload, None, trigger)
+        return "unknown"
     stamp = fingerprint(entries)
     now = _now()
     if stamp == watch_state.get("fingerprint") and not watch_state.get("dirty"):
+        if unread:
+            payload["watch"] = watch_state
+            _save_version(context, record, payload, None, trigger)
         return "unchanged"
     if stamp != watch_state.get("fingerprint"):
         from pheasant.services import verification
@@ -218,6 +233,10 @@ def recheck_one(
         _save_version(context, record, payload, None, trigger)
         return "deferred"
     result = _answer(context, question, who, sources)
+    if result.get("arms_skipped"):
+        payload["watch"] = {**watch_state, "dirty": True}
+        _save_version(context, record, payload, None, trigger)
+        return "unknown"
     fields = _answer_fields(result)
     documents = _document_changes(watch_state.get("evidence") or [], entries)
     before = str(payload.get("answer") or "")
@@ -269,7 +288,7 @@ def recheck(
             continue
         tally["checked"] += 1
         tally[outcome] = tally.get(outcome, 0) + 1
-        if outcome in {"changed", "same_answer"}:
+        if outcome in {"changed", "same_answer", "unknown"}:
             answered += 1
     return tally
 

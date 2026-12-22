@@ -210,6 +210,7 @@ class ReplayEngine:
                 source_names=self.source_names,
                 steering_kinds=variant.steering_kinds,
                 explain=self.explain,
+                complete=True,
                 extra_steering_records=(
                     shadow_records(self.shadow, now=query.occurred_at or "")
                     if variant.candidate_ids
@@ -224,6 +225,10 @@ class ReplayEngine:
             result.duration_ms = (time.monotonic() - started) * 1000.0
             return result
         result.duration_ms = (time.monotonic() - started) * 1000.0
+
+        if skipped := payload.get("arms_skipped"):
+            result.failed = f"arms skipped: {', '.join(skipped)}"
+            return result
 
         items = list(payload.get("results") or [])
         if excluding:

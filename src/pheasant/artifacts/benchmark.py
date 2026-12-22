@@ -125,7 +125,7 @@ def _hit_paths(
     tools: Any, kb: str, query: str, k: int, mode: str, timer: list[float] | None = None
 ) -> list[str]:
     started = time.perf_counter()
-    payload = tools.search_context(kb, query, mode=mode, max_results=k)
+    payload = tools.search_context(kb, query, mode=mode, max_results=k, complete=True)
     if timer is not None:
         timer.append(time.perf_counter() - started)
     out: list[str] = []

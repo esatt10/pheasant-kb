@@ -153,6 +153,18 @@ class RegionBusy(ServiceError):
         self.what = what
 
 
+class EvidenceUnknown(ServiceError):
+    status = 503
+    code = "EVIDENCE_UNKNOWN"
+    retryable = True
+
+    def __init__(self, skipped: list[str]) -> None:
+        super().__init__(
+            f"The {', '.join(skipped)} search ran out of time, so what this question finds "
+            "is not known; try again shortly"
+        )
+
+
 class AssistantBusy(ServiceError):
     status = 429
     code = "ASSISTANT_BUSY"

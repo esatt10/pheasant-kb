@@ -317,6 +317,7 @@ def keep(context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, A
     route = payload.get("route") or {}
     if (
         payload.get("degraded")
+        or payload.get("arms_skipped")
         or payload.get("inventory") is not None
         or route.get("intent") in {"compose", "inventory"}
         or (payload.get("web") or {}).get("ran")

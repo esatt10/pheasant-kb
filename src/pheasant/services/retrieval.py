@@ -140,6 +140,7 @@ class SearchRequest:
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
     include_trail: bool = False
+    complete: bool = False
 
     @property
     def filtering(self) -> bool:
@@ -272,6 +273,7 @@ def _search(
             ),
             **_scope_kwargs(request.source_names, request.exclude_sources),
             **({"live": live} if live is not None else {}),
+            **({"complete": True} if request.complete else {}),
         )
     except Exception:
         metrics.REGISTRY.inc("pheasant_search_total", mode=request.mode, outcome="error")
@@ -466,6 +468,8 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     live_runs = [p["live"] for p in answered.values() if p.get("live")]
     if live_runs:
         payload["live"] = live_runs
+    if skipped := sorted({arm for p in answered.values() for arm in p.get("arms_skipped") or []}):
+        payload["arms_skipped"] = skipped
     if request.per_query:
         payload["searches"] = [{"query": query, **searches[i]} for i, query in enumerate(queries)]
     return payload

@@ -5,6 +5,7 @@ import time
 from typing import Any
 
 from pheasant.assistant.chat import passages_to_citations
+from pheasant.assistant.retrieval import skip_note
 
 PAGE_SIZE = 10
 MAX_DEPTH = 100
@@ -53,7 +54,8 @@ def answer(
     shown = citations[start : start + PAGE_SIZE]
     searched = WorkflowStep(
         name="search",
-        detail=f"hybrid search: {len(citations)} hit(s), showing {len(shown)}",
+        detail=f"hybrid search: {len(citations)} hit(s), showing {len(shown)}"
+        + skip_note(retriever),
         passages=len(shown),
         duration_seconds=time.perf_counter() - started,
     )

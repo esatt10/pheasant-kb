@@ -26,6 +26,7 @@ from pheasant.graph.traversal import slice_ as _graph_slice
 from pheasant.ingestion.content_types import ARTIFACT_TYPES
 from pheasant.search import corpus_shape
 from pheasant.search.criteria import path_scope, path_within
+from pheasant.search.hybrid import GRAPH_ARM_SECONDS
 from pheasant.search.text_store import QUERY_STOPWORDS
 
 logger = logging.getLogger(__name__)
@@ -215,6 +216,11 @@ class RetrievalCapabilities:
         return "\n".join(lines)
 
 
+def skip_note(retriever: Any) -> str:
+    told = getattr(retriever, "untold_skips", None)
+    return told() if callable(told) else ""
+
+
 class PheasantRetriever:
     def __init__(
         self,
@@ -237,8 +243,10 @@ class PheasantRetriever:
         attachments: Any = None,
         live: Any = None,
         annotate_okf: bool = True,
+        complete: bool = False,
     ) -> None:
         self.search_engine = search
+        self.complete = complete
         self.live = live
         self.annotate_okf = annotate_okf
         self.attachments = attachments
@@ -265,6 +273,8 @@ class PheasantRetriever:
         self._acl_identity_cache: set[str] | None = None
         self._arm_failures: list[dict[str, str]] = []
         self._withheld = 0
+        self._skipped: list[str] = []
+        self._skips_told = 0
         self._diagnostic_lock = threading.Lock()
 
     def _artifact_allowed(
@@ -456,12 +466,16 @@ class PheasantRetriever:
                 else {}
             ),
             **({"live": self.live} if self.live is not None and mode == "hybrid" else {}),
+            **({"complete": True} if self.complete else {}),
         )
         failed_arms = payload.get("arm_failures") or []
         self._withheld = max(self._withheld, int(payload.get("withheld") or 0))
         if mode in {"hybrid", "vector"} and "vector" not in failed_arms:
             vector = getattr(self.search_engine, "vector", None)
             note_model_used(getattr(getattr(vector, "embedder", None), "model", None))
+        if skipped := payload.get("arms_skipped"):
+            with self._diagnostic_lock:
+                self._skipped.extend(str(arm) for arm in skipped)
         if failed_arms:
             with self._diagnostic_lock:
                 self._arm_failures.extend(
@@ -485,6 +499,16 @@ class PheasantRetriever:
         passages = [self._passage(item, mode) for item in hits]
         self._cache[cache_key] = passages
         return self._with_attachments(query, mode, limit, passages)
+
+    def arms_skipped(self) -> list[str]:
+        with self._diagnostic_lock:
+            return sorted(set(self._skipped))
+
+    def untold_skips(self) -> str:
+        with self._diagnostic_lock:
+            fresh, self._skips_told = self._skipped[self._skips_told :], len(self._skipped)
+        seconds = getattr(self.search_engine, "graph_arm_seconds", GRAPH_ARM_SECONDS)
+        return "".join(f"; {arm} search skipped: over {seconds:g} s" for arm in sorted(set(fresh)))
 
     def _with_attachments(
         self, query: str, mode: str, limit: int, passages: list[Passage]

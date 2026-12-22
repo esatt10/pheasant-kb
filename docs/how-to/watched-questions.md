@@ -36,7 +36,7 @@ whose sources one of those syncs touched:
 1. Its evidence is looked up with the ordinary search, as the question's owner,
    so access rules hold exactly as in chat.
 2. The documents and chunks returned, with each document's sha256, are reduced
-   to a fingerprint. If it matches the last one, the check ends there.
+   to a fingerprint. If it matches the last one, the check ends there. A search that ran out of time is not a change: it is read again on the next pass.
 3. Otherwise the question is asked again on usage channel `watches`. The same
    answer text records nothing new. A different answer becomes the next
    version, with a change row holding the answer before and after and which

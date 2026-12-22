@@ -94,6 +94,7 @@ class AnswerRequest:
     reuse: str | None = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    complete_search: bool = False
 
 
 def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
@@ -322,6 +323,7 @@ def answer(
                 intent=request.intent,
                 attachments=attached or None,
                 live=live,
+                **({"complete_search": True} if request.complete_search else {}),
             )
             if union is not None:
                 fluid_cut.verify_union(context, union)

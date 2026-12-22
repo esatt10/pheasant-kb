@@ -734,6 +734,7 @@ class PheasantTools(
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
         include_trail: bool = False,
+        complete: bool = False,
     ) -> dict:
         if not knowledge_bases and not composition_v1:
             self._require_knowledge_base(knowledge_base)
@@ -767,6 +768,7 @@ class PheasantTools(
                 knowledge_bases=knowledge_bases,
                 composition_v1=composition_v1,
                 include_trail=include_trail,
+                complete=complete,
             ),
         )
 
@@ -1364,6 +1366,7 @@ class PheasantTools(
             self.config.search.max_results_default,
             graph=self.graph,
             security=self.config.security,
+            complete=True,
         )
         candidate = self.search_context(
             kb,
@@ -1377,6 +1380,7 @@ class PheasantTools(
             artifact_policy=artifact_policy,
             source_types=source_types,
             exclude_source_types=exclude_source_types,
+            complete=True,
         )
 
         def keys(payload: dict) -> list[str]:

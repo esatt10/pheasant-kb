@@ -144,6 +144,7 @@ class HybridSearch:
         exclude_sources: list[str] | None = None,
         source_names: list[str] | None = None,
         live: Any = None,
+        complete: bool = False,
     ) -> dict:
         principal, principal_groups = scoped_principal(principal, principal_groups)
         mode = mode if mode in VALID_MODES else "hybrid"
@@ -259,7 +260,7 @@ class HybridSearch:
                 )
 
             jobs["graph"] = search_nodes
-            if mode == "hybrid" and not explain:
+            if mode == "hybrid" and not explain and not complete:
                 jobs["graph"] = lambda: _within(self.graph_arm_seconds, search_nodes)
         if mode in {"hybrid", "vector"} and self.vector is not None:
             jobs["vector"] = lambda: self.vector.search(

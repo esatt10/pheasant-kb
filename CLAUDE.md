@@ -4306,6 +4306,9 @@ they stay for the lesson, not as a description of the code.
   where a `DISTINCT` read the whole edge table after every commit. A graph
   arm past 3 s is skipped in a hybrid search (`arms_skipped`, outcome
   `skipped`); a graph search on its own is not.
+  Whatever compares or stores a search passes `complete=True`, which has no
+  limit, and treats `arms_skipped` as unknown, never as a changed corpus
+  (`tests/test_skipped_graph_arm.py`).
 
 ---
 
