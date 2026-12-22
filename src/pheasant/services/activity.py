@@ -43,6 +43,7 @@ def list_activity(
         knowledge_base,
         limit=bounded,
         now=now or datetime.now(UTC),
+        with_depth=False,
     )
     records = jobs.list(limit=bounded)
     scope_id = context.knowledge_base(knowledge_base)
