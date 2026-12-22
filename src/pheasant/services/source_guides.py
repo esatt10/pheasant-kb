@@ -4,6 +4,12 @@ import hashlib
 import json
 import logging
 import re
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,7 +24,16 @@ MAX_HEADINGS = 8
 MAX_ENTITIES = 8
 MAX_QUESTIONS = 5
 MAX_CANDIDATES = 12
-MAX_CHUNKS_READ = 5000
+MAX_CHUNKS_READ = 2000
+MAX_CHUNK_CHARACTERS = 4000
+MAX_ENTITY_DOCUMENTS = 500
+MAX_ENTITY_LABELS = 200
+SUPPORTING_DOCUMENTS = 5
+MIN_ANSWER_WORDS = 3
+BUILD_WAIT_SECONDS = 2.0
+MAX_PENDING_BUILDS = 64
+MAX_CALLER_GUIDES = 512
+CALLER_GUIDE_SECONDS = 300.0
 _MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
 _HEADING_SUFFIXES = (".md", ".markdown", ".mdx", ".txt", ".ipynb")
 _WORDS = re.compile(r"[^\W\d_]{2}")
@@ -143,14 +158,17 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _generation_of(count: Any, newest: Any) -> str:
+    digest = hashlib.sha256(f"{count}|{newest or ''}".encode()).hexdigest()[:16]
+    return f"{_GENERATION_PREFIX}{digest}"
+
+
 def _generation(context: ServiceContext, source_name: str) -> str:
     row = context.state.rows(
         "SELECT COUNT(*) AS n, MAX(last_indexed_at) AS newest FROM artifacts WHERE source_id = ?",
         (source_name,),
     )
-    count, newest = (row[0]["n"], row[0]["newest"]) if row else (0, None)
-    digest = hashlib.sha256(f"{count}|{newest or ''}".encode()).hexdigest()[:16]
-    return f"{_GENERATION_PREFIX}{digest}"
+    return _generation_of(row[0]["n"], row[0]["newest"]) if row else _generation_of(0, None)
 
 
 def _admitted(
@@ -191,6 +209,13 @@ def _chunk_headings(row: Any) -> list[str]:
     return [h for h in (_heading_of(raw) for raw in found) if h is not None]
 
 
+def _says_something(heading: str, text: str) -> bool:
+    body = [line for line in text.splitlines() if not _MARKDOWN_HEADING.match(line)]
+    subject = set(_normalized(heading).split())
+    words = {w for w in _content_words(" ".join(body)) if w not in subject}
+    return len(words) >= MIN_ANSWER_WORDS
+
+
 def _ranked(documents: dict[str, set[str]]) -> list[dict]:
     ranked = sorted(
         documents.items(),
@@ -203,71 +228,79 @@ def _ranked(documents: dict[str, set[str]]) -> list[dict]:
     return [{"heading": h, "documents": len(d)} for h, d in ranked[:MAX_CANDIDATES]]
 
 
-def _headings(context: ServiceContext, source_name: str, admitted: set[str] | None) -> list[dict]:
+def _headings(
+    context: ServiceContext, source_name: str, admitted: set[str] | None
+) -> tuple[list[dict], set[str]]:
     rows = context.state.rows(
-        "SELECT c.artifact_id, c.heading_path, c.text, a.relative_path FROM chunks c "
-        "JOIN artifacts a ON a.id = c.artifact_id WHERE c.source_id = ? "
+        "SELECT c.artifact_id, c.heading_path, left(c.text, ?) AS text, a.relative_path "
+        "FROM chunks c JOIN artifacts a ON a.id = c.artifact_id WHERE c.source_id = ? "
         "ORDER BY c.artifact_id, c.chunk_index LIMIT ?",
-        (source_name, MAX_CHUNKS_READ),
+        (MAX_CHUNK_CHARACTERS, source_name, MAX_CHUNKS_READ),
     )
     documents: dict[str, set[str]] = {}
+    answered: set[str] = set()
     for row in rows:
         artifact = str(row["artifact_id"])
         if admitted is not None and artifact not in admitted:
             continue
         for heading in _chunk_headings(row):
             documents.setdefault(heading, set()).add(artifact)
-    return _ranked(documents)
+            if heading not in answered and _says_something(heading, str(row["text"])):
+                answered.add(heading)
+    return _ranked(documents), answered
 
 
 def _entities(
-    context: ServiceContext, kb_id: str, source_name: str, admitted: set[str] | None
-) -> list[dict]:
+    context: ServiceContext, source_name: str, admitted: set[str] | None
+) -> tuple[list[dict], set[str]]:
+    if admitted is None:
+        chosen = "SELECT id FROM artifacts WHERE source_id = ? ORDER BY id LIMIT ?"
+        params: tuple[Any, ...] = (source_name, MAX_ENTITY_DOCUMENTS)
+    else:
+        chosen = "SELECT unnest(?::text[])"
+        params = (sorted(admitted)[:MAX_ENTITY_DOCUMENTS],)
     rows = context.state.rows(
-        "SELECT e.source AS document, n.label FROM graph_edges e "
+        "SELECT n.label, COUNT(DISTINCT e.source) AS documents, "
+        f"(array_agg(DISTINCT e.source))[1:{SUPPORTING_DOCUMENTS}] AS supporting "
+        "FROM graph_edges e "
         "JOIN graph_nodes n ON n.kb_id = e.kb_id AND n.node_id = e.target "
-        "WHERE e.kb_id = ? AND e.source_id = ? AND e.type = 'mentions' AND n.type = 'entity'",
-        (context.config.knowledge_base_id, source_name),
+        f"WHERE e.kb_id = ? AND e.source = ANY(ARRAY({chosen})) AND e.type = 'mentions' "
+        "AND n.type = 'entity' GROUP BY n.label "
+        "ORDER BY COUNT(DISTINCT e.source) DESC, lower(n.label) LIMIT ?",
+        (context.config.knowledge_base_id, *params, MAX_ENTITY_LABELS),
     )
-    documents: dict[str, set[str]] = {}
+    kept: list[dict[str, Any]] = []
+    supporting: dict[str, list[str]] = {}
     for row in rows:
-        if admitted is not None and str(row["document"]) not in admitted:
-            continue
         label = str(row["label"] or "").strip()
-        if 2 < len(label) <= 60 and not is_furniture_entity(label):
-            documents.setdefault(label, set()).add(str(row["document"]))
-    ranked = sorted(documents.items(), key=lambda item: (-len(item[1]), item[0].lower()))
-    return [{"entity": e, "documents": len(d)} for e, d in ranked[:MAX_CANDIDATES]]
+        if 2 < len(label) <= 60 and not is_furniture_entity(label) and label not in supporting:
+            kept.append({"entity": label, "documents": int(row["documents"])})
+            supporting[label] = [str(document) for document in row["supporting"]]
+        if len(kept) >= MAX_CANDIDATES:
+            break
+    return kept, _spelled(context, supporting)
 
 
-def _questions(
-    context: ServiceContext,
-    kb_id: str,
-    source_name: str,
-    candidates: list[tuple[str, bool]],
-    principal: str | None,
-    groups: list[str] | None,
-) -> list[str]:
-    from pheasant.services import retrieval
+def _spelled(context: ServiceContext, supporting: dict[str, list[str]]) -> set[str]:
+    documents = sorted({document for held in supporting.values() for document in held})
+    if not documents:
+        return set()
+    rows = context.state.rows(
+        "SELECT wanted.label FROM unnest(?::text[]) AS wanted(label) WHERE EXISTS ("
+        "SELECT 1 FROM chunks c WHERE c.artifact_id = ANY(?) "
+        "AND strpos(lower(c.text), lower(wanted.label)) > 0)",
+        (sorted(supporting), documents),
+    )
+    return {str(row["label"]) for row in rows}
 
+
+def _questions(candidates: list[tuple[str, bool]], answered: set[str]) -> list[str]:
     kept: list[str] = []
-    for subject, _entity in [c for c in candidates if askable(c[0], entity=c[1])][:MAX_CANDIDATES]:
-        question = phrase(subject)
-        try:
-            found = retrieval.search(
-                context,
-                retrieval.SearchRequest(
-                    query=subject,
-                    source_name=source_name,
-                    knowledge_base=kb_id,
-                    max_results=3,
-                    principal=principal,
-                    principal_groups=groups,
-                ),
-            )
-        except Exception:  # noqa: BLE001 - a guide never fails the page asking for it
+    for subject, entity in candidates:
+        if subject not in answered or not askable(subject, entity=entity):
             continue
-        if found.get("results") and question not in kept:
+        question = phrase(subject)
+        if question not in kept:
             kept.append(question)
         if len(kept) >= MAX_QUESTIONS:
             break
@@ -303,15 +336,12 @@ def _companion_questions(
 
 def _build(
     context: ServiceContext,
-    kb_id: str,
     source_name: str,
     generation: str,
     admitted: set[str] | None,
-    principal: str | None,
-    groups: list[str] | None,
 ) -> dict[str, Any]:
-    headings = _headings(context, source_name, admitted)
-    entities = _entities(context, kb_id, source_name, admitted)
+    headings, answered = _headings(context, source_name, admitted)
+    entities, spelled = _entities(context, source_name, admitted)
     heading_subjects = [(h["heading"], False) for h in headings]
     entity_subjects = [(e["entity"], True) for e in entities]
     subjects: list[tuple[str, bool]] = []
@@ -331,9 +361,7 @@ def _build(
         "model_written": False,
         "headings": headings[:MAX_HEADINGS],
         "entities": entities[:MAX_ENTITIES],
-        "questions": (
-            verified + _questions(context, kb_id, source_name, subjects, principal, groups)
-        )[:MAX_QUESTIONS],
+        "questions": (verified + _questions(subjects, answered | spelled))[:MAX_QUESTIONS],
     }
 
 
@@ -344,41 +372,101 @@ def _document_count(context: ServiceContext, source_name: str) -> int:
     return int(row[0]["n"]) if row else 0
 
 
-def _stored(context: ServiceContext, kb_id: str, source_name: str) -> dict[str, Any] | None:
+def _stored_guides(
+    context: ServiceContext, kb_id: str, names: list[str]
+) -> dict[str, dict[str, Any]]:
+    if not names:
+        return {}
     rows = context.state.rows(
-        "SELECT generation, guide_json FROM source_guides WHERE kb_id = ? AND source_name = ?",
-        (kb_id, source_name),
+        "SELECT source_name, generation, guide_json FROM source_guides "
+        "WHERE kb_id = ? AND source_name = ANY(?)",
+        (kb_id, list(names)),
     )
-    if not rows or not str(rows[0]["generation"]).startswith(_GENERATION_PREFIX):
+    found: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not str(row["generation"]).startswith(_GENERATION_PREFIX):
+            continue
+        try:
+            found[str(row["source_name"])] = json.loads(row["guide_json"])
+        except (TypeError, ValueError):
+            continue
+    return found
+
+
+def _stored(context: ServiceContext, kb_id: str, source_name: str) -> dict[str, Any] | None:
+    return _stored_guides(context, kb_id, [source_name]).get(source_name)
+
+
+_EXECUTOR: ThreadPoolExecutor | None = None
+_BUILDING: dict[tuple[Any, ...], Future[dict[str, Any]]] = {}
+_CALLER_GUIDES: OrderedDict[tuple[Any, ...], tuple[float, dict[str, Any]]] = OrderedDict()
+_LOCK = threading.Lock()
+
+
+def _in_background(
+    key: tuple[Any, ...], build: Callable[[], dict[str, Any]]
+) -> Future[dict[str, Any]] | None:
+    global _EXECUTOR
+    with _LOCK:
+        running = _BUILDING.get(key)
+        if running is not None:
+            return running
+        if len(_BUILDING) >= MAX_PENDING_BUILDS:
+            return None
+        if _EXECUTOR is None:
+            _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pheasant-guide")
+        try:
+            future = _EXECUTOR.submit(copy_context().run, _undeadlined, build)
+        except RuntimeError:
+            return None
+        _BUILDING[key] = future
+
+    def finished(done: Future[dict[str, Any]]) -> None:
+        with _LOCK:
+            _BUILDING.pop(key, None)
+        if not done.cancelled() and done.exception() is not None:
+            logger.warning("could not build the guide of %s: %s", key[2], done.exception())
+
+    future.add_done_callback(finished)
+    return future
+
+
+def _undeadlined(build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    from pheasant.request_budget import activate
+
+    with activate(None):
+        return build()
+
+
+def _waited(future: Future[dict[str, Any]] | None, seconds: float) -> dict[str, Any] | None:
+    if future is None:
         return None
     try:
-        return json.loads(rows[0]["guide_json"])
-    except (TypeError, ValueError):
+        return future.result(timeout=max(0.0, seconds))
+    except Exception:  # noqa: BLE001 - a guide never fails the page asking for it
         return None
 
 
-def guide(
-    context: ServiceContext,
-    source_name: str,
-    knowledge_base: str | None = None,
-    principal: str | None = None,
-    principal_groups: list[str] | None = None,
-) -> dict[str, Any]:
-    kb_id = context.knowledge_base(knowledge_base)
-    generation = _generation(context, source_name)
-    admitted = _admitted(context, source_name, principal, principal_groups)
-    from pheasant.persistence import private_scope
+def _pending(source_name: str) -> dict[str, Any]:
+    return {
+        "source": source_name,
+        "documents": 0,
+        "generation": None,
+        "built_at": None,
+        "model_written": False,
+        "headings": [],
+        "entities": [],
+        "questions": [],
+        "pending": True,
+    }
 
-    if admitted is None and private_scope.holds_private(context.state, source_name):
-        return _build(context, kb_id, source_name, generation, None, principal, principal_groups)
-    if admitted is not None:
-        return _build(
-            context, kb_id, source_name, generation, admitted, principal, principal_groups
-        )
+
+def refresh(context: ServiceContext, source_name: str, kb_id: str) -> dict[str, Any]:
+    generation = _generation(context, source_name)
     stored = _stored(context, kb_id, source_name)
     if stored is not None and stored.get("generation") == generation:
         return stored
-    built = _build(context, kb_id, source_name, generation, None, principal, principal_groups)
+    built = _build(context, source_name, generation, None)
     try:
         context.state.execute(
             "INSERT INTO source_guides (kb_id, source_name, generation, built_at, guide_json) "
@@ -392,12 +480,128 @@ def guide(
     return built
 
 
-def _sources(context: ServiceContext) -> list[str]:
+def _visible(context: ServiceContext, names: list[str] | None = None) -> dict[str, tuple[str, str]]:
+    where, params = "substr(source_id, 1, 2) <> '__'", ()
+    if names is not None:
+        where, params = "source_id = ANY(?)", (list(names),)
     rows = context.state.rows(
-        "SELECT DISTINCT a.source_id FROM artifacts a "
-        "WHERE substr(a.source_id, 1, 2) <> '__' ORDER BY a.source_id"
+        "SELECT source_id, COUNT(*) AS n, MAX(last_indexed_at) AS newest, "
+        "SUM(hashtextextended(id || '|' || coalesce(sha256, '') || '|' || coalesce(acl, ''), 0)) "
+        f"AS digest FROM artifacts WHERE {where} GROUP BY source_id ORDER BY source_id",
+        params,
     )
-    return [str(row["source_id"]) for row in rows]
+    return {
+        str(row["source_id"]): (
+            _generation_of(row["n"], row["newest"]),
+            f"{row['n']}|{row['newest']}|{row['digest']}",
+        )
+        for row in rows
+    }
+
+
+def _caller_key(
+    context: ServiceContext,
+    kb_id: str,
+    source_name: str,
+    seen: str,
+    principal: str | None,
+    groups: list[str] | None,
+) -> tuple[Any, ...]:
+    from pheasant.persistence import cache_key, workspace_scope
+    from pheasant.services.graph import _identities
+
+    security = context.config.security
+    identities = _identities(context, principal, groups) if security.acl_enforced else None
+    return (
+        cache_key.of(context.state),
+        kb_id,
+        source_name,
+        seen,
+        principal,
+        workspace_scope.request_principal(),
+        workspace_scope.current(),
+        workspace_scope.is_system(),
+        security.default_visibility,
+        None if identities is None else tuple(sorted(identities)),
+    )
+
+
+def _held(key: tuple[Any, ...]) -> dict[str, Any] | None:
+    with _LOCK:
+        held = _CALLER_GUIDES.get(key)
+        if held is None or held[0] < time.monotonic():
+            _CALLER_GUIDES.pop(key, None)
+            return None
+        _CALLER_GUIDES.move_to_end(key)
+        return held[1]
+
+
+def _for_caller(
+    context: ServiceContext,
+    key: tuple[Any, ...],
+    source_name: str,
+    generation: str,
+    principal: str | None,
+    groups: list[str] | None,
+) -> dict[str, Any]:
+    admitted = _admitted(context, source_name, principal, groups)
+    built = _build(context, source_name, generation, admitted)
+    with _LOCK:
+        _CALLER_GUIDES[key] = (time.monotonic() + CALLER_GUIDE_SECONDS, built)
+        while len(_CALLER_GUIDES) > MAX_CALLER_GUIDES:
+            _CALLER_GUIDES.popitem(last=False)
+    return built
+
+
+def _available(
+    context: ServiceContext,
+    kb_id: str,
+    names: dict[str, tuple[str, str]],
+    principal: str | None,
+    groups: list[str] | None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, Future[dict[str, Any]] | None]]:
+    from pheasant.persistence import cache_key, private_scope
+
+    everyone = not context.config.security.acl_enforced
+    private = private_scope.private_sources(context.state, list(names))
+    shared = [name for name in names if everyone and name not in private]
+    found = _stored_guides(context, kb_id, shared)
+    building: dict[str, Future[dict[str, Any]] | None] = {}
+    for name, (generation, seen) in names.items():
+        if name in shared:
+            held = found.get(name)
+            if held is None or held.get("generation") != generation:
+                building[name] = _in_background(
+                    (cache_key.of(context.state), kb_id, name),
+                    lambda source=name: refresh(context, source, kb_id),
+                )
+            continue
+        key = _caller_key(context, kb_id, name, seen, principal, groups)
+        held = _held(key)
+        if held is not None:
+            found[name] = held
+        else:
+            building[name] = _in_background(
+                key,
+                lambda k=key, source=name, g=generation: _for_caller(
+                    context, k, source, g, principal, groups
+                ),
+            )
+    return found, building
+
+
+def guide(
+    context: ServiceContext,
+    source_name: str,
+    knowledge_base: str | None = None,
+    principal: str | None = None,
+    principal_groups: list[str] | None = None,
+) -> dict[str, Any]:
+    kb_id = context.knowledge_base(knowledge_base)
+    names = _visible(context, [source_name]) or {source_name: (_generation_of(0, None), "")}
+    found, building = _available(context, kb_id, names, principal, principal_groups)
+    fresh = _waited(building.get(source_name), BUILD_WAIT_SECONDS)
+    return fresh or found.get(source_name) or _pending(source_name)
 
 
 def starters(
@@ -412,11 +616,19 @@ def starters(
     require_permission("knowledge.use")
     principal, principal_groups = scoped_principal(principal, principal_groups)
     kb_id = context.knowledge_base(knowledge_base)
-    per_source = [
-        (name, guide(context, name, kb_id, principal, principal_groups).get("questions") or [])
-        for name in _sources(context)
+    names = {
+        name: held
+        for name, held in _visible(context).items()
         if kb_scope.owns(context.state, kb_id, name, context.config.knowledge_base_id)
-    ]
+    }
+    found, building = _available(context, kb_id, names, principal, principal_groups)
+    if not any(held.get("questions") for held in found.values()):
+        until = time.monotonic() + BUILD_WAIT_SECONDS
+        for name, future in building.items():
+            built = _waited(future, until - time.monotonic())
+            if built is not None:
+                found[name] = built
+    per_source = [(name, found[name].get("questions") or []) for name in names if name in found]
     questions: list[dict[str, str]] = []
     depth = 0
     while len(questions) < limit and any(depth < len(q) for _, q in per_source):
@@ -424,7 +636,11 @@ def starters(
             if depth < len(asked) and len(questions) < limit:
                 questions.append({"question": asked[depth], "source": name})
         depth += 1
-    return {"knowledge_base": kb_id, "questions": questions}
+    return {
+        "knowledge_base": kb_id,
+        "questions": questions,
+        "pending": sum(1 for name in building if name not in found),
+    }
 
 
 def next_questions(
@@ -442,9 +658,13 @@ def next_questions(
         name = citation.get("source_id") or citation.get("source_name")
         if name and str(name) not in names:
             names.append(str(name))
+    from pheasant.persistence import private_scope
+
+    private = private_scope.private_sources(context.state, names)
+    guides = _stored_guides(context, kb_id, [name for name in names if name not in private])
     picked: list[dict[str, str]] = []
     for name in names:
-        stored = _stored(context, kb_id, name) or {}
+        stored = guides.get(name) or {}
         for text in stored.get("questions") or []:
             if text.strip().lower() != asked and all(p["question"] != text for p in picked):
                 picked.append({"question": text, "source": name})
@@ -524,6 +744,7 @@ CONSUMER = "source_guides"
 def consume(context: ServiceContext, changes: list[Any]) -> int:
     if context.config.security.acl_enforced:
         return 0
+    from pheasant.persistence import private_scope
     from pheasant.services.artifacts import is_artifacts_source
 
     sources = {
@@ -537,7 +758,8 @@ def consume(context: ServiceContext, changes: list[Any]) -> int:
     configured = context.config.knowledge_base_id
     for name in sorted(sources):
         try:
-            guide(context, name, owner_of(name, configured))
+            if not private_scope.holds_private(context.state, name):
+                refresh(context, name, owner_of(name, configured))
         except Exception:  # noqa: BLE001 - one source (an archived kb's) never stalls the feed
             logger.warning("could not rebuild the guide of %s", name, exc_info=True)
     return len(sources)

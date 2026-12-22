@@ -368,6 +368,18 @@ def holds_private(state: Any, source_id: str) -> bool:
     return bool(rows)
 
 
+def private_sources(state: Any, source_ids: list[str]) -> set[str]:
+    if not source_ids or not active(state):
+        return set()
+    rows = state.rows(
+        "SELECT asked.source_id AS id FROM unnest(?::text[]) AS asked(source_id) WHERE EXISTS ("
+        "SELECT 1 FROM private_scopes p WHERE p.source_id = asked.source_id) "
+        "OR pheasant_private_owner_of(asked.source_id, NULL) IS NOT NULL",
+        (list(source_ids),),
+    )
+    return {str(row["id"]) for row in rows}
+
+
 def hidden_sources_possible() -> bool:
     return workspace_scope.is_request()
 
