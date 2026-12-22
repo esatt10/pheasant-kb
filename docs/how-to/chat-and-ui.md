@@ -1,16 +1,32 @@
 # Ask your knowledge base (the web UI)
 
-The pheasant UI is a three-pane workspace: **Sources** on the left,
-**Chat** in the middle, and **Artifacts** initially open on the right. Graph,
-Node and Taxonomy remain available as tabs; saved tab preferences are
-retained. Ordinary answers keep the pane you selected open.
+The Ask page is **Chat** beside **Taxonomy**, whose first level is your
+sources; **Node** is a tab in the same panel. Ordinary answers keep the pane
+you selected open.
 You ask a question in prose; pheasant answers from your own indexed content,
 cites the passages it used, and lights up the corresponding nodes on the
 knowledge graph.
 
-The Sources rail shows each source's indexed document count and the same
-readability badge as Taxonomy. Hover a count for its share of the visible
-documents. Long names truncate while counts stay visible.
+Each source is a card with its type, state, readability and indexed document
+count. Hover a count for its share of the documents shown.
+
+- **Tick** the sources to ask. Nothing ticked means every source is asked.
+  **Select all** ticks what the filter shows, and **Clear** asks everything
+  again. Ticking never opens a source, and opening one never changes the ticks.
+- **Filter** by name, path or archive, or by type; a type also limits answers
+  to that kind of source.
+- **sync** reads one source again and shows *queued*, *syncing* with its
+  progress, *synced* or *sync failed*. It needs `sources.manage`.
+- **Open** a card for its folders and files, where **Search this folder** or
+  **Search this file** narrows the scope. That source then shows a dash
+  instead of a tick, and ticking any source asks whole sources again.
+
+The scope in force is under the composer; press it to return to the sources.
+
+On a phone the messages fill the screen. Floating buttons over them open
+Taxonomy (labelled with the scope when there is one), start a new conversation
+and open **Answer settings**: scope, length, web research, model, workflow and
+asking several knowledge bases. A dot marks a setting that is not the default.
 
 The api tier serves it at <http://127.0.0.1:8765> once pheasant-kb is
 running ([Run pheasant-kb](../pheasant-kb/index.md)). What to do when it will
@@ -145,7 +161,7 @@ config, state, or logs.
 
 ### Session key (user, in the browser)
 
-Click **Connect model**, pick a provider, and paste a key. What happens to it:
+Open the answer settings under the composer, click **Connect a model**, pick a provider, and paste a key. What happens to it:
 
 - it is sent once and held in the **server process's memory only**, behind an
   opaque session token — never written to `pheasant.yaml`, never to `/state`,
@@ -192,12 +208,10 @@ structure worth drawing.)
   drawing budget, not a claim about what a node connects to.
 - Asking a question **outlines the cited nodes** and fades the rest to
   context strength.
-- Selecting a source in the left rail scopes both retrieval and the graph to
-  it. **+ scope** on another source (or Ctrl/⌘-click its name) adds it to the
-  selection: questions are then answered from every selected source
-  (`source_names`), and the composer says "scoped to N sources". A plain click
-  selects one source alone again. The graph and the taxonomy view follow the
-  first selected source.
+- Ticking a source in Taxonomy (or Ctrl/⌘-clicking its card) scopes both
+  retrieval and the graph to it. Ticking more adds them: questions are then
+  answered from every ticked source (`source_names`), and the composer says
+  "scoped to N sources". The graph follows the first ticked source.
 
 ### The Columns layout
 

@@ -43,9 +43,12 @@ test("Show in graph opens the graph centred on the node and the graph page reads
   assert.match(graph, /type: "center-node", nodeId: centerParam/);
 });
 
-test("the phone tab strip is Chat, Sources, Taxonomy", () => {
+test("a phone switches between chat and taxonomy with floating buttons, not a tab row", () => {
   const notebook = source("pages/Notebook.tsx");
-  assert.match(notebook, /\["chat", "Chat"\],\s*\["sources", "Sources"\],\s*\["taxonomy", "Taxonomy"\]/);
+  assert.ok(!notebook.includes("nb-tabs"));
+  assert.match(notebook, /onTaxonomy=\{/);
+  assert.match(notebook, /onBackToChat=\{compact \?/);
+  assert.match(source("browser/SourceBrowser.tsx"), /label="Back to chat"/);
 });
 
 test("saving a report shows a toast that links to Artifacts", () => {

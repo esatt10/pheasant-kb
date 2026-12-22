@@ -141,7 +141,7 @@ documents relate to each other.
 ### Browse it like a file collection
 
 <p align="center">
-  <img src="docs/assets/ui/taxonomy.png" alt="The Notebook shows Sources, a cited chat answer, and the open Kestrel runbook in the Taxonomy tab" width="900">
+  <img src="docs/assets/ui/taxonomy.png" alt="The Notebook shows a cited chat answer and the open Kestrel runbook in the Taxonomy tab" width="900">
 </p>
 
 **Taxonomy** (or `@taxonomy` in the chat) opens a source as folders and
@@ -154,7 +154,7 @@ question to where you are, and **Omit from answers** leaves a document out of
 them.
 
 <p align="center">
-  <img src="docs/assets/ui/taxonomy-tiles.png" alt="The same session with Sources folded, the chat widened, and Taxonomy moved into its own tile above Artifacts" width="900">
+  <img src="docs/assets/ui/taxonomy-tiles.png" alt="The same session with Taxonomy moved into its own tile above Artifacts" width="900">
 </p>
 
 Every section of the Notebook is a tile. Drag one by its grip (or use the

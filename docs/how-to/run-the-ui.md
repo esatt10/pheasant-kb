@@ -43,10 +43,10 @@ Everything else (Quality, Settings, Admin and any extension's pages) is under
   `GET /activity` or `GET /activity/stream`.
 - **Sources:** each row has one main button, **Sync**, and a ⋯ menu for the
   rest.
-- **Ask:** on desktop, the docked **Taxonomy** browser takes the place of the
-  Sources rail while you browse, leaving the conversation in view. **Show
-  sources** brings the rail back without changing your scope or losing your
-  place in Taxonomy. On phones, the Chat and Sources tabs work as before.
+- **Ask:** the **Taxonomy** panel beside the chat starts with your sources:
+  tick the ones to ask, sync one, or open one for its folders and files. On a
+  phone, floating buttons over the chat open Taxonomy and the answer settings,
+  and **Chat** in Taxonomy returns.
 
 ## Develop the UI
 
@@ -114,3 +114,22 @@ curl -fsSI http://127.0.0.1:8765/ | head -1
 | Activity shows a sync as waiting and nothing moves | No indexer is draining the queue | `docker compose ps indexer`; `GET /queue` shows the depth |
 | The page is up, the canvas is empty | Nothing indexed yet | Add a source, then watch it in **Activity** |
 | `port is already allocated` | 8765 in use | Set `PHEASANT_PORT` in `.env` |
+
+## On a phone's home screen
+
+**Share → Add to Home Screen** on an iPhone (or **Install app** in Chrome)
+gives the region its own icon and opens it without browser controls. The icons
+and `manifest.webmanifest` are the only files besides the app's own that are
+served without a sign-in. A sign-in lasts for that window: closing the app
+fully asks for it again.
+
+## What a page keeps between visits
+
+Every page shares one cache of what it last read, held in memory for half an
+hour. Coming back to a page shows that at once and refreshes it behind; two
+parts of the app asking for the same thing make one request. The cache holds
+one person in one knowledge base: switching either, signing out, or an expired
+session empties it. Leaving a page cancels its requests, except the first load
+of a main list, which finishes so the next visit has it. Polling pauses in a
+hidden tab, slows after two minutes without input, and never runs faster than
+a third of the time its request takes.

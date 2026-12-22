@@ -497,12 +497,11 @@ def _shoot_taxonomy(port: int) -> None:
         _settle(page)
         page.wait_for_timeout(3000)
 
-        page.get_by_role("button", name="Taxonomy", exact=True).click()
         _settle(page)
         page.wait_for_timeout(1500)
         rows = page.locator(".browser__rows")
         for name in ("handbook", "runbooks", "kestrel.md"):
-            rows.locator(".browser-row", has_text=name).first.click()
+            rows.locator(".source-item__select, .browser-row", has_text=name).first.click()
             _settle(page)
             page.wait_for_timeout(700)
         if not page.locator(".browser__viewer").filter(has_text="Kestrel Runbook").count():
@@ -512,8 +511,6 @@ def _shoot_taxonomy(port: int) -> None:
         page.screenshot(path=str(out))
         print(f"  {out.relative_to(REPO)}  ({out.stat().st_size // 1024} KiB)")
 
-        page.get_by_role("button", name="Collapse Sources", exact=True).click()
-        page.wait_for_timeout(400)
         page.get_by_role("button", name="Open Taxonomy as its own tile", exact=True).click()
         page.wait_for_timeout(400)
         grip = page.locator('[data-tile-grip="taxonomy"]')
@@ -636,7 +633,7 @@ def main() -> int:
         type=Path,
         help=(
             "Seed the region here (a directory that must not exist yet) instead of a "
-            "temporary one. The Sources rail shows each source's path, and a temporary "
+            "temporary one. The taxonomy shows each source's path, and a temporary "
             "directory under a home folder puts the user name in every published "
             "screenshot; a neutral root such as C:/pheasant-shots or /tmp/pheasant-shots "
             "does not."

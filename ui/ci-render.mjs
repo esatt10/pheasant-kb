@@ -120,17 +120,14 @@ for (const route of ['/', '/sources', '/activity']) {
 }
 
 await open(phone, '/');
-const tabs = ['Chat', 'Sources', 'Taxonomy'];
 const tabFailures = [];
-const tabNames = (await phone.getByRole('tab').allTextContents()).map((name) => name.trim());
-if (tabNames.some((name) => !tabs.some((tab) => name.startsWith(tab)))) tabFailures.push(`extra tabs: ${tabNames.join(', ')}`);
-for (const name of tabs) {
-  await phone.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
-  await phone.waitForTimeout(1200);
+for (const [name, next] of [['Chat', 'Taxonomy'], ['Taxonomy', 'Back to chat']]) {
   const shown = await phone.locator('.tile-col--center > .tile--open').count();
   const filled = await phone.locator('.tile-col--center > .tile--open .pane').count();
   const width = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (shown !== 1 || filled === 0 || width > 390) tabFailures.push(`${name}: ${shown} tiles shown, ${filled} panes, ${width}px wide`);
+  await phone.getByRole('button', { name: next, exact: true }).click();
+  await phone.waitForTimeout(1200);
 }
 
 await open(page, '/');
@@ -166,7 +163,7 @@ if (tooWide.length) {
   process.exit(1);
 }
 if (tabFailures.length) {
-  console.error('the Notebook tabs at phone width:', tabFailures, phoneErrors);
+  console.error('the Notebook's chat and taxonomy at phone width:', tabFailures, phoneErrors);
   process.exit(1);
 }
 if (navFailures.length) {

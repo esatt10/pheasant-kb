@@ -5091,9 +5091,6 @@ select.text-input {
   text-decoration: line-through;
 }
 
-.nb-tabs {
-  display: none;
-}
 
 @media (max-width: 860px) {
   :root {
@@ -5144,46 +5141,9 @@ select.text-input {
     display: none;
   }
 
-  .nb-tabs {
-    grid-area: tabs;
-    display: flex;
-    gap: calc(2px * var(--sp));
-    padding: calc(6px * var(--sp)) calc(8px * var(--sp));
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-  }
 
-  .nb-tabs__tab {
-    flex: 1 1 0;
-    min-width: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: calc(5px * var(--sp));
-    padding: calc(7px * var(--sp)) calc(4px * var(--sp));
-    border: none;
-    border-radius: var(--radius-pill);
-    background: none;
-    color: var(--text-soft);
-    font: inherit;
-    font-size: calc(13px * var(--fs));
-    font-weight: 550;
-    white-space: nowrap;
-    cursor: pointer;
-  }
 
-  .nb-tabs__tab--active {
-    background: var(--accent-soft);
-    color: var(--accent-text);
-  }
 
-  .nb-tabs__dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-    flex: none;
-  }
 
   .notebook--tabs .tile-col {
     gap: 0;
@@ -7071,4 +7031,136 @@ select.text-input {
 
 .notebook--taxonomy-full > .tile-col > .tile:not(:has([data-tile-host="taxonomy"])) {
   display: none;
+}
+
+.browser__rows--sources { padding: 0; gap: 0; }
+.browser__rows--sources > .browser-row { margin-inline: calc(10px * var(--sp)); width: auto; }
+
+.source-card {
+  position: relative;
+  padding-left: 42px;
+}
+
+.source-card .source-item__select { width: 100%; }
+.source-card .source-item__actions { margin-left: calc(-8px * var(--sp)); }
+
+.source-card__check {
+  position: absolute;
+  top: calc(4px * var(--sp));
+  left: 5px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+}
+
+.source-card__check .form-check__box {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.source-card__sync {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--sp));
+}
+
+.source-card__sync > .spinner { width: 11px; height: 11px; }
+
+.source-all { cursor: default; }
+.source-all:hover { background: var(--bg); }
+.source-all.active:hover { background: var(--accent-soft); }
+
+.scope-pill__open {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.scope-pill__open:hover { text-decoration: underline; }
+
+.notebook--tabs .source-all { flex-wrap: wrap; }
+.notebook--tabs .source-all > .source-item__top { flex: 1 0 100%; }
+.notebook--tabs .source-all > .source-item__meta { flex: 1 1 0; }
+.notebook--tabs .source-card { padding-left: 50px; }
+.notebook--tabs .source-card__check { top: 0; bottom: 0; left: 0; width: 48px; height: auto; }
+.notebook--tabs .source-card .source-item__select { width: auto; }
+.notebook--tabs .source-card .source-item__actions { margin-left: 0; }
+.notebook--tabs .scope-pill__open { min-height: 24px; }
+
+.chat { position: relative; }
+.chat__float { max-width: calc(100% - 2 * var(--float-gap)); }
+.chat__tile { align-items: center; padding: 0 8px; min-height: 36px; }
+.chat__tile .tile-grip { margin: 0; }
+.chat > .chat__float .floating__button { height: 36px; }
+.chat > .chat__scroll { padding-top: 60px; scroll-padding-top: 60px; }
+.chat__scroll > * { scroll-margin-top: 60px; }
+
+.chat__changed::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--float-solid);
+  background: var(--accent);
+}
+
+.answer-settings__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8px * var(--sp));
+  width: 100%;
+}
+
+.answer-settings__union { width: 100%; }
+.answer-settings__union > summary { cursor: pointer; min-height: 24px; }
+
+.notebook--tabs { grid-template-rows: minmax(0, 1fr); grid-template-areas: "center"; }
+
+@media (max-width: 860px) {
+  .notebook--tabs .chat { padding-bottom: var(--keyboard-inset, 0px); }
+  .notebook--tabs .chat > .chat__float .floating__button { height: 44px; }
+  .notebook--tabs .chat > .chat__scroll { padding: 64px 14px 10px; }
+  .notebook--tabs .chat > .chat__scroll:has(> .chat-empty) { padding-top: 58px; }
+  .notebook--tabs .chat-empty { margin-block: auto; padding: 8px 4px; }
+  .notebook--tabs .chat__composer {
+    padding: 6px calc(8px + env(safe-area-inset-right, 0px)) 6px calc(8px + env(safe-area-inset-left, 0px));
+    border-top: none;
+  }
+  .notebook--tabs .composer { align-items: flex-end; gap: 2px; padding: 2px; border-radius: 25px; }
+  .notebook--tabs .composer :is(.composer__attach, .composer__send, .composer__mic-btn) {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+  .notebook--tabs .composer :is(.composer__attach, .composer__mic-btn) { border-color: transparent; background: transparent; }
+  .notebook--tabs .composer textarea { min-height: 44px; padding: 10px 4px; font-size: 16px; line-height: 24px; min-width: 0; }
+  .notebook--tabs .composer__hint { margin-top: 0; }
+  .notebook--tabs .composer__hint > * { margin-top: 6px; }
+
+  .answer-settings--open {
+    max-height: min(80dvh, 620px);
+    gap: 10px 12px;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    z-index: 91;
+    font-size: 15px;
+  }
+  .answer-settings__scrim { z-index: 90; }
+  .answer-settings :is(.btn--small, .settings-chip, label, summary) { min-height: 44px; font-size: 15px; }
+  .answer-settings :is(label, summary) { display: flex; align-items: center; }
+  .answer-settings select.composer__depth { min-height: 44px; font-size: 16px; }
+  .answer-settings .scope-pill { min-height: 44px; font-size: 14px; }
+  .answer-settings :is(.scope-pill__open, .scope-pill__clear) { min-height: 44px; min-width: 24px; }
 }

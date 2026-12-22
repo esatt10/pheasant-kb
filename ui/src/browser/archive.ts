@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 const AFFECTED = new Set([
   "browse",
+  "source-rail-summary",
   "document-content",
   "archived",
   "documents",

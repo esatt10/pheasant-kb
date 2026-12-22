@@ -47,7 +47,7 @@ Legend: — means "not offered on this surface"; use one of the others.
 | Search (text/graph/vector/hybrid) | — | `POST /search` | Search page | `search_context` |
 | Ask a question (grounded answer + citations + facts) | — | `POST /assistant/chat` | Chat pane | `ask_knowledge_base` |
 | List answering workflows | — | `GET /assistant/workflows` | Chat → **Workflow** | — |
-| Supply an LLM key for a session | — | `POST /assistant/key` | Chat → **Connect model** | — |
+| Supply an LLM key for a session | — | `POST /assistant/key` | Chat → answer settings → **Connect a model** | — |
 | Relevant files for a task | — | `POST /relevant-files` | — | `get_relevant_files` |
 | File summary | — | `GET /files/summary` | Node inspector | `get_file_summary` |
 | Repo map | — | `GET /sources/{id}/repo-map` | — | `get_repo_map` |

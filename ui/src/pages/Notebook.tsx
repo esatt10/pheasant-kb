@@ -8,14 +8,14 @@ import { isComposed } from "../sources/composed";
 import { createPortal } from "react-dom";
 import { DragHandle } from "../browser/DragHandle";
 import type { CSSProperties } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { ChatPanel } from "../chat/ChatPanel";
 import { ModelDialog } from "../chat/ModelDialog";
 import { NodeInspector } from "../graph/NodeInspector";
 import { useHorizonGraph } from "../graph/useHorizonGraph";
-import { SourceRail } from "../components/SourceRail";
+import { QuickAdd } from "../components/QuickAdd";
 import { EmptyState } from "../components/EmptyState";
 import { PaneResizer } from "../components/PaneResizer";
 import { WorkflowPanel } from "../components/WorkflowPanel";
@@ -45,7 +45,7 @@ import {
 } from "../state/session";
 import type { BrowserState, PanelTab, TileColumn, TileId, TileLayout } from "../state/session";
 
-type MobileTab = "chat" | "sources" | "taxonomy";
+type MobileTab = "chat" | "taxonomy";
 const PHONE_PANEL_TABS: PanelTab[] = ["node"];
 
 const DEFAULT_SIDE_STACK = 360;
@@ -57,6 +57,8 @@ const SourceBrowser = lazy(() =>
 export function Notebook() {
   const [sessionId, setSessionId] = useSessionId();
   const { state, dispatch } = useSession();
+  const queryClient = useQueryClient();
+  const [adding, setAdding] = useState(false);
   const [showModelDialog, setShowModelDialog] = useState(false);
   const [showWorkflowDialog, setShowWorkflowDialog] = useState(false);
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -121,7 +123,7 @@ export function Notebook() {
 
   const narrow = useMediaQuery("(max-width: 1180px)");
   const compact = useMediaQuery("(max-width: 860px)");
-  const [mobileTab, setMobileTab] = useState<MobileTab>(() => (state.browser.open ? "taxonomy" : "chat"));
+  const [mobileTab, setMobileTab] = useState<MobileTab>(() => (state.browser.open && state.browser.source ? "taxonomy" : "chat"));
   const [taxonomyFull, setTaxonomyFull] = useState(false);
   const navigate = useNavigate();
 
@@ -155,19 +157,16 @@ export function Notebook() {
   const hosts = useTileHosts();
   const [dragging, setDragging] = useState<TileId | null>(null);
   const [dockDrop, setDockDrop] = useState<{ before: PanelTab | null } | null>(null);
-  const [narrowRailOpen, setNarrowRailOpen] = useState(false);
   const layout = useMemo<TileLayout>(() => {
-    if (compact) return { left: [], inner: [], center: [mobileTab === "taxonomy" && browserOpen ? "taxonomy" : mobileTab === "chat" ? "chat" : "sources"], right: [] };
+    if (compact) return { left: [], inner: [], center: [mobileTab === "taxonomy" && browserOpen ? "taxonomy" : "chat"], right: [] };
     if (!narrow) return state.tiles;
-    const left = state.tiles.left.filter((tile) => tile !== "sources");
     return {
       left: [],
       inner: [],
-      center: ["sources", ...left, ...state.tiles.inner, ...state.tiles.center],
+      center: [...state.tiles.left, ...state.tiles.inner, ...state.tiles.center],
       right: state.tiles.right,
     };
   }, [state.tiles, narrow, compact, mobileTab, browserOpen]);
-  const railCollapsed = compact ? false : narrow ? !narrowRailOpen : state.railCollapsed;
 
   const browserKey = `${browserOpen}|${state.browser.source}|${state.browser.path}|${state.browser.file?.path ?? ""}|${state.browser.reveal ?? 0}`;
   const lastBrowserKey = useRef(browserKey);
@@ -177,7 +176,7 @@ export function Notebook() {
     if (browserOpen) setMobileTab("taxonomy");
   }, [browserKey, browserOpen]);
   useEffect(() => {
-    if (!browserOpen && mobileTab === "taxonomy") setMobileTab("sources");
+    if (!browserOpen && mobileTab === "taxonomy") setMobileTab("chat");
   }, [browserOpen, mobileTab]);
 
   const groupTabs: PanelTab[] = compact ? PHONE_PANEL_TABS : state.docked;
@@ -188,12 +187,8 @@ export function Notebook() {
       : (groupTabs.find((tab) => tab !== "taxonomy" || browserOpen) ?? groupTabs[0]);
   const taxonomyInPanel = !compact && browserOpen && activeTab === "taxonomy"
     && !state.panelCollapsed && Object.values(layout).some((column) => column.includes("panel"));
-  const lastUtilityTab = useRef<PanelTab>("node");
-  useEffect(() => {
-    if (!compact && activeTab && activeTab !== "taxonomy") lastUtilityTab.current = activeTab;
-  }, [activeTab, compact]);
 
-  if (overview.isSuccess && !hasContent && !browserOpen) {
+  if (overview.isSuccess && !hasContent && !(browserOpen && state.browser.source)) {
     return (
       <EmptyState
         overview={overview.data}
@@ -216,16 +211,6 @@ export function Notebook() {
   });
 
   const specs: Record<TileId, TileSpec> = {
-    sources: {
-      id: "sources",
-      title: "Sources",
-      visible: !taxonomyInPanel,
-      collapsed: railCollapsed,
-      onToggle: () =>
-        narrow ? setNarrowRailOpen((open) => !open) : dispatch({ type: "toggle-rail" }),
-      host: hosts.sources,
-      subtitle: state.sourceFilter ?? undefined,
-    },
     taxonomy: {
       id: "taxonomy",
       title: "Taxonomy",
@@ -278,9 +263,11 @@ export function Notebook() {
     isDocked(tab)
       ? placed.has("panel") && !specs.panel.collapsed && activeTab === tab
       : placed.has(tab) && !specs[tab].collapsed && specs[tab].visible;
+  const reopenTaxonomy = () =>
+    dispatch({ type: "open-browser", source: state.browser.source, path: state.browser.path, within: true });
   const selectTab = (tab: PanelTab) =>
     tab === "taxonomy" && !browserOpen
-      ? dispatch({ type: "open-browser", source: state.sourceFilter ?? null, path: "", within: true })
+      ? reopenTaxonomy()
       : dispatch({ type: "open-tab", tab });
   const dragValue = {
     dragging,
@@ -358,36 +345,6 @@ export function Notebook() {
         } as CSSProperties
       }
     >
-      {compact ? (
-        <nav className="nb-tabs" role="tablist" aria-label="Notebook sections">
-          {(
-            [
-              ["chat", "Chat"],
-              ["sources", "Sources"],
-              ["taxonomy", "Taxonomy"],
-            ] as const
-          ).map(([id, label]) => (
-            <Button variant="plain"
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === id}
-              className={`nb-tabs__tab${mobileTab === id ? " nb-tabs__tab--active" : ""}`}
-              onClick={() => {
-                if (id === "taxonomy" && !browserOpen) {
-                  dispatch({ type: "open-browser", source: state.sourceFilter ?? null, path: "", within: true });
-                }
-                setMobileTab(id);
-              }}
-            >
-              {label}
-              {id === "sources" && (state.sourceFilter || state.alsoSources.length) ? (
-                <span className="nb-tabs__dot" aria-label="(filtered)" />
-              ) : null}
-            </Button>
-          ))}
-        </nav>
-      ) : null}
       {columnView("left")}
       {sideOpen("left") ? (
         <PaneResizer
@@ -430,34 +387,6 @@ export function Notebook() {
       ) : null}
       {columnView("right")}
 
-      {specs.sources.visible && !railCollapsed && placed.has("sources")
-        ? createPortal(
-            <TileScope spec={specs.sources}>
-              <aside className="pane pane--rail">
-                <SourceRail
-                  waiting={awaitingFirstAnswer(overview)}
-                  error={contentError}
-                  readOnly={composed}
-                  sources={overview.data?.sources ?? []}
-                  selected={state.sourceFilter}
-                  selectedType={state.sourceTypeFilter}
-                  onSelect={(source) => {
-                    dispatch({ type: "filter-source", source });
-                    if (compact) setMobileTab("chat");
-                    else if (narrow) setNarrowRailOpen(false);
-                  }}
-                  alsoSelected={state.alsoSources}
-                  onToggle={(source) => dispatch({ type: "toggle-source", source })}
-                  onSelectType={(sourceType) => dispatch({ type: "filter-source-type", sourceType })}
-                  onChanged={() => overview.refetch()}
-                  onBrowse={(source) => dispatch({ type: "open-browser", source, path: "" })}
-                />
-              </aside>
-            </TileScope>,
-            hosts.sources,
-          )
-        : null}
-
       {browserOpen && (compact ? placed.has("taxonomy") && !specs.taxonomy.collapsed : tabShown("taxonomy"))
         ? createPortal(
             <TileScope spec={specs.taxonomy}>
@@ -469,9 +398,17 @@ export function Notebook() {
                 }
               >
                 <SourceBrowser
+                  sourceListing={{
+                    sources: overview.data?.sources ?? [],
+                    waiting: awaitingFirstAnswer(overview),
+                    error: contentError,
+                    readOnly: composed,
+                    onAdd: () => setAdding(true),
+                  }}
                   onAsk={askInChat}
                   onShowInGraph={showInGraph}
                   fullScreen={fullTaxonomy}
+                  onBackToChat={compact ? () => setMobileTab("chat") : undefined}
                   onToggleFullScreen={compact ? undefined : () => setTaxonomyFull((value) => !value)}
                 />
               </Suspense>
@@ -483,50 +420,6 @@ export function Notebook() {
       {createPortal(
         <TileScope spec={specs.chat}>
           <section className="pane pane--main">
-            <header className="pane__header">
-              <TileGrip />
-              <span className="pane__title">Chat</span>
-              <div className="pane__actions">
-                {compact ? null : (
-                  <Button size="small"
-                    onClick={() => {
-                      if (taxonomyInPanel) {
-                        const previous = groupTabs.includes(lastUtilityTab.current)
-                          ? lastUtilityTab.current : groupTabs.find((tab) => tab !== "taxonomy");
-                        if (previous) dispatch({ type: "open-tab", tab: previous });
-                        else dispatch({ type: "close-browser" });
-                      } else {
-                        selectTab("taxonomy");
-                      }
-                    }}
-                    title={taxonomyInPanel ? "Return to source selection" : "Browse folders and files (or type @taxonomy)"}
-                  >
-                    {taxonomyInPanel ? "Show sources" : "Taxonomy"}
-                  </Button>
-                )}
-                {state.turns.length > 0 ? (
-                  <Button size="small"
-                    onClick={() => dispatch({ type: "new-conversation" })}
-                    title="Clear this thread and start fresh"
-                  >
-                    {compact ? "New chat" : "New conversation"}
-                  </Button>
-                ) : null}
-                <Button size="small"
-                  onClick={() => setShowWorkflowDialog(true)}
-                  title="Choose how questions are answered"
-                >
-                  {state.workflow ?? "Workflow"}
-                </Button>
-                <Button size="small"
-                  onClick={() => setShowModelDialog(true)}
-                  title="Connect an LLM to synthesize answers"
-                >
-                  {status.data?.ready ? (compact ? "Model ✓" : "Model connected") : compact ? "Model" : "Connect model"}
-                </Button>
-                <TileFold />
-              </div>
-            </header>
             <div className="pane__body" style={{ overflow: "hidden" }}>
               <ChatPanel
                 status={status.data}
@@ -536,6 +429,18 @@ export function Notebook() {
                 contentError={contentError}
                 onCitationClick={focusNode}
                 onConnectModel={() => setShowModelDialog(true)}
+                onWorkflow={() => setShowWorkflowDialog(true)}
+                onTaxonomy={
+                  compact
+                    ? () => {
+                        if (!browserOpen) reopenTaxonomy();
+                        setMobileTab("taxonomy");
+                      }
+                    : browserOpen && tabShown("taxonomy")
+                      ? undefined
+                      : () => selectTab("taxonomy")
+                }
+                compact={compact}
               />
             </div>
           </section>
@@ -641,6 +546,17 @@ export function Notebook() {
             )
           : null,
       )}
+
+      {adding ? (
+        <QuickAdd
+          onClose={() => setAdding(false)}
+          onAdded={() => {
+            setAdding(false);
+            void overview.refetch();
+            void queryClient.invalidateQueries({ queryKey: ["source-rail-summary"] });
+          }}
+        />
+      ) : null}
 
       {showWorkflowDialog ? (
         <div className="modal-scrim" onClick={() => setShowWorkflowDialog(false)}>

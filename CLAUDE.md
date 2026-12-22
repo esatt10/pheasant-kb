@@ -1650,7 +1650,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   reported in `keywords`; `@pheasant` alone counts anywhere.
   `tests/test_answer_keywords.py`. The UI's quick reference
   (`ui/src/chat/KeywordReference.tsx`, **@ keywords** / Ctrl+/) is a non-modal
-  card docked beside the chat column, never over it or the sources rail; its
+  card docked beside the chat column, never over it; its
   `PHEASANT_PHRASES` are held to the reader by a test that fills their slots.
 - **A source browses like a file collection** (`services.source_browser`; MCP
   `browse_source` / `read_document`, HTTP `GET /documents/tree`,
@@ -1671,7 +1671,12 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   before this has none until it changes or a `full` sync re-reads it;
   `tests/test_web_page_snapshot.py`. The web
   UI's taxonomy view (`ui/src/browser/`, lazy-loaded) is a tab of the
-  right-hand panel by default, beside Artifacts, Graph and Node. Every Notebook
+  right-hand panel, beside Node and open by default. Its first level is the
+  sources (`SourceLevel.tsx`, `SourceCard.tsx`; there is no sources rail): a
+  tick adds a source to the question's scope without opening it
+  (`state/sourceScope.ts`), a folder scope shows as a partial tick, and each
+  card syncs its source and reads the state off Activity
+  (`browser/sourceSync.ts`). Every Notebook
   section is a tile (`ui/src/components/Tiles.tsx`): dragged by its grip (or
   arrow keys) to any column, folded to its header anywhere, and portalled so
   a move never remounts it (a streaming answer keeps streaming). The panel
@@ -1680,7 +1685,11 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   docks again -- `state/session.tsx` keeps a tab in `docked` or in a column,
   never both. The taxonomy view sizes itself by container query (under
   640px: the list or the open file). Below 860px the Notebook is one tile at
-  a time behind a tab strip (Chat, Sources, Taxonomy, Graph). Placement is
+  a time (chat or taxonomy), switched by floating buttons
+  (`ui/src/shell/Floating.tsx`): on a phone the messages fill the page, the
+  composer is one row and every answer setting is in one sheet;
+  `tests/test_sources_browser.py` holds messages at 65% of `#main` at 390x664.
+  Placement is
   deliberately not persisted, so a reload restores the default. A cited passage opened in
   the viewer is highlighted in every rendering with text, not only the source
   view (`browser/passage.ts`: letters-and-digits matching with anchor voting,
@@ -1691,7 +1700,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   listing from the index and opens the view there, honouring the chat's
   source scope. A "Search this folder/file" toggle (`browser/ScopeToggle.tsx`)
   sets `pathScope`, sent as `path_prefix` with every question; at a source's
-  root it is the rail's source toggle. **Omit from answers**
+  root it asks that source alone. **Omit from answers**
   (`browser/OmitToggle.tsx`) keeps a session list sent as `exclude_documents`.
   `@current`, `@dir` and `@exclude <names>` say the same in a message, count
   anywhere, and narrow `@pheasant` lookups too (`assistant/inventory_scope.py`);

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { Button, Checkbox, Select, TextArea } from "../components/form";
 import { trackWrite } from "../state/receipts";
 import { recordUI } from "../telemetry";
@@ -19,6 +20,10 @@ import type {
 import { useArchiveRefresh } from "../browser/archive";
 import { browsedFrom, excludedInScope, historyFor, useSession } from "../state/session";
 import { AnswerScope } from "./AnswerScope";
+import { ScopeLabel } from "./ScopeLabel";
+import { useKeyboardInset } from "./useKeyboardInset";
+import { FloatingButton, FloatingCluster } from "../shell/Floating";
+import { TileFold, TileGrip } from "../components/Tiles";
 import { AnswerBody } from "./AnswerBody";
 import { InventoryListing, listingText } from "./InventoryListing";
 import {
@@ -63,6 +68,9 @@ interface ChatPanelProps {
   contentError?: string | null;
   onCitationClick: (nodeId: string | undefined) => void;
   onConnectModel: () => void;
+  onWorkflow: () => void;
+  onTaxonomy?: () => void;
+  compact?: boolean;
 }
 
 const STEP_LABELS: Record<string, string> = {
@@ -113,6 +121,9 @@ export function ChatPanel({
   contentError = null,
   onCitationClick,
   onConnectModel,
+  onWorkflow,
+  onTaxonomy,
+  compact = false,
 }: ChatPanelProps) {
   const { state, dispatch } = useSession();
   const { turns, draft, sourceFilter, sourceTypeFilter, workflow, answerDepth, pathScope, browser } = state;
@@ -147,7 +158,6 @@ export function ChatPanel({
   const [attached, setAttached] = useState<PendingAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
   const [unionKbs, setUnionKbs] = useState<string[]>([]);
-  const [unionOpen, setUnionOpen] = useState(false);
   const kbList = useQuery({
     queryKey: ["knowledge-bases"],
     queryFn: knowledgeBases.list,
@@ -202,13 +212,22 @@ export function ChatPanel({
   const [webMode, setWebMode] = useState<WebMode>("default");
   const [optionsOpen, setOptionsOpen] = useState(false);
   const settingsAnchor = useRef<HTMLSpanElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useKeyboardInset(chatRef, compact);
+  useEffect(() => {
+    if (!optionsOpen || !compact) return;
+    const back = document.activeElement as HTMLElement | null;
+    sheetRef.current?.querySelector<HTMLElement>("button")?.focus();
+    return () => back?.focus();
+  }, [optionsOpen, compact]);
   useEffect(() => {
     if (!optionsOpen) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setOptionsOpen(false);
+      if (event.key === "Escape" && !document.querySelector(".modal")) setOptionsOpen(false);
     };
     const onPointer = (event: PointerEvent) => {
-      if (settingsAnchor.current && !settingsAnchor.current.contains(event.target as Node)) {
+      const target = event.target as Element;
+      if (settingsAnchor.current && !settingsAnchor.current.contains(target) && !target.closest(".modal-scrim")) {
         setOptionsOpen(false);
       }
     };
@@ -426,8 +445,367 @@ export function ChatPanel({
   const extractive = status ? !status.ready : false;
   const starters = useStarterQuestions(Boolean(hasContent) && turns.length === 0, SUGGESTIONS);
 
+  const canUnion = (kbList.data?.knowledge_bases.filter((k) => k.lifecycle !== "purged").length ?? 0) > 1;
+  const changed =
+    Boolean(answerDepth || workflow || unionKbs.length || state.modelRouting || decisionModel) ||
+    webMode !== "default" ||
+    !useArtifacts ||
+    (hasLive && !useLive);
+  const leaveSettings = (then: () => void) => {
+    setOptionsOpen(false);
+    then();
+  };
+  const scopeText = pathScope
+    ? pathScope.path.split("/").pop()
+    : scopedSources
+      ? `${scopedSources.length} sources`
+      : sourceFilter
+        ? sourceLabel(sourceFilter)
+        : (sourceTypeFilter ?? undefined);
+
+  const scopePills = (
+    <>
+          {unionKbs.length ? (
+            <span
+              className="pill pill--accent scope-pill"
+              title={`Answered across union: ${unionKbs.join(", ")}`}
+            >
+              <span className="scope-pill__label">union: {unionKbs.join(" + ")}</span>
+              <Button variant="plain"
+                type="button"
+                className="scope-pill__clear"
+                onClick={() => setUnionKbs([])}
+                aria-label="Clear KB union"
+                title="Return to active knowledge base"
+              >
+                ✕
+              </Button>
+            </span>
+          ) : null}
+          {pathScope ? (
+            <span
+              className="pill pill--accent scope-pill"
+              title={`Questions are answered only from ${pathScope.source}/${pathScope.path}`}
+            >
+              <ScopeLabel onOpen={() => setOptionsOpen(false)}>
+                only {pathScope.kind === "file" ? "from" : "in"} {sourceLabel(pathScope.source)}/{pathScope.path}
+              </ScopeLabel>
+              <Button variant="plain"
+                type="button"
+                className="scope-pill__clear"
+                onClick={() => dispatch({ type: "set-path-scope", scope: null })}
+                aria-label="Stop searching only here"
+                title={`Search all of ${pathScope.source} again`}
+              >
+                ✕
+              </Button>
+            </span>
+          ) : scopedSources ? (
+            <span
+              className="pill pill--accent scope-pill"
+              title={`Answered from every selected source: ${scopedSources.join(", ")}`}
+            >
+              <ScopeLabel onOpen={() => setOptionsOpen(false)}>
+                scoped to {scopedSources.length} sources: {scopedSources.map((name) => sourceLabel(name)).join(", ")}
+              </ScopeLabel>
+              <Button variant="plain"
+                type="button"
+                className="scope-pill__clear"
+                onClick={() => dispatch({ type: "filter-source", source: null })}
+                aria-label="Stop scoping to these sources"
+                title="Search every source again"
+              >
+                ✕
+              </Button>
+            </span>
+          ) : sourceFilter ? (
+            <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceFilter}`}>
+              <ScopeLabel onOpen={() => setOptionsOpen(false)}>scoped to {sourceLabel(sourceFilter)}</ScopeLabel>
+              <Button variant="plain"
+                type="button"
+                className="scope-pill__clear"
+                onClick={() => dispatch({ type: "filter-source", source: null })}
+                aria-label={`Stop scoping to ${sourceFilter}`}
+                title="Search every source again"
+              >
+                ✕
+              </Button>
+            </span>
+          ) : sourceTypeFilter || unionKbs.length ? null : (
+            <span className="pill scope-pill" title="Every source is asked. Click to choose which.">
+              <ScopeLabel onOpen={() => setOptionsOpen(false)}>all sources</ScopeLabel>
+            </span>
+          )}
+          {sourceTypeFilter ? (
+            <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceTypeFilter} sources`}>
+              <ScopeLabel onOpen={() => setOptionsOpen(false)}>only {sourceTypeFilter}</ScopeLabel>
+              <Button variant="plain"
+                type="button"
+                className="scope-pill__clear"
+                onClick={() => dispatch({ type: "filter-source-type", sourceType: null })}
+                aria-label={`Stop limiting answers to ${sourceTypeFilter} sources`}
+                title="Search every kind of source again"
+              >
+                ✕
+              </Button>
+            </span>
+          ) : null}
+          {omitted.length ? (
+            <span className="pill scope-pill" title={`Left out of every answer:\n${omitted.join("\n")}`}>
+              <span className="scope-pill__label">
+                omitting {omitted.length === 1 ? omitted[0].split("/").pop() : `${omitted.length} documents`}
+              </span>
+              <Button variant="plain"
+                type="button"
+                className="scope-pill__clear"
+                onClick={() => dispatch({ type: "clear-excluded", source: pathScope?.source ?? sourceFilter })}
+                aria-label="Stop omitting documents"
+                title="Search the omitted documents again"
+              >
+                ✕
+              </Button>
+            </span>
+          ) : null}
+    </>
+  );
+  const historyNote = (
+    <>
+          {history.length > 0 ? (
+            <span className="composer__context" title="Earlier turns sent with your next question">
+              continuing from {history.length} earlier turn{history.length === 1 ? "" : "s"}
+              <Button size="small"
+                type="button"
+                onClick={() => dispatch({ type: "new-topic" })}
+                title="Answer the next question on its own; the thread stays visible"
+              >
+                New topic
+              </Button>
+            </span>
+          ) : null}
+    </>
+  );
+  const modelControl = (
+    <>
+          {extractive ? (
+            <Button variant="plain"
+              type="button"
+              className="settings-chip"
+              onClick={onConnectModel}
+              title="No model connected — answers are extracted passages, not synthesis."
+            >
+              Connect a model
+            </Button>
+          ) : pickable && pickable.chat.some((model) => model.id !== "configured") ? (
+            <ModelRoutingSettings
+              catalog={pickable}
+              value={state.modelRouting}
+              onChange={(routing) => dispatch({ type: "set-model-routing", routing })}
+              decisionModel={decisionModel}
+              onDecisionModel={setDecisionModel}
+            />
+          ) : null}
+    </>
+  );
+  const settings = (
+    <div
+      id="composer-options"
+      ref={sheetRef}
+      role="dialog"
+      aria-modal={compact || undefined}
+      aria-label="Answer settings"
+      className={`answer-settings${optionsOpen ? " answer-settings--open" : ""}`}
+    >
+            <div className="answer-settings__head">
+              <strong>Answer settings</strong>
+              <Button variant="ghost" size="small"
+                type="button"
+                onClick={() => setOptionsOpen(false)}
+                aria-label="Close answer settings"
+              >
+                Done
+              </Button>
+            </div>
+            {compact ? (
+              <div className="answer-settings__row" role="group" aria-label="What is asked">
+                {scopePills}
+                {historyNote}
+              </div>
+            ) : null}
+            {keywords.length > 0 ? (
+              <Button variant="plain"
+                type="button"
+                className={`btn btn--small${reference.open ? " btn--active" : ""}`}
+                aria-pressed={reference.open}
+                onClick={reference.toggle}
+                title="Keyword quick reference (Ctrl+/)"
+              >
+                @ keywords
+              </Button>
+            ) : null}
+            <Select plain
+              className="composer__depth"
+              value={answerDepth ?? "auto"}
+              title={DEPTHS.find((d) => d.value === (answerDepth ?? "auto"))?.title}
+              onChange={(event) =>
+                dispatch({
+                  type: "set-answer-depth",
+                  depth: event.target.value === "auto" ? null : (event.target.value as AnswerDepth),
+                })
+              }
+              aria-label="Answer length"
+            >
+              {DEPTHS.map((depth) => (
+                <option key={depth.value} value={depth.value} title={depth.title}>
+                  {depth.label}
+                </option>
+              ))}
+            </Select>
+            {topicTurns.length > 0 ? (
+              <Button size="small" data-permission="artifacts.manage"
+                type="button"
+                onClick={() => saveThread.mutate()}
+                disabled={saveThread.isPending}
+                title="Keep this conversation -- every question, answer, source and trace -- as one artifact"
+              >
+                {saveThread.isPending ? "Saving…" : saveThread.isSuccess ? "Thread saved" : "Save thread"}
+              </Button>
+            ) : null}
+            {saveThread.isError ? <span className="error small">{(saveThread.error as Error).message}</span> : null}
+            <label className="composer__memory" title="Let knowledge records, saved reports and composed work inform the answer">
+              <Checkbox
+                checked={useArtifacts}
+                onChange={(event) => setUseArtifacts(event.target.checked)}
+              />
+              use artifacts
+            </label>
+            {hasLive ? (
+              <label className="composer__memory live-toggle" title="Ask the live sources too (start a question with @name to ask one)">
+                <Checkbox checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
+                use live sources
+              </label>
+            ) : null}
+            <label
+              className="composer__memory"
+              title="Search the web when the sources fall short"
+            >
+              web
+              <Select plain className="composer__depth"
+                aria-label="Web research for this answer"
+                value={webChoice(webMode).value}
+                onChange={(event) => setWebMode(event.target.value as WebMode)}
+              >
+                {webMode === "default" ? <option value="default">Region default</option> : null}
+                {WEB_CHOICES.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <span className="composer__note">{webHint(webMode)}</span>
+            {extractive ? (
+              <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
+            ) : status?.credential_source === "session" ? (
+              <span>
+                Using {status.session?.provider} · key held for this session only
+              </span>
+            ) : status?.credential_source === "environment" ? (
+              <span>Using {status.configured_provider} from the server environment</span>
+            ) : null}
+            <div className="answer-settings__row">
+              {compact && !extractive ? modelControl : null}
+              <Button size="small" onClick={() => leaveSettings(onWorkflow)} title="Choose how questions are answered">
+                Workflow: {workflow ?? "automatic"}
+              </Button>
+              {compact || !extractive ? (
+                <Button size="small" onClick={() => leaveSettings(onConnectModel)} title="Connect an LLM to synthesize answers">
+                  {status?.ready ? "Model key" : "Connect a model"}
+                </Button>
+              ) : null}
+            </div>
+            {canUnion ? (
+              <details className="answer-settings__union" open={unionKbs.length > 0}>
+                <summary>Ask several knowledge bases together{unionKbs.length ? ` (${unionKbs.length})` : ""}</summary>
+                <div role="group" aria-label="Select knowledge bases to union">
+                  {(kbList.data?.knowledge_bases ?? [])
+                    .filter((k) => k.lifecycle !== "purged")
+                    .map((kb) => {
+                      const checked = unionKbs.includes(kb.id);
+                      return (
+                        <label
+                          key={kb.id}
+                          className="small"
+                          style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 0", cursor: "pointer" }}
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onChange={() =>
+                              setUnionKbs((prev) =>
+                                checked ? prev.filter((id) => id !== kb.id) : [...prev, kb.id],
+                              )
+                            }
+                          />
+                          <span>
+                            {kb.kind === "composed" || kb.composition_mode === "reference"
+                              ? "◇ "
+                              : kb.kind === "task"
+                                ? "⏱ "
+                                : ""}
+                            {kb.name}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+                {unionKbs.length ? (
+                  <div className="answer-settings__row">
+                    <Link to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>Save union in Builder</Link>
+                    <Link to={`/boards?union=${encodeURIComponent(unionKbs.join(","))}&q=${encodeURIComponent(draft.trim())}&from=ask`}>
+                      Open on a board
+                    </Link>
+                  </div>
+                ) : null}
+              </details>
+            ) : null}
+    </div>
+  );
+
   return (
     <div className="chat" ref={chatRef}>
+      {compact ? null : (
+        <FloatingCluster label="Chat tile" place="top-left" joined className="chat__tile">
+          <TileGrip />
+          <TileFold />
+        </FloatingCluster>
+      )}
+      <FloatingCluster label="Chat controls" place="top-right" className="chat__float">
+        {turns.length > 0 ? (
+          <FloatingButton
+            icon="plus"
+            label="New conversation"
+            text={compact ? undefined : "New conversation"}
+            onClick={() => dispatch({ type: "new-conversation" })}
+          />
+        ) : null}
+        {onTaxonomy ? (
+          <FloatingButton
+            icon="sources"
+            label={scopeText ? `Taxonomy, asking ${scopeText}` : "Taxonomy"}
+            text={compact ? scopeText : "Taxonomy"}
+            onClick={onTaxonomy}
+          />
+        ) : null}
+        {compact ? (
+          <FloatingButton
+            icon="sliders"
+            label={changed ? "Answer settings, changed" : "Answer settings"}
+            className={changed ? "chat__changed" : undefined}
+            aria-expanded={optionsOpen}
+            aria-haspopup="dialog"
+            onClick={() => setOptionsOpen(true)}
+          />
+        ) : null}
+      </FloatingCluster>
       <div className="chat__scroll">
         {turns.length === 0 ? (
           <div className="chat-empty">
@@ -564,6 +942,8 @@ export function ChatPanel({
                 ? `Ask about ${sourceFilter}…`
                 : sourceTypeFilter
                   ? `Ask about your ${sourceTypeFilter} sources…`
+                  : compact
+                  ? "Ask anything"
                   : "Ask anything — or start with @ for @pheasant, @table, @doc, @search…"
             }
             onChange={(event) => {
@@ -613,327 +993,42 @@ export function ChatPanel({
               {dictation.notice}
             </span>
           ) : null}
-          {unionKbs.length ? (
-            <span
-              className="pill pill--accent scope-pill"
-              title={`Answered across union: ${unionKbs.join(", ")}`}
-            >
-              <span className="scope-pill__label">union: {unionKbs.join(" + ")}</span>
-              <Button variant="plain"
-                type="button"
-                className="scope-pill__clear"
-                onClick={() => setUnionKbs([])}
-                aria-label="Clear KB union"
-                title="Return to active knowledge base"
-              >
-                ✕
-              </Button>
-            </span>
-          ) : null}
-          {kbList.data && kbList.data.knowledge_bases.filter((k) => k.lifecycle !== "purged").length > 1 ? (
-            <span style={{ position: "relative", display: "inline-flex", gap: 4, alignItems: "center" }}>
-              <Button variant="plain"
-                type="button"
-                className="pill"
-                aria-expanded={unionOpen}
-                onClick={() => setUnionOpen((open) => !open)}
-              >
-                Union KBs…
-              </Button>
-              {unionKbs.length ? (
-                <Link className="pill" to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>
-                  Save union in Builder
-                </Link>
-              ) : null}
-              <Link
-                className="pill"
-                to={`/graph?mode=canvas&union=${encodeURIComponent(
-                  (unionKbs.length ? unionKbs : [getActiveKnowledgeBase() || kbList.data.configured]).join(","),
-                )}&q=${encodeURIComponent(draft.trim())}&from=ask`}
-              >
-                Open in Graph
-              </Link>
-              {unionOpen ? (
-                <div
-                  role="dialog"
-                  aria-label="Select knowledge bases to union"
-                  style={{
-                    position: "absolute",
-                    bottom: "100%",
-                    left: 0,
-                    marginBottom: 6,
-                    padding: 8,
-                    minWidth: 220,
-                    background: "var(--surface, #fff)",
-                    border: "1px solid var(--border, #ccc)",
-                    borderRadius: 8,
-                    boxShadow: "0 4px 16px rgba(0,0,0,0.12)",
-                    zIndex: 30,
-                  }}
+          {compact ? null : (
+            <>
+              {scopePills}
+              {historyNote}
+              <span className="settings-anchor" ref={settingsAnchor}>
+                <Button variant="plain"
+                  type="button"
+                  className="settings-chip"
+                  aria-expanded={optionsOpen}
+                  aria-controls="composer-options"
+                  aria-haspopup="dialog"
+                  onClick={() => setOptionsOpen((open) => !open)}
+                  title="Answer settings: length, scope, web research, workflow, knowledge bases and more"
                 >
-                  {kbList.data.knowledge_bases
-                    .filter((k) => k.lifecycle !== "purged")
-                    .map((kb) => {
-                      const checked = unionKbs.includes(kb.id);
-                      return (
-                        <label
-                          key={kb.id}
-                          className="small"
-                          style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 0", cursor: "pointer" }}
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onChange={() =>
-                              setUnionKbs((prev) =>
-                                checked ? prev.filter((id) => id !== kb.id) : [...prev, kb.id],
-                              )
-                            }
-                          />
-                          <span>
-                            {kb.kind === "composed" || kb.composition_mode === "reference"
-                              ? "◇ "
-                              : kb.kind === "task"
-                                ? "⏱ "
-                                : ""}
-                            {kb.name}
-                          </span>
-                        </label>
-                      );
-                    })}
-                </div>
-              ) : null}
-            </span>
-          ) : null}
-          {pathScope ? (
-            <span
-              className="pill pill--accent scope-pill"
-              title={`Questions are answered only from ${pathScope.source}/${pathScope.path}`}
-            >
-              <span className="scope-pill__label">
-                only {pathScope.kind === "file" ? "from" : "in"} {sourceLabel(pathScope.source)}/{pathScope.path}
+                  <span className="settings-chip__label">{settingsText}</span>
+                  <span aria-hidden="true">{optionsOpen ? "▴" : "▾"}</span>
+                </Button>
+                {settings}
               </span>
-              <Button variant="plain"
-                type="button"
-                className="scope-pill__clear"
-                onClick={() => dispatch({ type: "set-path-scope", scope: null })}
-                aria-label="Stop searching only here"
-                title={`Search all of ${pathScope.source} again`}
-              >
-                ✕
-              </Button>
-            </span>
-          ) : scopedSources ? (
-            <span
-              className="pill pill--accent scope-pill"
-              title={`Answered from every selected source: ${scopedSources.join(", ")}`}
-            >
-              <span className="scope-pill__label">
-                scoped to {scopedSources.length} sources: {scopedSources.map((name) => sourceLabel(name)).join(", ")}
-              </span>
-              <Button variant="plain"
-                type="button"
-                className="scope-pill__clear"
-                onClick={() => dispatch({ type: "filter-source", source: null })}
-                aria-label="Stop scoping to these sources"
-                title="Search every source again"
-              >
-                ✕
-              </Button>
-            </span>
-          ) : sourceFilter ? (
-            <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceFilter}`}>
-              <span className="scope-pill__label">scoped to {sourceLabel(sourceFilter)}</span>
-              <Button variant="plain"
-                type="button"
-                className="scope-pill__clear"
-                onClick={() => dispatch({ type: "filter-source", source: null })}
-                aria-label={`Stop scoping to ${sourceFilter}`}
-                title="Search every source again"
-              >
-                ✕
-              </Button>
-            </span>
-          ) : null}
-          {sourceTypeFilter ? (
-            <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceTypeFilter} sources`}>
-              <span className="scope-pill__label">only {sourceTypeFilter}</span>
-              <Button variant="plain"
-                type="button"
-                className="scope-pill__clear"
-                onClick={() => dispatch({ type: "filter-source-type", sourceType: null })}
-                aria-label={`Stop limiting answers to ${sourceTypeFilter} sources`}
-                title="Search every kind of source again"
-              >
-                ✕
-              </Button>
-            </span>
-          ) : null}
-          {omitted.length ? (
-            <span className="pill scope-pill" title={`Left out of every answer:\n${omitted.join("\n")}`}>
-              <span className="scope-pill__label">
-                omitting {omitted.length === 1 ? omitted[0].split("/").pop() : `${omitted.length} documents`}
-              </span>
-              <Button variant="plain"
-                type="button"
-                className="scope-pill__clear"
-                onClick={() => dispatch({ type: "clear-excluded", source: pathScope?.source ?? sourceFilter })}
-                aria-label="Stop omitting documents"
-                title="Search the omitted documents again"
-              >
-                ✕
-              </Button>
-            </span>
-          ) : null}
-          {history.length > 0 ? (
-            <span className="composer__context" title="Earlier turns sent with your next question">
-              continuing from {history.length} earlier turn{history.length === 1 ? "" : "s"}
-              <Button size="small"
-                type="button"
-                onClick={() => dispatch({ type: "new-topic" })}
-                title="Answer the next question on its own; the thread stays visible"
-              >
-                New topic
-              </Button>
-            </span>
-          ) : null}
-          <span className="settings-anchor" ref={settingsAnchor}>
-          <Button variant="plain"
-            type="button"
-            className="settings-chip"
-            aria-expanded={optionsOpen}
-            aria-controls="composer-options"
-            aria-haspopup="dialog"
-            onClick={() => setOptionsOpen((open) => !open)}
-            title="Answer settings: length, scope, web research, model and more"
-          >
-            <span className="settings-chip__label">{settingsText}</span>
-            <span aria-hidden="true">{optionsOpen ? "▴" : "▾"}</span>
-          </Button>
-          {optionsOpen ? (
-            <Button variant="plain"
-              type="button"
-              className="answer-settings__scrim"
-              aria-label="Close answer settings"
-              onClick={() => setOptionsOpen(false)}
-            />
-          ) : null}
-          <div
-            id="composer-options"
-            role="dialog"
-            aria-label="Answer settings"
-            className={`answer-settings${optionsOpen ? " answer-settings--open" : ""}`}
-          >
-            <div className="answer-settings__head">
-              <strong>Answer settings</strong>
-              <Button variant="ghost" size="small"
-                type="button"
-                onClick={() => setOptionsOpen(false)}
-                aria-label="Close answer settings"
-              >
-                Done
-              </Button>
-            </div>
-            {keywords.length > 0 ? (
-              <Button variant="plain"
-                type="button"
-                className={`btn btn--small${reference.open ? " btn--active" : ""}`}
-                aria-pressed={reference.open}
-                onClick={reference.toggle}
-                title="Keyword quick reference (Ctrl+/)"
-              >
-                @ keywords
-              </Button>
-            ) : null}
-            <Select plain
-              className="composer__depth"
-              value={answerDepth ?? "auto"}
-              title={DEPTHS.find((d) => d.value === (answerDepth ?? "auto"))?.title}
-              onChange={(event) =>
-                dispatch({
-                  type: "set-answer-depth",
-                  depth: event.target.value === "auto" ? null : (event.target.value as AnswerDepth),
-                })
-              }
-              aria-label="Answer length"
-            >
-              {DEPTHS.map((depth) => (
-                <option key={depth.value} value={depth.value} title={depth.title}>
-                  {depth.label}
-                </option>
-              ))}
-            </Select>
-            {topicTurns.length > 0 ? (
-              <Button size="small" data-permission="artifacts.manage"
-                type="button"
-                onClick={() => saveThread.mutate()}
-                disabled={saveThread.isPending}
-                title="Keep this conversation -- every question, answer, source and trace -- as one artifact"
-              >
-                {saveThread.isPending ? "Saving…" : saveThread.isSuccess ? "Thread saved" : "Save thread"}
-              </Button>
-            ) : null}
-            {saveThread.isError ? <span className="error small">{(saveThread.error as Error).message}</span> : null}
-            <label className="composer__memory" title="Let knowledge records, saved reports and composed work inform the answer">
-              <Checkbox
-                checked={useArtifacts}
-                onChange={(event) => setUseArtifacts(event.target.checked)}
-              />
-              use artifacts
-            </label>
-            {hasLive ? (
-              <label className="composer__memory live-toggle" title="Ask the live sources too (start a question with @name to ask one)">
-                <Checkbox checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
-                use live sources
-              </label>
-            ) : null}
-            <label
-              className="composer__memory"
-              title="Search the web when the sources fall short"
-            >
-              web
-              <Select plain className="composer__depth"
-                aria-label="Web research for this answer"
-                value={webChoice(webMode).value}
-                onChange={(event) => setWebMode(event.target.value as WebMode)}
-              >
-                {webMode === "default" ? <option value="default">Region default</option> : null}
-                {WEB_CHOICES.map((choice) => (
-                  <option key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <span className="composer__note">{webHint(webMode)}</span>
-            {extractive ? (
-              <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
-            ) : status?.credential_source === "session" ? (
-              <span>
-                Using {status.session?.provider} · key held for this session only
-              </span>
-            ) : status?.credential_source === "environment" ? (
-              <span>Using {status.configured_provider} from the server environment</span>
-            ) : null}
-          </div>
-          </span>
-          {extractive ? (
-            <Button variant="plain"
-              type="button"
-              className="settings-chip"
-              onClick={onConnectModel}
-              title="No model connected — answers are extracted passages, not synthesis."
-            >
-              Connect a model
-            </Button>
-          ) : pickable && pickable.chat.some((model) => model.id !== "configured") ? (
-            <ModelRoutingSettings
-              catalog={pickable}
-              value={state.modelRouting}
-              onChange={(routing) => dispatch({ type: "set-model-routing", routing })}
-              decisionModel={decisionModel}
-              onDecisionModel={setDecisionModel}
-            />
-          ) : null}
+              {modelControl}
+            </>
+          )}
+          {compact && optionsOpen
+            ? createPortal(
+                <>
+                  <Button variant="plain"
+                    type="button"
+                    className="answer-settings__scrim"
+                    aria-label="Close answer settings"
+                    onClick={() => setOptionsOpen(false)}
+                  />
+                  {settings}
+                </>,
+                document.body,
+              )
+            : null}
         </div>
       </div>
     </div>
