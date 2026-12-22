@@ -577,7 +577,12 @@ publication of model candidates.
 
 ## Composed and task knowledge bases (`composition_v1`)
 
-Unless the region sets `PHEASANT_FLUID_PILOT=0`, callers can opt into saved compositions and
+The tools for compositions, boards, tasks and question companions are listed
+only when the region sets `PHEASANT_FLUID_PILOT=1`. Unset, Knowledge Builder's
+web pages and HTTP routes work and those tools are left out, so the tool list
+stays short; `0` turns off all of it.
+
+Unless it is `0`, callers can opt into saved compositions and
 leased task knowledge bases (`task--<id>`) without changing existing callers:
 
 - `list_knowledge_bases(composition_v1=true)` appends the caller's saved

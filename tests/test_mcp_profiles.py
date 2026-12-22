@@ -142,7 +142,10 @@ def test_every_repository_skill_is_served_byte_for_byte(monkeypatch):
             uri = f"skill://pheasant/{path.parent.name}/SKILL.md"
             assert uri in served, uri
             assert served[uri].mime_type == skills.MIME_TYPE
-            assert served[uri].description == skills.frontmatter(path.read_text())["description"]
+            assert (
+                served[uri].description
+                == skills.frontmatter(path.read_text(encoding="utf-8"))["description"]
+            )
             out[path] = list(await mcp.read_resource(uri))[0].content
         return out
 

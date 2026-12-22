@@ -42,7 +42,7 @@ from pheasant.mcp_server.team_tools import register_team_tools
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.mcp_server.watch_tools import register_watch_tools
 from pheasant.mcp_server.web_research_tools import register_web_research_tools
-from pheasant.services.fluid_cut import pilot_enabled
+from pheasant.services.fluid_cut import pilot_tools_listed
 from pheasant.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -650,7 +650,7 @@ def create_mcp_server(
     register_answer_tools(mcp, tools, anticipated)
     register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
-    if pilot_enabled():
+    if pilot_tools_listed():
         register_fluid_search_tools(mcp, tools, anticipated)
         register_fluid_ask_tools(mcp, tools, anticipated)
         register_fluid_canvas_tools(mcp, tools, anticipated)

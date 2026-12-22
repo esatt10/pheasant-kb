@@ -21,6 +21,10 @@ def pilot_enabled() -> bool:
     return os.environ.get("PHEASANT_FLUID_PILOT", "1").strip() != "0"
 
 
+def pilot_tools_listed() -> bool:
+    return os.environ.get("PHEASANT_FLUID_PILOT") == "1"
+
+
 def is_task_name(name: str) -> bool:
     return name.startswith(TASK_PREFIX)
 

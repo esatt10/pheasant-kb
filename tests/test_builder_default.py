@@ -219,3 +219,35 @@ def test_a_board_that_lost_an_input_stays_listed_beside_the_others() -> None:
             canvas.get_board("orphan")
     finally:
         state.close()
+
+
+@pytest.mark.parametrize(("pilot", "tools"), [(None, False), ("0", False), ("1", True)])
+def test_builder_tools_are_listed_only_when_asked_for(monkeypatch, pilot, tools) -> None:
+    pytest.importorskip("mcp")
+    from tests.test_mcp_catalog_budget import build, listed
+
+    if pilot is None:
+        monkeypatch.delenv("PHEASANT_FLUID_PILOT", raising=False)
+    else:
+        monkeypatch.setenv("PHEASANT_FLUID_PILOT", pilot)
+    names = {tool.name for tool in listed(build(monkeypatch))}
+    assert ("knowledge_builder_canvas" in names) is tools
+    assert ("list_pilot_boards" in names) is tools
+
+
+def test_builder_routes_are_observed_as_what_they_do() -> None:
+    from pheasant.api.observation_map import rule_for
+
+    for method, path, kind in (
+        ("POST", "/compositions/ask", "question"),
+        ("POST", "/compositions/search", "search"),
+        ("POST", "/builder/questions", "read"),
+        ("POST", "/evidence/compare", "read"),
+        ("GET", "/pilot/boards", "read"),
+        ("POST", "/pilot/boards", "action"),
+        ("GET", "/question-companion-jobs/{job_id}", "poll"),
+        ("POST", "/scope-plans/{plan_id}/apply", "action"),
+    ):
+        assert rule_for(method, path).kind == kind, path
+    assert rule_for("GET", "/builder/something-new") is None
+    assert rule_for("POST", "/pilot/something-new") is None
