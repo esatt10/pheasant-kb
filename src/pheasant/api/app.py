@@ -27,13 +27,7 @@ from pheasant.api.connection_routes import register_connection_routes
 from pheasant.api.control_routes import register_control_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
-from pheasant.api.fluid_ask_routes import register_fluid_ask_routes
-from pheasant.api.fluid_canvas_routes import register_fluid_canvas_routes
-from pheasant.api.fluid_entity_routes import register_fluid_entity_routes
-from pheasant.api.fluid_evidence_history_routes import register_fluid_evidence_history_routes
-from pheasant.api.fluid_evidence_routes import register_fluid_evidence_routes
-from pheasant.api.fluid_routes import register_fluid_routes
-from pheasant.api.fluid_search_routes import register_fluid_search_routes
+from pheasant.api.fluid_pilot import register_fluid_pilot, start_fluid_upkeep
 from pheasant.api.gap_routes import register_gap_routes
 from pheasant.api.guard_routes import register_guard_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
@@ -56,6 +50,7 @@ from pheasant.api.sync_wait_routes import register_sync_wait_routes
 from pheasant.api.table_pilot_routes import register_table_pilot_routes
 from pheasant.api.team_routes import register_team_routes
 from pheasant.api.telemetry_status_routes import register_telemetry_status_routes
+from pheasant.api.ui_files import PUBLIC_UI_FILES
 from pheasant.api.watch_routes import register_watch_routes
 from pheasant.api.web_research_routes import register_web_research_routes
 from pheasant.assistant.credentials import SessionKeyStore
@@ -1278,7 +1273,7 @@ def create_app(
             path = request.url.path
             if is_ui_route(path.rstrip("/")) and is_document_navigation(request):
                 return True
-            return path in {"/", "/index.html", "/pheasant.png"} or path.startswith("/assets/")
+            return path in PUBLIC_UI_FILES or path.startswith("/assets/")
 
         from pheasant.services.region_controls import suspension
 
@@ -1711,14 +1706,7 @@ def create_app(
     from pheasant.api.scale_routes import register_scale_routes
 
     register_scale_routes(app, services=services)
-    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
-        register_fluid_search_routes(app, services=services)
-        register_fluid_ask_routes(app, services=services)
-        register_fluid_canvas_routes(app, services=services)
-        register_fluid_entity_routes(app, services=services)
-        register_fluid_evidence_history_routes(app, services=services)
-        register_fluid_evidence_routes(app, services=services)
-        register_fluid_routes(app, services=services)
+    register_fluid_pilot(app, services=services)
     if os.environ.get("PHEASANT_TABLES_PILOT", "1") != "0":
         register_table_pilot_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
@@ -4601,11 +4589,7 @@ def create_app(
         }
 
     register_artifact_routes(app, services=services)
-    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
-        from pheasant.services import fluid_evidence
-
-        fluid_evidence.purge_expired(services.state)
-        app.state.scheduler_upkeep.append(lambda: fluid_evidence.purge_expired(services.state))
+    start_fluid_upkeep(app, services=services)
     register_web_research_routes(app, services=services)
     register_setting_scope_routes(app, services=services)
     register_answer_routes(app, services=services)
@@ -4715,9 +4699,9 @@ def _mount_ui(app: FastAPI, config: PheasantConfig) -> None:
     target = next((c for c in candidates if c.exists() and c.is_dir()), None)
     if target is None:
         return
-    from fastapi.staticfiles import StaticFiles
+    from pheasant.api.ui_files import UiFiles
 
-    app.mount("/", StaticFiles(directory=str(target), html=True), name="ui")
+    app.mount("/", UiFiles(app=app, directory=str(target)), name="ui")
     app.state.ui_dist = str(target)
 
     index = target / "index.html"

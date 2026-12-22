@@ -18,7 +18,7 @@ MAX_FETCH = 5000
 
 
 def pilot_enabled() -> bool:
-    return os.environ.get("PHEASANT_FLUID_PILOT") == "1"
+    return os.environ.get("PHEASANT_FLUID_PILOT", "1").strip() != "0"
 
 
 def is_task_name(name: str) -> bool:

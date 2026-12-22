@@ -1,3 +1,5 @@
+from pheasant.persistence import fluid_schema
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fluid_boards (
  owner TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -40,5 +42,4 @@ CREATE TABLE IF NOT EXISTS fluid_board_history_cursor (
 
 
 def initialize(state):
-    with state.backend.conn as conn:
-        conn.executescript(SCHEMA)
+    fluid_schema.ensure(state, "canvas", SCHEMA)

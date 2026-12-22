@@ -1,3 +1,5 @@
+from pheasant.persistence import fluid_schema
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pilot_entity_revisions (
  kb_id TEXT PRIMARY KEY, revision INTEGER NOT NULL
@@ -22,5 +24,4 @@ ALTER TABLE pilot_entity_audit ADD COLUMN IF NOT EXISTS created_at TEXT;
 
 
 def initialize(state):
-    with state.backend.conn as conn:
-        conn.executescript(SCHEMA)
+    fluid_schema.ensure(state, "entities", SCHEMA)

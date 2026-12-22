@@ -1,7 +1,7 @@
 export function PheasantMark({ size = 30 }: { size?: number }) {
   return (
     <img
-      src="/pheasant.png"
+      src="/pheasant-96.png"
       width={size}
       height={size}
       alt=""

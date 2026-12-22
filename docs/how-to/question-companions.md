@@ -36,9 +36,8 @@ chunks. It does not preserve old source bytes. An unchanged input skips generati
 
 ## Scope and progress
 
-The standard Compose API enables the existing Builder workspace. On a custom
-server set `PHEASANT_FLUID_PILOT=1` to register those routes. The name is the
-existing switch for Builder. Standalone servers and indexers run the background
+These routes are part of Builder, which is on unless the API sets
+`PHEASANT_FLUID_PILOT=0`. Standalone servers and indexers run the background
 worker. The API checks access, the current document digest and each referenced
 span before it returns questions. A changed selection invalidates a page cursor.
 

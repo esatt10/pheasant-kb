@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from pheasant.persistence import fluid as metadata_store
+from pheasant.persistence import fluid_canvas as canvas_store
 from pheasant.persistence import fluid_evidence as store
 
 MAX_SNAPSHOT_BYTES = 1024 * 1024
@@ -32,11 +33,11 @@ def _occurrence(row):
 
 def purge_expired(state):
     store.initialize(state)
+    canvas_store.initialize(state)
     now = datetime.now(UTC).isoformat()
     with state.backend.conn as conn:
         metadata_store.lock(conn)
         if conn.execute("SELECT to_regclass('fluid_tasks')").fetchone()[0]:
-            conn.execute("ALTER TABLE fluid_tasks ADD COLUMN IF NOT EXISTS spec_json TEXT")
             rows = conn.execute(
                 "SELECT owner,id,generation FROM fluid_tasks "
                 "WHERE status='active' AND expires_at<=?",

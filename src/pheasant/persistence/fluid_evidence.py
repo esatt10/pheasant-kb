@@ -1,3 +1,5 @@
+from pheasant.persistence import fluid_schema
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fluid_evidence_receipts (
   run_id TEXT PRIMARY KEY,
@@ -48,5 +50,4 @@ CREATE INDEX IF NOT EXISTS idx_evidence_postings_doc_sha
 
 
 def initialize(state):
-    with state.backend.conn as conn:
-        conn.executescript(SCHEMA)
+    fluid_schema.ensure(state, "evidence", SCHEMA)

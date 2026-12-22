@@ -118,7 +118,20 @@ class Canvas:
             rows = conn.execute(
                 "SELECT id FROM fluid_boards WHERE owner=? ORDER BY id", (self.actor,)
             ).fetchall()
-            return {"boards": [self._visible(conn, self._board(conn, row[0])) for row in rows]}
+            return {"boards": [self._listed(conn, row[0]) for row in rows]}
+
+    def _listed(self, conn, board_id):
+        try:
+            return self._visible(conn, self._board(conn, board_id))
+        except ValueError:
+            return {
+                "id": board_id,
+                "revision": 0,
+                "cards": [],
+                "edges": [],
+                "selected": [],
+                "unavailable": True,
+            }
 
     def get_board(self, board_id):
         with self.state.backend.conn as conn:

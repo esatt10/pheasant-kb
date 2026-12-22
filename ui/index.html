@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <script>
       // iOS Safari zooms in on any text field under 16px when it takes focus
       // and stays zoomed. maximum-scale=1 stops that, and iOS still lets the
@@ -16,7 +16,15 @@
         if (meta) meta.setAttribute("content", meta.getAttribute("content") + ", maximum-scale=1");
       })();
     </script>
-    <link rel="icon" type="image/png" href="/pheasant.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="pheasant" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191713" />
     <meta name="color-scheme" content="light dark" />
     <title>pheasant</title>
   </head>
