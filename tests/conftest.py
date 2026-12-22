@@ -99,6 +99,18 @@ def sync_result_counts(result: Any, engine: Any) -> dict[str, int]:
 
 
 @pytest.fixture(autouse=True)
+def _row_security_scope_stays_with_its_test():
+    from dataclasses import asdict
+
+    from pheasant.persistence import workspace_scope
+
+    kept = asdict(workspace_scope.REGION)
+    yield
+    for name, value in kept.items():
+        setattr(workspace_scope.REGION, name, value)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_model_availability():
     from pheasant.assistant import llm
 

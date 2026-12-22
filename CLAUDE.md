@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 357 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 364 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -4287,11 +4287,11 @@ they stay for the lesson, not as a description of the code.
   every graph search read the whole node index (`workspace_rls.
   _indexable_text_match`, superuser only); and a `unfenced` fallback scored
   the corpus (now at most 2,000 rows). A test database is owned by a
-  superuser, who bypasses policies: assert a plan as `pheasant_app`
+  superuser, who bypasses policies: assert a plan as the app role
   (`tests/test_search_plans_under_row_security.py`).
 - **A scope sent with every transaction is sent to databases it does not
   describe.** The fleet directory is another database, and its DDL ran as the
-  request's `pheasant_app` role; a failed open leaked a pool and was retried
+  request's app role; a failed open leaked a pool and was retried
   on every request. Its backend is `scoped=False`, and a failure waits 60 s.
   The scope is also a query, so `SET TRANSACTION` after it is refused:
   `Backend.begin_snapshot` opens the transaction at its isolation level.

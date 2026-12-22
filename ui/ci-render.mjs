@@ -163,7 +163,7 @@ if (tooWide.length) {
   process.exit(1);
 }
 if (tabFailures.length) {
-  console.error('the Notebook's chat and taxonomy at phone width:', tabFailures, phoneErrors);
+  console.error('the Notebook chat and taxonomy at phone width:', tabFailures, phoneErrors);
   process.exit(1);
 }
 if (navFailures.length) {

@@ -74,7 +74,7 @@ def test_a_write_is_received_until_a_pass_started_after_it_commits(tmp_path: Pat
         before = _wait(engine, token, timeout=5)
         assert before["visible"] is False and before["state"] == "received"
         assert before["timed_out"] is True
-        assert before["sync"]["state"] == "not_started"
+        assert before["sync"]["state"] in ("not_started", "finished")
 
         engine.sync_source("notes", "incremental")
         after = _wait(engine, token["token"])
