@@ -253,6 +253,8 @@ class LaneScheduler:
                     continue
             try:
                 task = self.queue.claim(self.owner, visibility_seconds=self.visibility)
+                if task is None:
+                    self._rest()
             except Exception as exc:  # noqa: BLE001 - a broker outage is waited out
                 failures += 1
                 delay = self.on_claim_failure(exc, failures) if self.on_claim_failure else 1.0
@@ -264,6 +266,13 @@ class LaneScheduler:
             if task is None:
                 continue
             self.admit(task)
+
+    def _rest(self) -> None:
+        wait = getattr(self.queue, "wait_for_work", None)
+        if wait is not None:
+            wait(self.stop)
+        else:
+            self.stop.wait(IDLE_WAIT_SECONDS)
 
     def offer_recovery(
         self, task: Any, work: Callable[[], Any], *, concurrent: bool = False

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 
 import pytest
@@ -237,3 +239,66 @@ def test_a_workspace_publishes_on_its_own_subjects_and_claims_take_turns(queue, 
     for task in claimed:
         queue.ack(task)
     assert queue.claim("indexer-a") is None
+
+
+def _idle_scheduler(queue, handled, stop):
+    import contextlib
+
+    from pheasant.sync.lanes import LaneScheduler
+
+    return LaneScheduler(
+        queue,
+        lambda task: handled.append((str(task.id), time.monotonic())),
+        owner="idle",
+        lanes=2,
+        live_lanes=1,
+        buffer=8,
+        visibility_seconds=60,
+        kb_of=lambda source: "kb",
+        stop=stop,
+        keepalive=lambda task: contextlib.nullcontext(),
+    )
+
+
+def test_an_idle_indexer_asks_the_broker_a_few_times_a_second_and_wakes_on_a_publish(queue):
+    handled: list[tuple[str, float]] = []
+    stop = threading.Event()
+    runner = threading.Thread(target=_idle_scheduler(queue, handled, stop).run, daemon=True)
+    runner.start()
+    try:
+        time.sleep(1.0)
+        before = queue._client.stats["out_msgs"]
+        time.sleep(3.0)
+        asked = queue._client.stats["out_msgs"] - before
+        assert asked <= 6, f"{asked} messages in 3 idle seconds"
+
+        for number in range(3):
+            published = time.monotonic()
+            task = _task(f"docs-{number}")
+            queue.publish(task)
+            while len(handled) <= number and time.monotonic() - published < 5:
+                time.sleep(0.01)
+            assert handled[number][0] == task.id
+            assert handled[number][1] - published < 1.0
+    finally:
+        stop.set()
+        runner.join(10)
+
+
+def test_a_retry_nobody_announces_is_still_claimed(queue):
+    handled: list[tuple[str, float]] = []
+    stop = threading.Event()
+    queue.publish(_task("docs"))
+    first = queue.claim("one")
+    assert first is not None
+    queue.nack(first, "try again", retry_in_seconds=1.5)
+    runner = threading.Thread(target=_idle_scheduler(queue, handled, stop).run, daemon=True)
+    runner.start()
+    try:
+        deadline = time.monotonic() + 8
+        while not handled and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert [task for task, _at in handled] == [first.id]
+    finally:
+        stop.set()
+        runner.join(10)
