@@ -3,8 +3,9 @@ import { getActiveKnowledgeBase, onApiAuthChanged, onApiAuthRequired, onKnowledg
 import { useSession } from "../state/session";
 import "./tables.css";
 import { Button, Field, Select, TextInput } from "../components/form";
+import { isWebset, itemLink, requestFor, type TableMode } from "./tablesQuery";
 
-type Document = { source: string; path: string };
+type Document = { source: string; path: string; origin?: string | null };
 type Description = { id: string; sha256: string; columns: string[]; types: string[]; row_count: number; sheet: string | null; sheets?: string[] };
 type Cell = { column: number; name: string; value: string };
 type Row = { row: number; passage: string | null; cells: Cell[] };
@@ -27,6 +28,7 @@ export function TablesPanel() {
   const [selected, setSelected] = useState<Document | null>(null);
   const [description, setDescription] = useState<Description | null>(null);
   const [query, setQuery] = useState("count rows");
+  const [mode, setMode] = useState<TableMode>("ask");
   const [sheet, setSheet] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [answeredQuery, setAnsweredQuery] = useState("");
@@ -76,7 +78,8 @@ export function TablesPanel() {
     if (!selected) return;
     const token = ++generation.current; const question = query;
     setBusy("Calculating"); setError(""); setAnswer(null); setExpanded(null); setShowAll(false);
-    try { const result = await post<Answer>("/tables/ask", { ...selected, sheet: sheet || null, question }); if (token === generation.current) { setAnswer(result); setAnsweredQuery(question); setHistory((previous) => [{ id: result.receipt_id, question, source: result.source, path: result.path, sheet: result.sheet }, ...previous].slice(0, 20)); } }
+    const call = requestFor(mode, question);
+    try { const result = await post<Answer>(call.path, { source: selected.source, path: selected.path, sheet: sheet || null, ...call.body }); if (token === generation.current) { setAnswer(result); setAnsweredQuery(question); setHistory((previous) => [{ id: result.receipt_id, question, source: result.source, path: result.path, sheet: result.sheet }, ...previous].slice(0, 20)); } }
     catch (e) { if (token === generation.current) setError((e as Error).message); }
     finally { if (token === generation.current) setBusy(""); }
   };
@@ -104,7 +107,7 @@ export function TablesPanel() {
     {busy && <p className="muted small" role="status">{busy}…</p>}
     <div className="tables-panel__catalog"><div className="tables-panel__eyebrow">Indexed tables <span>{items.length}</span></div>
       {!items.length && !busy && <p className="muted small">No indexed tables found.</p>}
-      {items.map((item) => <Button variant="plain" className={`tables-panel__item${selected?.source === item.source && selected.path === item.path ? " is-selected" : ""}`} key={`${item.source}/${item.path}`} onClick={() => void choose(item)}><span><strong>{item.path.split("/").pop()}</strong><small>{item.source} / {item.path}</small></span><span aria-hidden="true">→</span></Button>)}
+      {items.map((item) => <Button variant="plain" className={`tables-panel__item${selected?.source === item.source && selected.path === item.path ? " is-selected" : ""}`} key={`${item.source}/${item.path}`} onClick={() => void choose(item)}><span><strong>{item.path.split("/").pop()}</strong><small>{item.source} / {item.path}</small>{isWebset(item) && <span className="tables-panel__pilot">Webset</span>}</span><span aria-hidden="true">→</span></Button>)}
     </div>
     {selected && description && <div className="tables-panel__workspace">
       <div className="tables-panel__eyebrow">Selected table</div><h3>{selected.path.split("/").pop()}</h3>
@@ -113,8 +116,9 @@ export function TablesPanel() {
         <Field className="tables-panel__hint" label="Workbook sheet"><Select plain value={sheet || description.sheet || ""} onChange={(e) => changeSheet(e.target.value)}>{description.sheets.map((s) => <option key={s} value={s}>{s}</option>)}</Select></Field>
       )}
       <p className="tables-panel__columns">{description.columns.map((name, i) => `${name} (${description.types[i]})`).join(" · ")}</p>
-      <Field className="tables-panel__question" label="Ask a question"><TextInput plain aria-label="Table question" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void compute(); }} /></Field>
-      <p className="tables-panel__hint">Try “count rows”, “sum Amount”, or “average Amount where Region = Northeast”.</p>
+      <Field className="tables-panel__hint" label="Mode"><Select plain aria-label="Query mode" value={mode} onChange={(e) => { const next = e.target.value as TableMode; setMode(next); setQuery(next === "sql" ? "select count(*) from data" : "count rows"); }}><option value="ask">Question</option><option value="sql">SQL over data</option></Select></Field>
+      <Field className="tables-panel__question" label={mode === "sql" ? "SQL" : "Ask a question"}><TextInput plain aria-label={mode === "sql" ? "Table SQL" : "Table question"} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void compute(); }} /></Field>
+      <p className="tables-panel__hint">{mode === "sql" ? "Read-only SQL over the table named data, for example “select industry, count(*) from data group by industry”." : "Try “count rows”, “sum Amount”, or “average Amount where Region = Northeast”."}</p>
       <div className="tables-panel__actions"><Button variant="primary" disabled={!!busy || !query.trim()} onClick={() => void compute()}>Calculate</Button><Button onClick={() => dispatch({ type: "open-file", file: { source: selected.source, path: selected.path } })}>Open source table</Button></div>
       <details className="tables-panel__history"><summary>Reopen a receipt</summary>
         <p className="tables-panel__hint">Receipts are checked against your access and this table’s current version.</p>
@@ -124,7 +128,7 @@ export function TablesPanel() {
       {answer && <section className="table-receipt" aria-label="Calculation receipt">
         <div className="tables-panel__eyebrow">ASK / {getActiveKnowledgeBase() || "knowledge base"}</div><h3>{answeredQuery}</h3>
         <div className="table-receipt__result"><strong>{answer.value ?? "Computed table"}</strong><span>{answer.engine || "Computed"} / {answer.lineage.length.toLocaleString()} of {description.row_count.toLocaleString()} rows</span></div>
-        {answer.result_columns && answer.result_rows && answer.result_rows.length > 1 && (
+        {answer.result_columns && answer.result_rows && (answer.result_rows.length > 1 || answer.result_columns.length > 1) && (
           <div className="table-receipt__scroll">
             <table><thead><tr>{answer.result_columns.map((col) => <th key={col}>{col}</th>)}</tr></thead>
             <tbody>{answer.result_rows.map((r, ri) => <tr key={ri}>{r.map((val, ci) => <td key={ci}>{val ?? "—"}</td>)}</tr>)}</tbody></table>
@@ -133,7 +137,7 @@ export function TablesPanel() {
         <p className="tables-panel__source">{selected.source} / {selected.path}{description.sheet ? ` / ${description.sheet}` : ""}</p>
         <div className="table-receipt__method"><h4>How I got this</h4><p>{method(answer)}</p></div>
         {answer.lineage.length ? <><div className="table-receipt__scroll"><table><thead><tr><th>Row</th><th>Values</th><th /></tr></thead><tbody>{(showAll ? answer.lineage : answer.lineage.slice(0, 2)).map((row) => <tr key={row.row}><td>{row.row}</td><td>{(row.cells ?? []).slice(0, 3).map((cell) => <span className="table-receipt__preview" key={cell.column}><b>{cell.name}:</b> {cell.value || "—"}</span>)}{row.cells.length > 3 && <span className="table-receipt__preview">+ {row.cells.length - 3} more columns</span>}</td><td><Button variant="plain" className="table-receipt__open" onClick={() => setExpanded(expanded === row.row ? null : row.row)} aria-expanded={expanded === row.row}>Open row {row.row}</Button></td></tr>)}</tbody></table></div>
-          {expanded !== null && (() => { const row = answer.lineage.find((entry) => entry.row === expanded); return row ? <div className="table-receipt__detail"><div><strong>Row {row.row}</strong><Button variant="plain" className="table-receipt__open" onClick={() => setExpanded(null)}>Close</Button></div><dl>{(row.cells ?? []).map((cell) => <div key={cell.column}><dt>{cell.name}</dt><dd>{cell.value || "—"}</dd></div>)}</dl><Button size="small" onClick={() => dispatch({ type: "open-file", file: { source: selected.source, path: selected.path, passage: row.passage } })}>Open in source</Button></div> : null; })()}
+          {expanded !== null && (() => { const row = answer.lineage.find((entry) => entry.row === expanded); return row ? <div className="table-receipt__detail"><div><strong>Row {row.row}</strong><Button variant="plain" className="table-receipt__open" onClick={() => setExpanded(null)}>Close</Button></div><dl>{(row.cells ?? []).map((cell) => <div key={cell.column}><dt>{cell.name}</dt><dd>{cell.value || "—"}</dd></div>)}</dl><Button size="small" onClick={() => dispatch({ type: "open-file", file: { source: selected.source, path: selected.path, passage: row.passage } })}>Open in source</Button>{itemLink(row) && <Button size="small" onClick={() => { const link = itemLink(row); if (link) dispatch({ type: "open-file", file: { source: selected.source, path: link } }); }}>Open item</Button>}</div> : null; })()}
           {answer.lineage.length > 2 && <Button size="small" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer rows" : `Open all ${answer.lineage.length} rows`}</Button>}</> : <p className="muted small">No matching rows.</p>}
         <p className="table-receipt__id">Receipt {answer.receipt_id}</p>
       </section>}

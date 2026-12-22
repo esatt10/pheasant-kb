@@ -5,17 +5,22 @@ import csv
 import hashlib
 import io
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pheasant.api.app import create_app
+from pheasant.api.table_pilot_routes import register_table_pilot_routes
 from pheasant.config.schema import PheasantConfig
 from pheasant.connectors import exa_webset_render as render
+from pheasant.mcp_server.table_pilot_tools import register_table_pilot_tools
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.persistence import workspace_scope
 from pheasant.registry.source_registry import SourceRegistry
+from pheasant.security.identity import LOCAL_SESSION, Identity, bind_identity, reset_identity
 from pheasant.services import kb_scope
 from pheasant.services import knowledge_bases as kb_service
 from pheasant.services.errors import ServiceError
@@ -272,3 +277,60 @@ def test_contact_enrichments_stay_out_unless_turned_on() -> None:
     hidden = render.item_document(items[0], definition, webset_id="ws_abc", contacts=False)
     shown = render.item_document(items[0], definition, webset_id="ws_abc", contacts=True)
     assert "hi@co1.example.com" not in hidden and "hi@co1.example.com" in shown
+
+
+def test_webset_table_answers_the_same_on_mcp_and_http_and_lineage_opens_items(
+    tools: PheasantTools, fake: FakeExa
+) -> None:
+    _serve(fake, _items())
+    kb = _linked(tools)
+    tools.sync_source(kb, "robots")
+    mcp = _table_tools(tools)
+    app = FastAPI()
+    register_table_pilot_routes(app, services=tools.services)
+    sql = "select industry, count(*) from data group by industry order by 1"
+    where = "select name from data where employees > 0 order by name"
+    path = "table/webset.csv"
+    token = bind_identity(
+        Identity("local:test", LOCAL_SESSION, roles=("Reader",), tenant_id="pheasant-local")
+    )
+    try:
+        listed = mcp["list_tables"](kb)["documents"]
+        answer = mcp["query_table"](kb, "robots", path, sql=sql)
+        lined = mcp["query_table"](kb, "robots", path, sql=where)
+        with TestClient(app) as client:
+            http = client.post(
+                "/tables/query",
+                json={"knowledge_base": kb, "source": "robots", "path": path, "sql": sql},
+            )
+    finally:
+        reset_identity(token)
+    origins = {d["path"]: d.get("origin") for d in listed}
+    assert origins["table/webset.csv"] == "exa_webset"
+    assert origins["table/evidence.csv"] == "exa_webset"
+    assert all("origin" not in d for d in listed if d["source"] != "robots")
+    assert http.status_code == 200, http.text
+    volatile = ("receipt_id", "created_at")
+    assert {k: v for k, v in http.json().items() if k not in volatile} == {
+        k: v for k, v in answer.items() if k not in volatile
+    }
+    assert answer["result_columns"][0] == "industry" and answer["result_rows"]
+    first = lined["lineage"][0]
+    link = next(c["value"] for c in first["cells"] if c["name"] == "document")
+    assert link == "items/company/co-1-wi-1.md"
+    assert "Co 1" in str(tools.read_document(kb, link, source_name="robots"))
+
+
+def _table_tools(tools: PheasantTools) -> dict[str, Any]:
+    found: dict[str, Any] = {}
+
+    class _MCP:
+        def tool(self) -> Any:
+            def register(fn: Any) -> Any:
+                found[fn.__name__] = fn
+                return fn
+
+            return register
+
+    register_table_pilot_tools(_MCP(), SimpleNamespace(services=tools.services), lambda fn: fn)
+    return found

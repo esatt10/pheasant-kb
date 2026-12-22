@@ -51,7 +51,24 @@ def list_tables(context: Any, knowledge_base: str | None = None) -> dict:
             limit=500,
         ),
     )
+    types: dict[str, str] = {}
+    for doc in result.get("documents", []):
+        name = str(doc["source"])
+        if name not in types:
+            types[name] = _source_type(context, name)
+        if types[name] == "exa_webset":
+            doc["origin"] = "exa_webset"
     return {**result, "calculation": "requires isolated table worker"}
+
+
+def _source_type(context: Any, name: str) -> str:
+    row = context.state.get_source(name)
+    if row:
+        return str(row.get("type") or "")
+    for source in getattr(context.config, "sources", None) or []:
+        if source.name == name:
+            return str(source.type)
+    return ""
 
 
 def _projection(
