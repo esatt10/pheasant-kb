@@ -34,6 +34,7 @@ class ConnectionPool:
         application_name: str = "pheasant",
         autocommit: bool = False,
         timeout: float = DEFAULT_POOL_TIMEOUT,
+        scoped: bool = True,
     ):
         from sqlalchemy import event
         from sqlalchemy.pool import QueuePool
@@ -43,6 +44,7 @@ class ConnectionPool:
         self.timeout = float(timeout)
         self._application_name = application_name
         self._autocommit = autocommit
+        self._scoped = scoped
         self._local = threading.local()
         self._permits = threading.BoundedSemaphore(self.max_size)
         self._fairies: dict[int, Any] = {}
@@ -73,6 +75,7 @@ class ConnectionPool:
             autocommit=self._autocommit,
             application_name=self._application_name,
             connect_timeout=timeout,
+            scoped=self._scoped,
         )
 
     @staticmethod

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import threading
@@ -16,6 +17,13 @@ PLACEMENTS = ("fill_first", "spread")
 OPEN, APPROVED, DECLINED, FULFILLED = "open", "approved", "declined", "fulfilled"
 RESOLUTIONS = (APPROVED, DECLINED, FULFILLED)
 SNAPSHOT_SECONDS = 15.0
+OPEN_RETRY_SECONDS = 60.0
+logger = logging.getLogger(__name__)
+
+
+class FleetDirectoryUnavailable(RuntimeError):
+    pass
+
 
 FLEET_SCHEMA = (
     """\
@@ -70,6 +78,7 @@ _REQUEST_COLUMNS = (
 )
 _LOCK = threading.Lock()
 _STORES: dict[str, Any] = {}
+_FAILED: dict[str, tuple[float, str]] = {}
 _ADMINS: dict[tuple[int, str], tuple[float, list[dict[str, Any]]]] = {}
 
 
@@ -92,12 +101,25 @@ def open_store(config: Any) -> Any | None:
         from pheasant.persistence.backends import open_backend
         from pheasant.persistence.state_store import StateStore
 
-        backend = open_backend(dsn, pool_size=2)
-        store = StateStore(backend=backend)
-        store.backend.executescript(FLEET_SCHEMA)
-        from pheasant.persistence import usage_ledger
+        failed = _FAILED.get(target)
+        if failed is not None and failed[0] > time.monotonic():
+            raise FleetDirectoryUnavailable(failed[1])
+        store = StateStore(backend=open_backend(dsn, pool_size=2, scoped=False))
+        try:
+            store.backend.executescript(FLEET_SCHEMA)
+            from pheasant.persistence import usage_ledger
 
-        usage_ledger.protect(store)
+            usage_ledger.protect(store)
+        except Exception as exc:
+            store.close()
+            _FAILED[target] = (time.monotonic() + OPEN_RETRY_SECONDS, str(exc))
+            logger.warning(
+                "The fleet directory could not be opened; retrying in %d s: %s",
+                int(OPEN_RETRY_SECONDS),
+                exc,
+            )
+            raise
+        _FAILED.pop(target, None)
         _STORES[target] = store
         return store
 
@@ -110,6 +132,7 @@ def close_all() -> None:
             except Exception:  # noqa: BLE001, S110 - closing is best effort
                 pass
         _STORES.clear()
+        _FAILED.clear()
         _ADMINS.clear()
 
 

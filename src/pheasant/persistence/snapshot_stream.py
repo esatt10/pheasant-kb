@@ -48,7 +48,7 @@ def write_snapshot(store: Any, kb: str, timestamp: str, cancelled: Any):
 
     try:
         with state.conn:
-            state.conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            state.backend.begin_snapshot()
             state.conn.execute("SET LOCAL statement_timeout=10000")
             expected = store.rows.counts(kb)
             with temporary.open("wb") as raw:

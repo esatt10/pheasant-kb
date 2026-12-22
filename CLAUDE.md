@@ -4264,6 +4264,30 @@ they stay for the lesson, not as a description of the code.
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a
   surface returns is converted where it is read, and the test asserts the types.
 
+- **A row security policy is part of every plan, and the planner guesses at
+  it.** `current_setting(...) IN ('*', workspace_id)` is estimated to admit
+  0.5% of rows and admits all of them, so on a policied region the BM25 scan
+  looked dearer than fetching a source's rows and sorting them by `<@>`, which
+  scores each chunk standalone: 18-26 s against 0.1 s on 62k chunks, 13-15 s
+  on prod, with the SQL and the metric (`path="index"`) unchanged. The policy
+  is a `CASE` now (estimated at half), and the lexical scan does not depend on
+  estimates at all: `pg_driver.planner_settings` sends `enable_sort`,
+  `enable_seqscan` and `enable_material` off with that one statement, in the
+  same round trip. JIT is off for every connection, because one inflated
+  estimate bought 7 s of compilation for a 20 ms query. Two siblings: `@@` is
+  not leakproof, so under forced policies the GIN index was never used and
+  every graph search read the whole node index (`workspace_rls.
+  _indexable_text_match`, superuser only); and a `unfenced` fallback scored
+  the corpus (now at most 2,000 rows). A test database is owned by a
+  superuser, who bypasses policies: assert a plan as `pheasant_app`
+  (`tests/test_search_plans_under_row_security.py`).
+- **A scope sent with every transaction is sent to databases it does not
+  describe.** The fleet directory is another database, and its DDL ran as the
+  request's `pheasant_app` role; a failed open leaked a pool and was retried
+  on every request. Its backend is `scoped=False`, and a failure waits 60 s.
+  The scope is also a query, so `SET TRANSACTION` after it is refused:
+  `Backend.begin_snapshot` opens the transaction at its isolation level.
+
 ---
 
 ## 7. Pointers

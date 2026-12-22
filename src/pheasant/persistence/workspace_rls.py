@@ -505,7 +505,10 @@ def partition_index(store: Any, workspace: str, parent_index: str) -> str | None
 
 
 def _policy_expression() -> str:
-    return f"current_setting('{READ_SETTING}', true) IN ('*', workspace_id)"
+    return (
+        f"CASE WHEN current_setting('{READ_SETTING}', true) = '*' THEN true "
+        f"ELSE current_setting('{READ_SETTING}', true) = workspace_id END"
+    )
 
 
 def _policy(store: Any, table: str) -> None:
@@ -519,15 +522,17 @@ def _policy(store: Any, table: str) -> None:
     if not flags or not flags[0]["forced"]:
         store.conn.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
     present = store.rows(
-        "SELECT 1 FROM pg_policies WHERE schemaname = current_schema() "
+        "SELECT qual, with_check FROM pg_policies WHERE schemaname = current_schema() "
         "AND tablename = ? AND policyname = ?",
         (table, POLICY),
     )
-    if not present:
-        expression = _policy_expression()
-        store.conn.execute(
-            f"CREATE POLICY {POLICY} ON {table} USING ({expression}) WITH CHECK ({expression})"
-        )
+    if present and all("CASE" in str(present[0][side]) for side in ("qual", "with_check")):
+        return
+    expression = _policy_expression()
+    verb = "ALTER" if present else "CREATE"
+    store.conn.execute(
+        f"{verb} POLICY {POLICY} ON {table} USING ({expression}) WITH CHECK ({expression})"
+    )
 
 
 def _partitions(store: Any) -> list[str]:
@@ -586,10 +591,40 @@ def _role(store: Any) -> None:
         )
 
 
+TEXT_MATCH_FUNCTIONS = ("ts_match_vq(tsvector,tsquery)", "ts_match_qv(tsquery,tsvector)")
+
+
+def _indexable_text_match(store: Any) -> bool:
+    waiting = [
+        name
+        for name in TEXT_MATCH_FUNCTIONS
+        if not store.rows(
+            "SELECT proleakproof AS ok FROM pg_proc WHERE oid = to_regprocedure(?)", (name,)
+        )[0]["ok"]
+    ]
+    if not waiting:
+        return True
+    superuser = store.rows("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+    statements = [f"ALTER FUNCTION pg_catalog.{name} LEAKPROOF" for name in waiting]
+    if not superuser or not superuser[0]["rolsuper"]:
+        logger.warning(
+            "Row security keeps the full-text (GIN) indexes from being used, so every graph "
+            "search reads its whole table. A superuser fixes it by running once in this "
+            "database: %s",
+            "; ".join(statements),
+        )
+        return False
+    for statement in statements:
+        store.conn.execute(statement)
+    store.conn.commit()
+    return True
+
+
 def _row_security(store: Any, enforced: bool) -> None:
     tables = [t for t in policied_tables() if _columns(store, t)] + _partitions(store)
     if enforced:
         _role(store)
+        _indexable_text_match(store)
         for table in tables:
             _policy(store, table)
     else:

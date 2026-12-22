@@ -278,9 +278,9 @@ def apply_keepalives(sock: socket.socket) -> None:
 
 def _startup_options(options: str | None, extra: Mapping[str, str] | None) -> dict[str, str]:
     params: dict[str, str] = {}
-    pieces = [options] if options else []
-    for name, value in (extra or {}).items():
-        pieces.append(f"-c {name}={value}")
+    pieces = [f"-c {name}={value}" for name, value in (extra or {}).items()]
+    if options:
+        pieces.append(options)
     if pieces:
         params["options"] = " ".join(pieces)
     return params

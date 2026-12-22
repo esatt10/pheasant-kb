@@ -28,6 +28,7 @@ from pheasant.persistence.graph_codec import (
     node_row,
 )
 from pheasant.persistence.graph_frontier import bounded_rows, ranked_frontier
+from pheasant.persistence.pg_driver import planner_settings
 
 __all__ = [
     "BATCH",
@@ -338,10 +339,13 @@ class GraphRowStore:
     ) -> dict[str, dict[str, Any]]:
         decode = node_attrs_dict if materialized else node_attrs
         found: dict[str, dict[str, Any]] = {}
-        for row in self.state.rows(
-            f"SELECT * FROM graph_nodes WHERE kb_id=? AND node_id IN ({subquery}) ORDER BY node_id",
-            (kb_id, *params),
-        ):
+        with planner_settings(enable_seqscan="off"):
+            rows = self.state.rows(
+                f"SELECT * FROM graph_nodes WHERE kb_id=? AND node_id IN ({subquery}) "
+                "ORDER BY node_id",
+                (kb_id, *params),
+            )
+        for row in rows:
             found[str(row["node_id"])] = decode(row)
         return found
 

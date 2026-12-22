@@ -421,7 +421,8 @@ def register_default_metrics(version: str) -> None:
         "'pg_textsearch' (BM25 index), 'tsvector', 'fts5' (SQLite) or 'like' "
         "(the last-resort scan). path, for pg_textsearch: 'index' (one fenced "
         "scan), 'widened' (a selective filter needed a deeper scan) or "
-        "'unfenced' (too selective for any scan depth; the planner chose). For "
+        "'unfenced' (too selective for any scan depth; at most 2,000 matching rows "
+        "scored directly). For "
         "tsvector: 'configured', 'weights_differ' (a tuning bundle moved a "
         "column weight off the index's), 'no_terms' or 'bm25_failed'. On a "
         "Postgres region anything but pg_textsearch is the slow path.",
