@@ -828,6 +828,17 @@ action row (Watch, Save as report, Draw a diagram, Not answered) and "How
 this was answered" folded. Text is never under 12px, targets 24px (44px on
 touch). `ui/tests/answer-chrome.test.mjs`.
 
+**Pages share one cache, and floating icons are the controls over content**
+(`ui/src/api/cache.ts`, `polling.ts`, `ambientSignal.ts`; `ui/src/shell/Floating.tsx`,
+`BottomSheet.tsx`). The cache is one person's in one knowledge base and a change
+of either empties it, so nothing else resets queries. Every query's request is
+aborted when nobody watches it, except the first load of the lists in
+`FINISH_FIRST_LOAD`. Poll through `pollWhile` / `pollEvery`: they slow with the
+answer's own time and with an idle person. The Graph page has no canvas view;
+boards are a tab of Knowledge Builder, on unless `PHEASANT_FLUID_PILOT=0`, and
+its tables are made at boot (`persistence/fluid_schema.py`) because a request
+runs as a role that may not create one. `tests/test_shell_phone_browser.py`.
+
 **A running sync can be stopped from any process** (`sync/cancellation.py`,
 `services/sync_control.py`, table `sync_runs`; MCP `cancel_sync`, `POST
 /sources/{name}/cancel`). The run holds a heartbeated row per source, a cancel

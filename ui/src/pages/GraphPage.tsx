@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, TextInput } from "../components/form";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, getActiveKnowledgeBase } from "../api/client";
+import { api } from "../api/client";
 import type { GraphHub, GraphNode } from "../api/types";
 import { GraphCanvas } from "../graph/LazyGraphCanvas";
 import type { GraphView } from "../graph/GraphCanvas";
@@ -13,29 +13,11 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { BottomSheet } from "../shell/BottomSheet";
 import "../graph/graphPage.css";
 import { useHorizonGraph } from "../graph/useHorizonGraph";
+import { rememberedRoot } from "../graph/root";
 import { colorForNode } from "../graph/graphStyles";
 import { DEFAULT_DEPTH, useSession } from "../state/session";
 
 const RETIRED_PARAMS = ["mode", "union", "q"];
-const ROOT_KEY = "pheasant.graph.root";
-
-function rememberedRoot(): string | null {
-  const active = getActiveKnowledgeBase();
-  if (active) return active;
-  try {
-    return localStorage.getItem(ROOT_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function rememberRoot(id: string): void {
-  if (getActiveKnowledgeBase()) return;
-  try {
-    localStorage.setItem(ROOT_KEY, id);
-  } catch {
-  }
-}
 
 export function GraphPage() {
   const { state, dispatch } = useSession();
@@ -88,9 +70,6 @@ export function GraphPage() {
   });
 
   const root = overview.data?.knowledge_base ?? rememberedRoot();
-  useEffect(() => {
-    if (overview.data?.knowledge_base) rememberRoot(overview.data.knowledge_base);
-  }, [overview.data?.knowledge_base]);
   const centerId = centerParam ?? state.centerId ?? root;
   const { graph, phase, error, refetch, isFetching, mode } = useHorizonGraph({
     centerId,

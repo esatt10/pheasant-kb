@@ -18,6 +18,7 @@ import { KnowledgeBaseSwitcher } from "./KnowledgeBaseSwitcher";
 import { McpDialog } from "./McpDialog";
 import { useTheme } from "../hooks/useTheme";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { rememberRoot } from "../graph/root";
 import { PheasantMark } from "./PheasantMark";
 import { Icon } from "../shell/Icon";
 import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
@@ -88,6 +89,10 @@ export function TopBar() {
 
   const standalone = useMediaQuery("(display-mode: standalone)");
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000, enabled: !central });
+  const root = overview.data?.knowledge_base;
+  useEffect(() => {
+    if (root) rememberRoot(root);
+  }, [root]);
   const workspace = useQuery({ queryKey: ["workspace", "current"], queryFn: api.currentWorkspace, staleTime: 300_000, retry: false });
   const workspaceName = workspace.data?.scope === "workspace" && !workspace.data.default ? workspace.data.name : null;
 

@@ -33,6 +33,39 @@ BOXES = """() => {
 }"""
 
 
+VIEW = """() => {
+    const cy = [...document.querySelectorAll('.graph-canvas-shell div')]
+        .find((el) => el._cyreg)._cyreg.cy;
+    return {zoom: cy.zoom(), ...cy.pan()};
+}"""
+
+
+def _touch(page, start, end, steps=8):
+    client = page.context.new_cdp_session(page)
+
+    def send(kind, points):
+        client.send(
+            "Input.dispatchTouchEvent",
+            {
+                "type": kind,
+                "touchPoints": [{"x": x, "y": y, "id": n} for n, (x, y) in enumerate(points)],
+            },
+        )
+
+    send("touchStart", start)
+    for step in range(1, steps + 1):
+        send(
+            "touchMove",
+            [
+                (a[0] + (b[0] - a[0]) * step / steps, a[1] + (b[1] - a[1]) * step / steps)
+                for a, b in zip(start, end, strict=True)
+            ],
+        )
+        page.wait_for_timeout(16)
+    send("touchEnd", [])
+    page.wait_for_timeout(120)
+
+
 def _shot(page, name):
     if SHOTS:
         page.wait_for_timeout(400)
@@ -128,6 +161,15 @@ def test_the_graph_fills_a_phone_and_no_control_covers_another(chromium, region,
         ):
             expect(page.get_by_role("button", name=name, exact=True)).to_be_visible()
 
+        before = page.evaluate(VIEW)
+        _touch(page, [(60, 200)], [(110, 240)])
+        panned = page.evaluate(VIEW)
+        assert abs(panned["x"] - before["x"] - 50) < 12 and abs(panned["y"] - before["y"] - 40) < 12
+        _touch(page, [(120, 260), (170, 260)], [(70, 260), (220, 260)])
+        assert page.evaluate(VIEW)["zoom"] > before["zoom"] * 1.5
+        page.get_by_role("button", name="Fit to view").tap()
+        page.wait_for_timeout(400)
+
         for name in ("Find a node", "Layout", "Legend and node types"):
             page.get_by_role("button", name=name, exact=True).tap()
             expect(page.get_by_role("dialog", name=name)).to_be_visible()
@@ -175,9 +217,10 @@ def test_a_node_tap_opens_the_sheet_and_the_graph_never_reads_as_empty_while_loa
         body = page.locator(".graph-page").inner_text()
         assert "0 nodes" not in body and "Nothing within" not in body
         expect(page.get_by_role("button", name="Canvas", exact=True)).to_have_count(0)
-        page.unroute("**/graph/slice**")
         for route in held:
             route.continue_()
+        held.clear()
+        page.unroute("**/graph/slice**")
         page.locator(".graph-canvas-shell canvas").first.wait_for()
         assert page.url.endswith("/graph?from=ask")
         expect(page.get_by_role("button", name="Back to Ask")).to_be_visible()
@@ -285,9 +328,9 @@ def test_returning_to_a_page_shows_it_at_once_and_boards_live_in_the_builder(chr
         page.route("**/sources", lambda route: stalled.append(route))
         main.get_by_role("link", name="Sources").click()
         expect(row).to_be_visible(timeout=1500)
-        page.unroute("**/sources")
         for route in stalled:
             route.continue_()
+        page.unroute("**/sources")
 
         assert main.get_by_role("link", name="Private boards").count() == 0
         main.get_by_role("link", name="Knowledge Builder").click()
