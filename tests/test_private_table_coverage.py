@@ -95,3 +95,18 @@ def test_the_migration_is_idempotent_and_reversible(store: StateStore) -> None:
         )[0]["n"]
         == 0
     )
+
+
+def test_a_retired_table_an_upgraded_region_still_holds_stays_policied(store: StateStore) -> None:
+    for table in private_scope.RETIRED_ARTIFACT_TABLES:
+        store.execute(f"CREATE TABLE {table} (artifact_id TEXT, note TEXT)")
+    with workspace_scope.pool(), workspace_scope.system():
+        private_scope.migrate(store)
+    policied = {
+        str(r["tablename"])
+        for r in store.rows(
+            "SELECT tablename FROM pg_policies WHERE policyname = ? AND permissive = 'RESTRICTIVE'",
+            (private_scope.POLICY,),
+        )
+    }
+    assert set(private_scope.RETIRED_ARTIFACT_TABLES) <= policied

@@ -142,6 +142,7 @@ RULES: tuple[Rule, ...] = (
             "/media",
             "/models",
             "/nodes",
+            "/pilot",
             "/quality",
             "/readiness",
             "/region",
