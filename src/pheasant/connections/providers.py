@@ -291,6 +291,43 @@ def _check_microsoft_365(secret: dict[str, Any]) -> CheckResult:
     )
 
 
+def _check_exa(secret: dict[str, Any]) -> CheckResult:
+    from pheasant.connections import resolve
+    from pheasant.telemetry.usage import metered_workspace
+    from pheasant.web import exa, exa_ledger
+
+    state = resolve.installed_state()
+    recorder = (
+        exa_ledger.recorder(
+            state,
+            workspace=metered_workspace(),
+            kb_id="",
+            feature="connection_check",
+            connection="",
+        )
+        if state is not None
+        else None
+    )
+    client = exa.ExaClient(
+        str(secret.get("api_key") or ""), timeout=CHECK_TIMEOUT_SECONDS, recorder=recorder
+    )
+    try:
+        client.ping()
+        return CheckResult(True, "Exa accepted it (Websets available)")
+    except exa.ExaError as exc:
+        if exc.status == 401:
+            return CheckResult(False, "Exa rejected it (401)", rejected=True)
+        if exc.status not in (402, 403, 404):
+            return CheckResult(False, f"could not reach Exa ({exc}); stored without a check")
+    try:
+        client.search("pheasant", count=1, search_type="lite", passages=False)
+    except exa.ExaError as exc:
+        if exc.status in (401, 403):
+            return CheckResult(False, f"Exa rejected it ({exc.status})", rejected=True)
+        return CheckResult(False, f"Exa answered: {exc}; stored without a check")
+    return CheckResult(True, "Exa accepted it (search only; the Websets API is not on this plan)")
+
+
 TOKEN = Field("token", "Token", secret=True)
 API_KEY = Field("api_key", "API key", secret=True)
 
@@ -555,6 +592,18 @@ PROVIDERS: tuple[Provider, ...] = (
         env="GEMINI_API_KEY",
         token_url="https://aistudio.google.com/apikey",
         check=_check_gemini,
+    ),
+    Provider(
+        id="exa",
+        label="Exa",
+        kind="search",
+        description=(
+            "Exa web search and Websets for this workspace (each workspace adds its own key)."
+        ),
+        methods=(Method("token", "API key", (Field("api_key", "API key", secret=True),)),),
+        env=None,
+        token_url="https://dashboard.exa.ai/api-keys",
+        check=_check_exa,
     ),
     Provider(
         id="environment",

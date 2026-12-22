@@ -25,6 +25,7 @@ from pheasant.api.assistant_routes import register_assistant_routes
 from pheasant.api.auth import install_guard, register_identity_routes
 from pheasant.api.connection_routes import register_connection_routes
 from pheasant.api.control_routes import register_control_routes
+from pheasant.api.exa_routes import register_exa_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
 from pheasant.api.fluid_pilot import register_fluid_pilot, start_fluid_upkeep
@@ -4591,6 +4592,7 @@ def create_app(
     register_artifact_routes(app, services=services)
     start_fluid_upkeep(app, services=services)
     register_web_research_routes(app, services=services)
+    register_exa_routes(app, services=services)
     register_setting_scope_routes(app, services=services)
     register_answer_routes(app, services=services)
     register_guard_routes(app, services=services)

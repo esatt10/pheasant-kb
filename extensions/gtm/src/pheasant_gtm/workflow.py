@@ -20,6 +20,7 @@ from pheasant.assistant.llm import LLM, at_effort
 from pheasant.assistant.providers import ProviderError, collect_token_usage
 from pheasant.request_budget import DeadlineExceeded
 from pheasant.telemetry.spend import SpendLimitReached
+from pheasant.web.search import accepts
 from pheasant_gtm import (
     crawl,
     dns_evidence,
@@ -475,7 +476,8 @@ def _search(run: dict, query: dict, searcher: Any) -> None:
             until = date.fromisoformat(run["as_of"])
             since = until - timedelta(days=run["request"]["signal_days"])
         provider_attempted = True
-        results = searcher.search(query["query"], since=since, until=until)
+        extra = {"kind": query["kind"]} if accepts(searcher.search, "kind") else {}
+        results = searcher.search(query["query"], since=since, until=until, **extra)
     except Exception as exc:
         web_search.record(run, searcher, query, None, str(exc))
         if provider_attempted:

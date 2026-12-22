@@ -303,7 +303,7 @@ def test_an_answer_at_the_limit_is_refused_on_both_surfaces(served):
         _mcp(client, READER, "ask_knowledge_base", {"question": "Where do pheasants roost?"})
     )
     text = json.dumps(reply)
-    assert "monthly model spend limit" in text and http.json()["detail"][:60] in text
+    assert "monthly spend limit for models" in text and http.json()["detail"][:60] in text
     searched = client.post("/search", json={"query": "pheasants roost"}, headers=READER)
     assert searched.status_code == 200, searched.text
     assert "results" in searched.json() and "code" not in searched.json()

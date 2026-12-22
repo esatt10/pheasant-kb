@@ -19,6 +19,8 @@ FLUSH_SECONDS = 30.0
 CHAT, DECISION, EMBEDDING, ANSWER, SEARCH = "chat", "decision", "embedding", "answer", "search"
 CHUNKS_INDEXED, CHUNKS_STORED = "chunks_indexed", "chunks_stored"
 MODEL_KINDS = (CHAT, DECISION, EMBEDDING)
+WEB_SEARCH = "web_search"
+PRICED_KINDS = (*MODEL_KINDS, WEB_SEARCH)
 
 _CHANNEL: ContextVar[str] = ContextVar("pheasant_usage_channel", default="")
 Key = tuple[str, str, str, str, str, str, str]
@@ -363,6 +365,30 @@ class Meter:
             row.cost_micros = _add_cost(row.cost_micros, spent)
         self._maybe_flush()
 
+    def priced_call(
+        self,
+        kind: str,
+        model: str,
+        cost_micros: int | None,
+        seconds: float,
+        *,
+        ok: bool = True,
+        workspace: str | None = None,
+    ) -> None:
+        if self._target is None:
+            return
+        milliseconds = max(0.0, float(seconds) * 1000.0)
+        with self._lock:
+            row = self._rows.setdefault(self._key(kind, str(model or ""), workspace), Totals())
+            row.requests += 1
+            row.errors += 0 if ok else 1
+            row.duration_ms += milliseconds
+            row.buckets[bucket_of(milliseconds)] += 1
+            row.cost_micros = _add_cost(
+                row.cost_micros, None if cost_micros is None else int(cost_micros)
+            )
+        self._maybe_flush()
+
     def pending_model_rows(self, since_day: str) -> list[dict[str, Any]]:
         with self._lock:
             held = [*self._rows.items(), *self._inflight.items()]
@@ -375,7 +401,7 @@ class Meter:
                 "cost_micros": totals.cost_micros,
             }
             for key, totals in held
-            if key[1] in MODEL_KINDS and key[0] >= since_day
+            if key[1] in PRICED_KINDS and key[0] >= since_day
         ]
 
     @contextmanager

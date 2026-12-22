@@ -133,6 +133,19 @@ def _fresh_usage_meter():
 
 
 @pytest.fixture(autouse=True)
+def _no_real_exa():
+    from pheasant.web import exa
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("tests never reach api.exa.ai")
+
+    kept = exa.DEFAULT_TRANSPORT
+    exa.DEFAULT_TRANSPORT = refuse
+    yield
+    exa.DEFAULT_TRANSPORT = kept
+
+
+@pytest.fixture(autouse=True)
 def _fresh_outbound_gate():
     from pheasant.outbound import GATE
 

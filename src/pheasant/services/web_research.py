@@ -17,7 +17,18 @@ logger = logging.getLogger(__name__)
 
 SECTION = "web_research"
 NOT_CONNECTED = "WEB_SEARCH_NOT_CONNECTED"
-CHANGEABLE = ("mode", "keep", "max_pages", "results_per_search", "effort")
+CHANGEABLE = (
+    "mode",
+    "keep",
+    "max_pages",
+    "results_per_search",
+    "effort",
+    "providers",
+    "exa_type",
+    "exa_passages",
+    "exa_monthly_cap_dollars",
+    "exa_over_cap",
+)
 _SKIP_WORKFLOWS = frozenset({"unwatch", "web", "remove", "archive", "extension", "command"})
 _SKIP_INTENTS = frozenset({"inventory", "compose", "unwatch", "web", "remove", "command"})
 REQUEST_MODES = ("auto", *MODES)
@@ -54,9 +65,9 @@ def keep_source(context: ServiceContext, knowledge_base: str | None = None) -> s
 
 
 def connected(context: ServiceContext) -> bool:
-    from pheasant.web.search import provider_for
+    from pheasant.services import search_providers
 
-    return provider_for(current(context)) is not None
+    return search_providers.provider_chain(context, None, "answer") is not None
 
 
 def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
@@ -70,11 +81,26 @@ def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict
         "changeable": list(CHANGEABLE),
         "modes": list(MODES),
         "connected": connected(context),
+        "searxng_connected": _searxng_connected(context, knowledge_base),
         "provider": settings.provider,
+        "providers": settings.provider_order(),
+        "exa": _exa_status(context, knowledge_base),
         "key": settings.search_url_env,
         "source": keep_source(context, knowledge_base),
         **meta,
     }
+
+
+def _searxng_connected(context: ServiceContext, knowledge_base: str | None) -> bool:
+    from pheasant.services import search_providers
+
+    return search_providers.searxng_connected(context, knowledge_base)
+
+
+def _exa_status(context: ServiceContext, knowledge_base: str | None) -> dict[str, Any]:
+    from pheasant.services import search_providers
+
+    return search_providers.exa_status(context, knowledge_base)
 
 
 def _public(settings: AssistantWebSettings) -> dict[str, Any]:
@@ -124,6 +150,10 @@ def _coerce(name: str, value: Any, kind: str) -> Any:
         if mode is None:
             raise InvalidRequest(f"web research mode is one of {', '.join(MODES)}; got {value!r}")
         return mode
+    if kind == "list[str]":
+        return word_list(name, value)
+    if kind == "float | None":
+        return amount_of(name, value)
     if kind == "str":
         return str(value).strip().lower()
     if kind == "bool":
@@ -139,6 +169,33 @@ def _coerce(name: str, value: Any, kind: str) -> Any:
         return int(value)
     except (TypeError, ValueError) as exc:
         raise InvalidRequest(f"web research {name} must be a whole number; got {value!r}") from exc
+
+
+def word_list(name: str, value: Any) -> list[str]:
+    if isinstance(value, str):
+        items: list[Any] = value.split(",")
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        raise InvalidRequest(f"{name} must be a list; got {value!r}")
+    out: list[str] = []
+    for item in items:
+        word = str(item).strip().lower()
+        if word and word not in out:
+            out.append(word)
+    return out
+
+
+def amount_of(name: str, value: Any) -> float | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest(f"{name} must be a number; got {value!r}") from exc
+    if amount < 0:
+        raise InvalidRequest(f"{name} must be 0 or more; got {value!r}")
+    return amount
 
 
 def _mode_word(value: Any) -> str | None:
@@ -276,9 +333,10 @@ def augment(
         credential = None
 
     from pheasant.assistant import keywords as first_words
+    from pheasant.services import search_providers
     from pheasant.web.arm import search_plan
+    from pheasant.web.exa import page_of
     from pheasant.web.reader import PageReader, PageRefused
-    from pheasant.web.search import provider_for
 
     if payload.get("workflow") == "web":
         return payload.get("web") or {}
@@ -318,12 +376,16 @@ def augment(
     block["reason"] = why
     if not run:
         return block
-    provider = provider or provider_for(settings)
+    provider = provider or search_providers.provider_chain(
+        context, getattr(request, "knowledge_base", None), "answer"
+    )
     if provider is None:
         block["reason"] = NOT_CONNECTED
         block["note"] = (
             "Web research is on, but no web search service is connected "
-            f"(set {settings.search_url_env} to a SearXNG instance)."
+            f"(set {settings.search_url_env} to a SearXNG instance, or have an Admin "
+            "connect Exa under Sources > Connections and add it to this knowledge base's "
+            "providers)."
         )
         return block
     started = time.monotonic()
@@ -344,9 +406,11 @@ def augment(
             effort=str(options.get("web_effort") or settings.effort).lower(),
         )
     except Exception as exc:
+        _provider_notes(block, provider)
         block["reason"] = f"web search failed: {exc}"[:300]
         _step(on_step, payload, "web search", f"web search failed ({exc})", started)
         return block
+    _provider_notes(block, provider)
     block["queries"] = queries
     if held:
         block["held_back"] = held
@@ -364,7 +428,7 @@ def augment(
         if len(pages) >= limit or time.monotonic() >= deadline:
             break
         try:
-            page = reader.read(hit.url)
+            page = page_of(hit) or reader.read(hit.url)
         except PageRefused as exc:
             block["refused"].append({"url": hit.url, "reason": str(exc)})
             continue
@@ -374,7 +438,15 @@ def augment(
         if any(page.url == seen.url for seen in pages):
             continue
         pages.append(page)
-    block["read"] = [{"url": p.url, "title": p.title, "site": p.site} for p in pages]
+    block["read"] = [
+        {
+            "url": p.url,
+            "title": p.title,
+            "site": p.site,
+            "via": "exa" if p.requested == "exa" else "reader",
+        }
+        for p in pages
+    ]
     _step(
         on_step,
         payload,
@@ -394,6 +466,13 @@ def augment(
         return block
     _keep(context, request, payload, settings, block)
     return block
+
+
+def _provider_notes(block: dict[str, Any], provider: Any) -> None:
+    block["provider"] = getattr(provider, "last_provider", "") or getattr(provider, "name", "")
+    fallbacks = list(getattr(provider, "fallbacks", None) or [])
+    if fallbacks:
+        block["fallbacks"] = fallbacks
 
 
 def _rewrite(

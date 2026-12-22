@@ -121,3 +121,5 @@ settings call above.
 - Per-person credentials: one connection per source serves every caller.
 - An agent adapter (asking another agent rather than a search tool) and an
   MCP resources adapter.
+
+An Exa Webset is not a live source: it is synced into the knowledge base as documents and tables. See [Exa](exa.md#6-link-a-webset).

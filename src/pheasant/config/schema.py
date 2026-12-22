@@ -23,6 +23,7 @@ from pheasant.config.assistant_voice import AssistantVoiceSettings
 from pheasant.config.assistant_web import AssistantWebSettings
 from pheasant.config.connections import ConnectionSettings
 from pheasant.config.content_guard import ContentGuardSettings
+from pheasant.config.exa_webset import ExaWebsetSettings
 from pheasant.config.exclusions import (
     DEFAULT_EXCLUDES as DEFAULT_EXCLUDES,
 )
@@ -657,6 +658,7 @@ class SourceConfig(ModelMixin):
     extension_settings: dict[str, Any] | None = None
     limits: SyncLimitsSettings | None = None
     live: LiveSourceSettings | None = None
+    exa_webset: ExaWebsetSettings | None = None
 
 
 @dataclass

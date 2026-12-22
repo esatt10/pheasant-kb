@@ -159,6 +159,24 @@ def secret(name: str | None) -> str | None:
     return None
 
 
+def exact_secret(
+    name: str, workspace_id: str, *, providers_allowed: tuple[str, ...] = ("exa",)
+) -> str | None:
+    state = installed_state()
+    if state is None or not name:
+        return None
+    try:
+        row = vault.get_exact(state, name, workspace_id)
+    except Exception:
+        return None
+    if row is None or row.provider not in providers_allowed:
+        return None
+    try:
+        return token(row, opened(row))
+    except ConnectionUnavailable:
+        return None
+
+
 def _bound(name: str) -> list[vault.Connection]:
     rows = [row for row in _rows() if providers.bound_env(row.provider, row.details) == name]
     return sorted(rows, key=lambda row: (row.name != row.provider, row.created_at))

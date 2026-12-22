@@ -93,6 +93,7 @@ def test_pyproject_declares_only_the_kept_first_party_connectors() -> None:
         "gdrive": "pheasant.connectors.gdrive:GDriveConnector",
         "sharepoint": "pheasant.connectors.sharepoint:SharePointConnector",
         "live": "pheasant.federation.connector:LiveConnector",
+        "exa_webset": "pheasant.connectors.exa_webset:ExaWebsetConnector",
     }
 
 

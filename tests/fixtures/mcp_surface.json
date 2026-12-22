@@ -5716,9 +5716,53 @@
     "name": "configure_sync_pipeline"
    },
    "configure_web_research": {
-    "description": "Read or set the region's web research (Admin to set). With no mode or\nkeep, returns the settings and whether a search key is connected. mode:\noff, fallback (read the web only when the knowledge base cannot answer)\nor always. keep: register the pages an answer cited as sources.",
+    "description": "Read or set the region's web research (Admin to set). With no mode or\nkeep, returns the settings and whether a search key is connected. mode:\noff, fallback (read the web only when the knowledge base cannot answer)\nor always. keep: register the pages an answer cited as sources.\nproviders: order from searxng, exa. exa_type: lite|auto|deep-lite|deep.\nexa_monthly_cap_dollars, exa_over_cap (fallback|refuse). scope: workspace\nsets the default.",
     "inputSchema": {
      "properties": {
+      "exa_monthly_cap_dollars": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_over_cap": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_passages": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_type": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "keep": {
        "anyOf": [
         {
@@ -5754,6 +5798,31 @@
         }
        ],
        "default": null
+      },
+      "providers": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "scope": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -5762,6 +5831,76 @@
      "type": "object"
     },
     "name": "configure_web_research"
+   },
+   "configure_web_search": {
+    "description": "Read or set the workspace's Exa (security.manage): exa_connection,\nexa_workspace_monthly_cap_dollars, exa_features (answers, gtm, websets);\nreset names settings to default.",
+    "inputSchema": {
+     "properties": {
+      "exa_connection": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_features": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_workspace_monthly_cap_dollars": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "reset": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "configure_web_search"
    },
    "conflicts": {
     "description": "Pairs of documents answers found disagreeing (claim, both quotes and\ndates, stance), and deciding one. action: list (status open, resolved\nor all), or for conflict_id: prefer (side a or b ranks first for the\nclaim), archive (remove side a or b) or dismiss (not a disagreement).",
@@ -7778,6 +7917,19 @@
     },
     "name": "get_evaluation_status"
    },
+   "get_exa_spend": {
+    "description": "Exa spend (security.manage): totals by workspace, KB (with cap), feature,\nday and outcome.",
+    "inputSchema": {
+     "properties": {
+      "days": {
+       "default": 30,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    },
+    "name": "get_exa_spend"
+   },
    "get_file_summary": {
     "description": "Return summary and provenance for one indexed file.",
     "inputSchema": {
@@ -9066,6 +9218,41 @@
     },
     "name": "knowledge_builder_canvas"
    },
+   "link_exa_webset": {
+    "description": "Link an Exa Webset by id as a read-only source: item documents plus\ntable/<table_name>.csv; then sync_source.",
+    "inputSchema": {
+     "properties": {
+      "connection": {
+       "default": "",
+       "type": "string"
+      },
+      "description": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "table_name": {
+       "default": "",
+       "type": "string"
+      },
+      "webset_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "name",
+      "webset_id"
+     ],
+     "type": "object"
+    },
+    "name": "link_exa_webset"
+   },
    "list_access": {
     "description": "Who has access to this knowledge base and what you may grant.\n\n``people`` are the grants (``pending`` until that person first signs\nin), ``grantable_roles`` the roles you may hand out, ``organizations``\nthe connected customer directories with their sign-in links. A\nContributor sees their own organization; a Reader is refused.",
     "inputSchema": {
@@ -9887,6 +10074,39 @@
      "type": "object"
     },
     "name": "list_documents"
+   },
+   "list_exa_calls": {
+    "description": "Exa query log (security.manage): query, KB, feature, cost, outcome.\nFilters; before takes the previous page's next.",
+    "inputSchema": {
+     "properties": {
+      "before": {
+       "default": "",
+       "type": "string"
+      },
+      "days": {
+       "default": 30,
+       "type": "integer"
+      },
+      "feature": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "default": "",
+       "type": "string"
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "workspace": {
+       "default": "",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_exa_calls"
    },
    "list_fleet": {
     "description": "List the knowledge bases you administer in this fleet and its capacity.\n\n``capacity.free`` is how many more knowledge bases can be created now\nwithout the operator provisioning anything. ``knowledge_bases`` gives\neach one's name, address, admins and size against its ceiling; the\nregion's operator also sees unclaimed slots and each knowledge base's\nlast thirty days of usage. ``requests`` are capacity requests and\ntheir answers. FLEET_NOT_ENABLED means this region stands alone.",
@@ -11583,6 +11803,29 @@
      "type": "object"
     },
     "name": "plan_pilot_entity_change"
+   },
+   "preview_exa_webset": {
+    "description": "Exa Webset by id: title, entity, criteria, enrichments.",
+    "inputSchema": {
+     "properties": {
+      "connection": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "webset_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "webset_id"
+     ],
+     "type": "object"
+    },
+    "name": "preview_exa_webset"
    },
    "preview_pilot_task_promotion": {
     "description": "Review a private composition promotion of a live task.",

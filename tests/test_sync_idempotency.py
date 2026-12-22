@@ -703,6 +703,52 @@ def test_a_web_collection_resync_is_free_and_state_is_unchanged(tmp_path: Path) 
     assert [dict(r) for r in snapshot] == [dict(r) for r in after]
 
 
+def test_an_exa_webset_resync_is_free_and_state_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant.config.schema import PheasantConfig
+    from pheasant.web import exa
+    from tests.fake_exa import FakeExa
+
+    fake = FakeExa()
+    monkeypatch.setattr(exa, "DEFAULT_TRANSPORT", fake)
+    monkeypatch.setenv("EXA_IDEMPOTENCY_KEY", "exa-idempotency-key")
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "webset-idempotency",
+                "state_path": str(tmp_path / "state"),
+                "workspace_root": str(tmp_path),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "sources": [
+                {
+                    "name": "webset",
+                    "type": "exa_webset",
+                    "path": "/unused",
+                    "include": ["**/*"],
+                    "connector": {"api_key_env": "EXA_IDEMPOTENCY_KEY", "connection": "none"},
+                    "exa_webset": {"webset_id": "ws_abc"},
+                    "sync": {"on_startup": False},
+                }
+            ],
+        }
+    )
+    engine = SyncEngine(config)
+    first = engine.sync_source("webset", "incremental")
+    snapshot = engine.state.rows(
+        "SELECT id, sha256 FROM artifacts WHERE source_id = ? ORDER BY id", ("webset",)
+    )
+    second = engine.sync_source("webset", "incremental")
+    after = engine.state.rows(
+        "SELECT id, sha256 FROM artifacts WHERE source_id = ? ORDER BY id", ("webset",)
+    )
+
+    assert first.indexed_artifacts == 9
+    assert second.indexed_artifacts == 0
+    assert [dict(r) for r in snapshot] == [dict(r) for r in after]
+
+
 def test_web_crawl_resumes_discovery_without_reindexing_old_pages(tmp_path, monkeypatch):
     from pheasant.config.schema import PheasantConfig
     from pheasant.sync import web_discovery

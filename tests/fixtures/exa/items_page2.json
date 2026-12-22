@@ -1,0 +1,138 @@
+{
+  "data": [
+    {
+      "id": "wi_4",
+      "source": "search",
+      "properties": {
+        "type": "company",
+        "url": "https://co4.example.com",
+        "description": "Company 4",
+        "company": {
+          "name": "Co 4",
+          "location": "Boston",
+          "employees": 40,
+          "industry": "Robotics",
+          "foundedYear": 2024
+        }
+      },
+      "evaluations": [
+        {
+          "criterion": "Builds robots",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        },
+        {
+          "criterion": "Raised a seed round",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        }
+      ],
+      "enrichments": [
+        {
+          "enrichmentId": "en_emp",
+          "format": "number",
+          "result": [
+            "40"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_found",
+          "format": "date",
+          "result": [
+            "2024-01-01"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_stage",
+          "format": "options",
+          "result": [
+            "Seed"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_mail",
+          "format": "email",
+          "result": [
+            "hi@co4.example.com"
+          ],
+          "status": "completed"
+        }
+      ],
+      "createdAt": "2026-12-01T00:00:00Z",
+      "updatedAt": "2026-12-02T00:00:00Z"
+    },
+    {
+      "id": "wi_5",
+      "source": "search",
+      "properties": {
+        "type": "company",
+        "url": "https://co5.example.com",
+        "description": "Company 5",
+        "company": {
+          "name": "Co 5",
+          "location": "Boston",
+          "employees": 50,
+          "industry": "Robotics",
+          "foundedYear": 2025
+        }
+      },
+      "evaluations": [
+        {
+          "criterion": "Builds robots",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        },
+        {
+          "criterion": "Raised a seed round",
+          "reasoning": "yes",
+          "satisfied": "yes",
+          "references": []
+        }
+      ],
+      "enrichments": [
+        {
+          "enrichmentId": "en_emp",
+          "format": "number",
+          "result": [
+            "50"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_found",
+          "format": "date",
+          "result": [
+            "2025-01-01"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_stage",
+          "format": "options",
+          "result": [
+            "Seed"
+          ],
+          "status": "completed"
+        },
+        {
+          "enrichmentId": "en_mail",
+          "format": "email",
+          "result": [
+            "hi@co5.example.com"
+          ],
+          "status": "completed"
+        }
+      ],
+      "createdAt": "2026-12-01T00:00:00Z",
+      "updatedAt": "2026-12-02T00:00:00Z"
+    }
+  ],
+  "hasMore": false,
+  "nextCursor": null
+}
