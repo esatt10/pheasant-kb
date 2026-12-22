@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import Any
 
+from pheasant.extensions import annotate_hits
 from pheasant.graph import okf_index
 from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
 from pheasant.search.criteria import (
@@ -138,6 +139,8 @@ class SearchRequest:
     expand: Any = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    include_trail: bool = False
+    complete: bool = False
 
     @property
     def filtering(self) -> bool:
@@ -248,6 +251,7 @@ def _search(
         )
     ranking = context.searcher.ranking_parameters()
     fetch = ranking.overfetch(request.max_results, filtering=request.filtering)
+    arm_ms: dict[str, float] = {}
     started = time.perf_counter()
     try:
         payload = context.searcher.search_context(
@@ -270,6 +274,8 @@ def _search(
             ),
             **_scope_kwargs(request.source_names, request.exclude_sources),
             **({"live": live} if live is not None else {}),
+            **({"complete": True} if request.complete else {}),
+            arm_ms=arm_ms,
         )
     except Exception:
         metrics.REGISTRY.inc("pheasant_search_total", mode=request.mode, outcome="error")
@@ -298,6 +304,13 @@ def _search(
     if scope is not None:
         payload["scope"] = scope.as_dict()
     okf_index.annotate(payload.get("results") or [], getattr(context, "graph", None))
+    annotate_hits(context, payload.get("results") or [])
+    if request.include_trail:
+        from pheasant.extensions import search_arm_hits
+
+        trail = search_arm_hits(context, "trail", request.query, request.max_results)
+        payload["results"] = [*(payload.get("results") or []), *trail]
+        payload["trail"] = {"included": True, "results": len(trail)}
     payload["graph_generation"] = getattr(context.engine, "loaded_graph_generation", None)
     payload["lineage"] = _lineage(
         context,
@@ -307,6 +320,7 @@ def _search(
         snapshot=snapshot,
         payload=payload,
         elapsed_ms=(time.perf_counter() - started) * 1000.0,
+        arm_ms=arm_ms,
     )
     if request.expand is not None:
         payload["results"], payload["expansion"] = _expand(
@@ -457,6 +471,8 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     live_runs = [p["live"] for p in answered.values() if p.get("live")]
     if live_runs:
         payload["live"] = live_runs
+    if skipped := sorted({arm for p in answered.values() for arm in p.get("arms_skipped") or []}):
+        payload["arms_skipped"] = skipped
     if request.per_query:
         payload["searches"] = [{"query": query, **searches[i]} for i, query in enumerate(queries)]
     return payload
@@ -539,6 +555,7 @@ def _lineage(
     snapshot: dict[str, Any] | None,
     payload: dict[str, Any],
     elapsed_ms: float,
+    arm_ms: dict[str, float],
 ) -> dict[str, Any]:
     results = payload.get("results") or []
     memory_policy = payload.get("memory_policy")
@@ -567,6 +584,7 @@ def _lineage(
         },
         "timing": {
             "retrieval_ms": round(elapsed_ms, 3),
+            "arms_ms": {name: arm_ms[name] for name in sorted(arm_ms)},
             "truncated": len(results) >= request.max_results,
             "returned": len(results),
         },

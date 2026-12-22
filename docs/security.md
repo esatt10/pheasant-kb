@@ -133,6 +133,7 @@ resolves five credentials, one way (`services/identity.py`):
 | A session issued after **Sign in with Microsoft** in the UI | `entra_sso` | the signed-in user |
 | A personal key the user minted in the UI | `personal_key` | the user who minted it |
 | An access token issued to an MCP client after sign-in | `mcp_oauth` | the user who approved the client |
+| An access token issued to the pinned browser extension after sign-in | `extension_oauth` | the user who approved the extension |
 
 Every request then carries a verified principal and its auth method: one
 `pheasant.access` log line per request (`GET /sources 200 principal=… auth=…`,
@@ -236,6 +237,70 @@ answers 503, as it always did.
 Foundry follows the same rule: with no key configured, a request to a Foundry
 host is signed with the process's managed identity, so key access can be
 switched off on the resource.
+
+### The browser extension and the capture routes
+
+The browser extension signs in through the region's own OAuth server with
+`launchWebAuthFlow` and PKCE. Its clients are pre-registered, not dynamically
+registered: `security.entra.extension_clients` lists extension ids (by default
+the pinned Chromium id `ijgnafdhacinpdhinfnbennhfikcpdbm` and the Firefox id
+`capture@pheasant-kb.extension`), each with exactly one redirect URI,
+`https://<id>.chromiumapp.org/` or `https://<sha1(id)>.extensions.allizom.org/`.
+`/register` refuses any redirect on those two hosts, so nobody else can claim
+them. CORS admits `chrome-extension://<configured id>` and, only when a Firefox
+id is configured, `moz-extension://<uuid>`; nothing broader.
+
+Tokens for these clients carry `extension_oauth` and the client id. A request
+naming another extension (`X-Pheasant-Extension`, or a `chrome-extension://`
+`Origin`) is refused with 401, as is a client speaking an extension protocol
+other than 1 (`X-Pheasant-Extension-Protocol`). Every request to `/captures`,
+`/trail`, `/agent-searches`, `/browser-jobs` and `/me/browser-jobs` needs a
+verified person (`extension_oauth`, `mcp_oauth`, `entra_token`,
+`personal_key`); the shared token and service tokens get 401. Renewal uses the
+ordinary refresh tokens (`oauth_refresh_days`) instead of the 8-hour session
+limit, and who may sign in stays decided in Entra. Disabling a person revokes
+the extension's access and refresh tokens at once, like their sessions, keys
+and MCP tokens; a disabled Entra account is found within
+`account_check_minutes`.
+
+Lifetimes: an extension's access token lasts `oauth_access_minutes` (60), and
+its refresh token `oauth_refresh_days` (30). The 8-hour session and 60-minute
+idle limits apply to browser sessions, not to the extension, so a day's work
+does not need a second sign-in. Who may sign in is still decided in Entra; a
+refresh token does not outlive the person's access (`account_check_minutes`).
+
+Two things are not checked here. The sign-in runs against a fake issuer in the
+local tests, so tenant assignment, `allowed_roles` and `accountEnabled` through
+Microsoft Graph are checked on the Azure region. And the Firefox build's
+per-install `moz-extension://` origin is checked by hand: its identity rests on
+the OAuth client binding, not on the `Origin` header.
+
+### Private items under forced row security
+
+A capture, a folder or a knowledge base can be private: visible to its owner,
+and to nobody else, Admins included. The rule is enforced by the database, not
+by the API:
+
+- **It needs forced row security.** `private` is refused with
+  `PRIVATE_NEEDS_ROW_SECURITY` (409) unless `storage.row_security: true`, which
+  pheasant-kb sets. A region with it off does not pretend to enforce it.
+- **Each request names its principal.** Under forced row security
+  (`FORCE ROW LEVEL SECURITY`), a transaction sees only the rows of the
+  workspace and person it names. A request with no identity reads nothing
+  private. Background writers (the indexer, the scheduler) run as the system
+  role, so they can index private content.
+- **Writes follow ownership.** A Reader can capture only into a private
+  knowledge base they own. A Reader cannot write into a shared knowledge base.
+- **Disabling a person freezes their private knowledge bases.** They are
+  scheduled for purge after `knowledge_bases.private_retention_days` (30), their
+  sources are paused, and an owner who comes back before then gets them back.
+  Nothing private is deleted at disable time.
+- **Vectors and caches are the open part.** Vector hits are re-admitted through
+  Postgres, and a coverage test checks each table. The resident vector matrix,
+  the full-text side table, media files, `/exports` and each cache (answer
+  reuse, source guides, entity cards) carry text of their own; each has to be
+  checked on its own, and that audit is not finished. Treat private as enforced
+  for the database and as not yet proven for every cache.
 
 ## Path and write policy
 
@@ -380,6 +445,8 @@ under `<state_path>/uploads/<source>`:
   holds.
 
 ### What leaves the region at question time
+
+**Exa.** With Exa in a knowledge base's `providers`, the egress-screened query goes to Exa under the workspace's own key (sealed in the vault, never returned), with a hashed `userIdentifier`. Every call is logged in `exa_calls`; reading the log needs `security.manage` and a workspace Admin sees only their workspace. Private knowledge bases' rows keep no query text. See [Exa](how-to/exa.md).
 
 The assistant sends the question and the evidence it retrieved — passages the
 asking principal is allowed to read, and nothing else — to the configured chat

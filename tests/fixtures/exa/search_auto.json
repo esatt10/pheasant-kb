@@ -1,0 +1,31 @@
+{
+  "requestId": "req-1",
+  "resolvedSearchType": "neural",
+  "results": [
+    {
+      "url": "https://a.example.com/one",
+      "title": "One",
+      "publishedDate": "2026-12-01T00:00:00.000Z",
+      "highlights": [
+        "Alpha first.",
+        "Alpha second."
+      ]
+    },
+    {
+      "url": "https://a.example.com/two?utm_source=x",
+      "title": "Two",
+      "highlights": [
+        "Beta."
+      ]
+    },
+    {
+      "url": "https://b.example.org/three",
+      "title": "Three",
+      "text": "Gamma body text.",
+      "summary": "Gamma"
+    }
+  ],
+  "costDollars": {
+    "total": 0.007
+  }
+}

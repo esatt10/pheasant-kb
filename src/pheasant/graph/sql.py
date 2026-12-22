@@ -7,6 +7,7 @@ from typing import Any
 
 from pheasant.persistence.graph_codec import _batched, edge_attrs
 from pheasant.persistence.graph_rows import GraphRowStore
+from pheasant.request_budget import DeadlineExceeded
 
 
 class _NodeView:
@@ -162,6 +163,8 @@ class SqlGraph:
         subquery, params = built
         try:
             found = self.rows.nodes_matching(self.kb_id, subquery, params, materialized=True)
+        except DeadlineExceeded:
+            raise
         except Exception:
             return None
         if found:

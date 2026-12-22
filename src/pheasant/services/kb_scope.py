@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
 
+from pheasant.persistence import cache_key
 from pheasant.registry import kb_names
 from pheasant.registry.kb_names import KB_ID, local_name, owner_of, qualify
 
@@ -141,7 +142,7 @@ def invalidate() -> None:
 
 def _cached(state: Any, key: str, load: Any) -> Any:
     now = time.monotonic()
-    slot = (id(state), key)
+    slot = (cache_key.of(state), key)
     with _cache_lock:
         hit = _cache.get(slot)
         if hit is not None and now - hit[0] < CACHE_SECONDS:
@@ -182,7 +183,7 @@ def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
         configured = getattr(config, "knowledge_base_id", None)
         if state is None or (kb_id != configured and kb_id not in allowed_kbs(state)):
             return False
-    if row.get("visibility") not in {"owner", "members"}:
+    if row.get("visibility") not in {"owner", "members", "private"}:
         return True
     from pheasant.security.authorization import allowed
 
@@ -234,7 +235,11 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
 
     identity = current_identity()
     if identity is not None and identity.tenant_id == TENANT and name != configured:
-        if name not in allowed_kbs(context.state):
+        from pheasant.services import fluid_cut
+
+        if name not in allowed_kbs(context.state) and not fluid_cut.known_virtual_kb(
+            context.state, name
+        ):
             raise UnknownKnowledgeBase(name)
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None

@@ -141,6 +141,7 @@ One row per indexed file. Primary key `id`.
 | `status` | VARCHAR | Indexing outcome for this artifact. |
 | `acl` | VARCHAR | Access-control expression, or NULL for "the source expressed no ACL". **Data, not enforcement** — see the warning above. Added by migration, so it is present in a live export and absent from the declared schema. |
 | `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
+| `private_owner` | VARCHAR | The sign-in that owns the row when its knowledge base, folder or document is private, else NULL. Stamped on insert from `private_scopes` and the knowledge base's visibility; reads are limited to that owner by forced row security (`storage.row_security`). The same column is on `sources`, `chunks`, `symbols`, `memory_records`, `sync_events` and `artifact_terms`. |
 
 ### `chunks.parquet`
 

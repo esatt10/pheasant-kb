@@ -573,7 +573,7 @@ this is a number rather than a suspicion. On a Postgres region you want
 |---|---|---|
 | `pg_textsearch` | `index` | One read of the BM25 index. The normal case. |
 | `pg_textsearch` | `widened` | A selective filter (a folder scope, a section) left too few rows, so the scan was read deeper. Still the index. |
-| `pg_textsearch` | `unfenced` | A filter so selective that the widest scan (8,192 rows) still fell short. Postgres picks the plan, which scores the few passing rows directly. Cheap because so few rows pass. |
+| `pg_textsearch` | `unfenced` | A filter so selective that the widest scan (8,192 rows) still fell short. The rows that pass the filter are scored directly, at most 2,000 of them; past that the scan's own rows are kept beside them, so no search ever scores the whole corpus. |
 | `tsvector` | `weights_differ` | An applied tuning bundle moved a column weight off the index's. **Every search on the region takes this path** until the config's `search.ranking` matches or the bundle is rolled back (`pheasant tune show`, `pheasant tune rollback`). |
 | `tsvector` | `configured` | `storage.lexical_index: tsvector`. |
 | `tsvector` | `no_terms` | The query had no plain letters or digits for BM25 to read. |
@@ -763,6 +763,25 @@ disable that limit.
 | `follow_symlinks` | bool | `false` | Home directories routinely contain links that escape the root or loop. |
 
 A source can override the whole block with `sources[].limits`.
+
+### Exa Webset sources (`sources[].exa_webset`)
+
+A source of type `exa_webset` links an existing Exa Webset by id, read-only
+(`link_exa_webset`, `POST /sources/exa-websets`, Sources > Link an Exa Webset).
+A sync writes one document per item under `items/<entity>/`, plus
+`table/<table_name>.csv`, `table/evidence.csv`, `table/references.csv` and
+`table/schema.md`; CSV bytes are kept under `<state>/media`. The key is the
+workspace's Exa connection (`sources[].connector.connection`, default
+`assistant.web.exa_connection`), or `sources[].connector.api_key_env` for a
+config-declared source. Every Websets request is in the Exa call log as
+`webset_sync`; it spends no search credits.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `exa_webset.webset_id` | string | required | Letters, digits, `-`, `_`; at most 128. |
+| `exa_webset.table_name` | string | `webset` | Lowercase identifier for `table/<name>.csv`; not `evidence`, `references` or `schema`. |
+| `exa_webset.evidence` | bool | `true` | Also write `table/evidence.csv` and `table/references.csv`. |
+| `exa_webset.contact_enrichments` | bool | `false` | Keep email and phone enrichments in documents and the table. |
 
 ### Fleet-wide source processing (`sync.source_processing`)
 
@@ -1222,6 +1241,7 @@ shard into several regions.
 | `entra.enabled` | bool | `false` | Sign-in with Microsoft Entra ID **beside** the shared token: Entra access tokens for this app, browser sign-in sessions, personal keys, and MCP OAuth. Off changes nothing. See [Sign-in with Microsoft](security.md#sign-in-with-microsoft-entra-id). |
 | `entra.tenant_id` / `entra.client_id` | string | `""` | The tenant and the app registration users sign in to (`client_id` is the audience of their tokens). An `https://` issuer URL in `tenant_id` signs people in with any OpenID Connect provider instead (Okta, Google, Auth0, Keycloak): its discovery document supplies the endpoints and keys, and its `sub` is the person's id. See [Team ready](how-to/team-ready.md). |
 | `entra.audiences` | list[str] | `[]` | Further accepted token audiences, e.g. `api://<client id>`. |
+| `entra.extension_clients` | list[str] | the pinned Chromium id `ijgnafdhacinpdhinfnbennhfikcpdbm` and the Firefox id `capture@pheasant-kb.extension` | Browser extension client ids allowed to sign in through the region's OAuth server. Each id gets one redirect URI; `/register` refuses the two extension hosts for anyone else. Ids that are neither a Chromium id nor a Firefox id are ignored. See [security](security.md#the-browser-extension-and-the-capture-routes). |
 | `entra.allowed_roles` | list[str] | `[Reader, Contributor, Admin]` | A sign-in or token must carry one of these app roles. Unknown application roles grant no operation permissions. |
 | `entra.role_assignments` | map[string,string] or null | `null` | Authoritative object-ID-to-role mapping from Terraform for the configured tenant. Caps all credentials, including previously issued keys. Empty denies all Entra identities; null uses verified claims without directory polling. Deploy updated assignments to all API replicas. |
 | `entra.public_url` | string | `""` | The externally reachable `https://host`. Required for the MCP OAuth server, whose metadata URLs are absolute. |
@@ -1394,6 +1414,20 @@ or endpoint.
 
 ---
 
+## Knowledge Builder (`PHEASANT_FLUID_PILOT`)
+
+An environment variable on the API, not a YAML key.
+
+| Value | Web pages and HTTP routes | MCP tools |
+|---|---|---|
+| unset | on | not listed |
+| `1` | on | listed: compositions, boards, tasks and question companions |
+| `0` | off (the routes answer 404) | not listed |
+
+Set it to `1` when agents build compositions or boards. The tools are about 16 kB
+of every `tools/list` answer, which is why they are not listed by default.
+pheasant-kb's `compose.yaml` sets `1`.
+
 ## `fleet` (several knowledge bases side by side, optional)
 
 One region is one knowledge base. A fleet is several stacks an operator
@@ -1423,6 +1457,7 @@ A running server reads these per call.
 | `enabled` | bool | `true` | Whether new pooled knowledge bases can be created. Off keeps existing ones readable. |
 | `default_ttl_days` | integer | `0` | Lifetime of a new knowledge base whose creator names none. `0` lives until archived. |
 | `purge_grace_hours` | integer | `48` | How long a removal waits before the knowledge base's sources are removed; `cancel_purge` restores it before then. |
+| `private_retention_days` | integer | `30` | When a person is disabled, their private knowledge bases are frozen and scheduled for purge this many days later. Only private knowledge bases are affected, and an owner who returns restores them before the purge. See [security](security.md#private-items-under-forced-row-security). |
 | `max_pooled` | integer | `200` | Pooled knowledge bases the region holds at once (archived ones count). |
 | `pooled_limit_gb` | number | `0` | A ceiling on each pooled knowledge base's indexed content, as `storage.knowledge_base_limit_gb` is the region's. At it, that knowledge base's growing syncs are skipped and submissions refused with `507 KNOWLEDGE_BASE_FULL`; the others carry on. `0`: no ceiling of its own. |
 
@@ -2469,7 +2504,7 @@ them in the knowledge base. Nothing runs at indexing time.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `mode` | str | `off` | `off` \| `fallback` (only when the knowledge base's answer cited nothing) \| `always` \| `agentic` (the web is searched inside the answer's own search loop, beside the knowledge base and live sources, and the answer is written once). The region's default: an Admin or Contributor changes it at runtime with `PUT /research/settings`, MCP `configure_web_research` or `@web on` / `@web off` in the chat, and one question overrides it with `web` on `POST /assistant/chat` / MCP `ask_knowledge_base` (`auto`, `fallback`, `always`, `off`, or `true`/`false`) or `@web` / `@noweb` as its first word. |
-| `provider` | str | `searxng` | The search service. `searxng` (a free, open-source metasearch instance you run, no account or key) is the only one; `brave` was removed and is refused with this advice. |
+| `provider` | str | `searxng` | The search service. `searxng` (a free, open-source metasearch instance you run, no account or key) is the default; `exa` (a managed service, one key per workspace) is the other; `brave` was removed and is refused with this advice. |
 | `search_url` | str | (empty) | The SearXNG instance, e.g. `http://searxng:8080` (`/search` is added). The deployment's own setting: it may be a private address, it is never changeable at runtime, and `GET /research/settings` does not show it. |
 | `search_url_env` | str | `PHEASANT_WEB_SEARCH_URL` | Read when `search_url` is empty; `deploy/compose/docker-compose.web-search.yml` sets it. With neither, nothing is fetched and the answer says `WEB_SEARCH_NOT_CONNECTED`. |
 | `results_per_search` | int | `6` | Results asked for (1-20). |
@@ -2482,6 +2517,18 @@ them in the knowledge base. Nothing runs at indexing time.
 | `keep` | bool | `true` | Register the cited pages as a source. Changeable at runtime with `mode`. |
 | `keep_source` | str | `web-research` | The web collection they are kept in. |
 | `effort` | str | `medium` | `agentic` only: how much of the web one answer may use. `low` is 1 search and 2 pages, `medium` 3 and 4, `high` 6 and 10. One question overrides it with `options.web_effort`. |
+| `providers` | list | `[]` | Search order per knowledge base, from `searxng` and `exa`; empty means `[provider]`. Changeable at runtime (`PUT /research/settings`, MCP `configure_web_research`), with workspace defaults through scope `workspace`. |
+| `exa_type` | str | `auto` | Exa search type: `lite` \| `auto` \| `deep-lite` \| `deep`. Per knowledge base. |
+| `exa_passages` | bool | `true` | Ask Exa for passages (highlights). Per knowledge base. |
+| `exa_monthly_cap_dollars` | float | (none) | This knowledge base's monthly Exa spend cap; 0 or more. |
+| `exa_over_cap` | str | `fallback` | Past a cap: `fallback` (the next provider) \| `refuse`. |
+| `exa_connection` | str | `exa` | Workspace setting (`PUT /research/workspace`, MCP `configure_web_search`, `security.manage`): the connection holding this workspace's Exa key, added under Sources > Connections > Exa. No environment variable stands in for it. |
+| `exa_workspace_monthly_cap_dollars` | float | (none) | Workspace setting: monthly Exa cap across its knowledge bases. |
+| `exa_features` | list | `[answers, gtm, websets]` | Workspace setting: which features may use Exa. |
+| `exa_endpoint` | str | `https://api.exa.ai` | https only. |
+| `exa_websets_path` | str | `/websets/v0/websets` | Websets API path under the endpoint. |
+| `exa_timeout_seconds` | float | `15.0` | Per Exa request (1-60). |
+| `exa_log_days` | int | `180` | Days the Exa call log (`exa_calls`: every query, its cost and outcome) is kept (1-3660). |
 
 Pages are read only from public addresses (every redirect checked again),
 robots.txt is honoured, and a page that fails is skipped rather than failing

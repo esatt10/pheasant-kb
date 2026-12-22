@@ -18,7 +18,11 @@ def _retrieval_lineage(context: ProbeContext) -> ProbeResult:
     payload = retrieval_service.search(
         context.services,
         retrieval_service.SearchRequest(
-            query=PROBE_MARKER, mode="hybrid", max_results=5, principal="user:readiness"
+            query=PROBE_MARKER,
+            mode="hybrid",
+            max_results=5,
+            principal="user:readiness",
+            complete=True,
         ),
     )
     lineage = payload.get("lineage") or {}
@@ -108,7 +112,9 @@ def _resolve_result(context: ProbeContext) -> ProbeResult:
 def _memory_state_reported(context: ProbeContext) -> ProbeResult:
     payload = retrieval_service.search(
         context.services,
-        retrieval_service.SearchRequest(query=PROBE_MARKER, mode="hybrid", max_results=5),
+        retrieval_service.SearchRequest(
+            query=PROBE_MARKER, mode="hybrid", max_results=5, complete=True
+        ),
     )
     memory = ((payload.get("lineage") or {}).get("state") or {}).get("memory")
     passed = isinstance(memory, dict) and "enabled" in memory
@@ -154,7 +160,7 @@ def _memory_as_of(context: ProbeContext) -> ProbeResult:
     payload = retrieval_service.search(
         context.services,
         retrieval_service.SearchRequest(
-            query=PROBE_MARKER, mode="hybrid", max_results=5, as_of=instant
+            query=PROBE_MARKER, mode="hybrid", max_results=5, as_of=instant, complete=True
         ),
     )
     echoed = ((payload.get("lineage") or {}).get("state") or {}).get("as_of")

@@ -238,6 +238,32 @@ def test_the_account_check_follows_entra_and_withdraws_nobody_on_a_failure(regio
     assert _role(client, bob) == "Reader"
 
 
+@pytest.mark.parametrize(
+    ("own", "asked"), [("indexer-identity", "indexer-identity"), ("", "api-identity")]
+)
+def test_the_account_check_asks_for_the_identity_of_the_process_it_runs_in(
+    region, monkeypatch, own, asked
+):
+    import os
+
+    from pheasant.security import entra
+
+    app, _client = region
+    seen = []
+
+    def token(_resource, client_id=None):
+        seen.append(client_id or os.environ.get("AZURE_CLIENT_ID"))
+        raise entra.EntraUnavailable("stop here")
+
+    monkeypatch.setattr(entra, "managed_identity_token", token)
+    monkeypatch.setenv("AZURE_CLIENT_ID", own)
+    settings = app.state.config.security.entra
+    settings.federated_identity_client_id = "api-identity"
+    settings.account_check_minutes = 15
+    directory.run_account_check(app.state.config, app.state.state, force=True)
+    assert seen == [asked]
+
+
 def _session_row(state, credential: str) -> str:
     from pheasant.persistence import auth_tokens
 

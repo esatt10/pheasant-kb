@@ -348,9 +348,17 @@ def overview(context: Any, cut: Any) -> dict[str, Any]:
             latest[source] = str(indexed)
         extensions[inventory.extension_of(row["relative_path"])] += 1
     common = sorted(extensions.items(), key=lambda item: (-item[1], item[0]))
+    from pheasant.services import fluid_cut
+
     return {
         "knowledge_base": cut.kb_id,
         "name": cut.kb_id,
+        "kind": "composed" if cut.kind == "composition" else cut.kind,
+        "origins": list(cut.origins),
+        "selectors": fluid_cut.selectors(cut),
+        "file_count": len(rows),
+        "revision": cut.revision,
+        "digest": cut.digest,
         "description": "Composed knowledge base: a saved selection over "
         + ", ".join(cut.origins or ("no origins",)),
         "sources": [
@@ -377,6 +385,147 @@ def overview(context: Any, cut: Any) -> dict[str, Any]:
     }
 
 
+def sources(context: Any, cut: Any, **filters: Any) -> list[dict[str, Any]]:
+    from pheasant.registry.source_registry import SourceRegistry
+
+    registry = SourceRegistry(context.config, context.state)
+    wanted = cut.allowed_sources
+    found: list[dict[str, Any]] = []
+    for origin in cut.origins:
+        for row in registry.list_sources(knowledge_base=origin, limit=10_000, **filters):
+            if row.get("name") in wanted:
+                found.append({**row, "origin": origin, "composed_into": cut.kb_id})
+    return sorted(found, key=lambda row: str(row.get("name")))
+
+
+def browse(context: Any, cut: Any, request: Any) -> dict[str, Any]:
+    from pheasant.services import source_browser
+    from pheasant.services.errors import InvalidRequest, SourceNotFound
+
+    limit = max(1, min(int(request.limit), source_browser.MAX_FILES))
+    offset = max(0, int(request.offset))
+    rows = artifact_rows(context, cut)
+    wanted = source_browser.clean_directory(request.path)
+    if not request.source_name:
+        if wanted:
+            raise InvalidRequest("path needs a source_name: a folder lives inside one source")
+        counts = Counter(str(r["source_id"]) for r in rows)
+        directories = [
+            {"name": name, "path": "", "source": name, "documents": count}
+            for name, count in sorted(counts.items())
+        ]
+        return {
+            "knowledge_base": cut.kb_id,
+            "source": None,
+            "path": "",
+            "parent": None,
+            "breadcrumbs": [],
+            "directories": directories,
+            "files": [],
+            "totals": {"directories": len(directories), "files": 0, "documents": len(rows)},
+            "page": {"offset": 0, "limit": limit, "returned": 0, "has_more": False},
+            "workspace_scope": cut.describe(),
+        }
+    source = request.source_name
+    if source not in cut.allowed_sources:
+        raise SourceNotFound(source)
+    prefix = f"{wanted}/" if wanted else ""
+    folders: Counter[str] = Counter()
+    here: list[str] = []
+    for row in rows:
+        relative = str(row["relative_path"] or "")
+        if str(row["source_id"]) != source or not relative.startswith(prefix):
+            continue
+        rest = relative[len(prefix) :]
+        if "/" in rest:
+            folders[rest.split("/", 1)[0]] += 1
+        else:
+            here.append(str(row["id"]))
+    if wanted and not folders and not here:
+        raise InvalidRequest(f"No folder {wanted!r} in source {source!r}")
+    directories = [
+        {"name": name, "path": prefix + name, "source": source, "documents": count}
+        for name, count in sorted(folders.items())
+    ]
+    page = source_browser._file_rows(context, here)
+    page.sort(key=lambda f: str(f["path"]))
+    files = page[offset : offset + limit]
+    return {
+        "knowledge_base": cut.kb_id,
+        "source": source,
+        "path": wanted,
+        "parent": source_browser._parent(wanted),
+        "breadcrumbs": source_browser._breadcrumbs(source, wanted),
+        "directories": directories,
+        "files": files,
+        "totals": {
+            "directories": len(directories),
+            "files": len(page),
+            "documents": sum(folders.values()) + len(here),
+        },
+        "page": {
+            "offset": offset,
+            "limit": limit,
+            "returned": len(files),
+            "has_more": offset + len(files) < len(page),
+        },
+        "workspace_scope": cut.describe(),
+    }
+
+
+def taxonomy(cut: Any, outline: Any, source: str | None, path: str | None) -> dict[str, Any]:
+    documents: list[dict[str, Any]] = []
+    truncated = False
+    names = sorted(cut.allowed_sources) if not source else [source]
+    for name in names:
+        if name not in cut.allowed_sources:
+            continue
+        found = outline(name, path)
+        truncated = truncated or bool(found.get("truncated"))
+        for doc in found.get("documents") or []:
+            if cut.document_for(name, str(doc.get("relative_path") or "")):
+                documents.append({**doc, "source": name})
+    return {
+        "documents": documents,
+        "heading_count": sum(int(d.get("heading_count") or 0) for d in documents),
+        "issue_count": sum(len(d.get("issues") or []) for d in documents),
+        "truncated": truncated,
+        "workspace_scope": cut.describe(),
+    }
+
+
+def scope_of(context: Any, knowledge_base: str | None) -> tuple[str, Any]:
+    cut = cut_for(context, knowledge_base)
+    if cut is not None:
+        return cut.kb_id, cut
+    return context.knowledge_base(knowledge_base), None
+
+
+def require_source(context: Any, kb_id: str, cut: Any, name: str) -> str:
+    from pheasant.services import kb_scope
+    from pheasant.services.errors import SourceNotFound
+
+    if cut is None:
+        return kb_scope.require_source(context, kb_id, name)
+    if name not in cut.allowed_sources:
+        raise SourceNotFound(name)
+    return name
+
+
+def keep(cut: Any, rows: Any) -> list[Any]:
+    if cut is None:
+        return list(rows)
+    return [r for r in rows if cut.document_for(str(r["source_id"]), str(r["relative_path"]))]
+
+
+def origin_of(cut: Any, source: str) -> str | None:
+    for doc in cut.documents:
+        for path in doc.get("permitted_paths") or [doc]:
+            if str(path["source"]) == source:
+                return str(doc["origin"])
+    return None
+
+
 def artifact_rows(context: Any, cut: Any) -> list[dict[str, Any]]:
     ids = sorted(cut.allowed_artifacts)
     if not ids:
@@ -395,3 +544,10 @@ def cut_for(context: Any, knowledge_base: str | None) -> Any:
     if not fluid_cut.involves_virtual(context, knowledge_base, None):
         return None
     return fluid_cut.resolve(context, (knowledge_base or "").strip() or kb_scope.requested() or "")
+
+
+def outlined(context: Any, outline: Any, source: str | None, path: str | None) -> dict[str, Any]:
+    from pheasant.services import fluid_cut
+
+    cut = fluid_cut.cut_for(context, None)
+    return outline(source, path) if cut is None else taxonomy(cut, outline, source, path)

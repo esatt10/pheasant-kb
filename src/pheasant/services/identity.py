@@ -13,11 +13,12 @@ from typing import Any
 from urllib.parse import urlencode
 
 from pheasant.persistence import auth_tokens
-from pheasant.security import entra
+from pheasant.security import entra, extension_clients
 from pheasant.security.identity import (
     API_TOKEN,
     ENTRA_SSO,
     ENTRA_TOKEN,
+    EXTENSION_OAUTH,
     LOCAL_SESSION,
     MCP_OAUTH,
     PERSONAL_KEY,
@@ -232,9 +233,15 @@ class IdentityService(DelegatedAccess):
             if record is None or not self._session_live(record):
                 return None
             self._touch(record["id"])
+            method = _BEARER_KINDS[record["kind"]]
+            if record["kind"] == "oauth_access" and record["data"].get("method") == EXTENSION_OAUTH:
+                method = EXTENSION_OAUTH
             return Identity(
                 principal=str(record.get("principal") or ""),
-                method=_BEARER_KINDS[record["kind"]],
+                method=method,
+                client_id=str(record.get("client_id") or "")
+                if record["kind"] == "oauth_access"
+                else "",
                 display_name=str(record.get("display_name") or ""),
                 subject=str(record.get("subject") or ""),
                 roles=tuple(record.get("roles") or ()),
@@ -600,12 +607,17 @@ class IdentityService(DelegatedAccess):
             auth_tokens.revoke_family(self.state, str(record["data"].get("family") or ""))
             self.forget()
 
+    def extension_client(self, client_id: str) -> dict[str, Any] | None:
+        return extension_clients.client_metadata(self.settings, client_id)
+
     def _token_pair(self, record: dict[str, Any]) -> dict[str, Any]:
         data = record["data"]
+        extension = extension_clients.is_extension_client(self.settings, record["client_id"])
         identity = self._current_grant(
             Identity(
                 principal=record["principal"],
-                method=MCP_OAUTH,
+                method=EXTENSION_OAUTH if extension else MCP_OAUTH,
+                client_id=record["client_id"],
                 subject=str(record.get("subject") or ""),
                 roles=tuple(record.get("roles") or ()),
                 tenant_id=str(data.get("tenant_id") or self.settings.tenant_id),
@@ -621,6 +633,8 @@ class IdentityService(DelegatedAccess):
             "tenant_id": identity.tenant_id,
             "permissions": sorted(self._permissions(identity)),
         }
+        if extension:
+            carried["method"] = EXTENSION_OAUTH
         common = {
             "principal": record["principal"],
             "display_name": record.get("display_name"),

@@ -392,6 +392,7 @@ def confirm(
             knowledge_base=request.knowledge_base,
             max_results=20,
             source_names=sorted({a.source_name for a in attachments}),
+            complete=True,
             principal=request.principal,
             principal_groups=request.principal_groups,
         ),

@@ -9,6 +9,7 @@ from typing import Any
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
+from pheasant.extensions import annotate_hits
 from pheasant.services import (
     ServiceContext,
     attachments,
@@ -93,6 +94,7 @@ class AnswerRequest:
     reuse: str | None = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    complete_search: bool = False
 
 
 def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
@@ -321,6 +323,7 @@ def answer(
                 intent=request.intent,
                 attachments=attached or None,
                 live=live,
+                **({"complete_search": True} if request.complete_search else {}),
             )
             if union is not None:
                 fluid_cut.verify_union(context, union)
@@ -330,6 +333,7 @@ def answer(
             from pheasant.assistant.citation_targets import locate_all
 
             locate_all(payload)
+            annotate_hits(context, payload.get("citations") or [])
             if not direct_search:
                 web_research.augment(
                     context, request, payload, config, answer_env, credential, on_step, routed, live

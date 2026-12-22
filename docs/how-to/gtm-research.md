@@ -598,3 +598,7 @@ Use the existing Pheasant API bearer token. Contributor or Admin permissions all
 A calling workflow starts once, stores the run ID, calls `step` until the phase is `complete`, and reads the report. Step calls can be resumed after failures. A completed report can contain missing fields or unresolved identity. `page_limit`, `job_limit`, `signal_days`, `search`, `review`, and `decisions` have the same semantics as the CLI. The endpoints preview data for HubSpot and perform no CRM writes.
 
 The corresponding MCP tools for individual runs are `start_gtm_run`, `step_gtm_run`, `control_gtm_run`, `get_gtm_run`, `inspect_gtm_persistence`, and `get_gtm_report`.
+
+## Exa search for GTM
+
+When the knowledge base's `providers` include `exa` and the workspace allows the `gtm` feature, GTM searches go through Exa first (logged with feature `gtm`). News queries send exact published-date windows with `category: news`; identity queries send `category: company`. Results are still leads: GTM reads and attributes every page itself, and SearXNG-only runs send the same requests as before. See [Exa](exa.md).

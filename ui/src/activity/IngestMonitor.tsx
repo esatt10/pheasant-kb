@@ -6,7 +6,8 @@ import { useActivity } from "./ActivityProvider";
 import { caption, type ActivityItem } from "./model";
 import { ProgressBar } from "../components/SyncProgress";
 import { UnreadableItem } from "./UnreadableItem";
-import { Button } from "../components/form";
+import { Button, serviceErrorMessage } from "../components/form";
+import { pollWhile } from "../api/polling";
 
 type Source = Monitor["sources"][number];
 
@@ -15,10 +16,10 @@ export function IngestMonitor() {
   const monitor = useQuery({
     queryKey: ["ingest-monitor"],
     queryFn: api.ingestMonitor,
-    refetchInterval: 10_000,
+    refetchInterval: pollWhile<Monitor>(() => 10_000),
   });
   if (monitor.isLoading) return <span className="spinner" />;
-  if (monitor.error) return <p className="error small">{(monitor.error as Error).message}</p>;
+  if (monitor.error) return <p className="error small" role="alert">{serviceErrorMessage(monitor.error)}</p>;
   const view = monitor.data;
   if (!view) return null;
   const { indexers, links } = view;

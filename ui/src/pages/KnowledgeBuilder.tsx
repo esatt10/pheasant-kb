@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Select, TextInput } from "../components/form";
-import { canvasRequest, useBuilderCanvas, type CanvasRef, type Layout } from "./useBuilderCanvas";
+import { canvasRequest, currentPositions, stampLayout, useBuilderCanvas, type CanvasRef, type Layout } from "./useBuilderCanvas";
 import { Link, useSearchParams } from "react-router-dom";
 import { downloadQuestionExport, onApiAuthChanged, onApiAuthRequired, request } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
@@ -9,15 +9,21 @@ import { catalogTree, identity, reviewDrift, selectionExpression, type Branch, t
 import "./knowledgeBuilder.css";
 import { BuilderAsk, exact, recoverGroups, type Group, type Tag } from "./BuilderAsk";
 import { useCanvasRemoval } from "./canvasRemoval";
-import { builderBranchPath } from "./builderBranchPath";
 import { useBuilderViewport } from "./builderViewport";
 import { canvasGeometry, routeCanvasLink } from "./builderCanvasGeometry";
+import { CARD_HEIGHT, CARD_WIDTH, LEVEL_GAP, boundsOf, fitPlan, tidyLayout, type LayoutNode } from "./builderLayout";
+import { draftLink, orthogonalPath, treeLinks } from "./builderLinkPaths";
+import { BuilderLinks, type DrawnLink } from "./builderLinks";
+import { BuilderOverview } from "./BuilderOverview";
+import { BuilderRail } from "./BuilderRail";
+import { BuilderCard, Glyph, type CardApi, type CardNode } from "./BuilderCard";
 import { BuilderQuestions, QuestionChip } from "./BuilderQuestions";
 import { BuilderCompanionHistory } from "./BuilderCompanionHistory";
+import { unionPlan, unionRequest } from "./builderUnion";
 import { usePermissions } from "../state/permissions";
 import { BuilderTopBar, type ExternalAskRequest } from "./BuilderTopBar";
 
-type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member; selector?:LiveSelector };
+type Focus = CardNode;
 type Scope = { id: string; revision: number };
 type DocumentSet = { documents: Record<string, (Member & { groups?:Tag[] })[]> };
 type PackageQuestionHit = { package_id:string; artifact_id:string; origin:string; source:string; path:string; revision:string|number; discovery_path:string|string[]; passages:{chunk_id:string;text:string;question_id?:string;evidence_revision?:number;locator?:{kind?:string;start?:number;end?:number}}[]; question_passages?:{chunk_id:string;text:string;question_id?:string;evidence_revision?:number;locator?:{kind?:string;start?:number;end?:number}}[] };
@@ -27,15 +33,6 @@ const post = <T,>(path: string, body: unknown) => request<T>(path, { ...unbound,
 const plural = (n: number) => n.toLocaleString() + (n === 1 ? " file" : " files");
 const message = (e: unknown) => e instanceof Error ? e.message : "Unable to load this selection.";
 const order = (a: Branch, b: Branch) => Number(!!a.file) - Number(!!b.file) || a.label.localeCompare(b.label, undefined, { numeric: true });
-
-function Glyph({ kind }: { kind: string }) {
-  return <svg className="builder-glyph" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-    {kind === "file" ? <path d="M6 3h8l5 5v13H6z M14 3v6h5 M9 13h7 M9 17h5" /> :
-      kind === "kb" ? <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0" /></> :
-      kind === "topic" ? <><path d="M12 7v5M6 17v-5h12v5"/><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/></> :
-      <path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10H3z M3 10h18"/>}
-  </svg>;
-}
 
 export function KnowledgeBuilder() {
   const [version, setVersion] = useState(0);
@@ -47,12 +44,16 @@ export function KnowledgeBuilder() {
   }, []);
   const [params,setParams]=useSearchParams();
   const kb=params.get("kb"), built=params.get("built");
+  const source=params.get("source"), folder=params.get("folder");
   const canvas:CanvasRef|null=kb?{kind:"kb",kb}:built?{kind:"built",kb:built}:null;
-  return <BuilderSession key={JSON.stringify([version,canvas])} canvas={canvas}
+  const seed=kb&&source&&folder?{kb,source,folder}:null;
+  const union=canvas?[]:unionRequest(params.get("union"));
+  return <BuilderSession key={JSON.stringify([version,canvas,seed])} canvas={canvas} seed={seed} union={union}
+    settleUnion={()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("union");return next;},{replace:true})}
     navigate={next=>setParams(next?{[next.kind]:next.kb}:{})} />;
 }
 
-function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:CanvasRef|null)=>void}) {
+function BuilderSession({canvas,navigate,seed,union,settleUnion}:{union:string[];settleUnion:()=>void;canvas:CanvasRef|null;navigate:(next:CanvasRef|null)=>void;seed:{kb:string;source:string;folder:string}|null}) {
   const {can}=usePermissions();
   const [bases, setBases] = useState<KnowledgeBaseEntry[]>([]);
   const [scopes, setScopes] = useState<Scope[]>([]);
@@ -87,42 +88,35 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [initial, setInitial] = useState(true);
   const [showFiles, setShowFiles] = useState(false);
   const [drag, setDrag] = useState<{x:number;y:number;toX:number;toY:number;node:Focus} | null>(null);
-  const [clipBounds,setClipBounds]=useState({x:0,y:0,width:0,height:0});
-  const [lines, setLines] = useState<string[]>([]);
   const [positions, setPositions] = useState<Record<string, {x:number;y:number}>>({});
   const nodeDrag = useRef<{id:string;pointer:number;x:number;y:number;left:number;top:number;moved:boolean}|null>(null);
   const suppressNodeClick = useRef(false);
-  const nodeStyle = (id:string) => positions[id] ? {transform:`translate(${positions[id].x}px, ${positions[id].y}px)`} : undefined;
   const board = useRef<HTMLDivElement>(null);
   const destination = useRef<HTMLDivElement>(null);
   const view = useBuilderViewport();
   const catalog = view.viewportRef;
-  const [right,setRight] = useState(false);
   const [pinned,setPinned] = useState(false);
   const [manualPosition,setTargetPosition] = useState<{x:number;y:number}|null>(null);
-  const [catalogWidth,setCatalogWidth] = useState(400);
-  const [catalogHeight,setCatalogHeight] = useState(440);
   const [canvasMargin,setCanvasMargin] = useState(640);
   const [targetHeight,setTargetHeight] = useState(400);
-  const branchList = useRef<HTMLDivElement>(null);
-  const targetPosition = manualPosition ?? {x:Math.max(465,catalogWidth+78),y:12};
-  const geometry = canvasGeometry(positions, targetPosition, {width:catalogWidth,height:catalogHeight,targetHeight},canvasMargin);
+  const [depthLimit,setDepthLimit] = useState<number|null>(null);
+  const [win,setWin] = useState({left:0,top:0,width:1600,height:1200});
+  useLayoutEffect(()=>{
+    const v=catalog.current;
+    if(!v)return;
+    const grid=200;
+    const read=()=>{
+      const next={left:Math.floor(v.scrollLeft/grid)*grid,top:Math.floor(v.scrollTop/grid)*grid,width:v.clientWidth||1600,height:v.clientHeight||1200};
+      setWin(p=>p.left===next.left&&p.top===next.top&&p.width===next.width&&p.height===next.height?p:next);
+    };
+    read();
+    v.addEventListener("scroll",read);
+    const observer=typeof ResizeObserver==="undefined"?null:new ResizeObserver(read);
+    observer?.observe(v);
+    return ()=>{v.removeEventListener("scroll",read);observer?.disconnect();};
+  },[]);
   const origin = useRef<{x:number;y:number}|null>(null);
   const fittedInitialView = useRef(false);
-  useLayoutEffect(()=>{
-    const viewport=catalog.current;
-    const previous=origin.current;
-    if(viewport){
-      if(previous){
-        viewport.scrollLeft+=(geometry.originX-previous.x)*view.scale;
-        viewport.scrollTop+=(geometry.originY-previous.y)*view.scale;
-      }else{
-        viewport.scrollLeft=Math.max(0,geometry.originX*view.scale-20);
-        viewport.scrollTop=Math.max(0,geometry.originY*view.scale-20);
-      }
-    }
-    origin.current={x:geometry.originX,y:geometry.originY};
-  },[geometry.originX,geometry.originY,view.scale]);
   useLayoutEffect(()=>{
     const viewport=catalog.current;
     if(!viewport)return;
@@ -150,23 +144,13 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     return ()=>cancelAnimationFrame(frame);
   },[review,showFiles,pinned]);
   useLayoutEffect(()=>{
-    const list=branchList.current, target=destination.current;
-    if(!list || !target)return;
-    const measure=()=>{
-      const box=list.getBoundingClientRect();
-      const scale=box.width/list.offsetWidth || 1;
-      let extent=list.offsetWidth;
-      for(const el of list.querySelectorAll(".builder-card")) {
-        extent=Math.max(extent,(el.getBoundingClientRect().right-box.left)/scale);
-      }
-      setCatalogWidth(Math.ceil(extent));
-      setCatalogHeight(Math.ceil(list.scrollHeight));
-      setTargetHeight(target.offsetHeight);
-    };
+    const target=destination.current;
+    if(!target)return;
+    const measure=()=>setTargetHeight(target.offsetHeight);
     const observer=new ResizeObserver(measure);
-    observer.observe(list);observer.observe(target);measure();
+    observer.observe(target);measure();
     return ()=>observer.disconnect();
-  },[pinned,locked,positions,open,right,mode,catalogs]);
+  },[pinned,locked]);
   const targetDrag = useRef<{pointer:number;x:number;y:number;left:number;top:number} | null>(null);
   const [ask,setAsk] = useState(false);
   const [askInitialScope,setAskInitialScope] = useState<"all"|"focus"|"draft">("all");
@@ -200,7 +184,13 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [questionsOpen,setQuestionsOpen] = useState(false);
   useEffect(()=>{
     function dismiss(restore=false){setMenu(null);if(restore){requestAnimationFrame(()=>menuReturnFocus.current?.focus());}}
-    function escape(e:KeyboardEvent){if(e.key==="Escape"){dismiss(true);setDrawing(false);setRect(null);setAsk(false);setQuestionsOpen(false);}}
+    function escape(e:KeyboardEvent){
+      if(e.key==="Escape" && e.target instanceof HTMLElement && e.target.closest(".builder-topbar")){
+        const field=e.target instanceof HTMLInputElement ? e.target : null;
+        if(field && field.value){setBarQuery("");}else{e.target.blur();}
+        return;
+      }
+      if(e.key==="Escape"){dismiss(true);setDrawing(false);setRect(null);setAsk(false);setQuestionsOpen(false);setFocus(null);focused.current="";setHits(null);}}
     const click=()=>dismiss();
     window.addEventListener("click",click);window.addEventListener("keydown",escape);
     return ()=>{window.removeEventListener("click",click);window.removeEventListener("keydown",escape);};
@@ -259,7 +249,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   }, [catalogs, mode, open]);
   const built=canvas?.kind==="built";
   const layout:Layout={
-    positions,target:manualPosition,pinned,right,mode,expanded:[...open],hidden:[...removal.hiddenIds],
+    positions:stampLayout(positions),target:manualPosition,pinned,mode,expanded:[...open],hidden:[...removal.hiddenIds],
     name:built && saved?"":name,files:built && saved?[]:files.map(exact),
     explicit:built && saved?[]:[...explicit.values()].map(exact),
     groups:built && saved?[]:groups.map(g=>({...g,members:g.members.map(exact)})),
@@ -279,8 +269,8 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       setExplicit(new Map((data?.explicit ?? data?.files ?? []).map(f=>[identity(f),f])));
     }
     setRules(data?.rules??[]);
-    setPositions(data?.positions??{});setTargetPosition(data?.target??null);
-    setPinned(data?.pinned??false);setRight(data?.right??false);setMode(data?.mode??"Folders");
+    setPositions(currentPositions(data?.positions));setTargetPosition(data?.target??null);
+    setPinned(data?.pinned??false);setMode(data?.mode??"Folders");
     removal.setHiddenIds(new Set(data?.hidden??[]));
     const ids=Array.from(expanded).filter(k=>k.startsWith("kb:")).map(k=>k.slice(3));
     await Promise.all(ids.map(async id=>{
@@ -289,22 +279,213 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     }));
     setOpen(expanded);
   },false);
-  useLayoutEffect(()=>{
-    const viewport=catalog.current,target=destination.current;
-    if(fittedInitialView.current || initial || !persistence.ready || pinned || !viewport || !target)return;
-    const frame=requestAnimationFrame(()=>{
-      const viewBox=viewport.getBoundingClientRect(),targetBox=target.getBoundingClientRect();
-      if(targetBox.right>viewBox.right-20 || targetBox.bottom>viewBox.bottom-20)view.fit();
-      fittedInitialView.current=true;
-    });
-    return ()=>cancelAnimationFrame(frame);
-  },[initial,persistence.ready,pinned,view.fit,catalogWidth,catalogHeight,targetHeight,catalogs]);
   async function switchCanvas(next:CanvasRef|null) {
     if(await persistence.flush())navigate(next);
   }
   const mutable = persistence.ready && !busy && !saved && !review;
+  const seedRef = useRef(seed);
+  useEffect(() => {
+    const target = seedRef.current;
+    if (!target || !mutable) return;
+    const docs = catalogs[target.kb];
+    if (!docs) {
+      void loadCatalog(target.kb).then(
+        (loaded) => setCatalogs(prev => ({ ...prev, [target.kb]: loaded })),
+        (e) => { seedRef.current = null; setError(message(e)); },
+      );
+      return;
+    }
+    seedRef.current = null;
+    const prefix = `${target.folder}/`;
+    const members: Member[] = docs
+      .filter(doc => doc.source === target.source && doc.path.startsWith(prefix))
+      .map(doc => ({ ...doc, origin: target.kb }));
+    if (!members.length) { setError("That folder has no documents in this knowledge base."); return; }
+    change(members, false, { type: "folder", kb: target.kb, source: target.source, folder: target.folder });
+  }, [catalogs, mutable]);
   const origins = new Set(files.map(f => f.origin));
   const input = filter.trim().toLocaleLowerCase();
+  const visible = bases.filter(k=>!canvas || (built?origins.has(k.id):k.id===canvas.kb)).filter(k=>!removal.hiddenIds.has("kb:"+k.id)).filter(k => !input || [k.id, k.name, k.description].join(" ").toLocaleLowerCase().includes(input));
+  type Act = {type:"branch";file:boolean} | {type:"more";parent:string;page:number} | {type:"group";uid:string} | {type:"member"} | {type:"kb";kb:KnowledgeBaseEntry};
+  type Entry = { node: Focus; expanded: boolean; act: Act; count?: number; more?: boolean };
+  function activate(entry: Entry) {
+    const {act,node}=entry;
+    if(act.type==="kb"){void expandBase(act.kb,node);return;}
+    if(act.type==="more"){const {parent,page}=act;setPages(p=>({...p,[parent]:page+30}));return;}
+    inspect(node);
+    if((act.type==="branch" && !act.file) || act.type==="group")toggle(node.id);
+  }
+  const visibleKey = visible.map(k=>k.id+":"+k.documents).join(",");
+  const {entries, forest, tree} = useMemo(() => {
+  const entries = new Map<string, Entry>();
+  function branchForest(kb: string, group: Map<string, Branch>, parent: string): LayoutNode[] {
+    const nodes = Array.from(group.values()).filter(b=>!removal.hiddenIds.has(b.key)).sort(order);
+    const page = pages[parent] || 30;
+    const out: LayoutNode[] = nodes.slice(0, page).map(branch => {
+      const node: Focus = { id: branch.key, name: branch.kind === "source" && branch.label.startsWith(kb + "~") ? branch.label.slice(kb.length + 1) : branch.label, kind: branch.kind, kb, files: Array.from(branch.files.values()),
+        file: branch.file, selector:branch.selector, description: branch.file?.description ?? (branch.kind === "topic" ?
+          "This topic links the whole files in its branch, including those under nested headings." : undefined) };
+      const expanded = open.has(branch.key);
+      entries.set(branch.key, { node, expanded, act: {type:"branch",file:!!branch.file} });
+      return { id: branch.key, children: expanded && !branch.file ? branchForest(kb, branch.children, branch.key) : [] };
+    });
+    if (nodes.length > page) {
+      const id = parent + ":more";
+      entries.set(id, { node: { id, name: "Show more (" + (nodes.length - page) + ")", kind: "more", kb, files: [] }, expanded: false, more: true,
+        act: {type:"more",parent,page} });
+      out.push({ id, children: [] });
+    }
+    return out;
+  }
+  const forest: LayoutNode[] = [];
+  for (const g of groups) {
+    if (removal.hiddenIds.has(g.uid)) continue;
+    const node = groupFocus(g);
+    entries.set(g.uid, { node, expanded: open.has(g.uid), act: {type:"group",uid:g.uid} });
+    const members: LayoutNode[] = [];
+    if (open.has(g.uid)) for (const f of g.members) {
+      const child = { ...fileFocus(f), id: g.uid + ":" + identity(f) };
+      if (removal.hiddenIds.has(child.id)) continue;
+      entries.set(child.id, { node: child, expanded: false, act: {type:"member"} });
+      members.push({ id: child.id, children: [] });
+    }
+    forest.push({ id: g.uid, children: members });
+  }
+  for (const kb of visible) {
+    const id = "kb:" + kb.id;
+    const loaded = catalogs[kb.id];
+    const node: Focus = { id, kb: kb.id, name: kb.name, selector:{type:"kb",kb:kb.id}, description: [kb.kind === "configured" ? "Configured knowledge base" : kb.kind === "short" ? "Short-lived knowledge base" : "Long-lived knowledge base", kb.description].filter(Boolean).join(" · "), kind: "kb",
+      files: loaded ? loaded.map(doc => ({ ...doc, origin: kb.id })) : files.filter(f => f.origin === kb.id) };
+    const expanded = open.has(id);
+    const waiting = mode === "Taxonomy" && !!loaded?.length && !loaded[0].taxonomy;
+    entries.set(id, { node, expanded, act: {type:"kb",kb}, count: loaded?.length ?? kb.documents });
+    const tree = trees.get(kb.id);
+    forest.push({ id, children: expanded && !waiting && tree?.size ? branchForest(kb.id, tree, id) : [] });
+  }
+  return { entries, forest, tree: tidyLayout(forest, depthLimit) };
+  }, [groups, removal.hiddenIds, open, pages, visibleKey, catalogs, files, mode, trees, depthLimit]);
+  const place = (card: { id: string; x: number; y: number }) => ({ x: card.x + (positions[card.id]?.x ?? 0), y: card.y + (positions[card.id]?.y ?? 0) });
+  const {placed, treeBounds, extent, kids} = useMemo(() => {
+    const placed = tree.cards.map(card => ({ card, at: place(card) }));
+    const kids = new Map<string, typeof placed>();
+    for (const p of placed) if (p.card.parent) { const list = kids.get(p.card.parent) ?? []; list.push(p); kids.set(p.card.parent, list); }
+    const treeBounds = boundsOf(placed.map(p => p.at));
+    const extent: Record<string, { x: number; y: number }> = placed.length ? { a: { x: treeBounds.x, y: treeBounds.y }, b: { x: treeBounds.x + treeBounds.width - 365, y: treeBounds.y + treeBounds.height - 110 } } : {};
+    return { placed, treeBounds, extent, kids };
+  }, [tree, positions]);
+  const targetPosition = manualPosition ?? {x:Math.max(465,treeBounds.x+treeBounds.width+78),y:12};
+  const geometry = canvasGeometry(extent, targetPosition, {width:CARD_WIDTH,height:CARD_HEIGHT,targetHeight},canvasMargin);
+  const selectedCount = useMemo(() => new Map<string, number>(), [entries, chosen]);
+  const selectedOf = (node: Focus) => {
+    let n = selectedCount.get(node.id);
+    if (n === undefined) { n = 0; for (const file of node.files) if (chosen.has(identity(file))) n++; selectedCount.set(node.id, n); }
+    return n;
+  };
+  const margin = 600;
+  const sight = { left: win.left / view.scale - geometry.originX - margin, top: win.top / view.scale - geometry.originY - margin,
+    right: (win.left + win.width) / view.scale - geometry.originX + margin, bottom: (win.top + win.height) / view.scale - geometry.originY + margin };
+  const seen = (at: { x: number; y: number }) => at.x + CARD_WIDTH >= sight.left && at.x <= sight.right && at.y + CARD_HEIGHT >= sight.top && at.y <= sight.bottom;
+  const shown = placed.filter(p => seen(p.at) || p.card.id === focus?.id);
+  const shownIds = new Set(shown.map(p => p.card.id));
+  const links: DrawnLink[] = [];
+  for (const p of placed) {
+    const list = kids.get(p.card.id);
+    if (!list) continue;
+    if (!shownIds.has(p.card.id) && !list.some(child => shownIds.has(child.card.id))) continue;
+    const box = { ...p.at, width: CARD_WIDTH, height: CARD_HEIGHT };
+    for (const segment of treeLinks(box, list.map(child => ({ key: child.card.id, box: { ...child.at, width: CARD_WIDTH, height: CARD_HEIGHT },
+      excluded: !selectedOf(entries.get(child.card.id)!.node) })), LEVEL_GAP)) {
+      if (segment.key !== "stem" && segment.key !== "trunk" && !shownIds.has(p.card.id) && !shownIds.has(segment.key)) continue;
+      links.push({ ...segment, key: p.card.id + "|" + segment.key });
+    }
+  }
+  if (!pinned) {
+    const linked = placed.filter(p => { const e = entries.get(p.card.id)!; return selectedOf(e.node) > 0 && (!e.expanded || !!e.node.file); });
+    const laneHeight = Math.max(24, targetHeight - 110);
+    linked.forEach((p, index) => {
+      const reversed = targetPosition.x + 300 < p.at.x;
+      const start = { x: reversed ? p.at.x : p.at.x + CARD_WIDTH, y: p.at.y + CARD_HEIGHT / 2 };
+      const finish = { x: reversed ? targetPosition.x + 300 : targetPosition.x, y: targetPosition.y + 55 + laneHeight * (index + 1) / (linked.length + 1) };
+      let route: string | undefined;
+      if (linked.length <= 40) {
+        const left = Math.min(start.x, finish.x), right = Math.max(start.x, finish.x), top = Math.min(start.y, finish.y) - CARD_HEIGHT, bottom = Math.max(start.y, finish.y) + CARD_HEIGHT;
+        const obstacles = placed.filter(o => o !== p && o.at.x < right && o.at.x + CARD_WIDTH > left && o.at.y < bottom && o.at.y + CARD_HEIGHT > top)
+          .map(o => DOMRect.fromRect({ x: o.at.x, y: o.at.y, width: CARD_WIDTH, height: CARD_HEIGHT }));
+        route = routeCanvasLink(start, finish, obstacles);
+      }
+      links.push({ key: "draft|" + p.card.id, d: draftLink(start, finish, route), kind: "draft" });
+    });
+  }
+  function fitCanvas() {
+    const room = view.available();
+    const plan = fitPlan(forest, room, l => boundsOf(l.cards.map(place)));
+    setDepthLimit(plan.limit);
+    const bounds = boundsOf(plan.layout.cards.map(place));
+    view.fitRect({ x: bounds.x + geometry.originX, y: bounds.y + geometry.originY, width: bounds.width, height: bounds.height }, plan.zoom);
+  }
+  const [fitRequest, setFitRequest] = useState(0);
+  const requestFit = () => setFitRequest(n => n + 1);
+  useLayoutEffect(() => { if (fitRequest) fitCanvas(); }, [fitRequest]);
+  useLayoutEffect(()=>{
+    const viewport=catalog.current;
+    const previous=origin.current;
+    if(viewport){
+      if(previous){
+        viewport.scrollLeft+=(geometry.originX-previous.x)*view.scale;
+        viewport.scrollTop+=(geometry.originY-previous.y)*view.scale;
+      }else{
+        viewport.scrollLeft=Math.max(0,geometry.originX*view.scale-20);
+        viewport.scrollTop=Math.max(0,geometry.originY*view.scale-20);
+      }
+    }
+    origin.current={x:geometry.originX,y:geometry.originY};
+  },[geometry.originX,geometry.originY,view.scale]);
+  useLayoutEffect(()=>{
+    if(fittedInitialView.current || initial || !persistence.ready || !catalog.current)return;
+    const frame=requestAnimationFrame(()=>{
+      const room=view.available();
+      if(treeBounds.width*view.scale>room.width || treeBounds.height*view.scale>room.height)requestFit();
+      fittedInitialView.current=true;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[initial,persistence.ready,tree.width,tree.height]);
+  const [dockLinks,setDockLinks] = useState<DrawnLink[]>([]);
+  const [,setDockTick] = useState(0);
+  useEffect(()=>{
+    const v=catalog.current, dock=board.current?.querySelector(".builder-dock");
+    if(!pinned || !v)return;
+    let frame=0;
+    const on=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>setDockTick(t=>t+1));};
+    v.addEventListener("scroll",on);dock?.addEventListener("scroll",on);window.addEventListener("resize",on);
+    return ()=>{cancelAnimationFrame(frame);v.removeEventListener("scroll",on);dock?.removeEventListener("scroll",on);window.removeEventListener("resize",on);};
+  },[pinned]);
+  useLayoutEffect(()=>{
+    const surface=board.current, target=destination.current, viewport=catalog.current;
+    if(!pinned || !surface || !target || !viewport){setDockLinks(prev=>prev.length?[]:prev);return;}
+    const root=surface.getBoundingClientRect(), end=target.getBoundingClientRect(), clip=viewport.getBoundingClientRect();
+    const cards=Array.from(viewport.querySelectorAll<HTMLElement>(".builder-card[data-linked='true']"));
+    const laneHeight=Math.max(24,end.height-110);
+    const next:DrawnLink[]=[];
+    cards.forEach((card,index)=>{
+      const box=card.getBoundingClientRect(), y=box.top+box.height/2;
+      if(y<clip.top || y>clip.bottom || box.right<clip.left || box.left>clip.right)return;
+      const start={x:Math.min(box.right,clip.right)-root.left,y:y-root.top};
+      const finish={x:end.left-root.left,y:end.top+55+laneHeight*(index+1)/(cards.length+1)-root.top};
+      next.push({key:"dock|"+(card.dataset.cardId??index),d:draftLink(start,finish),kind:"draft"});
+    });
+    setDockLinks(prev=>prev.length===next.length && prev.every((l,i)=>l.d===next[i].d)?prev:next);
+  });
+  useEffect(()=>{
+    function find(e:KeyboardEvent){
+      if(!(e.ctrlKey||e.metaKey) || e.key.toLowerCase()!=="k")return;
+      const input=document.querySelector<HTMLInputElement>(".builder-header .builder-topbar input");
+      if(!input)return;
+      e.preventDefault();e.stopImmediatePropagation();
+      input.focus();input.select();
+    }
+    window.addEventListener("keydown",find,true);
+    return ()=>window.removeEventListener("keydown",find,true);
+  },[]);
 
   useEffect(() => {
     let active = true;
@@ -329,18 +510,6 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     return () => { active = false; off(); };
   }, []);
 
-  const appliedUnion = useRef(false);
-  useEffect(() => {
-    if (appliedUnion.current || !bases.length || !mutable || files.length > 0) return;
-    const raw = new URLSearchParams(window.location.search).get("union") ?? "";
-    const wanted = raw.split(",").map(s => s.trim()).filter(Boolean);
-    if (!wanted.length) return;
-    appliedUnion.current = true;
-    for (const id of wanted) {
-      const kb = bases.find(b => b.id === id);
-      if (kb) void addBase(kb);
-    }
-  }, [bases, mutable, files.length]);
 
   function inspect(node: Focus) {
     focused.current = node.id;
@@ -357,6 +526,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     }).catch(e => { if (epoch === previewEpoch.current) setPreview(message(e)); });
   }
   function toggle(id: string) {
+    setDepthLimit(null);
     setOpen(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   }
   async function expandBase(kb: KnowledgeBaseEntry, node: Focus) {
@@ -381,6 +551,27 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       change(docs.map(doc => ({...doc, origin: kb.id})),false,{type:"kb",kb:kb.id});
     } catch (e) { setError(message(e)); }
   }
+  async function addUnion(wanted: KnowledgeBaseEntry[]) {
+    if (!mutable) return;
+    settleUnion();
+    try {
+      const loaded = await Promise.all(wanted.map(async kb => ({kb, docs: catalogs[kb.id] ?? await loadCatalog(kb.id)})));
+      setCatalogs(prev => ({...prev, ...Object.fromEntries(loaded.map(({kb, docs})=>[kb.id, docs]))}));
+      for(const {kb,docs} of loaded) change(docs.map(doc=>({...doc,origin:kb.id})),false,{type:"kb",kb:kb.id});
+    } catch(e) { setError(message(e)); }
+  }
+  const asked = unionPlan(union, bases.map(kb=>kb.id), rules);
+  const draftHasWork = files.length>0 || groups.length>0 || rules.length>0 || !!name;
+  const unionReady = union.length>0 && mutable && !initial;
+  const askedBases = bases.filter(kb=>asked.add.includes(kb.id));
+  const unionStarted = useRef(false);
+  useEffect(() => {
+    if (!unionReady || unionStarted.current) return;
+    if (!askedBases.length) { settleUnion(); if(asked.unavailable)setError("None of those knowledge bases can be opened here."); return; }
+    if (draftHasWork) return;
+    unionStarted.current = true;
+    void addUnion(askedBases);
+  }, [unionReady]);
   async function addAllResults() {
     if (!mutable) return;
     try {
@@ -484,128 +675,48 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     catch(e){setExportError(message(e));}
     finally{setExportBusy("");}
   }
-  useLayoutEffect(() => {
-    const surface = board.current, target = destination.current, viewport = catalog.current;
-    if (!surface || !target || !viewport) return;
-    let frame = 0;
-    function draw() {
-      if (!surface || !target || !viewport) return;
-      const root = surface.getBoundingClientRect(), end = target.getBoundingClientRect(), clip = viewport.getBoundingClientRect();
-      setClipBounds({x:Math.max(0,clip.left-root.left-18),y:pinned?0:clip.top-root.top,
-        width:pinned?root.width:clip.width+18,height:pinned?root.height:clip.height});
-      const paths: string[] = [];
-      const linkedNodes=Array.from(surface.querySelectorAll<HTMLElement>("[data-linked='true']"));
-      for (const [wireIndex,node] of linkedNodes.entries()) {
-        const box = node.getBoundingClientRect();
-        const y = box.top + box.height / 2;
-        if (y < clip.top || y > clip.bottom || box.right > clip.right + 1) continue;
-        if(box.right < clip.left || (!pinned && (end.left>clip.right || end.right<clip.left || end.top>clip.bottom || end.bottom<clip.top))) continue;
-        const reversed=end.right<box.left;
-        const start={x:(reversed?box.left:box.right)-root.left,y:y-root.top};
-        const laneCount=linkedNodes.length;
-        const laneHeight=Math.max(24,end.height-110);
-        const finish={x:(reversed?end.right:end.left)-root.left,y:end.top+55+laneHeight*(wireIndex+1)/(laneCount+1)-root.top};
-        const obstacles=Array.from(surface.querySelectorAll<HTMLElement>(".builder-card"))
-          .filter(item=>item!==node)
-          .map(item=>{const rect=item.getBoundingClientRect();return DOMRect.fromRect({x:rect.left-root.left,y:rect.top-root.top,width:rect.width,height:rect.height});});
-        paths.push(routeCanvasLink(start,finish,obstacles));
+  const cardApi = useRef<CardApi>(null as unknown as CardApi);
+  (cardApi as { current: CardApi }).current = {
+    hold: node => removal.removalHandlers(node),
+    register: (el, node) => { nodes.current.set(el, node); },
+    nodeDown: (e, node) => { if(e.button!==0 || drawing)return;e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);const pos=positions[node.id] ?? {x:0,y:0};nodeDrag.current={id:node.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,left:pos.x,top:pos.y,moved:false}; },
+    nodeMove: e => { const d=nodeDrag.current, world=view.worldRef.current;if(!d || d.pointer!==e.pointerId || !world)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved && Math.hypot(dx,dy)<10)return;d.moved=true;const bounds=world.getBoundingClientRect(), scale=bounds.width/world.offsetWidth || 1;
+      setPositions(prev=>({...prev,[d.id]:{x:d.left+dx/scale,y:d.top+dy/scale}})); },
+    nodeUp: e => { if(nodeDrag.current?.pointer===e.pointerId){suppressNodeClick.current=nodeDrag.current.moved;nodeDrag.current=null;} },
+    nodeCancel: () => { nodeDrag.current=null; },
+    nodeClickCapture: e => { if(suppressNodeClick.current){suppressNodeClick.current=false;e.preventDefault();e.stopPropagation();} },
+    click: id => { const entry=entries.get(id); if(entry)activate(entry); },
+    portDown: (e, node, all) => {
+      if (e.button !== 0 || all || !board.current) return;
+      const rect = board.current.getBoundingClientRect();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      setDrag({ x, y, toX: x, toY: y, node });
+    },
+    portMove: e => {
+      if (!drag || !board.current) return;
+      const rect = board.current.getBoundingClientRect();
+      setDrag({ ...drag, toX: e.clientX - rect.left, toY: e.clientY - rect.top });
+    },
+    portCancel: () => setDrag(null),
+    portUp: e => {
+      const box = destination.current?.getBoundingClientRect();
+      if (drag && box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
+        if (focused.current !== drag.node.id) inspect(drag.node);
+        change(drag.node.files,false,drag.node.selector);
       }
-      for (const child of surface.querySelectorAll<HTMLElement>(".builder-branches > li > .builder-card")) {
-        const parent = child.parentElement?.parentElement?.parentElement?.querySelector<HTMLElement>(":scope > .builder-card");
-        if (!parent) continue;
-        const a = parent.getBoundingClientRect(), b = child.getBoundingClientRect();
-        if (Math.max(a.bottom,b.bottom)<clip.top || Math.min(a.top,b.top)>clip.bottom || Math.max(a.right,b.right)<clip.left || Math.min(a.left,b.left)>clip.right) continue;
-        paths.push(builderBranchPath(a,b,root,right));
-      }
-      setLines(paths);
-    }
-    const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); };
-    const observer = new ResizeObserver(update);
-    observer.observe(surface); observer.observe(target); observer.observe(viewport);
-    const dock=surface.querySelector(".builder-dock");
-    dock?.addEventListener("scroll",update);
-    viewport.addEventListener("scroll", update);
-    update();
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); dock?.removeEventListener("scroll",update); viewport.removeEventListener("scroll", update); };
-  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked, groups, view.zoom, right, ask, pinned, targetPosition.x, targetPosition.y, removal.hiddenIds, positions]);
-
-  function card(node: Focus, expanded: boolean, click: () => void, count?: number) {
-    const selected = node.files.filter(file => chosen.has(identity(file))).length;
-    const all = !!selected && selected === node.files.length && (node.kind !== "kb" || !!catalogs[node.kb]);
-    const linked = selected > 0 && (!expanded || !!node.file);
-    const label = node.file ? node.file.path : node.name;
-    const hold = removal.removalHandlers(node);
-    return <div className={`builder-card${focus?.id === node.id ? " focused" : ""}${selected ? " allocated" : ""}`}
-      ref={el=>{if(el)nodes.current.set(el,node);}}
-      data-linked={linked} data-kind={node.kind}>
-      <Button variant="plain" className="builder-node" {...hold}
-        onPointerDown={e=>{hold.onPointerDown(e);if(e.button!==0 || drawing)return;e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);const pos=positions[node.id] ?? {x:0,y:0};nodeDrag.current={id:node.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,left:pos.x,top:pos.y,moved:false};}}
-        onPointerMove={e=>{hold.onPointerMove(e);const d=nodeDrag.current, world=view.worldRef.current;if(!d || d.pointer!==e.pointerId || !world)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved && Math.hypot(dx,dy)<10)return;d.moved=true;const bounds=world.getBoundingClientRect(), scale=bounds.width/world.offsetWidth || 1;
-          setPositions(prev=>({...prev,[d.id]:{x:d.left+dx/scale,y:d.top+dy/scale}}));}}
-        onPointerUp={e=>{hold.onPointerUp(e);if(nodeDrag.current?.pointer===e.pointerId){suppressNodeClick.current=nodeDrag.current.moved;nodeDrag.current=null;}}}
-        onPointerCancel={e=>{hold.onPointerCancel(e);nodeDrag.current=null;}}
-        onClickCapture={e=>{hold.onClickCapture(e);if(suppressNodeClick.current){suppressNodeClick.current=false;e.preventDefault();e.stopPropagation();}}}
-        onClick={click} title={node.description || label}
-        aria-expanded={node.file ? undefined : expanded} aria-pressed={node.file ? focus?.id === node.id : undefined}>
-        <Glyph kind={node.kind} />
-        <span><strong>{node.name}</strong><small>{loading.has(node.kb) ? "Loading…" :
-          node.file ? (node.file.size == null ? "Preview file" : Math.max(1, Math.round(node.file.size / 1024)) + " KB · Preview") :
-          plural(count ?? node.files.length)}{selected > 0 && " · " + selected + " linked"}</small></span>
-        {!node.file && <span className="builder-chevron">{expanded ? "⌄" : "›"}</span>}
-      </Button>
-      {node.files.length > 0 && (node.kind !== "kb" || !!catalogs[node.kb]) && <Button variant="plain" className="builder-port" disabled={!mutable}
-        aria-label={(all ? "Unlink " : "Connect ") + label} title={all ? "Remove from draft" : "Click to connect or drag to the new KB"}
-        onPointerDown={e => {
-          if (e.button !== 0 || all || !board.current) return;
-          const rect = board.current.getBoundingClientRect();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          const x = e.clientX - rect.left, y = e.clientY - rect.top;
-          setDrag({ x, y, toX: x, toY: y, node });
-        }}
-        onPointerMove={e => {
-          if (!drag || !board.current) return;
-          const rect = board.current.getBoundingClientRect();
-          setDrag({ ...drag, toX: e.clientX - rect.left, toY: e.clientY - rect.top });
-        }}
-        onPointerCancel={() => setDrag(null)}
-        onPointerUp={e => {
-          const box = destination.current?.getBoundingClientRect();
-          if (drag && box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
-            if (focused.current !== drag.node.id) inspect(drag.node);
-            change(drag.node.files,false,drag.node.selector);
-          }
-          setDrag(null);
-        }}
-        onClick={e => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          if (e.detail && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) return;
-          if (focused.current !== node.id) inspect(node);
-          change(node.files, all,node.selector);
-        }}>{all ? "✓" : "+"}</Button>}
-      {node.files.length>0 && <QuestionChip
-        className="builder-node-question"
-        scope={{expression:node.selector ? selectionExpression([], [{include:true,selector:node.selector}]) : selectionExpression(node.files)}}
-        open={()=>{if(focused.current!==node.id)inspect(node);setQuestionsOpen(true);}} />}
-    </div>;
-  }
-  function children(kb: string, group: Map<string, Branch>, parent: string): React.ReactNode {
-    const nodes = Array.from(group.values()).filter(b=>!removal.hiddenIds.has(b.key)).sort(order);
-    const page = pages[parent] || 30;
-    return <ul className="builder-branches">
-      {nodes.slice(0, page).map(branch => {
-        const node: Focus = { id: branch.key, name: branch.kind === "source" && branch.label.startsWith(kb + "~") ? branch.label.slice(kb.length + 1) : branch.label, kind: branch.kind, kb, files: Array.from(branch.files.values()),
-          file: branch.file, selector:branch.selector, description: branch.file?.description ?? (branch.kind === "topic" ?
-            "This topic links the whole files in its branch, including those under nested headings." : undefined) };
-        const expanded = open.has(branch.key);
-        return <li key={branch.key} style={nodeStyle(branch.key)}>{card(node, expanded, () => { inspect(node); if (!branch.file) toggle(branch.key); })}
-          {expanded && !branch.file && children(kb, branch.children, branch.key)}
-        </li>;
-      })}
-      {nodes.length > page && <li><Button onClick={() => setPages(p => ({ ...p, [parent]: page + 30 }))}>Show more ({nodes.length - page})</Button></li>}
-    </ul>;
-  }
+      setDrag(null);
+    },
+    portClick: (e, node, all) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (e.detail && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) return;
+      if (focused.current !== node.id) inspect(node);
+      change(node.files, all,node.selector);
+    },
+    question: node => { if(focused.current!==node.id)inspect(node);setQuestionsOpen(true); },
+    showHidden: () => setDepthLimit(null),
+  };
   if (locked) return <div className="page"><h1>Knowledge Builder</h1><p>Sign in to view your catalog.</p></div>;
-  const visible = bases.filter(k=>!canvas || (built?origins.has(k.id):k.id===canvas.kb)).filter(k=>!removal.hiddenIds.has("kb:"+k.id)).filter(k => !input || [k.id, k.name, k.description].join(" ").toLocaleLowerCase().includes(input));
   const displayed = review?.files || files;
   const included = focus && focus.files.length > 0 && focus.files.every(f => chosen.has(identity(f)));
   const target = <div className={"builder-target" + (drag ? " accepting" : "") + (!pinned ? " floating" : "")} ref={destination}
@@ -676,20 +787,33 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         </div>;
   return <div className="knowledge-builder">
     <header className="builder-header">
-      <div><small>Workspace / {canvas ? "KB canvas" : "Catalog"}</small><h1>Knowledge Builder</h1></div>
-      {shared ? <small>Shared-token workspace</small> : <Link className="btn" to="/boards">Private boards</Link>}
+      <h1>Knowledge Builder</h1>
       <Select plain aria-label="Knowledge base canvas" disabled={!!busy || !persistence.ready} value={canvas?.kind==="kb"?canvas.kb:""} onChange={e=>void switchCanvas(e.target.value?{kind:"kb",kb:e.target.value}:null)}>
         <option value="">{built?"Source canvases":"All KBs · catalog"}</option>
         {bases.map(k=><option key={k.id} value={k.id}>{k.name} · {k.kind === "configured" ? "Configured" : k.kind === "short" ? "Short-lived" : "Long-lived"}</option>)}
       </Select>
-      {canvas && <Button disabled={!!busy} onClick={()=>void switchCanvas(null)}>Catalog</Button>}
-      <small role="status">{persistence.status} · {canvas ? "Canvas" : "Catalog draft"}</small>
-      <Button disabled={!persistence.ready || !!busy} onClick={()=>void persistence.flush()}>Save now</Button>
-      <Link className="btn" to="/">Back to knowledge base</Link>
       <Select plain aria-label="Open a composed knowledge base" disabled={!!busy || !persistence.ready} value={saved} onChange={e => {if(e.target.value)void switchCanvas({kind:"built",kb:e.target.value});}}>
         <option value="">Open a built KB</option>
         {scopes.map(s => <option key={s.id} value={s.id}>{s.id}</option>)}
       </Select>
+      <BuilderTopBar
+        draft={{scope:topBarDraftScope,files,label:saved||name||"Current draft"}}
+        selection={topBarSelection}
+        query={barQuery}
+        onQueryChange={setBarQuery}
+        mutable={mutable}
+        onInspect={hit=>inspect(fileFocus(hit))}
+        onConnect={matched=>change(matched)}
+        askRequest={askRequest}
+        onGroupByConcept={(question,scope)=>{
+          setQuery(question);
+          setAskInitialScope(scope==="selection"?"focus":"draft");
+          setAsk(true);
+        }}
+      />
+      <kbd className="builder-shortcut" title="Focus Find or ask">Ctrl K</kbd>
+      <small role="status" title={persistence.status}>{persistence.status} · {canvas ? "Canvas" : "Catalog draft"}{shared ? " · Shared token" : ""}</small>
+      <Button disabled={!persistence.ready || !!busy} onClick={()=>void persistence.flush()}>Save now</Button>
       <Button disabled={!!busy} onClick={() => {
         if(built){void switchCanvas(null);return;}
         if ((!files.length && !groups.length && !name) || window.confirm("Clear this draft and start a new knowledge base?")) reset();
@@ -697,42 +821,29 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     </header>
     {persistence.failure && <div className="builder-error" role="alert">{persistence.failure} <Button variant="plain" onClick={()=>window.location.reload()}>Reload canvas</Button> <Button variant="plain" onClick={()=>navigate(null)}>Return to catalog</Button></div>}
     {error && <div className="builder-error" role="alert">{error} <Button variant="plain" onClick={() => setError("")}>Dismiss</Button></div>}
+    {unionReady && draftHasWork && askedBases.length>0 && <div className="builder-union" role="status">
+      You have an unsaved draft here. Add {askedBases.map(kb=>kb.name).join(" and ")} to it?{" "}
+      <Button size="small" variant="primary" onClick={()=>void addUnion(askedBases)}>Add to this draft</Button>{" "}
+      <Button size="small" onClick={settleUnion}>Leave the draft as it is</Button>
+    </div>}
     {!persistence.ready && !persistence.failure && <p role="status">Opening canvas…</p>}
+    <div className="builder-body">
+    <BuilderRail items={[
+      {label:"Folders",icon:"folders",pressed:mode==="Folders",onClick:()=>setMode("Folders")},
+      {label:"Taxonomy",icon:"topics",pressed:mode==="Taxonomy",onClick:()=>setMode("Taxonomy")},
+      {label:"Group by concept",icon:"concept",pressed:ask,disabled:!mutable,onClick:()=>{setAskInitialScope("all");setAsk(!ask);}},
+      {label:drawing?"Cancel drawing":"Draw group",icon:"draw",pressed:drawing,disabled:!mutable,onClick:()=>setDrawing(!drawing)},
+      {label:"Arrange canvas",icon:"arrange",onClick:()=>{setPositions({});setTargetPosition(null);setDepthLimit(null);requestFit();}},
+      {label:"Collapse all",icon:"collapse",onClick:()=>{setOpen(new Set());setDepthLimit(null);}},
+      {label:"Add all results",icon:"add",disabled:!mutable || !visible.length,onClick:()=>void addAllResults()},
+      ...(removal.hiddenIds.size>0 ? [{label:`Restore hidden (${removal.hiddenIds.size})`,icon:"restore",onClick:removal.restoreAll}] : []),
+      ...(canvas ? [{label:"Catalog",icon:"catalog",disabled:!!busy,onClick:()=>void switchCanvas(null)}] : []),
+      {label:"Back to knowledge base",icon:"back",to:"/"},
+    ]} />
     <div className="builder-surface" ref={board} style={{visibility:persistence.ready?"visible":"hidden"}}>
-      <svg className="builder-links" aria-hidden="true">
-        <defs><clipPath id="builder-clip" clipPathUnits="userSpaceOnUse"><rect {...clipBounds} /></clipPath></defs>
-        <g clipPath="url(#builder-clip)">{lines.map((path, i) => <path key={i} d={path} />)}</g>
-        {drag && <path className="dragging" d={`M${drag.x} ${drag.y} L${drag.toX} ${drag.toY}`} />}
-      </svg>
+      {dockLinks.length>0 && <BuilderLinks scale={1} width="100%" height="100%" links={dockLinks} />}
+      {drag && <BuilderLinks scale={1} width="100%" height="100%" links={[{key:"dragging",kind:"dragging",excluded:true,d:orthogonalPath([{x:drag.x,y:drag.y},{x:(drag.x+drag.toX)/2,y:drag.y},{x:(drag.x+drag.toX)/2,y:drag.toY},{x:drag.toX,y:drag.toY}])}]} />}
       <section className="builder-browser" aria-label="Knowledge catalog">
-        <div className="builder-tools">
-          <BuilderTopBar
-            draft={{scope:topBarDraftScope,files,label:saved||name||"Current draft"}}
-            selection={topBarSelection}
-            query={barQuery}
-            onQueryChange={setBarQuery}
-            mutable={mutable}
-            onInspect={hit=>inspect(fileFocus(hit))}
-            onConnect={matched=>change(matched)}
-            askRequest={askRequest}
-            onGroupByConcept={(question,scope)=>{
-              setQuery(question);
-              setAskInitialScope(scope==="selection"?"focus":"draft");
-              setAsk(true);
-            }}
-          />
-        </div>
-        <p className="builder-workspace-hint">Use Find or Ask above to search and answer within your scope. Group by concept adds matching files as a group.</p>
-        <div className="builder-tools canvas-tools">
-          <div role="group" aria-label="Catalog view">{(["Folders","Taxonomy"] as const).map(m => <Button variant="plain" key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</Button>)}</div>
-          <Button variant="plain" aria-pressed={ask} disabled={!mutable} title="Find files by concept and add them as a group" onClick={()=>{setAskInitialScope("all");setAsk(!ask);}}>Group by concept</Button>
-          <Button variant="plain" aria-pressed={drawing} disabled={!mutable} onClick={()=>setDrawing(!drawing)}>{drawing?"Cancel drawing":"Draw group"}</Button>
-          <Button variant="plain" aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</Button>
-          <Button variant="plain" onClick={()=>setOpen(new Set())}>Collapse all</Button>
-          {removal.hiddenIds.size>0 && <Button variant="plain" onClick={removal.restoreAll} title="Restore hidden canvas items">Restore hidden ({removal.hiddenIds.size})</Button>}
-          <Button variant="plain" onClick={()=>{setPositions({});setTargetPosition(null);requestAnimationFrame(view.fit);}}>Arrange canvas</Button>
-          {view.toolbar}
-        </div>
         {ask && <BuilderAsk key={query+askInitialScope} bases={bases} focus={focus} files={files} initialQuestion={query} initialScope={askInitialScope} close={()=>setAsk(false)}
           create={addGroup} inspect={f=>inspect(fileFocus(f))}/>}
         <div className={"builder-tree"+(drawing?" drawing":"")} ref={catalog} {...view.viewportProps}
@@ -763,39 +874,32 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             }
             collect(members,"drawn","Canvas selection");
           }}>
-          <div className={"builder-viewport-world"+(right?" tree-right":"")} ref={view.worldRef} style={{...view.worldStyle, paddingLeft:geometry.originX, paddingTop:geometry.originY, minWidth:geometry.width, minHeight:geometry.height}}>
-          {!pinned && <div style={{position:"absolute",left:geometry.originX,top:geometry.originY}}>{target}</div>}
-          <div className="builder-branch-list" ref={branchList}>
-          {groups.filter(g=>!removal.hiddenIds.has(g.uid)).map(g=><div className="builder-root builder-group" key={g.uid} style={nodeStyle(g.uid)}>
-            {card(groupFocus(g),open.has(g.uid),()=>{inspect(groupFocus(g));toggle(g.uid);})}
-            {open.has(g.uid) && <ul className="builder-branches">{g.members.map(f=>{
-              const child={...fileFocus(f),id:g.uid+":"+identity(f)};
-              return removal.hiddenIds.has(child.id)?null:<li key={child.id} style={nodeStyle(child.id)}>{card(child,false,()=>inspect(child))}</li>;
-            })}</ul>}
-          </div>)}
-          {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
-          {initial ? <p role="status">Loading catalog…</p> : !visible.length ? <p>No matching knowledge bases.</p> : null}
-          <details open={resultsOpen}><summary onClick={e=>{e.preventDefault();setResultsOpen(value=>!value);}}>Knowledge bases ({visible.length})</summary>
-          <Button disabled={!mutable || !visible.length} onClick={()=>void addAllResults()}>Add all results</Button>
-          {visible.map(kb => {
-            const id = "kb:" + kb.id;
-            const loaded = catalogs[kb.id];
-            const connected = files.filter(f => f.origin === kb.id);
-            const node: Focus = { id, kb: kb.id, name: kb.name, selector:{type:"kb",kb:kb.id}, description: [kb.kind === "configured" ? "Configured knowledge base" : kb.kind === "short" ? "Short-lived knowledge base" : "Long-lived knowledge base", kb.description].filter(Boolean).join(" · "), kind: "kb",
-              files: loaded ? loaded.map(doc => ({ ...doc, origin: kb.id })) : connected };
-            const expanded = open.has(id);
-            const waiting = mode === "Taxonomy" && loaded?.length && !loaded[0].taxonomy;
-            return <div className="builder-root" key={kb.id} style={nodeStyle(id)}>
-              {card(node, expanded, () => void expandBase(kb, node), catalogs[kb.id]?.length ?? kb.documents)}
-              <Button disabled={!mutable} draggable={mutable} aria-label={"Drag " + kb.name + " to draft"} title="Drag this knowledge base to the draft"
-                onClick={()=>void addBase(kb)} onDragStart={e=>{e.dataTransfer.setData("text/pheasant-kb",kb.id);e.dataTransfer.effectAllowed="copy";}}>⠿ Drag to draft</Button>
-              <Button disabled={!mutable} onClick={()=>void addBase(kb)}>Add all files</Button>
-              {expanded && (waiting ? <p role="status">Loading topics…</p> : trees.get(kb.id)?.size ? children(kb.id, trees.get(kb.id)!, id) : <p>No accessible files.</p>)}
-            </div>;
-          })}</details>
-          </div>
+          <div className="builder-viewport-world" ref={view.worldRef} style={{...view.worldStyle, width:geometry.width, height:geometry.height, minWidth:geometry.width, minHeight:geometry.height}}>
+          <BuilderLinks links={links} scale={view.scale} width={geometry.width} height={geometry.height} offset={{x:geometry.originX,y:geometry.originY}} />
+          {!pinned && <div style={{position:"absolute",left:geometry.originX,top:geometry.originY,zIndex:3}}>{target}</div>}
+          {shown.map(({card:c,at})=>{
+            const entry=entries.get(c.id)!;
+            if(entry.more) return <Button key={c.id} className="builder-card builder-more" data-kind="more" style={{left:geometry.originX+at.x,top:geometry.originY+at.y,width:CARD_WIDTH,height:CARD_HEIGHT}} onClick={()=>activate(entry)}>{entry.node.name}</Button>;
+            return <BuilderCard key={c.id} api={cardApi} node={entry.node} left={geometry.originX+at.x} top={geometry.originY+at.y} expanded={entry.expanded}
+              count={entry.count} hidden={c.hidden} focused={focus?.id===c.id} selected={selectedOf(entry.node)} ready={entry.node.kind!=="kb" || !!catalogs[entry.node.kb]}
+              loading={loading.has(entry.node.kb)} mutable={mutable} />;
+          })}
           </div>
         </div>
+        <div className="builder-canvas-status" aria-live="polite">
+          {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
+          {initial ? <p role="status">Loading catalog…</p> : !visible.length ? <p>No matching knowledge bases.</p> : null}
+        </div>
+        <div className="builder-viewport-toolbar builder-zoom-pill" role="group" aria-label="Catalog view controls">
+          <Button variant="plain" onClick={requestFit} title="Fit the catalog to this view (F)">Fit</Button>
+          <Button variant="plain" onClick={() => view.zoom(-0.1)} aria-label="Zoom out" title="Zoom out">−</Button>
+          <output aria-label={`Zoom ${Math.round(view.scale * 100)} percent`}>{Math.round(view.scale * 100)}%</output>
+          <Button variant="plain" onClick={() => view.zoom(0.1)} aria-label="Zoom in" title="Zoom in">+</Button>
+          <Button variant="plain" onClick={view.reset} title="Return to 100% and the top left">Reset</Button>
+        </div>
+        <BuilderOverview viewport={catalog} scale={view.scale} world={{width:geometry.width,height:geometry.height}}
+          content={{x:geometry.originX+treeBounds.x,y:geometry.originY+treeBounds.y,width:treeBounds.width,height:treeBounds.height}}
+          cards={placed.map(p=>({x:geometry.originX+p.at.x,y:geometry.originY+p.at.y}))} cardSize={{width:CARD_WIDTH,height:CARD_HEIGHT}} />
         {rect && <div className="builder-marquee" style={{left:Math.min(rect.x,rect.x2),top:Math.min(rect.y,rect.y2),width:Math.abs(rect.x2-rect.x),height:Math.abs(rect.y2-rect.y)}}/>}
         {menu && <div className="builder-menu" style={{left:menu.x,top:menu.y}}>
           {menu.node?.kind==="kb" && menu.node.kb!==canvas?.kb && <Button variant="plain" onClick={()=>void switchCanvas({kind:"kb",kb:menu.node!.kb})}>Open KB canvas</Button>}
@@ -807,12 +911,12 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           {!!files.length && <Button variant="plain" disabled={!mutable} onClick={()=>collect(files,"manual","Linked files")}>Group linked files</Button>}
           {!!menu.node?.files.length && <Button variant="plain" onClick={()=>{setQuestionsOpen(true);setMenu(null);}}>What can this answer?</Button>}
           <Button variant="plain" onClick={()=>setOpen(new Set())}>Collapse all</Button>
-          <Button variant="plain" onClick={view.fit}>Fit to frame</Button>
+          <Button variant="plain" onClick={requestFit}>Fit to frame</Button>
         </div>}
       </section>
       <div className="builder-dock">
         {pinned && target}
-        <aside className="builder-inspector" aria-label="Selection details">
+        {(focus || hits || questionsOpen) && <aside className="builder-inspector" aria-label="Selection details">
           {questionsOpen ? <BuilderQuestions key={focus?.id}
             scope={nodeQuestions ?? draftQuestions}
             selectionScope={nodeQuestions} draftScope={draftQuestions}
@@ -854,6 +958,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             <h2>{focus.name}</h2>
             {focus.kind==="group" && mutable && <Button onClick={()=>{setGroups(prev=>prev.filter(g=>g.uid!==focus.id));setFocus(null);}}>Ungroup and keep links</Button>}
             {focus.description && <p>{focus.description}</p>}
+            {focus.kind==="kb" && <Button disabled={!mutable} onClick={()=>{const found=bases.find(b=>b.id===focus.kb);if(found)void addBase(found);}}>Add all files</Button>}
             <p>{plural(focus.files.length)} selected · {focus.files.filter(f=>chosen.has(identity(f))).length} linked to the draft</p>
             <details><summary>Provenance</summary><p>Each file retains its original knowledge base, source and path when the new KB is built.</p>{focus.files.map(f=><details key={identity(f)}><summary>{f.path}</summary><p>Knowledge base: {f.origin} · Source: {f.source}</p><p>Groups: {groups.filter(g=>g.members.some(member=>identity(member)===identity(f))).map(g=>g.name).join(", ") || "None"}</p><Button onClick={()=>inspect(fileFocus(f))}>Inspect file</Button></details>)}</details>
             {!focus.file && <div><Button onClick={()=>{
@@ -881,8 +986,9 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           </> : <><small>Inspector</small><h2>Explore the catalog</h2>
             <p>Open a KB, then expand a source, folder or topic. Select a file to read it before connecting it.</p></>)}
           </>}
-        </aside>
+        </aside>}
       </div>
+    </div>
     </div>
   </div>;
 }

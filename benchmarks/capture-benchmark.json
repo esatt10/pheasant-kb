@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "seed": 20260901,
+  "scales": {
+    "tiny": {
+      "pages": 3,
+      "captures": 3,
+      "highlights_per_capture": 2,
+      "queries": 3,
+      "trail_events": 12,
+      "agent_searches": 12,
+      "agent_calls": 4,
+      "added_pages": 3,
+      "sign_in_pages": 2,
+      "script_pages": 2,
+      "load_people": 2,
+      "load_pages": 2,
+      "gate_iterations": 50,
+      "browser_pages": 2
+    },
+    "small": {
+      "pages": 200,
+      "captures": 10000,
+      "highlights_per_capture": 5,
+      "queries": 200,
+      "trail_events": 100000,
+      "agent_searches": 100000,
+      "agent_calls": 500,
+      "added_pages": 1000,
+      "sign_in_pages": 100,
+      "script_pages": 50,
+      "load_people": 5,
+      "load_pages": 20,
+      "gate_iterations": 2000,
+      "browser_pages": 50
+    },
+    "full": {
+      "pages": 200,
+      "captures": 10000,
+      "highlights_per_capture": 5,
+      "queries": 200,
+      "trail_events": 100000,
+      "agent_searches": 100000,
+      "agent_calls": 500,
+      "added_pages": 1000,
+      "sign_in_pages": 100,
+      "script_pages": 50,
+      "load_people": 50,
+      "load_pages": 200,
+      "gate_iterations": 2000,
+      "browser_pages": 50
+    }
+  },
+  "suites": {
+    "o1": {
+      "title": "Click to receipt, and receipt to searchable",
+      "objectives": ["O1", "CAP-PERF-1"],
+      "needs": "region",
+      "fields": ["pages", "click_to_receipt_p50_ms", "click_to_receipt_p95_ms", "receipt_to_searchable_p95_s", "searchable_timeouts"],
+      "targets": {
+        "click_to_receipt_p95_ms": {"op": "<=", "value": 800, "objective": "O1"},
+        "receipt_to_searchable_p95_s": {"op": "<=", "value": 30, "objective": "O1"}
+      }
+    },
+    "search_scale": {
+      "title": "Search p95 with 10,000 captures and 50,000 highlights",
+      "objectives": ["CAP-PERF-2"],
+      "needs": "region",
+      "fields": ["captures", "highlights", "queries", "ingest_seconds", "search_p50_ms", "search_p95_ms", "baseline_p95_ms", "search_p95_regression_pct"],
+      "targets": {
+        "search_p95_regression_pct": {"op": "<=", "value": 5, "objective": "CAP-PERF-2"}
+      }
+    },
+    "trail_scale": {
+      "title": "Trail writes, and search with 100,000 trail events and 100,000 logged searches",
+      "objectives": ["O7", "P-PERF-2", "A-PERF-2"],
+      "needs": "region",
+      "fields": ["trail_events", "agent_searches", "trail_batch_p95_ms", "search_p95_before_ms", "search_p95_after_trail_ms", "search_p95_after_logs_ms", "search_regression_trail_pct", "search_regression_logs_pct", "prior_searches_p95_ms"],
+      "targets": {
+        "trail_batch_p95_ms": {"op": "<=", "value": 50, "objective": "O7"},
+        "search_regression_trail_pct": {"op": "<=", "value": 5, "objective": "P-PERF-2"},
+        "search_regression_logs_pct": {"op": "<=", "value": 5, "objective": "A-PERF-2"},
+        "prior_searches_p95_ms": {"op": "<=", "value": 200, "objective": "A-PERF-2"}
+      }
+    },
+    "agent": {
+      "title": "Agent tool calls with and without the hook, and added pages",
+      "objectives": ["O9", "O10", "A-PERF-1"],
+      "needs": "region",
+      "fields": ["tool_calls", "search_p95_without_hook_ms", "search_p95_with_hook_ms", "hook_added_p95_ms", "added_pages", "star_to_receipt_p95_ms", "added_found_top5_share", "remove_visible_seconds"],
+      "targets": {
+        "hook_added_p95_ms": {"op": "<=", "value": 20, "objective": "O10"},
+        "star_to_receipt_p95_ms": {"op": "<=", "value": 500, "objective": "O9"},
+        "added_found_top5_share": {"op": ">=", "value": 0.9, "objective": "O9"},
+        "remove_visible_seconds": {"op": "<=", "value": 60, "objective": "O9"}
+      }
+    },
+    "sign_in_sites": {
+      "title": "Web collections that sign in or run a script shell",
+      "objectives": ["O13", "R-PERF-1"],
+      "needs": "region",
+      "fields": [
+        "pages",
+        "index_seconds",
+        "read_share",
+        "unreadable_pages",
+        "job_share",
+        "rescue_seconds",
+        "rescue_share"
+      ],
+      "targets": {
+        "index_seconds": {"op": "<=", "value": 180, "objective": "O13"},
+        "job_share": {"op": ">=", "value": 1.0, "objective": "O13"},
+        "rescue_seconds": {"op": "<=", "value": 180, "objective": "O13"},
+        "rescue_share": {"op": ">=", "value": 0.95, "objective": "O13"}
+      }
+    },
+    "load": {
+      "title": "K-PERF-1 load profile: people uploading pages at once, against any region URL",
+      "objectives": ["O11", "O12", "K-PERF-1"],
+      "needs": "region_and_tokens",
+      "fields": ["people", "pages_per_person", "receipts", "failures", "receipt_p95_ms", "wall_seconds", "uploads_per_second"],
+      "targets": {}
+    },
+    "gates": {
+      "title": "Gates 1 to 3 per page, in process",
+      "objectives": ["O7"],
+      "needs": "local",
+      "fields": ["iterations", "gates_1_3_p95_ms", "gate0_p95_ms", "gate2_p95_ms"],
+      "targets": {
+        "gates_1_3_p95_ms": {"op": "<=", "value": 300, "objective": "O7"}
+      }
+    },
+    "browser": {
+      "title": "Extension page-load cost from a Chromium run",
+      "objectives": ["O7"],
+      "needs": "browser",
+      "fields": ["pages", "page_load_p50_without_ms", "page_load_p50_with_ms", "page_load_slowdown_pct", "extension_cpu_avg_pct"],
+      "targets": {
+        "page_load_slowdown_pct": {"op": "<=", "value": 2, "objective": "O7"},
+        "extension_cpu_avg_pct": {"op": "<=", "value": 1, "objective": "O7"}
+      }
+    },
+    "replay": {
+      "title": "Two-week labelled browsing replay, scored",
+      "objectives": ["O5", "P-PERF-3"],
+      "needs": "replay",
+      "fields": ["uploads", "hand_added", "matched", "unmatched", "automatic_uploads_in_place_day7", "uploads_removed_not_work", "hand_added_already_uploaded"],
+      "targets": {
+        "automatic_uploads_in_place_day7": {"op": ">=", "value": 0.85, "objective": "O5"},
+        "uploads_removed_not_work": {"op": "<=", "value": 0.1, "objective": "O5"},
+        "hand_added_already_uploaded": {"op": ">=", "value": 0.6, "objective": "O5"}
+      }
+    }
+  }
+}

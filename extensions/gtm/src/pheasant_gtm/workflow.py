@@ -20,6 +20,7 @@ from pheasant.assistant.llm import LLM, at_effort
 from pheasant.assistant.providers import ProviderError, collect_token_usage
 from pheasant.request_budget import DeadlineExceeded
 from pheasant.telemetry.spend import SpendLimitReached
+from pheasant.web.search import accepts
 from pheasant_gtm import (
     crawl,
     dns_evidence,
@@ -119,6 +120,9 @@ _SHELL_MARKUP = re.compile(r"(?is)<(script|style|noscript|template)\b.*?</\1\s*>
 _CLOCK: contextvars.ContextVar[float | None] = contextvars.ContextVar("gtm_clock", default=None)
 
 
+AGENT_READS_KEPT = 1000
+
+
 def _now() -> float:
     clock = _CLOCK.get()
     return time.time() if clock is None else clock
@@ -140,6 +144,10 @@ def _careful_headers(run: dict, target: str) -> dict[str, str] | None:
 
 
 def _after_read(run: dict, target: str, error: Exception | None) -> None:
+    if error is None:
+        reads = run.setdefault("agent_reads", [])
+        reads.append({"url": target, "at": _now()})
+        del reads[:-AGENT_READS_KEPT]
     name = host(target)
     careful = run.setdefault("careful_hosts", {}) if name else {}
     status = getattr(error, "status", None)
@@ -159,6 +167,37 @@ def _after_read(run: dict, target: str, error: Exception | None) -> None:
     if delay:
         until = run.setdefault("host_not_before", {})
         until[name] = max(until.get(name, 0), _now() + delay)
+
+
+def agent_reads(run: dict, task: str | None = None) -> list[dict]:
+    return [
+        {
+            "id": f"gtm:{task or run.get('run_id') or ''}:{read['url']}",
+            "url": read["url"],
+            "at": read["at"],
+            "agent": "gtm",
+            "task": task or run.get("run_id"),
+        }
+        for read in run.get("agent_reads") or ()
+    ]
+
+
+def agent_searches(run: dict, task: str | None = None) -> list[dict]:
+    run_id = task or run.get("run_id")
+    return [
+        {
+            "kind": "search",
+            "idempotency_key": f"gtm:{run_id or ''}:search:"
+            + hashlib.sha256(f"{search['query']}\x1f{search['at']}".encode()).hexdigest()[:20],
+            "query": search["query"],
+            "tool": f"gtm.web_search.{search.get('kind') or 'web'}",
+            "results": [{"url": url} for url in search.get("results") or ()],
+            "at": search["at"],
+            "agent": "gtm",
+            "run": run_id,
+        }
+        for search in run.get("agent_searches") or ()
+    ]
 
 
 def _page_text(body: str) -> str:
@@ -437,7 +476,8 @@ def _search(run: dict, query: dict, searcher: Any) -> None:
             until = date.fromisoformat(run["as_of"])
             since = until - timedelta(days=run["request"]["signal_days"])
         provider_attempted = True
-        results = searcher.search(query["query"], since=since, until=until)
+        extra = {"kind": query["kind"]} if accepts(searcher.search, "kind") else {}
+        results = searcher.search(query["query"], since=since, until=until, **extra)
     except Exception as exc:
         web_search.record(run, searcher, query, None, str(exc))
         if provider_attempted:
@@ -457,6 +497,17 @@ def _search(run: dict, query: dict, searcher: Any) -> None:
         return
     run["consecutive_search_failures"] = 0
     web_search.record(run, searcher, query, len(results))
+    searches = run.setdefault("agent_searches", [])
+    searches.append(
+        {
+            "query": query["query"],
+            "kind": query.get("kind"),
+            "provider": query.get("provider"),
+            "results": [str(url) for url in results][:50],
+            "at": _now(),
+        }
+    )
+    del searches[:-AGENT_READS_KEPT]
     query["done"] = True
     if query["kind"] == "regulatory":
         query["outcome"] = "searched"

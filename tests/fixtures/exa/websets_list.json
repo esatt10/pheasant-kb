@@ -1,0 +1,11 @@
+{
+  "data": [
+    {
+      "id": "ws_abc",
+      "title": "Seed-stage robotics",
+      "status": "idle"
+    }
+  ],
+  "hasMore": false,
+  "nextCursor": null
+}

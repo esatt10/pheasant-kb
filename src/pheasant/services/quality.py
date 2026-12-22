@@ -154,7 +154,7 @@ def source_files(
 ) -> list[dict[str, Any]]:
     snapshot = _snapshot(context, source)
     prefix = _prefix(folder)
-    rows = folder_rows(context, source, principal, principal_groups, folder=folder)
+    rows = _rows_in(context, snapshot, principal, principal_groups, folder)
     files = [snapshot.by_id[key] for row in rows if (key := str(row["id"])) in snapshot.by_id]
     files += [f for f in snapshot.never_read if not prefix or f["path"].lower().startswith(prefix)]
     return files
@@ -168,8 +168,18 @@ def folder_rows(
     *,
     folder: str = "",
 ) -> list[Any]:
+    return _rows_in(context, _snapshot(context, source), principal, principal_groups, folder)
+
+
+def _rows_in(
+    context: ServiceContext,
+    snapshot: _Snapshot,
+    principal: str | None,
+    principal_groups: list[str] | None,
+    folder: str,
+) -> list[Any]:
     prefix = _prefix(folder)
-    rows = _snapshot(context, source).rows
+    rows = snapshot.rows
     if prefix:
         rows = [row for row in rows if str(row["relative_path"]).lower().startswith(prefix)]
     admit = reader(context, principal, principal_groups)
@@ -413,11 +423,14 @@ def never_read_row(file: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def source_score(context: ServiceContext, row: Any, name: str) -> dict[str, Any] | None:
-    from pheasant.sync.health import source_health
+def source_scores(context: ServiceContext, rows: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    from pheasant.sync.health import health_by_source
 
-    health = source_health(context.state, dict(row) if row is not None else {"name": name})
-    return {"percent": health["percent"], "status": health["status"]} if health else None
+    known = [dict(row) if row is not None else {"name": name} for name, row in rows.items()]
+    return {
+        name: {"percent": health["percent"], "status": health["status"]}
+        for name, health in health_by_source(context.state, known).items()
+    }
 
 
 def summarize(files: list[dict[str, Any]]) -> dict[str, Any]:

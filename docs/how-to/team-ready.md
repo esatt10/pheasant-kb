@@ -116,3 +116,30 @@ account is disabled or deleted (`security.entra.account_check_minutes`). Every
 session, key and MCP token they hold is revoked. Sessions last 8 hours and end
 after 60 idle minutes by default, and an Admin can shorten both. See
 [Offboarding](../security.md#offboarding).
+
+## Private knowledge bases and your default knowledge base
+
+Each person has a **default knowledge base** (`GET`/`PUT /me/default-knowledge-base`,
+MCP `default_knowledge_base`). Every upload route uses it when no knowledge base is
+named; with none set, uploads land where they did before.
+
+`private` is a fourth visibility, beside `owner`, `members` and `everyone`
+(`PATCH /knowledge-bases/{id}`, `PUT /knowledge-bases/{id}/access`, MCP
+`set_visibility`). A folder or one document can be private too
+(`PATCH /documents/private`, or `set_visibility` with `target: folder|document`).
+Private content is returned only to its owner. Admins see the knowledge base's name,
+owner and lifecycle, never its content, and can suspend or delete it; the owner is
+told and the change is audited.
+
+It is enforced in PostgreSQL, not in the API: a restrictive `pheasant_private`
+policy on every content table, `chunks_fts` and its partitions, and
+`graph_nodes_fts`, admits a row whose `private_owner` is empty, matches the
+session's `pheasant.principal`, or when `pheasant.system` is on. Requests always run
+as `pheasant_app` with their principal and `pheasant.system` off; only the indexer,
+the scheduler and migrations, which bind no request, set it on. No Admin role has a
+bypass. `private` is refused (`PRIVATE_NEEDS_ROW_SECURITY`) unless
+`storage.row_security` is on.
+
+When the owner's account is disabled, their private knowledge bases are frozen and
+removed after `knowledge_bases.private_retention_days` (30) by the lifecycle beat,
+unless restored or shared first.

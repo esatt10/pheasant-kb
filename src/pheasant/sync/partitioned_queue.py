@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 GROUP = "indexers"
 
 FETCH_SECONDS = 0.2
+IDLE_POLL_SECONDS = 2.0
+CONSUMER_PAGE = 256
 
 PARTITION_KEY = "_partition"
 WORKSPACE_KEY = "_workspace"
@@ -49,6 +51,8 @@ class PartitionedNatsQueue(NatsQueue):
         self._workspace_cursor = ""
         self._workspaces: dict[str, tuple[float, str]] = {}
         self._pinned: bool | None = None
+        self._published = threading.Event()
+        self._listening_to: Any = None
 
     def partition_subject(self, partition: int, workspace: str = "") -> str:
         if workspace:
@@ -169,6 +173,33 @@ class PartitionedNatsQueue(NatsQueue):
                 logger.debug("could not unpin on close", exc_info=True)
         super().close()
 
+    def _listen(self) -> bool:
+        self._connect()
+        client = self._client
+        if client is self._listening_to:
+            return False
+
+        async def arrived(_message: Any) -> None:
+            self._published.set()
+
+        async def subscribe() -> None:
+            await client.subscribe(self.subject, cb=arrived)
+            await client.subscribe(f"{self.subject}.>", cb=arrived)
+            await client.flush()
+
+        self._run(subscribe())
+        self._listening_to = client
+        return True
+
+    def wait_for_work(self, stop: threading.Event) -> None:
+        if self._listen():
+            return
+        deadline = time.monotonic() + IDLE_POLL_SECONDS
+        while not stop.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or self._published.wait(min(remaining, 0.5)):
+                return
+
     def subject_counts(self) -> dict[str, int]:
         js = self._connect()
 
@@ -187,6 +218,7 @@ class PartitionedNatsQueue(NatsQueue):
     def claim(
         self, owner: str, *, visibility_seconds: float = DEFAULT_VISIBILITY_SECONDS
     ) -> IndexTask | None:
+        self._published.clear()
         held = self.ownership.held() if self.ownership is not None else None
         counts = self.subject_counts()
         waiting: dict[str, list[int]] = {}
@@ -315,11 +347,16 @@ class PartitionedNatsQueue(NatsQueue):
             counts = self.subject_counts()
             mine = (f"{self.durable}-p", f"{self.durable}-w")
 
-            async def listing() -> Any:
-                return await self._js.consumers_info(self.stream)
+            async def listing() -> list[Any]:
+                found: list[Any] = []
+                while True:
+                    page = await self._js.consumers_info(self.stream, offset=len(found))
+                    found.extend(page or [])
+                    if len(page or []) < CONSUMER_PAGE:
+                        return found
 
             inflight = done = 0
-            for consumer in self._run(listing()) or []:
+            for consumer in self._run(listing()):
                 name = str(getattr(getattr(consumer, "config", None), "durable_name", "") or "")
                 name = name or str(getattr(consumer, "name", "") or "")
                 if not name.startswith(mine):

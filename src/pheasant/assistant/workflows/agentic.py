@@ -22,6 +22,7 @@ from pheasant.assistant.document_assembly import read_detail, reading_question
 from pheasant.assistant.markup import outside_code
 from pheasant.assistant.providers import OPENAI_WIRE, ProviderError, collect_token_usage
 from pheasant.assistant.replies import json_object
+from pheasant.assistant.retrieval import skip_note
 from pheasant.assistant.workflows import (
     WorkflowRequest,
     WorkflowResult,
@@ -431,7 +432,7 @@ def retrieve_node(state: AgentState, ctx: dict) -> dict:
                 name="retrieve",
                 detail=f"{len(found)} passages from {len(queries)} "
                 f"quer{'y' if len(queries) == 1 else 'ies'} "
-                f"across {', '.join(modes)}",
+                f"across {', '.join(modes)}{skip_note(retriever)}",
                 passages=len(found),
                 fanout_timings=fanout_timings,
             ),
@@ -487,7 +488,7 @@ def broaden_node(state: AgentState, ctx: dict) -> dict:
                 name="broaden",
                 detail=(
                     f"{previous_modes} evidence was insufficient; searched remaining modes: "
-                    f"{added_modes}"
+                    f"{added_modes}{skip_note(retriever)}"
                 ),
                 passages=len(found),
                 fanout_timings=fanout_timings,

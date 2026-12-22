@@ -26,19 +26,14 @@ test("Knowledge Builder is in the Workspace group, not the primary places", () =
   assert.ok(!primary.some((place) => place.id === "builder"));
 });
 
-test("the four workspace places each draw their own glyph", () => {
+test("the workspace places each draw their own glyph", () => {
   const iconSource = readFileSync(new URL("../src/shell/Icon.tsx", import.meta.url), "utf8");
   const paths = Object.fromEntries([...iconSource.matchAll(/^\s+(\w+): "([^"]+)",$/gm)].map((m) => [m[1], m[2]]));
   const { all } = navigation([], everyone);
-  const icons = ["workspace", "sources", "builder", "boards"];
+  const byId = Object.fromEntries(all.map((place) => [place.id, place.icon]));
+  const icons = ["workspace", "sources", "builder"].map((id) => byId[id]);
   for (const name of icons) assert.ok(paths[name], `Icon.tsx draws "${name}"`);
   assert.equal(new Set(icons.map((name) => paths[name])).size, icons.length, "no two share a drawing");
-  const byId = Object.fromEntries(all.map((place) => [place.id, place.icon]));
-  assert.equal(byId.workspace, "workspace");
-  assert.equal(byId.sources, "sources");
-  assert.equal(byId.builder, "builder");
-  assert.equal(byId.boards, "boards");
-  assert.equal(new Set(["workspace", "sources", "builder", "boards"].map((id) => byId[id])).size, 4);
 });
 
 test("Tuning and Retrieval quality are out of the nav and the command bar, routes stay", () => {
@@ -61,6 +56,24 @@ test("extension pages join More under the section they name, or Extensions", () 
   assert.equal(more[more.length - 1].section, "Workspace");
 });
 
+test("an extension with a landing route contributes one place that matches its other routes", () => {
+  const several = {
+    id: "several",
+    routes: [{ path: "/one", label: "One" }, { path: "/two", label: "Two" }, { path: "/three", label: "Three" }],
+    nav: { section: "Build", landing: "/two", label: "Several" },
+  };
+  const mine = (nav) => navigation([{ ...several, nav }], everyone).more.filter((place) => place.id.startsWith("several:"));
+  const [place, ...rest] = mine(several.nav);
+  assert.equal(rest.length, 0);
+  assert.equal(place.to, "/two");
+  assert.equal(place.label, "Several");
+  for (const path of ["/one", "/two", "/three"]) assert.ok(isCurrent(place, path));
+  assert.deepEqual([...place.keywords], ["One", "Two", "Three"]);
+  assert.equal(mine({ ...several.nav, label: undefined })[0].label, "Two");
+  assert.equal(mine({ section: "Build" }).length, 3);
+  assert.equal(mine({ section: "Build", landing: "/absent" }).length, 3);
+});
+
 test("places a person cannot open are not offered", () => {
   const ids = navigation([], nobody).all.map((place) => place.id);
   assert.ok(!ids.includes("admin"));
@@ -79,15 +92,31 @@ test("Activity is current on its old address, Ask only on its own", () => {
   assert.ok(isCurrent(ask, "/"));
 });
 
-test("Graph exploration and private boards have separate destinations", () => {
-  const { primary, more } = navigation([], everyone);
+test("boards live inside Knowledge Builder, and its old address is current there", () => {
+  const { primary, more, all } = navigation([], everyone);
   const graph = primary.find((place) => place.id === "graph");
-  const boards = more.find((place) => place.id === "boards");
-  assert.equal(graph.to, "/graph");
-  assert.equal(boards.to, "/boards");
+  const builder = more.find((place) => place.id === "builder");
+  assert.ok(!all.some((place) => place.id === "boards" || place.to === "/boards"));
+  assert.ok(isCurrent(builder, "/builder"));
+  assert.ok(isCurrent(builder, "/boards"));
+  assert.ok(builder.keywords.includes("private boards"));
   assert.ok(isCurrent(graph, "/graph"));
-  assert.ok(isCurrent(boards, "/boards"));
   assert.ok(!isCurrent(graph, "/boards"));
+});
+
+test("a place that is switched off in the region is not offered", () => {
+  assert.ok(!navigation([], everyone, ["builder"]).all.some((place) => place.id === "builder"));
+});
+
+test("the Graph page has no canvas view and /boards opens the Builder page", () => {
+  const read = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+  const graph = read("pages/GraphPage.tsx");
+  assert.doesNotMatch(graph, /PrivateCanvas|View mode/);
+  assert.match(graph, /RETIRED_PARAMS = \["mode", "union", "q"\]/);
+  const app = read("App.tsx");
+  assert.match(app, /path="\/boards" element=\{<BuilderPage \/>\}/);
+  assert.match(app, /path="\/builder" element=\{<BuilderPage \/>\}/);
+  assert.match(read("pages/BuilderPage.tsx"), /<BoardsRoute \/>/);
 });
 
 test("sections keep their order and group consecutive places", () => {

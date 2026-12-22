@@ -286,3 +286,30 @@ def test_facts_do_not_come_all_from_one_subject() -> None:
         per_subject[fact["subject_id"]] = per_subject.get(fact["subject_id"], 0) + 1
     assert len(per_subject) == 3, per_subject
     assert max(per_subject.values()) <= MAX_FACTS_PER_SUBJECT
+
+
+def test_relationships_of_a_file_never_hide_its_own_passage() -> None:
+    file_id = "file:s:notes/a.md:branch=none"
+
+    def edge(edge_type: str, target: str) -> dict:
+        return {
+            "kind": "relationship",
+            "node_id": file_id,
+            "source": file_id,
+            "target": target,
+            "edge_type": edge_type,
+            "title": f"a.md {edge_type} {target}",
+        }
+
+    graph = [edge("references", "external_reference:x"), edge("mentions", "entity:y")]
+    passage = {
+        "kind": "chunk",
+        "node_id": file_id,
+        "chunk_id": "chunk:s:notes/a.md:chunk=0000",
+        "relative_path": "notes/a.md",
+    }
+    merged = _merge_rrf([passage], [], graph, 10)
+    assert [item.get("chunk_id") for item in merged if item.get("chunk_id")] == [
+        passage["chunk_id"]
+    ]
+    assert sum(1 for item in merged if item["kind"] == "relationship") == 2

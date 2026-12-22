@@ -43,14 +43,17 @@ def cross_source(builder: Any) -> int:
     dirty = graph.catalog_dirty_nodes | graph.catalog_dirty_origins
     previous = {key for key in catalog.resolved if key[0] in affected}
     retract_resolutions(graph, previous, resolved)
+
+    def current(edge: Any) -> bool:
+        held = catalog.resolved.get((edge.source, edge.target, edge.type))
+        return held is not None and all(
+            key in held and held[key] == value for key, value in edge.attrs.items()
+        )
+
     changed = [
         edge
         for edge in resolved
-        if (
-            catalog.resolved.get((edge.source, edge.target, edge.type)) != edge.attrs
-            or edge.source in dirty
-            or edge.target in dirty
-        )
+        if (not current(edge) or edge.source in dirty or edge.target in dirty)
     ]
     graph.prefetch_pairs((edge.source, edge.target) for edge in changed)
     for edge in changed:

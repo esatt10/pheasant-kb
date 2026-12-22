@@ -138,6 +138,13 @@ class ReadRequest:
 
 
 def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
+    from pheasant.services import fluid_cut
+
+    cut = fluid_cut.cut_for(context, request.knowledge_base)
+    if cut is not None:
+        from pheasant.services import fluid_cut_views
+
+        return fluid_cut_views.browse(context, cut, request)
     kb_id = context.knowledge_base(request.knowledge_base)
     limit = max(1, min(int(request.limit), MAX_FILES))
     offset = max(0, int(request.offset))
@@ -215,9 +222,11 @@ def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
 
 
 def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    kb_id = context.knowledge_base(request.knowledge_base)
-    row = _resolve(context, request.path, request.source_name, request)
-    kb_scope.require_source(context, kb_id, str(row["source_id"]))
+    from pheasant.services import fluid_cut_views
+
+    kb_id, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
+    row = _resolve(context, request.path, request.source_name, request, cut)
+    fluid_cut_views.require_source(context, kb_id, cut, str(row["source_id"]))
     artifact_id = str(row["id"])
     relative = str(row["relative_path"] or "")
     fetched = is_fetched_page(row["path"], relative, row["mime_type"])
@@ -284,8 +293,10 @@ def _content(context: ServiceContext, row: Any) -> tuple[str | None, str | None,
 
 
 def raw_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    context.knowledge_base(request.knowledge_base)
-    row = _resolve(context, request.path, request.source_name, request)
+    from pheasant.services import fluid_cut_views
+
+    _kb, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
+    row = _resolve(context, request.path, request.source_name, request, cut)
     relative = str(row["relative_path"] or "")
     mime = RAW_TYPES.get(PurePosixPath(relative).suffix.lower())
     if mime is None:
@@ -343,15 +354,23 @@ def clean_directory(path: Any) -> str:
 
 def _sources_level(context: ServiceContext, kb_id: str, request: BrowseRequest) -> dict[str, Any]:
     admit = reader(context, request.principal, request.principal_groups)
-    acl = ", a.acl" if admit is not None else ""
-    rows = context.state.rows(
-        f"SELECT a.source_id{acl} FROM artifacts a WHERE {ARTIFACT_SCOPE}",
-        (MEMORY_ARTIFACT_TYPE,),
-    )
-    if admit is not None:
-        rows = admit(rows)
-    rows = kb_scope.visible_rows(context, kb_id, rows, key="source_id")
-    counts = Counter(str(row["source_id"]) for row in rows)
+    if admit is None:
+        rows = context.state.rows(
+            f"SELECT a.source_id, COUNT(*) AS n FROM artifacts a WHERE {ARTIFACT_SCOPE} "
+            "GROUP BY a.source_id",
+            (MEMORY_ARTIFACT_TYPE,),
+        )
+        rows = kb_scope.visible_rows(context, kb_id, rows, key="source_id")
+        counts = Counter({str(row["source_id"]): int(row["n"]) for row in rows})
+    else:
+        rows = admit(
+            context.state.rows(
+                f"SELECT a.source_id, a.acl FROM artifacts a WHERE {ARTIFACT_SCOPE}",
+                (MEMORY_ARTIFACT_TYPE,),
+            )
+        )
+        rows = kb_scope.visible_rows(context, kb_id, rows, key="source_id")
+        counts = Counter(str(row["source_id"]) for row in rows)
     registered = {
         str(row["name"]): row
         for row in context.state.rows(
@@ -360,6 +379,12 @@ def _sources_level(context: ServiceContext, kb_id: str, request: BrowseRequest) 
         )
         if not str(row["name"]).startswith("__")
     }
+    listed = [
+        name
+        for name in sorted(set(registered) | set(counts), key=str.lower)
+        if name in counts or admit is None
+    ]
+    scores = quality_service.source_scores(context, {name: registered.get(name) for name in listed})
     directories = [
         {
             "name": name,
@@ -367,10 +392,9 @@ def _sources_level(context: ServiceContext, kb_id: str, request: BrowseRequest) 
             "source": name,
             "source_type": registered[name]["type"] if name in registered else None,
             "documents": counts.get(name, 0),
-            "health": quality_service.source_score(context, registered.get(name), name),
+            "health": scores.get(name),
         }
-        for name in sorted(set(registered) | set(counts), key=str.lower)
-        if name in counts or admit is None
+        for name in listed
     ]
     return {
         "knowledge_base": kb_id,
@@ -455,7 +479,11 @@ def _batches(ids: list[str], size: int = 500) -> list[list[str]]:
 
 
 def _resolve(
-    context: ServiceContext, path: str, source_name: str | None, request: ReadRequest
+    context: ServiceContext,
+    path: str,
+    source_name: str | None,
+    request: ReadRequest,
+    cut: Any = None,
 ) -> Any:
     from pheasant.services.inventory_detail import _clean_path, _find, _registered
 
@@ -464,7 +492,9 @@ def _resolve(
         raise InvalidRequest("path must name a document")
     if source_name:
         _registered(context, source_name)
-    found = _find(context, wanted, source_name, request.principal, request.principal_groups)
+    found = _find(
+        context, wanted, source_name, request.principal, request.principal_groups, cut=cut
+    )
     if not found:
         raise DocumentNotFound(path)
     if len(found) > 1:

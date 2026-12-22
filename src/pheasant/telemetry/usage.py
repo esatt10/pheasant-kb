@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import cache_key
+
 logger = logging.getLogger(__name__)
 
 BUCKETS_MS = (250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000)
@@ -17,6 +19,8 @@ FLUSH_SECONDS = 30.0
 CHAT, DECISION, EMBEDDING, ANSWER, SEARCH = "chat", "decision", "embedding", "answer", "search"
 CHUNKS_INDEXED, CHUNKS_STORED = "chunks_indexed", "chunks_stored"
 MODEL_KINDS = (CHAT, DECISION, EMBEDDING)
+WEB_SEARCH = "web_search"
+PRICED_KINDS = (*MODEL_KINDS, WEB_SEARCH)
 
 _CHANNEL: ContextVar[str] = ContextVar("pheasant_usage_channel", default="")
 Key = tuple[str, str, str, str, str, str, str]
@@ -226,6 +230,8 @@ class Meter:
         self._inflight: dict[Key, Totals] = {}
         self._target: tuple[Any, str] | None = None
         self._mirror: Any = None
+        self._mirror_source: Any = None
+        self._mirror_failing = False
         self._flushed_at = time.monotonic()
         self._flushing = False
         self._sampled: tuple[int, str] | None = None
@@ -240,6 +246,7 @@ class Meter:
         with self._lock:
             self._target = (state, str(kb_id))
             self._mirror = mirror
+            self._mirror_source = None
 
     def bind_for(self, config: Any, state: Any) -> None:
         from pheasant.telemetry.spend import GUARD
@@ -247,14 +254,19 @@ class Meter:
         GUARD.bind(config, state)
         if not config.observability.usage:
             return
-        mirror = None
-        try:
+        self.bind(state, config.knowledge_base_id, None)
+        self._mirror_source = config
+        self._open_mirror()
+
+    def _open_mirror(self) -> Any:
+        if self._mirror is None and self._mirror_source is not None:
             from pheasant.persistence import fleet_store
 
-            mirror = fleet_store.open_store(config)
-        except Exception:  # noqa: BLE001 - a directory that is down costs the mirror only
-            logger.debug("fleet directory unavailable for usage mirroring", exc_info=True)
-        self.bind(state, config.knowledge_base_id, mirror)
+            try:
+                self._mirror = fleet_store.open_store(self._mirror_source)
+            except Exception:  # noqa: BLE001 - a directory that is down costs the mirror only
+                logger.debug("fleet directory unavailable for usage mirroring", exc_info=True)
+        return self._mirror
 
     def unbind(self, state: Any = None) -> None:
         if self._target is None or (state is not None and self._target[0] is not state):
@@ -263,6 +275,7 @@ class Meter:
         with self._lock:
             self._target = None
             self._mirror = None
+            self._mirror_source = None
             self._rows.clear()
             self._inflight = {}
 
@@ -293,9 +306,9 @@ class Meter:
         from pheasant.persistence import usage_ledger, workspace_scope
 
         day = datetime.now(UTC).date().isoformat()
-        if self._sampled == (id(state), day):
+        if self._sampled == (cache_key.of(state), day):
             return
-        self._sampled = (id(state), day)
+        self._sampled = (cache_key.of(state), day)
         try:
             with workspace_scope.pool():
                 rows = state.rows(
@@ -352,6 +365,30 @@ class Meter:
             row.cost_micros = _add_cost(row.cost_micros, spent)
         self._maybe_flush()
 
+    def priced_call(
+        self,
+        kind: str,
+        model: str,
+        cost_micros: int | None,
+        seconds: float,
+        *,
+        ok: bool = True,
+        workspace: str | None = None,
+    ) -> None:
+        if self._target is None:
+            return
+        milliseconds = max(0.0, float(seconds) * 1000.0)
+        with self._lock:
+            row = self._rows.setdefault(self._key(kind, str(model or ""), workspace), Totals())
+            row.requests += 1
+            row.errors += 0 if ok else 1
+            row.duration_ms += milliseconds
+            row.buckets[bucket_of(milliseconds)] += 1
+            row.cost_micros = _add_cost(
+                row.cost_micros, None if cost_micros is None else int(cost_micros)
+            )
+        self._maybe_flush()
+
     def pending_model_rows(self, since_day: str) -> list[dict[str, Any]]:
         with self._lock:
             held = [*self._rows.items(), *self._inflight.items()]
@@ -364,7 +401,7 @@ class Meter:
                 "cost_micros": totals.cost_micros,
             }
             for key, totals in held
-            if key[1] in MODEL_KINDS and key[0] >= since_day
+            if key[1] in PRICED_KINDS and key[0] >= since_day
         ]
 
     @contextmanager
@@ -423,7 +460,7 @@ class Meter:
 
     def flush(self) -> int:
         with self._lock:
-            target, mirror, rows = self._target, self._mirror, self._rows
+            target, rows = self._target, self._rows
             self._rows = {}
             self._flushed_at = time.monotonic()
             if target is not None and rows:
@@ -434,12 +471,21 @@ class Meter:
         from pheasant.telemetry.spend import GUARD
 
         price_of = GUARD.price_of
+        mirror = self._open_mirror()
         try:
             if mirror is not None:
                 try:
                     usage_ledger.add(mirror, target[1], rows, price_of)
-                except Exception:  # noqa: BLE001 - the region's own ledger still gets them
-                    logger.debug("usage totals could not be mirrored to the fleet directory")
+                    self._mirror_failing = False
+                except Exception as exc:  # noqa: BLE001 - the region's own ledger still gets them
+                    level = logging.DEBUG if self._mirror_failing else logging.WARNING
+                    self._mirror_failing = True
+                    logger.log(
+                        level,
+                        "usage totals could not be mirrored to the fleet directory; the "
+                        "region's own ledger is unaffected: %s",
+                        exc,
+                    )
             try:
                 usage_ledger.add(target[0], target[1], rows, price_of)
                 self.sample_stored(target[0], target[1])

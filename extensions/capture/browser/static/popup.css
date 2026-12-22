@@ -1,0 +1,19 @@
+:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+body { margin: 0; width: 340px; min-height: 120px; }
+main { padding: 12px; display: grid; gap: 10px; }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 13px; margin: 8px 0 4px; }
+ol { padding-left: 18px; display: grid; gap: 10px; margin: 0; }
+input[type=url], input[type=text], select, textarea { width: 100%; box-sizing: border-box; padding: 6px; margin-top: 4px; }
+textarea { resize: vertical; }
+button { font: inherit; padding: 6px 10px; margin: 2px 4px 2px 0; cursor: pointer; }
+.actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.muted { color: #5f6368; margin: 2px 0; }
+.toast { border: 1px solid #9aa0a6; border-radius: 6px; padding: 8px; display: grid; gap: 6px; }
+.highlight q { font-style: italic; }
+.notice { color: #b3261e; margin: 0; }
+#jobs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.job { border: 1px solid #dadce0; border-radius: 6px; padding: 8px; }
+#jobs-line:empty { display: none; }
+.spool { color: #5f6368; }
+fieldset { border: 1px solid #dadce0; border-radius: 6px; margin: 6px 0; }

@@ -84,7 +84,6 @@ export function useTileHosts(): Record<TileId, HTMLElement> {
       return host;
     };
     return {
-      sources: make("sources"),
       chat: make("chat"),
       panel: make("panel"),
       node: make("node"),

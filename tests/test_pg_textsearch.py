@@ -314,7 +314,7 @@ def _unfenced(state, query: str, **kwargs) -> list[str]:
     from pheasant.search import text_store
 
     def unfenced(state, text, counts, **parts):
-        sql, params = pg_textsearch.pg_textsearch_unfenced_sql(
+        sql, params = pg_textsearch.pg_textsearch_exact_sql(
             text,
             counts,
             prior_sql=parts["prior_sql"],

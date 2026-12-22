@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { CSSProperties, KeyboardEvent } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, getActiveKnowledgeBase, onApiAuthChanged } from "../api/client";
 import type { BrowseFile, BrowseFolder, BrowseResponse, FileQuality } from "../api/types";
 import { HealthPill, healthClass } from "./HealthPill";
 import { DEFAULT_TREE_WIDTH, useSession } from "../state/session";
@@ -10,24 +11,32 @@ import { useUiExtensions } from "../extensions";
 import { ArchivedList } from "./ArchivedList";
 import { DragHandle } from "./DragHandle";
 import { ExportButton } from "./ExportButton";
+import { FolderMark } from "./FolderMark";
+import { builderFolderLink } from "./builderLink";
 import { RemoveButton } from "./RemoveButton";
 import { ScopeToggle } from "./ScopeToggle";
+import { SourceLevel, type SourceListing } from "./SourceLevel";
 import { FileViewer } from "./FileViewer";
 import { fileIcon, formatBytes } from "./fileIcons";
 import { Button, TextInput } from "../components/form";
+import { FloatingButton } from "../shell/Floating";
 
 const PAGE_SIZE = 200;
 
 export function SourceBrowser({
+  sourceListing,
   onAsk,
   onShowInGraph,
   fullScreen = false,
   onToggleFullScreen,
+  onBackToChat,
 }: {
+  sourceListing: SourceListing;
   onAsk: (text: string) => void;
   onShowInGraph: (nodeId: string) => void;
   fullScreen?: boolean;
   onToggleFullScreen?: () => void;
+  onBackToChat?: () => void;
 }) {
   const { state, dispatch } = useSession();
   const { browser, browserCollapsed, browserTreeWidth } = state;
@@ -43,7 +52,7 @@ export function SourceBrowser({
   const FolderDetails = sourceExtensions.find((entry) => entry.type === source?.type)?.FolderDetails;
 
   const listing = useInfiniteQuery({
-    queryKey: ["browse", browser.source, browser.path],
+    queryKey: browser.source ? ["browse", browser.source, browser.path] : ["source-rail-summary"],
     queryFn: ({ pageParam }) =>
       api.browse({ source: browser.source, path: browser.path, offset: pageParam, limit: PAGE_SIZE }),
     initialPageParam: 0,
@@ -52,10 +61,19 @@ export function SourceBrowser({
     enabled: browser.open && !browserCollapsed,
   });
 
+  const client = useQueryClient();
+  useEffect(() => onApiAuthChanged(() => {
+    void client.resetQueries({ queryKey: ["source-rail-summary"] });
+  }), [client]);
+
   const first = listing.data?.pages[0];
   const emptySourceRoot = browser.source && !browser.path
     && (first?.totals.documents === 0 || listing.isError);
-  const folders = first?.directories ?? [];
+  const atSources = !browser.source;
+  const registered = new Set(sourceListing.sources.map((entry) => entry.name));
+  const folders = (first?.directories ?? []).filter(
+    (folder) => !atSources || (!sourceListing.waiting && !registered.has(folder.source ?? folder.name)),
+  );
   const files = useMemo(() => listing.data?.pages.flatMap((page) => page.files) ?? [], [listing.data]);
   const needle = filter.trim().toLowerCase();
   const shownFolders = needle ? folders.filter((f) => f.name.toLowerCase().includes(needle)) : folders;
@@ -96,7 +114,7 @@ export function SourceBrowser({
   const title = browser.source ? [browser.source, ...browser.path.split("/").filter(Boolean)].join(" / ") : "All sources";
 
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".browser-row"));
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".browser-row, .source-item__select"));
     const index = rows.findIndex((row) => row === document.activeElement);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -114,6 +132,7 @@ export function SourceBrowser({
   return (
     <section className="pane browser" aria-label="Source browser" ref={sectionRef}>
       <header className="pane__header browser__header">
+        {onBackToChat ? <FloatingButton icon="back" label="Back to chat" text="Chat" onClick={onBackToChat} /> : null}
         <TileGrip />
         <span className="pane__title">Taxonomy</span>
         <nav className="browser__crumbs" aria-label="Folder">
@@ -130,11 +149,27 @@ export function SourceBrowser({
           ))}
         </nav>
         <div className="pane__actions">
+          {atSources && !sourceListing.readOnly ? (
+            <Button variant="primary" size="small" data-permission="sources.manage"
+              onClick={sourceListing.onAdd}
+              title="Add a folder, repo or URL"
+            >
+              + Add
+            </Button>
+          ) : null}
           {browser.source && first?.source === browser.source ? (
             <ScopeToggle source={browser.source} path={first.path} kind="folder" />
           ) : null}
           {browser.source && first?.source === browser.source ? (
             <ExportButton key={`export:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
+          ) : null}
+          {browser.source && first?.source === browser.source && first.path ? (
+            <FolderMark key={`mark:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
+          ) : null}
+          {browser.source && first?.source === browser.source && first.path && getActiveKnowledgeBase() ? (
+            <Link className="small" to={builderFolderLink(getActiveKnowledgeBase(), browser.source, first.path)}>
+              Open in Builder
+            </Link>
           ) : null}
           {emptySourceRoot && browser.source ? (
             <RemoveButton
@@ -153,6 +188,7 @@ export function SourceBrowser({
               onRemoved={() => go(browser.source, first.path.split("/").slice(0, -1).join("/"))}
             />
           ) : null}
+          {onBackToChat ? null : (
           <Button variant="ghost" size="small"
             onClick={() => dispatch({ type: "close-browser" })}
             aria-label="Close the source browser"
@@ -160,6 +196,7 @@ export function SourceBrowser({
           >
             ✕
           </Button>
+          )}
           {onToggleFullScreen ? (
             <Button variant="ghost" size="small"
               onClick={onToggleFullScreen}
@@ -193,14 +230,14 @@ export function SourceBrowser({
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               placeholder={browser.source ? "Filter this folder" : "Filter sources"}
-              aria-label="Filter this folder"
+              aria-label={browser.source ? "Filter this folder" : "Filter sources"}
             />
           </div>
-          {listing.isLoading ? (
+          {listing.isLoading && !atSources ? (
             <div className="centered muted small browser__state">
               <span className="spinner" />
             </div>
-          ) : listing.isError ? (
+          ) : listing.isError && !atSources ? (
             <div className="browser__state">
               <p className="error small">{(listing.error as Error).message}</p>
               <Button size="small" onClick={() => go(browser.source, "")}>
@@ -208,11 +245,25 @@ export function SourceBrowser({
               </Button>
             </div>
           ) : (
-            <div className="browser__rows" role="listbox" aria-label="Folders and files" onKeyDown={onListKeyDown}>
+            <div
+              className={`browser__rows${atSources ? " browser__rows--sources" : ""}`}
+              role={atSources ? "group" : "listbox"}
+              aria-label={atSources ? "Sources" : "Folders and files"}
+              onKeyDown={onListKeyDown}
+            >
+              {atSources ? (
+                <SourceLevel
+                  listing={sourceListing}
+                  folders={first?.directories ?? []}
+                  counted={listing.isSuccess}
+                  needle={needle}
+                  onOpen={(name) => go(name, "")}
+                />
+              ) : null}
               {shownFolders.map((folder) => (
                 <Button variant="plain"
-                  role="option"
-                  aria-selected={false}
+                  role={atSources ? undefined : "option"}
+                  aria-selected={atSources ? undefined : false}
                   key={`d:${folder.source ?? ""}:${folder.path}`}
                   className="browser-row browser-row--folder"
                   onClick={() => openFolder(folder)}
@@ -270,9 +321,9 @@ export function SourceBrowser({
                   </Button>
                 );
               })}
-              {!shownFolders.length && !shownFiles.length ? (
+              {!atSources && !shownFolders.length && !shownFiles.length ? (
                 <p className="muted small browser__state">
-                  {needle ? "Nothing here matches the filter." : browser.source ? "This folder holds nothing indexed." : "No sources yet."}
+                  {needle ? "Nothing here matches the filter." : "This folder holds nothing indexed."}
                 </p>
               ) : null}
               {browser.source ? <ArchivedList source={browser.source} path={browser.path} /> : null}
@@ -313,6 +364,7 @@ export function SourceBrowser({
               chunkId={browser.file.chunkId}
               anchor={browser.file.anchor}
               passage={browser.file.passage}
+              highlights={browser.file.highlights}
               awaitIndex={browser.file.awaitIndex}
               onClose={() => dispatch({ type: "close-file" })}
               onOpenPath={(path, anchor) =>
@@ -369,7 +421,7 @@ function FolderSummary({ listing }: { listing?: BrowseResponse }) {
         </div>
       ) : null}
       <p className="muted small">
-        {listing.source ? "Select a file to open it here." : "Open a source to walk its folders."}
+        {listing.source ? "Select a file to open it here." : "Tick the sources to ask, or open one to walk its folders."}
       </p>
     </div>
   );

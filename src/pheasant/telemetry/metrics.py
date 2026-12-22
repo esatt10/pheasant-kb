@@ -409,7 +409,8 @@ def register_default_metrics(version: str) -> None:
 
     REGISTRY.counter(
         "pheasant_retrieval_arm_total",
-        "Arm executions, by arm and outcome ('ok', 'empty', 'failed'). "
+        "Arm executions, by arm and outcome ('ok', 'empty', 'failed', 'skipped'). "
+        "'skipped' is the graph arm passing its time limit in a hybrid search. "
         "'empty' and 'failed' are separate because 'the vector index is down' "
         "and 'the vector index has nothing for this query' call for opposite "
         "responses and are indistinguishable downstream.",
@@ -421,7 +422,8 @@ def register_default_metrics(version: str) -> None:
         "'pg_textsearch' (BM25 index), 'tsvector', 'fts5' (SQLite) or 'like' "
         "(the last-resort scan). path, for pg_textsearch: 'index' (one fenced "
         "scan), 'widened' (a selective filter needed a deeper scan) or "
-        "'unfenced' (too selective for any scan depth; the planner chose). For "
+        "'unfenced' (too selective for any scan depth; at most 2,000 matching rows "
+        "scored directly). For "
         "tsvector: 'configured', 'weights_differ' (a tuning bundle moved a "
         "column weight off the index's), 'no_terms' or 'bm25_failed'. On a "
         "Postgres region anything but pg_textsearch is the slow path.",

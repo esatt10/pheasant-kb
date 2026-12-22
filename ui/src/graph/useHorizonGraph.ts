@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { graphPhase } from "./graphPhase";
 import type { GraphLink, GraphNode } from "../api/types";
 
 export type HorizonMode = "center" | "answer" | "all";
@@ -69,31 +70,26 @@ export function useHorizonGraph(options: HorizonOptions) {
       if (selectedId && !targets.includes(selectedId)) {
         requests.push({ nodeId: selectedId, hops: 1, limit: SELECTION_NEIGHBOUR_LIMIT });
       }
-      const slices = await Promise.all(
+      const answers = await Promise.allSettled(
         requests.map(({ nodeId, hops, limit: sliceLimit }) =>
-          api
-            .graphSlice(nodeId, hops, {
-              limit: sliceLimit,
-              excludeEdgeTypes: SHORTCUT_EDGE_TYPES,
-              excludeTypes: hiddenTypes,
-            })
-            .catch(() => ({
-              node_id: nodeId,
-              depth: hops,
-              nodes: [],
-              links: [],
-              depths: {},
-              truncated: false,
-            })),
+          api.graphSlice(nodeId, hops, {
+            limit: sliceLimit,
+            excludeEdgeTypes: SHORTCUT_EDGE_TYPES,
+            excludeTypes: hiddenTypes,
+          }),
         ),
       );
+      const slices = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
+      const failed = answers.find((answer): answer is PromiseRejectedResult => answer.status === "rejected");
+      if (!slices.length && failed) throw failed.reason;
       return merge(slices, hiddenTypes, sourceFilter, mode);
     },
   });
 
   return {
     graph: query.data ?? { nodes: [], links: [], depths: {}, mode },
-    isLoading: query.isLoading,
+    phase: graphPhase(query),
+    error: query.error as Error | null,
     isFetching: query.isFetching,
     refetch: query.refetch,
     mode,

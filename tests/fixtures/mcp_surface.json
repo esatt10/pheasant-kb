@@ -1,6 +1,40 @@
 {
  "agent": {
   "tools": {
+   "add_page": {
+    "description": "Add a page you read (url and its markdown) to your default knowledge base, or the one named. Returns one receipt; it is cited as something you added.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "markdown": {
+       "type": "string"
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "url",
+      "markdown"
+     ],
+     "type": "object"
+    },
+    "name": "add_page"
+   },
    "add_source": {
     "description": "Add a source from one string, the way the web UI's Add box does.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
     "inputSchema": {
@@ -53,6 +87,140 @@
      "type": "object"
     },
     "name": "add_source"
+   },
+   "agent_searches": {
+    "description": "Your agent research log, newest first: searches and fetches, filtered by session, agent, repo, knowledge base, tool, query text, run or date. Only your own log.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "date": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kind": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "query": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "repo": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tool": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "agent_searches"
    },
    "ask_knowledge_base": {
     "_meta": {
@@ -499,6 +667,96 @@
     },
     "name": "browse_source"
    },
+   "capture_page": {
+    "description": "Save a web page into your default knowledge base (or the one named) as one document with its note and highlights. Send html, markdown or text. Re-saving the same URL updates the one document and keeps a version; the same request again returns the same receipt. Follow visibility with wait_for_visible before relying on it.",
+    "inputSchema": {
+     "properties": {
+      "highlights": {
+       "anyOf": [
+        {
+         "items": {},
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "html": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "markdown": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "note": {
+       "default": "",
+       "type": "string"
+      },
+      "private": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "url"
+     ],
+     "type": "object"
+    },
+    "name": "capture_page"
+   },
    "compose_artifact": {
     "description": "Offload building a NEW artifact to the region: a configuration, a\nscript, a module or a set of files assembled from parts the sources\ndocument, when no single passage contains the finished thing.\n\nUse it instead of searching and assembling yourself when the artifact\nhas many components spread across many documents (an infrastructure\nconfiguration of two dozen resources, a pipeline spanning several\ntools). The region plans one search per component, reads each\ncomponent's own reference page, writes the artifact in one pass, then\nchecks it: every argument against its component's page, required\narguments, undeclared references, invented types, components the\nrequest asks for and the artifact omits, and components that would not\ndo what the request says they are for. What it finds it corrects in an\nedit of the draft before returning. Values the sources do not give\nbecome placeholder variables. For a question with an answer in the\nsources, use ask_knowledge_base; for passages to judge yourself,\nsearch_context.\n\nrequest says what to build and how it must behave. Best results come\nfrom naming the output files, listing each component as a numbered\nrequirement with what it is for (\"failover: two backends ... so that\nwhen one is unavailable the other serves the same requests\"), and\nstating conventions (one resource per sub-component, every\nenvironment-specific value a variable). source_names keeps every\nsearch inside the sources that document the parts (list_sources shows\nthem).\n\nBy default it returns a job at once: call get_job(job_id) until status\nis \"succeeded\" or \"failed\" (several minutes). The job's result is\n{summary, files: [{name, language, content}], not_covered (what the\nsources do not document and the reader must fill in), citations\n[{index, source, path, section}] for the [n] comments in the files,\ntrace (the plan, review and edits), route, error}. wait=true blocks\nand returns that result directly, for clients without a short tool\ntimeout.\n\nThe region cannot run the artifact's own tool (a compiler, terraform\nvalidate, a linter). Run it yourself, and review what it cannot judge.\nTo revise, call again with previous_job=<that job_id> and a request\nnaming exactly what to change (the validator's errors, a design fix):\nthe region edits the earlier artifact from its own job, keeping what\nthe request does not change, so you send only the changes. The\nresult's dropped_from_previous lists component types the revision no\nlonger declares. (Without the job -- another region, or after a\nrestart -- pass history=[{\"question\": request, \"answer\": <the files>}];\nan artifact in the last turn is used as the draft to edit, whole.)\nWhile a job runs, get_job's progress.phase names the last workflow step\nit finished (plan, retrieve, decide, synthesize, review, revise) and its\nlog lists every step so far.\n\nsave=true keeps the result as an artifact (the job's result then names\nartifact_id); unset follows the region's auto_save. session files it\nunder that conversation.",
     "inputSchema": {
@@ -631,6 +889,67 @@
      "type": "object"
     },
     "name": "compose_artifact"
+   },
+   "default_knowledge_base": {
+    "description": "Read or set your default knowledge base: the one every upload lands in\nwhen no knowledge base is named. With no arguments it returns the\ncurrent one. knowledge_base names an existing one; create with name\nmakes a new one you own (visibility defaults to private). Same as\nGET/PUT /me/default-knowledge-base.",
+    "inputSchema": {
+     "properties": {
+      "create": {
+       "default": false,
+       "type": "boolean"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "visibility": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "default_knowledge_base"
+   },
+   "describe_browser_job": {
+    "description": "One sync rescue: its site, the pages and why each could not be read, its status and who read it. Read-only; the person's browser extension fulfils it.",
+    "inputSchema": {
+     "properties": {
+      "job_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "job_id"
+     ],
+     "type": "object"
+    },
+    "name": "describe_browser_job"
    },
    "describe_document": {
     "description": "Describe one indexed document: its row, outline, symbols and links.\n\npath is a relative path, \"<source>/<path>\", or a unique tail of one\n(\"deploy.md\"), matched without regard to case. When it names several\ndocuments, \"document\" is null and \"candidates\" lists them. Returns the\nchunk count, the section headings, the symbols it defines, the\ndocuments it links to (\"links_to\") and that link to it\n(\"linked_from\"), each with edge types and whether it crosses sources,\nand references that resolve to nothing this region holds.\ndocument.quality is the file's state (ok, warning, error) and its\nflags, each with a reason. For the text itself use get_file_summary.",
@@ -841,6 +1160,63 @@
     },
     "name": "explain_node"
    },
+   "forget_trail": {
+    "description": "Delete your trail by site, time range, url or all=true. Uploaded items leave the index with their chunks, vectors and graph edges; the answer says what was deleted.",
+    "inputSchema": {
+     "properties": {
+      "all": {
+       "default": false,
+       "type": "boolean"
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "site": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "forget_trail"
+   },
    "get_artifact": {
     "_meta": {
      "ui": {
@@ -876,6 +1252,29 @@
      "type": "object"
     },
     "name": "get_artifact"
+   },
+   "get_capture": {
+    "description": "One of your captures: receipt, highlights and saved versions.",
+    "inputSchema": {
+     "properties": {
+      "capture_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "capture_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_capture"
+   },
+   "get_capture_guide": {
+    "description": "Call this whenever someone asks how to use, set up or get value from captures, highlights, the browser extension, the trail, agent research or the pheasant plugin. Returns what this person has set up in this region, the next steps with their exact commands and links, what is switched off here, and example questions. Read-only. Tell them the first unfinished step; do not promise a step whose available is false.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "get_capture_guide"
    },
    "get_evaluation_report": {
     "description": "Return the latest knowledge-effectiveness report, with its gates and limits.",
@@ -1243,6 +1642,94 @@
     },
     "name": "list_artifacts"
    },
+   "list_browser_jobs": {
+    "description": "Sync rescues waiting for a person's browser: sources whose pages needed a sign-in or scripts, with site, page count and who can read the result. Tell your person a job is waiting; only their browser extension can read the pages, no tool can.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "status": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": "open"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_browser_jobs"
+   },
+   "list_captures": {
+    "description": "Your captures, newest first. Filter by origin (capture, added), url (find whether a page is already saved) or knowledge base.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 50,
+       "type": "integer"
+      },
+      "origin": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_captures"
+   },
    "list_documents": {
     "description": "List the indexed documents, not search them.\n\nFilters: source_name (one source), extensions ([\"pdf\", \".md\"]),\npath_contains (a case-insensitive substring of the relative path),\npath_prefix (one folder or file of source_name, exact, as\nbrowse_source lists it) and exclude_documents (names, paths or ids to\nleave out; a name matching nothing in scope is refused).\norder is \"path\" (by source, then path) or \"recent\" (last indexed\nfirst). Pages with limit (at most 500) and offset, and returns the\ntotal with has_more. Each document's id is its graph node id, so\nget_graph_neighbors, explain_node and get_file_summary (with its path)\nfollow on. Artifact records are not listed (use list_artifact_records). With\nsecurity.acl_enforced on, only documents the principal may read.",
     "inputSchema": {
@@ -1514,6 +2001,89 @@
     },
     "name": "list_sources"
    },
+   "list_trail": {
+    "description": "List your own trail events with their signals, score and decision; filter by session, site, date, time range or decision, or pass sessions=true to group them by session.",
+    "inputSchema": {
+     "properties": {
+      "date": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "decision": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sessions": {
+       "default": false,
+       "type": "boolean"
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "site": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_trail"
+   },
    "list_watch_notices": {
     "description": "What was removed or paused under the caller's watches, newest first:\nthe question and its last answer, the reason (deleted, archived,\nsuperseded, folder removed, access lost, restored ...), who did it,\nand whether it can be restored.",
     "inputSchema": {
@@ -1589,6 +2159,121 @@
     },
     "name": "list_watches"
    },
+   "log_agent_search": {
+    "description": "Record one search or fetch your agent made (tool, query or url, results, agent, session) in your own agent research log, for clients without hooks. Give an idempotency_key so a retry is stored once. Secrets in the query are masked first.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "default": "agent",
+       "type": "string"
+      },
+      "idempotency_key": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kept": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kind": {
+       "default": "auto",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "query": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "repo": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "results": {
+       "default": null
+      },
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tool": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "log_agent_search"
+   },
    "mark_unanswered": {
     "description": "Mark that an answer did not answer its question (give the question or\nthe call's interaction_id); opens or joins its gap and returns it.",
     "inputSchema": {
@@ -1647,6 +2332,29 @@
      "type": "object"
     },
     "name": "mark_unanswered"
+   },
+   "prior_searches": {
+    "description": "Before searching the web, ask whether you searched this already: your logged searches from the last days (default 7) that match the query, with their results and what you kept. Reuse those results instead of searching again.",
+    "inputSchema": {
+     "properties": {
+      "days": {
+       "default": 7,
+       "type": "number"
+      },
+      "limit": {
+       "default": 10,
+       "type": "integer"
+      },
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "type": "object"
+    },
+    "name": "prior_searches"
    },
    "query_gtm_catalog": {
     "description": "Search and sort companies by name, domain, industry, technology or field.",
@@ -2002,6 +2710,21 @@
      "type": "object"
     },
     "name": "record_artifact"
+   },
+   "remove_from_trail": {
+    "description": "Mark one of your trail events as noise; an uploaded item is removed from the index.",
+    "inputSchema": {
+     "properties": {
+      "event_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "event_id"
+     ],
+     "type": "object"
+    },
+    "name": "remove_from_trail"
    },
    "research_knowledge_base": {
     "description": "Deep research: a thorough, sectioned answer the region researches first.\n\nThe same answer as ask_knowledge_base(depth=\"long\") or a question\nstarting with @detailed / @deep: the region works out the aspects a\ncomplete answer must cover and searches each, follows up on what the\nevidence names, reads more of each document, and writes the answer\nsection by section with [n] citations. It stops searching as soon as\nthe evidence is sufficient, when a follow-up finds nothing new, or when\nthe knowledge base holds nothing on the question, and says which.\n\nEach deep answer has a spend limit an operator sets (default 5 in the\ncatalog's currency): research wraps up at 95% of it counting what\nwriting will cost, and get_region_controls shows it. A region runs a\nfew deep answers at once per server (default 2); past that this call\nis refused with DEEP_RESEARCH_BUSY, which is retryable.\n\nBy default it returns a job at once: call wait_for_job(job_id) (or\nget_job) until status is \"succeeded\" or \"failed\" (a few minutes). The\nresult is {answer, answer_mode, citations [{index, source, path,\nsection}], steps (the research trail), research {mode, spend {limit,\nspent, enforced}}, route, models, error}. wait=true blocks and returns\nthat result directly, for clients without a short tool timeout.\nsource_names keeps every search inside those sources; history and\nsession are as for ask_knowledge_base.",
@@ -2385,6 +3108,10 @@
       },
       "include_graph_neighbors": {
        "default": true,
+       "type": "boolean"
+      },
+      "include_trail": {
+       "default": false,
        "type": "boolean"
       },
       "knowledge_base": {
@@ -2864,6 +3591,76 @@
     },
     "name": "search_context_batch"
    },
+   "set_visibility": {
+    "description": "Make a knowledge base, folder or document private or shared. target is\nknowledge_base (visibility: private, owner, members or everyone),\nfolder or document (source, path, private: true|false). Private content\nis readable only by its owner, Admins included, enforced by forced row\nsecurity; PRIVATE_NEEDS_ROW_SECURITY when the region runs without it.\nEvery change is audited.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "path": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "private": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "target": {
+       "type": "string"
+      },
+      "visibility": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "target"
+     ],
+     "type": "object"
+    },
+    "name": "set_visibility"
+   },
    "submit_documents": {
     "description": "Persist documents with an idempotency key and one receipt per item.\n\nEach entry is ``{\"relative_path\", \"text\", \"idempotency_key\"?,\n\"metadata\"?}``. Re-submitting under a key this region has already seen\nfolds onto the receipt it wrote rather than making a second copy.\n\nSet content_encoding=\"base64\" to submit original PDF or other binary file bytes\nin each entry's text field. The default \"utf-8\" retains text submissions.\nHTTP MCP requests default to a 64 MiB whole-body limit, configurable with\nserver.mcp.max_request_body_size_mb. Account for base64 and JSON overhead;\nclients and proxies may impose smaller limits. Multipart /sources/upload\ndoes not preserve this tool's receipts or idempotency keys.\n\nAcceptance is not searchability: sync the source, then call\n`acknowledge_ingest`.",
     "inputSchema": {
@@ -2954,6 +3751,99 @@
      "type": "object"
     },
     "name": "sync_source"
+   },
+   "trail_note": {
+    "description": "Report a page or file an agent read (url or path, agent, task) to the caller's trail. It passes the same four gates as browsing: dropped when the agent collector is off or the site is never collected, kept and uploaded with origin trail when relevant.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "default": "agent",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "path": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "task": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "trail_note"
+   },
+   "trail_settings": {
+    "description": "Read your trail settings, or change them by passing settings: collectors (extension, folder, agent; all off until switched on), never_collect, presets, schedule, paused, retention_days, threshold. Every change is audited.",
+    "inputSchema": {
+     "properties": {
+      "settings": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "trail_settings"
    },
    "unwatch": {
     "description": "Stop watching. watch_id is the watch's (= the artifact's) id, or \"all\"\nfor every watch of the caller's. Only the caller's watch ends: the\nartifact, its versions and everyone else's watches stay. A second call\nanswers status \"not watching\", never an error.",
@@ -3164,6 +4054,40 @@
     },
     "name": "acknowledge_ingest"
    },
+   "add_page": {
+    "description": "Add a page you read (url and its markdown) to your default knowledge base, or the one named. Returns one receipt; it is cited as something you added.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "markdown": {
+       "type": "string"
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "url",
+      "markdown"
+     ],
+     "type": "object"
+    },
+    "name": "add_page"
+   },
    "add_source": {
     "description": "Add a source from one string, the way the web UI's Add box does.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
     "inputSchema": {
@@ -3216,6 +4140,140 @@
      "type": "object"
     },
     "name": "add_source"
+   },
+   "agent_searches": {
+    "description": "Your agent research log, newest first: searches and fetches, filtered by session, agent, repo, knowledge base, tool, query text, run or date. Only your own log.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "date": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kind": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "query": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "repo": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tool": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "agent_searches"
    },
    "apply_composition": {
     "description": "Apply an unchanged, actor-owned composition preview.",
@@ -4235,6 +5293,96 @@
     },
     "name": "cancel_sync"
    },
+   "capture_page": {
+    "description": "Save a web page into your default knowledge base (or the one named) as one document with its note and highlights. Send html, markdown or text. Re-saving the same URL updates the one document and keeps a version; the same request again returns the same receipt. Follow visibility with wait_for_visible before relying on it.",
+    "inputSchema": {
+     "properties": {
+      "highlights": {
+       "anyOf": [
+        {
+         "items": {},
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "html": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "markdown": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "note": {
+       "default": "",
+       "type": "string"
+      },
+      "private": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "url"
+     ],
+     "type": "object"
+    },
+    "name": "capture_page"
+   },
    "compare_composition_history": {
     "description": "Compare two retained, currently authorized evidence runs.",
     "inputSchema": {
@@ -4568,9 +5716,53 @@
     "name": "configure_sync_pipeline"
    },
    "configure_web_research": {
-    "description": "Read or set the region's web research (Admin to set). With no mode or\nkeep, returns the settings and whether a search key is connected. mode:\noff, fallback (read the web only when the knowledge base cannot answer)\nor always. keep: register the pages an answer cited as sources.",
+    "description": "Read or set the region's web research (Admin to set). With no mode or\nkeep, returns the settings and whether a search key is connected. mode:\noff, fallback (read the web only when the knowledge base cannot answer)\nor always. keep: register the pages an answer cited as sources.\nproviders: order from searxng, exa. exa_type: lite|auto|deep-lite|deep.\nexa_monthly_cap_dollars, exa_over_cap (fallback|refuse). scope: workspace\nsets the default.",
     "inputSchema": {
      "properties": {
+      "exa_monthly_cap_dollars": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_over_cap": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_passages": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_type": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "keep": {
        "anyOf": [
         {
@@ -4606,6 +5798,31 @@
         }
        ],
        "default": null
+      },
+      "providers": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "scope": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -4614,6 +5831,76 @@
      "type": "object"
     },
     "name": "configure_web_research"
+   },
+   "configure_web_search": {
+    "description": "Read or set the workspace's Exa (security.manage): exa_connection,\nexa_workspace_monthly_cap_dollars, exa_features (answers, gtm, websets);\nreset names settings to default.",
+    "inputSchema": {
+     "properties": {
+      "exa_connection": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_features": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "exa_workspace_monthly_cap_dollars": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "reset": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "configure_web_search"
    },
    "conflicts": {
     "description": "Pairs of documents answers found disagreeing (claim, both quotes and\ndates, stance), and deciding one. action: list (status open, resolved\nor all), or for conflict_id: prefer (side a or b ranks first for the\nclaim), archive (remove side a or b) or dismiss (not a disagreement).",
@@ -5325,6 +6612,52 @@
     },
     "name": "create_visual"
    },
+   "default_knowledge_base": {
+    "description": "Read or set your default knowledge base: the one every upload lands in\nwhen no knowledge base is named. With no arguments it returns the\ncurrent one. knowledge_base names an existing one; create with name\nmakes a new one you own (visibility defaults to private). Same as\nGET/PUT /me/default-knowledge-base.",
+    "inputSchema": {
+     "properties": {
+      "create": {
+       "default": false,
+       "type": "boolean"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "visibility": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "default_knowledge_base"
+   },
    "delete_artifact": {
     "description": "Retire an artifact from search; immutable published versions remain.",
     "inputSchema": {
@@ -5503,6 +6836,21 @@
      "type": "object"
     },
     "name": "delete_tuning_experiment"
+   },
+   "describe_browser_job": {
+    "description": "One sync rescue: its site, the pages and why each could not be read, its status and who read it. Read-only; the person's browser extension fulfils it.",
+    "inputSchema": {
+     "properties": {
+      "job_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "job_id"
+     ],
+     "type": "object"
+    },
+    "name": "describe_browser_job"
    },
    "describe_document": {
     "description": "Describe one indexed document: its row, outline, symbols and links.\n\npath is a relative path, \"<source>/<path>\", or a unique tail of one\n(\"deploy.md\"), matched without regard to case. When it names several\ndocuments, \"document\" is null and \"candidates\" lists them. Returns the\nchunk count, the section headings, the symbols it defines, the\ndocuments it links to (\"links_to\") and that link to it\n(\"linked_from\"), each with edge types and whether it crosses sources,\nand references that resolve to nothing this region holds.\ndocument.quality is the file's state (ok, warning, error) and its\nflags, each with a reason. For the text itself use get_file_summary.",
@@ -6290,6 +7638,63 @@
     },
     "name": "find_question_packages"
    },
+   "forget_trail": {
+    "description": "Delete your trail by site, time range, url or all=true. Uploaded items leave the index with their chunks, vectors and graph edges; the answer says what was deleted.",
+    "inputSchema": {
+     "properties": {
+      "all": {
+       "default": false,
+       "type": "boolean"
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "site": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "forget_trail"
+   },
    "get_artifact": {
     "_meta": {
      "ui": {
@@ -6340,6 +7745,29 @@
      "type": "object"
     },
     "name": "get_artifact_settings"
+   },
+   "get_capture": {
+    "description": "One of your captures: receipt, highlights and saved versions.",
+    "inputSchema": {
+     "properties": {
+      "capture_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "capture_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_capture"
+   },
+   "get_capture_guide": {
+    "description": "Call this whenever someone asks how to use, set up or get value from captures, highlights, the browser extension, the trail, agent research or the pheasant plugin. Returns what this person has set up in this region, the next steps with their exact commands and links, what is switched off here, and example questions. Read-only. Tell them the first unfinished step; do not promise a step whose available is false.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "get_capture_guide"
    },
    "get_composition_evidence": {
     "description": "Read your own receipt only while its evidence remains authorized.",
@@ -6488,6 +7916,19 @@
      "type": "object"
     },
     "name": "get_evaluation_status"
+   },
+   "get_exa_spend": {
+    "description": "Exa spend (security.manage): totals by workspace, KB (with cap), feature,\nday and outcome.",
+    "inputSchema": {
+     "properties": {
+      "days": {
+       "default": 30,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    },
+    "name": "get_exa_spend"
    },
    "get_file_summary": {
     "description": "Return summary and provenance for one indexed file.",
@@ -7777,6 +9218,41 @@
     },
     "name": "knowledge_builder_canvas"
    },
+   "link_exa_webset": {
+    "description": "Link an Exa Webset by id as a read-only source: item documents plus\ntable/<table_name>.csv; then sync_source.",
+    "inputSchema": {
+     "properties": {
+      "connection": {
+       "default": "",
+       "type": "string"
+      },
+      "description": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "table_name": {
+       "default": "",
+       "type": "string"
+      },
+      "webset_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "name",
+      "webset_id"
+     ],
+     "type": "object"
+    },
+    "name": "link_exa_webset"
+   },
    "list_access": {
     "description": "Who has access to this knowledge base and what you may grant.\n\n``people`` are the grants (``pending`` until that person first signs\nin), ``grantable_roles`` the roles you may hand out, ``organizations``\nthe connected customer directories with their sign-in links. A\nContributor sees their own organization; a Reader is refused.",
     "inputSchema": {
@@ -8182,6 +9658,48 @@
     },
     "name": "list_audit_events"
    },
+   "list_browser_jobs": {
+    "description": "Sync rescues waiting for a person's browser: sources whose pages needed a sign-in or scripts, with site, page count and who can read the result. Tell your person a job is waiting; only their browser extension can read the pages, no tool can.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "status": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": "open"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_browser_jobs"
+   },
    "list_builder_questions": {
     "description": "List questions backed by currently authorized Builder documents.",
     "inputSchema": {
@@ -8251,6 +9769,52 @@
      "type": "object"
     },
     "name": "list_builder_questions"
+   },
+   "list_captures": {
+    "description": "Your captures, newest first. Filter by origin (capture, added), url (find whether a page is already saved) or knowledge base.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 50,
+       "type": "integer"
+      },
+      "origin": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_captures"
    },
    "list_composition_history": {
     "description": "List retained runs still authorized for the current person.",
@@ -8510,6 +10074,39 @@
      "type": "object"
     },
     "name": "list_documents"
+   },
+   "list_exa_calls": {
+    "description": "Exa query log (security.manage): query, KB, feature, cost, outcome.\nFilters; before takes the previous page's next.",
+    "inputSchema": {
+     "properties": {
+      "before": {
+       "default": "",
+       "type": "string"
+      },
+      "days": {
+       "default": 30,
+       "type": "integer"
+      },
+      "feature": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "default": "",
+       "type": "string"
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "workspace": {
+       "default": "",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_exa_calls"
    },
    "list_fleet": {
     "description": "List the knowledge bases you administer in this fleet and its capacity.\n\n``capacity.free`` is how many more knowledge bases can be created now\nwithout the operator provisioning anything. ``knowledge_bases`` gives\neach one's name, address, admins and size against its ceiling; the\nregion's operator also sees unclaimed slots and each knowledge base's\nlast thirty days of usage. ``requests`` are capacity requests and\ntheir answers. FLEET_NOT_ENABLED means this region stands alone.",
@@ -9113,6 +10710,89 @@
     },
     "name": "list_tables"
    },
+   "list_trail": {
+    "description": "List your own trail events with their signals, score and decision; filter by session, site, date, time range or decision, or pass sessions=true to group them by session.",
+    "inputSchema": {
+     "properties": {
+      "date": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "decision": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sessions": {
+       "default": false,
+       "type": "boolean"
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "site": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_trail"
+   },
    "list_tuning_bundles": {
     "description": "Configuration bundles this region has produced, and which one is live.",
     "inputSchema": {
@@ -9568,6 +11248,121 @@
     },
     "name": "live_sources"
    },
+   "log_agent_search": {
+    "description": "Record one search or fetch your agent made (tool, query or url, results, agent, session) in your own agent research log, for clients without hooks. Give an idempotency_key so a retry is stored once. Secrets in the query are masked first.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "default": "agent",
+       "type": "string"
+      },
+      "idempotency_key": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kept": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kind": {
+       "default": "auto",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "query": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "repo": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "results": {
+       "default": null
+      },
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tool": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "log_agent_search"
+   },
    "manage_knowledge_base": {
     "description": "Describe or change a knowledge base made on this region.\n\n``action``: describe; removal_impact; archive (read-only); restore; remove (after a\ngrace period; cancel_removal undoes it); remove_now (admin, no grace,\n``confirm`` its id); update (the other fields;\n``visibility`` everyone, owner or members); members, add_member and\nremove_member (``member``: a sign-in name or email) for a team space;\naccess; set_access (visibility, owner, add_/remove_members at once).\nRemoval requires ``acknowledge_dependents`` when compositions depend on it.",
     "inputSchema": {
@@ -10009,6 +11804,29 @@
     },
     "name": "plan_pilot_entity_change"
    },
+   "preview_exa_webset": {
+    "description": "Exa Webset by id: title, entity, criteria, enrichments.",
+    "inputSchema": {
+     "properties": {
+      "connection": {
+       "default": "",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "webset_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "webset_id"
+     ],
+     "type": "object"
+    },
+    "name": "preview_exa_webset"
+   },
    "preview_pilot_task_promotion": {
     "description": "Review a private composition promotion of a live task.",
     "inputSchema": {
@@ -10178,6 +11996,29 @@
      "type": "object"
     },
     "name": "preview_sync_run"
+   },
+   "prior_searches": {
+    "description": "Before searching the web, ask whether you searched this already: your logged searches from the last days (default 7) that match the query, with their results and what you kept. Reuse those results instead of searching again.",
+    "inputSchema": {
+     "properties": {
+      "days": {
+       "default": 7,
+       "type": "number"
+      },
+      "limit": {
+       "default": 10,
+       "type": "integer"
+      },
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "type": "object"
+    },
+    "name": "prior_searches"
    },
    "promote_artifact_candidate": {
     "description": "Admit a reviewed proposal through the typed artifact write path.",
@@ -11450,6 +13291,21 @@
     },
     "name": "remove_connection"
    },
+   "remove_from_trail": {
+    "description": "Mark one of your trail events as noise; an uploaded item is removed from the index.",
+    "inputSchema": {
+     "properties": {
+      "event_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "event_id"
+     ],
+     "type": "object"
+    },
+    "name": "remove_from_trail"
+   },
    "remove_gtm_company": {
     "description": "Remove a company from its catalog and queue removal of its indexed documents.",
     "inputSchema": {
@@ -12330,6 +14186,10 @@
        "default": true,
        "type": "boolean"
       },
+      "include_trail": {
+       "default": false,
+       "type": "boolean"
+      },
       "knowledge_base": {
        "type": "string"
       },
@@ -13147,6 +15007,76 @@
      "type": "object"
     },
     "name": "set_source_owner"
+   },
+   "set_visibility": {
+    "description": "Make a knowledge base, folder or document private or shared. target is\nknowledge_base (visibility: private, owner, members or everyone),\nfolder or document (source, path, private: true|false). Private content\nis readable only by its owner, Admins included, enforced by forced row\nsecurity; PRIVATE_NEEDS_ROW_SECURITY when the region runs without it.\nEvery change is audited.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "path": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "private": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "target": {
+       "type": "string"
+      },
+      "visibility": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "target"
+     ],
+     "type": "object"
+    },
+    "name": "set_visibility"
    },
    "start_evaluation": {
     "description": "Start a knowledge-effectiveness batch; returns a job id, not a report.\n\nMinutes of work, so it runs in the background. Poll\n`get_evaluation_status` \u2014 progress lives in `/state`, so it survives a\nrestart and is readable from any process.",
@@ -14189,6 +16119,99 @@
     },
     "name": "test_telemetry_destination"
    },
+   "trail_note": {
+    "description": "Report a page or file an agent read (url or path, agent, task) to the caller's trail. It passes the same four gates as browsing: dropped when the agent collector is off or the site is never collected, kept and uploaded with origin trail when relevant.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "default": "agent",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "path": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "task": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "trail_note"
+   },
+   "trail_settings": {
+    "description": "Read your trail settings, or change them by passing settings: collectors (extension, folder, agent; all off until switched on), never_collect, presets, schedule, paused, retention_days, threshold. Every change is audited.",
+    "inputSchema": {
+     "properties": {
+      "settings": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "trail_settings"
+   },
    "unbind_workplace_channel": {
     "description": "Remove a channel's binding.",
     "inputSchema": {
@@ -14743,6 +16766,884 @@
      "type": "object"
     },
     "name": "workspaces"
+   }
+  }
+ },
+ "capture": {
+  "tools": {
+   "add_page": {
+    "description": "Add a page you read (url and its markdown) to your default knowledge base, or the one named. Returns one receipt; it is cited as something you added.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "markdown": {
+       "type": "string"
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "url",
+      "markdown"
+     ],
+     "type": "object"
+    },
+    "name": "add_page"
+   },
+   "agent_searches": {
+    "description": "Your agent research log, newest first: searches and fetches, filtered by session, agent, repo, knowledge base, tool, query text, run or date. Only your own log.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "date": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kind": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "query": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "repo": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tool": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "agent_searches"
+   },
+   "capture_page": {
+    "description": "Save a web page into your default knowledge base (or the one named) as one document with its note and highlights. Send html, markdown or text. Re-saving the same URL updates the one document and keeps a version; the same request again returns the same receipt. Follow visibility with wait_for_visible before relying on it.",
+    "inputSchema": {
+     "properties": {
+      "highlights": {
+       "anyOf": [
+        {
+         "items": {},
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "html": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "markdown": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "note": {
+       "default": "",
+       "type": "string"
+      },
+      "private": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "url"
+     ],
+     "type": "object"
+    },
+    "name": "capture_page"
+   },
+   "describe_browser_job": {
+    "description": "One sync rescue: its site, the pages and why each could not be read, its status and who read it. Read-only; the person's browser extension fulfils it.",
+    "inputSchema": {
+     "properties": {
+      "job_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "job_id"
+     ],
+     "type": "object"
+    },
+    "name": "describe_browser_job"
+   },
+   "forget_trail": {
+    "description": "Delete your trail by site, time range, url or all=true. Uploaded items leave the index with their chunks, vectors and graph edges; the answer says what was deleted.",
+    "inputSchema": {
+     "properties": {
+      "all": {
+       "default": false,
+       "type": "boolean"
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "site": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "forget_trail"
+   },
+   "get_capture": {
+    "description": "One of your captures: receipt, highlights and saved versions.",
+    "inputSchema": {
+     "properties": {
+      "capture_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "capture_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_capture"
+   },
+   "get_capture_guide": {
+    "description": "Call this whenever someone asks how to use, set up or get value from captures, highlights, the browser extension, the trail, agent research or the pheasant plugin. Returns what this person has set up in this region, the next steps with their exact commands and links, what is switched off here, and example questions. Read-only. Tell them the first unfinished step; do not promise a step whose available is false.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "get_capture_guide"
+   },
+   "get_job": {
+    "description": "Inspect phase, counts, messages, and outcome of a background job.",
+    "inputSchema": {
+     "properties": {
+      "job_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "job_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_job"
+   },
+   "get_region_status": {
+    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. Call it when a\ntool times out or reports something unreachable.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "get_region_status"
+   },
+   "list_activity": {
+    "description": "Every action in the region as one item, from requested to done: the\nsame list the UI's Activity view shows (GET /activity).\n\nEach item's state is waiting (published, no indexer has claimed it yet;\nretry or lapsed say why it is waiting again), claimed, running, stalled\nor done (outcome: succeeded, failed, cancelled, dead or published).\nUnlike list_jobs it includes syncs that are published but not yet\nclaimed, so an agent can tell a busy indexer from a missing one; the\nitem keeps one id from waiting to done (its job_id once claimed, for\nget_job and wait_for_job). origin says which surface started it (ui,\napi, mcp, cli). queue.unlisted_waiting counts waiting syncs the queue\ncannot list. Cancel with cancel_sync.",
+    "inputSchema": {
+     "properties": {
+      "active_only": {
+       "default": false,
+       "type": "boolean"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "limit": {
+       "default": 50,
+       "type": "integer"
+      },
+      "request_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "list_activity"
+   },
+   "list_browser_jobs": {
+    "description": "Sync rescues waiting for a person's browser: sources whose pages needed a sign-in or scripts, with site, page count and who can read the result. Tell your person a job is waiting; only their browser extension can read the pages, no tool can.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "status": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": "open"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_browser_jobs"
+   },
+   "list_captures": {
+    "description": "Your captures, newest first. Filter by origin (capture, added), url (find whether a page is already saved) or knowledge base.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 50,
+       "type": "integer"
+      },
+      "origin": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_captures"
+   },
+   "list_knowledge_bases": {
+    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each;\n``composition_v1``: include saved compositions and active task KBs.",
+    "inputSchema": {
+     "properties": {
+      "access": {
+       "default": false,
+       "type": "boolean"
+      },
+      "composition_v1": {
+       "default": false,
+       "type": "boolean"
+      },
+      "overview": {
+       "default": false,
+       "type": "boolean"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_knowledge_bases"
+   },
+   "list_trail": {
+    "description": "List your own trail events with their signals, score and decision; filter by session, site, date, time range or decision, or pass sessions=true to group them by session.",
+    "inputSchema": {
+     "properties": {
+      "date": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "decision": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 100,
+       "type": "integer"
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sessions": {
+       "default": false,
+       "type": "boolean"
+      },
+      "since": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "site": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_trail"
+   },
+   "log_agent_search": {
+    "description": "Record one search or fetch your agent made (tool, query or url, results, agent, session) in your own agent research log, for clients without hooks. Give an idempotency_key so a retry is stored once. Secrets in the query are masked first.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "default": "agent",
+       "type": "string"
+      },
+      "idempotency_key": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kept": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "kind": {
+       "default": "auto",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "query": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "repo": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "results": {
+       "default": null
+      },
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tool": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "log_agent_search"
+   },
+   "prior_searches": {
+    "description": "Before searching the web, ask whether you searched this already: your logged searches from the last days (default 7) that match the query, with their results and what you kept. Reuse those results instead of searching again.",
+    "inputSchema": {
+     "properties": {
+      "days": {
+       "default": 7,
+       "type": "number"
+      },
+      "limit": {
+       "default": 10,
+       "type": "integer"
+      },
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "type": "object"
+    },
+    "name": "prior_searches"
+   },
+   "remove_from_trail": {
+    "description": "Mark one of your trail events as noise; an uploaded item is removed from the index.",
+    "inputSchema": {
+     "properties": {
+      "event_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "event_id"
+     ],
+     "type": "object"
+    },
+    "name": "remove_from_trail"
+   },
+   "trail_note": {
+    "description": "Report a page or file an agent read (url or path, agent, task) to the caller's trail. It passes the same four gates as browsing: dropped when the agent collector is off or the site is never collected, kept and uploaded with origin trail when relevant.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "default": "agent",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "path": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "task": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "title": {
+       "default": "",
+       "type": "string"
+      },
+      "url": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "trail_note"
+   },
+   "trail_settings": {
+    "description": "Read your trail settings, or change them by passing settings: collectors (extension, folder, agent; all off until switched on), never_collect, presets, schedule, paused, retention_days, threshold. Every change is audited.",
+    "inputSchema": {
+     "properties": {
+      "settings": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "trail_settings"
+   },
+   "wait_for_job": {
+    "description": "Wait for a background job (an export, upload, sync or composition) to\nfinish, for at most timeout_seconds (55 at most per call).\n\nReturns the job when it is done, or as it stands with timed_out true:\ncall again with the same job_id to keep waiting. progress has its\nphase, current and total; result holds what it produced.",
+    "inputSchema": {
+     "properties": {
+      "job_id": {
+       "type": "string"
+      },
+      "timeout_seconds": {
+       "default": 30.0,
+       "type": "number"
+      }
+     },
+     "required": [
+      "job_id"
+     ],
+     "type": "object"
+    },
+    "name": "wait_for_job"
    }
   }
  },
@@ -16556,6 +19457,18 @@
    "mimeType": "text/markdown",
    "name": "pheasant/pheasant-retrieval",
    "uri": "skill://pheasant/pheasant-retrieval/SKILL.md"
+  },
+  {
+   "description": "Save pages an agent or person read into their knowledge base with capture_page or add_page, and find them again with list_captures.",
+   "mimeType": "text/markdown",
+   "name": "capture/pheasant-capture",
+   "uri": "skill://capture/pheasant-capture/SKILL.md"
+  },
+  {
+   "description": "Before searching the web, check what you already searched with prior_searches and reuse those results; record searches with log_agent_search when no hook does it for you.",
+   "mimeType": "text/markdown",
+   "name": "capture/pheasant-research-log",
+   "uri": "skill://capture/pheasant-research-log/SKILL.md"
   },
   {
    "description": "Query and read Pheasant's GTM company research over MCP, and register or refresh companies when the URL serves those tools. Use when an agent needs company profiles built from public web evidence (industry, technology stack, firmographics, what a company does), wants to filter a company catalog, or must add a company and wait until its profile is indexed.",

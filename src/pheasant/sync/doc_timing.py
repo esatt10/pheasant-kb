@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from pheasant.persistence import workspace_scope
 from pheasant.persistence.document_timings import build_row, record, stamp
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,7 @@ def _write(engine: Any, source_name: str, run: _Run) -> None:
             )
             for path, prepared_at, committed_at in run.documents
         ]
-        record(engine.state, rows)
+        with workspace_scope.system():
+            record(engine.state, rows)
     except Exception:  # noqa: BLE001 - telemetry never fails a sync
         logger.warning("Could not record document timings for %s", source_name, exc_info=True)

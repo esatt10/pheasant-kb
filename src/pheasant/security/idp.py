@@ -9,6 +9,8 @@ import urllib.request
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pheasant.persistence import cache_key
+
 logger = logging.getLogger(__name__)
 
 SCIM_PAGE_SIZE = 100
@@ -144,7 +146,7 @@ def fresh_idp_groups(
 ) -> set[str]:
     if settings is None or not getattr(settings, "enabled", False):
         return set()
-    key = (id(state), getattr(state, "idp_generation", 0), principal)
+    key = (cache_key.of(state), getattr(state, "idp_generation", 0), principal)
     if now is None:
         cached = _GROUP_CACHE.get(key)
         if cached and cached[0] > time.monotonic():

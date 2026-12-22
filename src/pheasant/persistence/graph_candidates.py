@@ -4,7 +4,10 @@ from collections.abc import Iterator
 from typing import Any
 
 from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
+from pheasant.persistence import workspace_scope
+from pheasant.persistence.derived_indexes import EDGE_TYPE_INDEX
 from pheasant.persistence.graph_codec import edge_attrs
+from pheasant.persistence.pg_driver import planner_settings
 
 _UNSCORED = tuple(sorted(UNRANKED_EDGE_TYPES))
 _UNSCORED_CLAUSE = f" AND e.type NOT IN ({','.join('?' for _ in _UNSCORED)})"
@@ -62,20 +65,35 @@ def candidate_edges(
         yield current, parallel
 
 
+_EACH_TYPE = (
+    "WITH RECURSIVE each(type) AS ("
+    "(SELECT type FROM graph_edges WHERE kb_id=? ORDER BY type LIMIT 1) UNION ALL "
+    "SELECT (SELECT e.type FROM graph_edges e WHERE e.kb_id=? AND e.type > each.type "
+    "ORDER BY e.type LIMIT 1) FROM each WHERE each.type IS NOT NULL) "
+    "SELECT type FROM each WHERE type IS NOT NULL"
+)
+
+
+def _vocabulary(state: Any, kb_id: str) -> tuple[str, ...]:
+    with workspace_scope.pool(), workspace_scope.system():
+        indexed = state.rows(
+            "SELECT 1 AS ok FROM pg_index WHERE indexrelid = to_regclass(?) AND indisvalid",
+            (EDGE_TYPE_INDEX,),
+        )
+        if indexed:
+            with planner_settings(enable_seqscan="off", enable_sort="off", enable_bitmapscan="off"):
+                rows = state.rows(_EACH_TYPE, (kb_id, kb_id))
+        else:
+            rows = state.rows("SELECT DISTINCT type FROM graph_edges WHERE kb_id=?", (kb_id,))
+    return tuple(sorted(str(row["type"]) for row in rows if row["type"] is not None))
+
+
 def edge_types(store: Any, kb_id: str) -> tuple[str, ...]:
     published = store.published_generation(kb_id)
     generation = published["generation_id"] if published else ""
     cached = store._edge_types.get(kb_id)
     if cached is not None and cached[0] == generation and generation:
         return cached[1]
-    types = tuple(
-        sorted(
-            str(row["type"])
-            for row in store.state.rows(
-                "SELECT DISTINCT type FROM graph_edges WHERE kb_id=?", (kb_id,)
-            )
-            if row["type"] is not None
-        )
-    )
+    types = _vocabulary(store.state, kb_id)
     store._edge_types[kb_id] = (generation, types)
     return types

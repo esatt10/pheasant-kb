@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "../components/form";
 import { useNavigate } from "react-router-dom";
 import { api, getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
@@ -6,7 +6,6 @@ import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 
 export function WorkspacePage() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const list = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, retry: false });
   const scopes = useQuery({
     queryKey: ["setting-scopes", null],
@@ -16,7 +15,6 @@ export function WorkspacePage() {
 
   function open(entry: KnowledgeBaseEntry, configured: string) {
     setActiveKnowledgeBase(entry.id === configured ? null : entry.id);
-    void queryClient.resetQueries();
     navigate("/");
   }
 

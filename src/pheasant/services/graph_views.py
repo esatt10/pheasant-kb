@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
+from pheasant.persistence import cache_key, workspace_scope
 from pheasant.registry.kb_names import owned_source_names, pooled_source_names
 
 __all__ = [
@@ -102,6 +104,26 @@ def scope_for(state: Any, configured: str, kb_id: str | None, *, context: Any = 
 _CACHE_SIZE = 32
 _cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
 _cache_lock = threading.Lock()
+SLOW_SECONDS = 1.0
+SERVE_STALE_MULTIPLE = 20.0
+SERVE_STALE_SECONDS = 300.0
+
+
+@dataclass(frozen=True)
+class _Built:
+    result: dict[str, Any]
+    at: float
+    cost: float
+
+    def still_good(self) -> bool:
+        if self.cost < SLOW_SECONDS:
+            return False
+        allowed = min(SERVE_STALE_SECONDS, self.cost * SERVE_STALE_MULTIPLE)
+        return time.monotonic() - self.at < allowed
+
+
+_latest: OrderedDict[tuple, _Built] = OrderedDict()
+_building: dict[tuple, threading.Lock] = {}
 
 
 def generation_of(graph: Any, engine: Any = None) -> str | None:
@@ -120,7 +142,12 @@ def diagnostics(
     if callable(remote):
         return dict(remote(top=top, **scope.wire()))
     key = (
-        id(graph),
+        cache_key.of(getattr(getattr(graph, "rows", None), "state", None) or graph),
+        (
+            workspace_scope.current(),
+            workspace_scope.request_principal(),
+            workspace_scope.is_system(),
+        ),
         getattr(graph, "kb_id", None),
         generation,
         scope.include,
@@ -129,11 +156,40 @@ def diagnostics(
         scope.revision,
         top,
     )
-    if generation is not None:
+    if generation is None:
+        return _diagnose(graph, scope, top, None)
+    view = (*key[:3], *key[4:])
+    if (held := _held(key, view)) is not None:
+        return held
+    with _cache_lock:
+        building = _building.setdefault(view, threading.Lock())
+    with building:
+        if (held := _held(key, view)) is not None:
+            return held
+        started = time.monotonic()
+        result = _diagnose(graph, scope, top, generation)
+        now = time.monotonic()
         with _cache_lock:
-            if key in _cache:
-                _cache.move_to_end(key)
-                return dict(_cache[key])
+            _cache[key] = dict(result)
+            _latest[view] = _Built(dict(result), now, now - started)
+            _latest.move_to_end(view)
+            while len(_cache) > _CACHE_SIZE:
+                _cache.popitem(last=False)
+            while len(_latest) > _CACHE_SIZE:
+                _building.pop(_latest.popitem(last=False)[0], None)
+    return result
+
+
+def _held(key: tuple, view: tuple) -> dict[str, Any] | None:
+    with _cache_lock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return dict(_cache[key])
+        latest = _latest.get(view)
+    return dict(latest.result) if latest is not None and latest.still_good() else None
+
+
+def _diagnose(graph: Any, scope: GraphScope, top: int, generation: str | None) -> dict[str, Any]:
     if scope.artifact_ids is not None and not scope.artifact_ids:
         result = _shape({}, 0, 0, {}, 0, [], [])
     elif scope.artifact_ids is not None:
@@ -145,11 +201,6 @@ def diagnostics(
     if not scope.whole:
         result["scope"] = scope.describe()
     result["generation"] = generation
-    if generation is not None:
-        with _cache_lock:
-            _cache[key] = dict(result)
-            while len(_cache) > _CACHE_SIZE:
-                _cache.popitem(last=False)
     return result
 
 

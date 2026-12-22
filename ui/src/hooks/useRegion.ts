@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { IndexQueueStatus, QueueTask, RegionStatus } from "../api/types";
+import type { IndexQueueStatus, QueueTask, ReadyStatus, RegionStatus } from "../api/types";
+import { pollWhile } from "../api/polling";
 
 export function useIndexQueue() {
   return useQuery({
     queryKey: ["index-queue"],
     queryFn: api.indexQueue,
     retry: false,
-    refetchInterval: (query) => (outstanding(query.state.data).length > 0 ? 1000 : false),
+    refetchInterval: pollWhile<IndexQueueStatus>((data) => (outstanding(data).length > 0 ? 1000 : false)),
     refetchIntervalInBackground: false,
   });
 }
@@ -17,7 +18,7 @@ export function useReady(watch = false) {
     queryKey: ["ready"],
     queryFn: api.ready,
     retry: false,
-    refetchInterval: (query) => (!watch && query.state.data?.status === "ready" ? false : 3000),
+    refetchInterval: pollWhile<ReadyStatus>((data) => (!watch && data?.status === "ready" ? false : 3000)),
     refetchIntervalInBackground: false,
   });
 }
@@ -27,7 +28,7 @@ export function useRegionStatus(urgent = false) {
     queryKey: ["region-status"],
     queryFn: api.regionStatus,
     retry: false,
-    refetchInterval: (query) => (!urgent && regionSettled(query.state.data) ? false : 3000),
+    refetchInterval: pollWhile<RegionStatus | null>((data) => (!urgent && regionSettled(data) ? false : 3000)),
     refetchIntervalInBackground: false,
   });
 }

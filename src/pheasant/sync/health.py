@@ -42,18 +42,66 @@ def status_for(score: float | None) -> str:
     return "degraded"
 
 
-def current_failures(state: Any, source: dict[str, Any]) -> Failures | None:
-    from pheasant.persistence import archive
+def latest_events(state: Any, names: list[str]) -> dict[str, dict[str, Any]]:
+    if not names:
+        return {}
+    marks = ",".join("(?)" for _ in names)
+    rows = state.rows(
+        f"SELECT e.* FROM (VALUES {marks}) AS wanted(name) CROSS JOIN LATERAL ("
+        "SELECT * FROM sync_events WHERE source_id = CAST(wanted.name AS TEXT) "
+        "ORDER BY finished_at DESC, started_at DESC, id DESC LIMIT 1) e",
+        tuple(names),
+    )
+    found = {}
+    for row in rows:
+        event = dict(row)
+        event["details"] = json.loads(event.pop("details_json") or "{}")
+        error = event.pop("error_json")
+        event["error"] = json.loads(error) if error else None
+        found[str(event["source_id"])] = event
+    return found
 
-    name = str(source["name"])
-    events = state.list_sync_events(name, limit=1)
-    if not events or events[0].get("status") not in SCORED_STATUSES:
-        return None
-    event = events[0]
+
+def _archived_paths(state: Any, names: list[str]) -> dict[str, set[str]]:
+    if not names:
+        return {}
+    clause, params = state.dialect.in_clause("source_id", names)
+    found: dict[str, set[str]] = {}
+    for row in state.rows(
+        f"SELECT source_id, relative_path FROM archived_documents WHERE {clause}", tuple(params)
+    ):
+        found.setdefault(str(row["source_id"]), set()).add(str(row["relative_path"]))
+    return found
+
+
+def current_failures(state: Any, source: dict[str, Any]) -> Failures | None:
+    return failures_by_source(state, [source]).get(str(source["name"]))
+
+
+def failures_by_source(
+    state: Any,
+    sources: list[dict[str, Any]],
+    events: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Failures]:
+    if events is None:
+        events = latest_events(state, sorted({str(source["name"]) for source in sources}))
+    scored = [
+        source
+        for source in sources
+        if (events.get(str(source["name"])) or {}).get("status") in SCORED_STATUSES
+    ]
+    archived = _archived_paths(state, sorted({str(source["name"]) for source in scored}))
+    return {
+        name: _failures(source, events[name], archived.get(name, set()))
+        for source in scored
+        if (name := str(source["name"]))
+    }
+
+
+def _failures(source: dict[str, Any], event: dict[str, Any], held: set[str]) -> Failures:
     details = event.get("details") or {}
     failures = _recorded_failures(details)
     counted = int(details.get("unreadable_items") or len(failures))
-    held = {str(row["relative_path"]) for row in archive.for_source(state, name)}
     urls = _listed_urls(source)
     still = {
         path: (uri, error)
@@ -69,16 +117,60 @@ def current_failures(state: Any, source: dict[str, Any]) -> Failures | None:
 
 
 def source_health(state: Any, source: dict[str, Any]) -> dict[str, Any] | None:
-    failures = current_failures(state, source)
-    if failures is None:
-        return None
-    name = str(source["name"])
-    documents = _count(state, "SELECT COUNT(*) AS n FROM artifacts WHERE source_id=?", (name,))
-    stale = _held(state, name, list(failures.items))
+    return health_by_source(state, [source]).get(str(source["name"]))
+
+
+def health_by_source(
+    state: Any,
+    sources: list[dict[str, Any]],
+    events: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    failures = failures_by_source(state, sources, events)
+    names = sorted(failures)
+    if not names:
+        return {}
+    clause, params = state.dialect.in_clause("source_id", names)
+    documents = {
+        str(row["source_id"]): int(row["n"] or 0)
+        for row in state.rows(
+            f"SELECT source_id, COUNT(*) AS n FROM artifacts WHERE {clause} GROUP BY source_id",
+            tuple(params),
+        )
+    }
+    from pheasant.persistence import rescued_pages
+
+    rescued = _rescue_sources(state, names) if rescued_pages.present(state) else set()
+    return {
+        name: _health(
+            failures[name],
+            documents.get(name, 0),
+            _held(state, name, list(failures[name].items)),
+            rescued_pages.summary(state, name) if name in rescued else None,
+        )
+        for name in names
+    }
+
+
+def _rescue_sources(state: Any, names: list[str]) -> set[str]:
+    clause, params = state.dialect.in_clause("source_id", names)
+    return {
+        str(row["source_id"])
+        for row in state.rows(
+            f"SELECT source_id FROM rescued_pages WHERE {clause} UNION "
+            f"SELECT source_id FROM browser_jobs WHERE {clause}",
+            (*params, *params),
+        )
+    }
+
+
+def _health(
+    failures: Failures, documents: int, stale: int, rescue: dict[str, Any] | None
+) -> dict[str, Any]:
     readable = documents - stale
     unreadable = len(failures.items) + failures.unrecorded
     score = percent(readable, unreadable)
     return {
+        **({"rescue": rescue} if rescue else {}),
         "percent": score,
         "status": status_for(score),
         "readable": readable,
@@ -158,11 +250,10 @@ def _sensitive(found: dict[str, Any]) -> dict[str, str]:
 
 
 def script_shells(state: Any, name: str) -> set[str]:
-    checkpoint = state.get_source_checkpoint(name) or {}
-    shells: set[str] = set()
-    for part in ("cursor", "high_watermark"):
-        shells.update(str(url) for url in (checkpoint.get(part) or {}).get("script_shells") or [])
-    return shells
+    from pheasant.sync.checkpoint_view import views
+
+    view = views(state, [name]).get(name)
+    return set(view.script_shells) if view is not None else set()
 
 
 def _flag(code: str, severity: str, reason: str) -> dict[str, str]:
@@ -210,3 +301,11 @@ def _held(state: Any, name: str, paths: list[str]) -> int:
             (name, *batch),
         )
     return held
+
+
+def rescue_reasons(details: dict[str, Any]) -> list[tuple[str, str, str]]:
+    return [
+        (str(entry[0]), str(entry[1]), str(entry[2]))
+        for entry in details.get("rescue_reasons") or []
+        if isinstance(entry, list | tuple) and len(entry) >= 3
+    ]

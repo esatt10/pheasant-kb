@@ -156,14 +156,19 @@ class FakeRealtime:
         )
 
 
-def serve(app: Any) -> tuple[Any, threading.Thread, str]:
+def free_port() -> int:
     import socket
-
-    import uvicorn
 
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+        return probe.getsockname()[1]
+
+
+def serve(app: Any, port: int | None = None) -> tuple[Any, threading.Thread, str]:
+    import uvicorn
+
+    if port is None:
+        port = free_port()
     server = uvicorn.Server(
         uvicorn.Config(
             app, host="127.0.0.1", port=port, log_level="warning", ws="websockets-sansio"

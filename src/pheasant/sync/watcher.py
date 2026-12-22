@@ -4,6 +4,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -59,12 +60,14 @@ class _SourceEventHandler(FileSystemEventHandler):
 class WatcherService:
     def __init__(
         self,
-        engine: SyncEngine,
+        engine: SyncEngine | None,
         config: PheasantConfig | None = None,
         *,
         sync_lock: threading.Lock | None = None,
+        on_change: Callable[[str], None] | None = None,
     ) -> None:
         self.engine = engine
+        self.on_change = on_change
         self.config = config if config is not None else engine.config
         self.settings = self.config.sync.watcher
         self._sync_lock = sync_lock or threading.Lock()
@@ -179,6 +182,12 @@ class WatcherService:
         return due
 
     def _sync_one(self, source_name: str) -> None:
+        if self.on_change is not None:
+            try:
+                self.on_change(source_name)
+            except Exception:
+                logger.exception("Watcher change handler failed for source %s", source_name)
+            return
         try:
             with self._sync_lock:
                 result = self.engine.sync_source(source_name, "incremental")

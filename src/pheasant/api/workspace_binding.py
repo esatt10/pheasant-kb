@@ -9,6 +9,7 @@ from pheasant.services import kb_scope
 from pheasant.services import workspaces as workspace_service
 
 HEADER = "x-pheasant-workspace"
+PRINCIPAL_HEADER = "x-pheasant-principal"
 _INTERNAL = re.compile(r"^/(?:api/)?internal(?:/|$)")
 
 
@@ -31,10 +32,16 @@ class WorkspaceBinding:
             return
         path = str(scope.get("path") or "")
         kb_override: str | None = None
+        principal: str | None
         if _INTERNAL.match(path):
             named = _header(scope, HEADER)
             workspace = named if named is not None else workspace_scope.ALL
+            principal = _header(scope, PRINCIPAL_HEADER)
         else:
+            from pheasant.security.identity import current_identity
+
+            identity = current_identity()
+            principal = (identity.principal or "") if identity is not None else ""
             try:
                 workspace, kb_override = workspace_service.for_request(
                     self.services, kb_scope.requested()
@@ -48,9 +55,11 @@ class WorkspaceBinding:
         tokens = workspace_scope.set_scope(workspace, kb)
         tenant = workspace_scope.bind_tenant(workspace_service.tenant_of(self.services, workspace))
         kb_token = kb_scope.bind(kb_override) if kb_override else None
+        principal_token = workspace_scope.bind_principal(principal)
         try:
             await self.app(scope, receive, send)
         finally:
+            workspace_scope.reset_principal(principal_token)
             if kb_token is not None:
                 kb_scope.unbind(kb_token)
             workspace_scope.reset_tenant(tenant)

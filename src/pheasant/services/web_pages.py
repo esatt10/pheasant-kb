@@ -9,10 +9,11 @@ from pheasant.services.errors import DocumentNotFound, InvalidRequest
 
 
 def page_snapshot(context: ServiceContext, request: Any) -> dict[str, Any]:
+    from pheasant.services import fluid_cut_views
     from pheasant.services.source_browser import _resolve
 
-    context.knowledge_base(request.knowledge_base)
-    row = _resolve(context, request.path, request.source_name, request)
+    _kb, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
+    row = _resolve(context, request.path, request.source_name, request, cut)
     relative = str(row["relative_path"] or "")
     if not is_fetched_page(row["path"], relative, row["mime_type"]):
         raise InvalidRequest(f"{relative} is not a fetched web page")

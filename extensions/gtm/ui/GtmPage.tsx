@@ -2,6 +2,9 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, onKnowledgeBaseChanged } from "@pheasant/ui/api/client";
+import { pollWhile } from "@pheasant/ui/api/polling";
+import type { SourceRecord } from "@pheasant/ui/api/types";
+import { SkeletonRows } from "@pheasant/ui/components/Skeleton";
 import { SourceSyncProgress } from "@pheasant/ui/components/SyncProgress";
 import { GtmRegistration } from "./GtmRegistration";
 import { GtmCatalog, isGtmCatalog } from "./GtmCatalog";
@@ -29,11 +32,13 @@ export function GtmPage() {
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: api.sources,
-    refetchInterval: (query) => query.state.data?.some((source) => source.syncing) ? 1000 : false,
+    refetchInterval: pollWhile<SourceRecord[]>((data) => data?.some((source) => source.syncing) ? 1000 : false),
   });
   const catalogs = (sources.data ?? []).filter(isGtmCatalog).sort((a, b) => a.name.localeCompare(b.name));
   const requested = search.get("catalog");
   const catalog = requested ? catalogs.find((source) => source.name === requested) : catalogs[0];
+
+  const shown = catalog?.name ?? (sources.isLoading ? requested : null);
 
   return (
     <div className="page crm-page">
@@ -48,10 +53,10 @@ export function GtmPage() {
         <Link to="/sources" className="btn">Manage sources</Link>
         <Button variant="primary" data-permission="sources.manage" onClick={()=>setShowAdd(true)}>{catalog?"+ Add company":"+ Create catalog"}</Button>
       </header>
-      {sources.isLoading ? <p className="muted">Loading catalogs…</p> : null}
+      {sources.isLoading && !requested ? <SkeletonRows label="Loading catalogs" /> : null}
       {sources.error ? <p className="error" role="alert">{sources.error.message}</p> : null}
       {!search.get("company") && catalog?.progress && catalog.syncing ? <SourceSyncProgress row={catalog.progress} /> : null}
-      {catalog ? <GtmCatalog key={catalog.name} source={catalog.name} selected={search.get("company")} /> : null}
+      {shown ? <GtmCatalog key={shown} source={shown} selected={search.get("company")} /> : null}
       {sources.isSuccess && !catalog ? <p className="muted">
         {requested ? "This catalog is unavailable." : "Add a company to create your first GTM catalog."}
       </p> : null}

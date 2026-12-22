@@ -34,6 +34,7 @@ class SearchCriteria(BaseModel):
     expand: Any = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    include_trail: bool = False
 
     def service_request(self, query: str) -> retrieval_service.SearchRequest:
         return retrieval_service.SearchRequest(
@@ -64,6 +65,7 @@ class SearchCriteria(BaseModel):
             expand=self.expand,
             knowledge_bases=self.knowledge_bases,
             composition_v1=self.composition_v1,
+            include_trail=self.include_trail,
         )
 
 

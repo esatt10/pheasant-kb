@@ -643,12 +643,12 @@ def _bind_context(context, workspace, *, shared):
         or not (identity.is_person or (shared and shared_builder_identity()))
     ):
         raise ValueError("verified person required")
-    workspace = context.knowledge_base(workspace)
+    workspace = (
+        context.config.knowledge_base_id if workspace is None else context.knowledge_base(workspace)
+    )
     transport = kb_scope.across()
-    if transport is None and kb_scope.requested():
-        transport = (workspace,)
     owner = {"credential": "shared-token"} if shared else identity.principal.lower()
-    actor = _json([identity.tenant_id, owner, workspace, transport])
+    actor = _json([identity.tenant_id, owner, workspace, None])
 
     def authorize(request_actor, kb):
         if request_actor != actor or (transport is not None and kb not in transport):

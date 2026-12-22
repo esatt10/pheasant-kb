@@ -212,11 +212,11 @@ Every search response carries a `lineage` block, split in two on purpose:
   `graph_generation`, the ranking bundle and its provenance, memory state and
   policy, `as_of`, principal and groups, `acl_enforced`, criteria, mode,
   `max_results`.
-- **`timing`** — `retrieval_ms`, `truncated`, `returned`.
+- **`timing`** — `retrieval_ms`, `arms_ms` (per arm), `truncated`, `returned`.
 
 Everything under `state` is a function of the request and the region, so two
-replicas answering one pinned query agree on it exactly. `retrieval_ms` is the
-**only** non-deterministic field in a search response, which
+replicas answering one pinned query agree on it exactly. The `timing` block is
+the **only** non-deterministic part of a search response, which
 `tests/test_readiness_plane.py` asserts so a second one has to be a decision
 somebody made.
 

@@ -201,7 +201,7 @@ class SearchStore:
         from pheasant.artifacts.policy import sql_predicate
 
         condition, params = sql_predicate(policy, now=now, alias="memory_records")
-        join = "LEFT JOIN memory_records ON memory_records.artifact_id = chunks.artifact_id"
+        join = "LEFT JOIN memory_records ON memory_records.artifact_id = artifacts.id"
         return join, f" AND {condition}", list(params)
 
     def search(

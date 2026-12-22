@@ -33,10 +33,11 @@ class SpendLimitReached(ValueError):
         self.limit = limit
         self.currency = currency
         super().__init__(
-            f"This knowledge base has reached its monthly model spend limit "
-            f"({_money(spent, currency)} of {_money(limit, currency)} this month, UTC). "
-            "Answers and new embeddings resume on the 1st, or when an operator admin "
-            "raises the limit. Text search, browsing and reading still work."
+            "This knowledge base has reached its monthly spend limit for models and paid "
+            f"web search such as Exa ({_money(spent, currency)} of {_money(limit, currency)} "
+            "this month, UTC). Answers, new embeddings and paid web search resume on the 1st, "
+            "or when an operator admin raises the limit. Text search, browsing and reading "
+            "still work."
         )
 
     def as_dict(self) -> dict[str, object]:
@@ -238,7 +239,7 @@ def month_spend(
             return
         spent += amount
 
-    kinds = metering.MODEL_KINDS
+    kinds = metering.PRICED_KINDS
     try:
         rows = state.rows(
             "SELECT model, (cost_micros IS NULL) AS unpriced, SUM(cost_micros) AS cost_micros, "

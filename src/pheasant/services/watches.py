@@ -89,6 +89,7 @@ def _answer(context: ServiceContext, question: str, principal: str | None, sourc
                 visual="none",
                 channel="internal",
                 reuse="off",
+                complete_search=True,
             ),
         )
 

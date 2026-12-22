@@ -546,6 +546,7 @@ def describe(
             artifacts="exclude",
             channel="gtm",
             reuse="off",
+            complete_search=True,
             model=chosen.writer,
             decision_model=chosen.decision,
             options={
@@ -697,6 +698,7 @@ def classify(
         artifacts="exclude",
         channel="gtm",
         reuse="off",
+        complete_search=True,
         model=chosen.writer,
         decision_model=chosen.decision,
         options={

@@ -14,6 +14,7 @@ import { NOISY_NODE_TYPES } from "../graph/graphStyles";
 import { browseFile, browseFolder } from "./browserNavigation";
 import { DEFAULT_DOCKED, DEFAULT_PANEL_TAB, isPanelTab } from "./panelTabs";
 import type { PanelTab } from "./panelTabs";
+import { toggledSource, withSources } from "./sourceScope";
 import type { BrowserNavigation, BrowserState, OpenFile } from "./browserNavigation";
 
 export type { BrowserNavigation, BrowserState, OpenFile } from "./browserNavigation";
@@ -27,14 +28,14 @@ export interface PathScope {
   kind: "folder" | "file";
 }
 
-export type TileId = "sources" | "chat" | "panel" | PanelTab;
+export type TileId = "chat" | "panel" | PanelTab;
 export type TileColumn = "left" | "inner" | "center" | "right";
 export type TileLayout = Record<TileColumn, TileId[]>;
 
 export const TILE_COLUMNS: TileColumn[] = ["left", "inner", "center", "right"];
 
 export const DEFAULT_TILE_LAYOUT: TileLayout = {
-  left: ["sources"],
+  left: [],
   inner: [],
   center: ["chat"],
   right: ["panel"],
@@ -67,7 +68,6 @@ export interface SessionState {
   depth: number;
   showAll: boolean;
   layout: GraphLayout;
-  railCollapsed: boolean;
   panelCollapsed: boolean;
   surfacedIds: string[];
   focusIds: string[];
@@ -118,7 +118,6 @@ const INITIAL: SessionState = {
   depth: DEFAULT_DEPTH,
   showAll: false,
   layout: "concentric",
-  railCollapsed: false,
   panelCollapsed: false,
   surfacedIds: [],
   focusIds: [],
@@ -133,7 +132,7 @@ const INITIAL: SessionState = {
   railWidth: DEFAULT_RAIL_WIDTH,
   panelWidth: DEFAULT_PANEL_WIDTH,
   innerWidth: DEFAULT_INNER_WIDTH,
-  browser: { open: false, source: null, path: "", file: null },
+  browser: { open: true, source: null, path: "", file: null },
   browserCollapsed: false,
   chatCollapsed: false,
   browserHeight: DEFAULT_BROWSER_HEIGHT,
@@ -148,6 +147,8 @@ const INITIAL: SessionState = {
 export type SessionAction =
   | { type: "filter-source"; source: string | null }
   | { type: "toggle-source"; source: string }
+  | { type: "select-sources"; sources: string[] }
+  | { type: "clear-scope" }
   | { type: "set-path-scope"; scope: PathScope | null }
   | { type: "toggle-excluded"; document: string }
   | { type: "clear-excluded"; source?: string | null }
@@ -159,7 +160,6 @@ export type SessionAction =
   | { type: "set-depth"; depth: number }
   | { type: "show-all"; value: boolean }
   | { type: "set-layout"; layout: GraphLayout }
-  | { type: "toggle-rail" }
   | { type: "toggle-panel" }
   | { type: "clear-answer-filter" }
   | { type: "set-workflow"; workflow: string | null }
@@ -225,20 +225,12 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         alsoSources: [],
         pathScope: state.pathScope?.source === action.source ? state.pathScope : null,
       };
-    case "toggle-source": {
-      const selected = [state.sourceFilter, ...state.alsoSources].filter(
-        (name): name is string => Boolean(name),
-      );
-      const next = selected.includes(action.source)
-        ? selected.filter((name) => name !== action.source)
-        : [...selected, action.source];
-      return {
-        ...state,
-        sourceFilter: next[0] ?? null,
-        alsoSources: next.slice(1),
-        pathScope: next.length === 1 && state.pathScope?.source === next[0] ? state.pathScope : null,
-      };
-    }
+    case "toggle-source":
+      return { ...state, ...toggledSource(state, action.source) };
+    case "select-sources":
+      return { ...state, ...withSources(action.sources) };
+    case "clear-scope":
+      return { ...state, ...withSources([]), sourceTypeFilter: null };
     case "toggle-excluded":
       return {
         ...state,
@@ -278,8 +270,6 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         selectedId: action.nodeId,
         focusIds: action.nodeId ? [action.nodeId] : [],
       };
-    case "toggle-rail":
-      return { ...state, railCollapsed: !state.railCollapsed };
     case "toggle-panel":
       return { ...state, panelCollapsed: !state.panelCollapsed };
     case "set-layout":
@@ -573,7 +563,6 @@ const PERSISTED_KEYS = [
   "railWidth",
   "panelWidth",
   "innerWidth",
-  "railCollapsed",
   "panelCollapsed",
   "browser",
   "browserCollapsed",
@@ -605,7 +594,6 @@ function hydrate(): SessionState {
       depth: clampDepth(saved.depth ?? DEFAULT_DEPTH),
       panelTab: isPanelTab(saved.panelTab) ? saved.panelTab : INITIAL.panelTab,
       artifactId: typeof saved.artifactId === "string" ? saved.artifactId : null,
-      railCollapsed: saved.railCollapsed === true,
       panelCollapsed: saved.panelCollapsed === true,
       workflow: saved.workflow ?? INITIAL.workflow,
       answerDepth: saved.answerDepth ?? INITIAL.answerDepth,

@@ -5,6 +5,7 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import cache_key
 from pheasant.services import ServiceContext, artifact_receipts
 from pheasant.services.artifact_binary import encode
 from pheasant.services.artifact_files import INDEX_FILE, source_files
@@ -97,7 +98,7 @@ _waking: set[int] = set()
 def _wake_projection(context: ServiceContext) -> None:
     import threading
 
-    key = id(context.state)
+    key = cache_key.of(context.state)
     with _wake_lock:
         if key in _waking:
             return

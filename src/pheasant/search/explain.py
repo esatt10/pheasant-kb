@@ -29,6 +29,7 @@ class StageBlock(TypedDict, total=False):
     paths: dict[str, str]
     arms_run: list[str]
     arms_failed: list[str]
+    arms_skipped: list[str]
     fusion: FusionStage
     fusion_input: dict[str, list[list[str]]]
     fusion_input_truncated: bool

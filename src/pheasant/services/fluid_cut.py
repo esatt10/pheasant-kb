@@ -18,6 +18,10 @@ MAX_FETCH = 5000
 
 
 def pilot_enabled() -> bool:
+    return os.environ.get("PHEASANT_FLUID_PILOT", "1").strip() != "0"
+
+
+def pilot_tools_listed() -> bool:
     return os.environ.get("PHEASANT_FLUID_PILOT") == "1"
 
 
@@ -82,6 +86,46 @@ def _digest(documents: Iterable[dict[str, Any]], revision: Any) -> str:
     return hashlib.sha256(json.dumps([revision, material]).encode()).hexdigest()
 
 
+def admitted_documents(
+    context: Any, documents: tuple[dict[str, Any], ...]
+) -> tuple[dict[str, Any], ...]:
+    from pheasant.persistence import private_scope
+
+    state = context.state
+    if not documents or not private_scope.hidden_sources_possible():
+        return documents
+    if not private_scope.active(state):
+        return documents
+    pairs: dict[str, set[str]] = {}
+    for document in documents:
+        for place in document.get("permitted_paths") or [document]:
+            source, path = str(place.get("source") or ""), str(place.get("path") or "")
+            if source and path:
+                pairs.setdefault(source, set()).add(path)
+    seen: set[tuple[str, str]] = set()
+    for source, paths in pairs.items():
+        clause, params = state.dialect.in_clause("relative_path", sorted(paths))
+        seen.update(
+            (source, str(row["relative_path"]))
+            for row in state.rows(
+                f"SELECT relative_path FROM artifacts WHERE source_id = ? AND {clause}",
+                (source, *params),
+            )
+        )
+    kept: list[dict[str, Any]] = []
+    for document in documents:
+        places = document.get("permitted_paths")
+        if places:
+            allowed = [
+                p for p in places if (str(p.get("source") or ""), str(p.get("path") or "")) in seen
+            ]
+            if allowed:
+                kept.append({**document, "permitted_paths": allowed})
+        elif (str(document.get("source") or ""), str(document.get("path") or "")) in seen:
+            kept.append(document)
+    return tuple(kept)
+
+
 @dataclass(frozen=True)
 class ResolvedCut:
     kb_id: str
@@ -93,6 +137,7 @@ class ResolvedCut:
     task_generation: int | None = None
     lease_expires_at: str | None = None
     origins_named: tuple[str, ...] = ()
+    expression: dict[str, Any] | None = field(default=None, compare=False)
     _by_pair: dict[tuple[str, str], dict[str, Any]] = field(
         default_factory=dict, compare=False, repr=False
     )
@@ -206,7 +251,7 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
             scope = service.explain(actor, name)
         except ValueError:
             raise UnknownKnowledgeBase(name) from None
-    documents = tuple(scope["documents"].get(name) or [])
+    documents = admitted_documents(context, tuple(scope["documents"].get(name) or []))
     cut = ResolvedCut(
         kb_id=name,
         kind="composition",
@@ -214,9 +259,29 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
         revision=scope.get("revision"),
         digest=_digest(documents, [scope.get("revision"), scope.get("revisions")]),
         origins_named=_leaf_origins(service, actor, name),
+        expression=_expression(service, actor, name),
     )
     _enforce_endpoint(cut)
     return cut
+
+
+def _expression(service: Any, actor: str, name: str) -> dict[str, Any] | None:
+    try:
+        with service.state.backend.conn as conn:
+            heads = service._heads(conn, actor)
+    except Exception:
+        return None
+    found = heads.get(name)
+    return found[1] if found and isinstance(found[1], dict) else None
+
+
+def selectors(cut: ResolvedCut) -> list[dict[str, Any]]:
+    expr = cut.expression
+    if not expr:
+        return []
+    if expr.get("type") == "union":
+        return [item for item in expr.get("items") or [] if isinstance(item, dict)]
+    return [expr]
 
 
 def _leaf_origins(service: Any, actor: str, name: str) -> tuple[str, ...]:
@@ -271,7 +336,9 @@ def _resolve_task(context: Any, service: Any, actor: str, name: str) -> Resolved
             raise TaskExpired(name) from None
         raise UnknownKnowledgeBase(name) from None
     scope = json.loads(row["scope_json"])
-    documents = tuple(scope["documents"].get(row["composition_id"]) or [])
+    documents = admitted_documents(
+        context, tuple(scope["documents"].get(row["composition_id"]) or [])
+    )
     return ResolvedCut(
         kb_id=name,
         kind="task",

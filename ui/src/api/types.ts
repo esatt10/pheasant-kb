@@ -73,6 +73,31 @@ export interface SourceHealth {
   dropped: number;
   as_of?: string | null;
   unreadable_sample: { path: string; error?: string | null }[];
+  rescue?: SourceRescue | null;
+}
+
+export interface SourceRescue {
+  job_id: string;
+  pages: number;
+  of: number;
+  by: string;
+  at: string;
+  text: string;
+}
+
+export interface BrowserJob {
+  job_id: string;
+  knowledge_base: string;
+  source: string;
+  site: string;
+  pages: number;
+  status: string;
+  readers: string;
+  private_until_checked: boolean;
+  every_sync: boolean;
+  pages_read: number;
+  read_by?: string | null;
+  read_at?: string | null;
 }
 
 export interface SourceRecord {
@@ -226,6 +251,18 @@ export interface Overview {
   config_path: string;
 }
 
+export interface CompositionOverview {
+  knowledge_base: string;
+  name: string;
+  kind: string;
+  origins: string[];
+  selectors: Record<string, unknown>[];
+  file_count: number;
+  revision: number | null;
+  digest: string;
+  description?: string;
+}
+
 export type AssistantProviderId = "anthropic" | "openai" | "gemini" | "azure";
 
 export interface AssistantProvider {
@@ -377,7 +414,9 @@ export interface Citation {
   heading_path?: string;
   memory?: CitationMemory;
   artifact?: CitationMemory & { semantic_type?: string };
-  origin?: "attachment" | "live";
+  origin?: "attachment" | "live" | "capture" | "added" | "trail" | "agent";
+  capture?: { capture_id: string; url: string; note: string; captured_at: string };
+  highlight?: { seq: number; exact: string; note: string; anchored: "exact" | "moved" };
   receipt_id?: string;
   item_id?: string;
   url?: string;
@@ -440,7 +479,17 @@ export interface SuggestedQuestion {
 }
 
 export interface WebResearchSettings {
-  settings: { mode: WebResearchMode; keep: boolean; max_pages: number; results_per_search: number } & Record<
+  settings: {
+    mode: WebResearchMode;
+    keep: boolean;
+    max_pages: number;
+    results_per_search: number;
+    providers: string[];
+    exa_type: string;
+    exa_passages: boolean;
+    exa_monthly_cap_dollars: number | null;
+    exa_over_cap: "fallback" | "refuse";
+  } & Record<
     string,
     unknown
   >;
@@ -450,6 +499,9 @@ export interface WebResearchSettings {
   modes: WebResearchMode[];
   connected: boolean;
   provider: string;
+  providers: string[];
+  searxng_connected?: boolean;
+  exa?: ExaStatus;
   key: string;
   source: string;
   updated_at?: string | null;
@@ -458,6 +510,115 @@ export interface WebResearchSettings {
   per_knowledge_base?: string[];
   knowledge_base?: string;
   overrides?: string[];
+}
+
+export interface ExaStatus {
+  connected: boolean;
+  connection: string;
+  reason: string;
+  month: string;
+  spent_dollars: number;
+  cap_dollars: number | null;
+  workspace_spent_dollars: number;
+  workspace_cap_dollars: number | null;
+  over_cap: boolean;
+}
+
+export interface ExaWebsetPreview {
+  webset_id: string;
+  title: string;
+  status: string;
+  entity: string;
+  criteria: string[];
+  enrichments: { id: string; title: string; description: string; format: string; contact: boolean }[];
+  item_count?: number;
+  websets_available: boolean;
+}
+
+export interface ExaWebsetLinked {
+  registered: boolean;
+  source: { name: string; type: string; knowledge_base: string; webset_id: string; table_name: string; connection: string; tables: string[] };
+  preview: ExaWebsetPreview;
+  next: string;
+}
+
+export interface WebSearchWorkspace {
+  settings: { exa_connection: string; exa_workspace_monthly_cap_dollars: number | null; exa_features: string[] };
+  defaults: Record<string, unknown>;
+  changed: string[];
+  changeable: string[];
+  features: string[];
+  connection: { name: string; connected: boolean; checked: string | null; detail: string };
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+
+export interface ExaCall {
+  id: string;
+  at: string;
+  workspace: string;
+  knowledge_base: string;
+  principal: string | null;
+  caller: string | null;
+  feature: string;
+  endpoint: string;
+  search_type: string | null;
+  resolved_type: string | null;
+  category: string | null;
+  query: string | null;
+  redacted: boolean;
+  requested: number | null;
+  results: number | null;
+  cost_dollars: number | null;
+  cost_micros: number | null;
+  cost_source: string | null;
+  latency_ms: number | null;
+  outcome: string;
+  error: string | null;
+  request_id: string | null;
+}
+
+export interface ExaCallsPage {
+  calls: ExaCall[];
+  next: string | null;
+  workspace: string | null;
+  days: number;
+}
+
+export interface ExaSpendTotals {
+  calls: number;
+  results: number;
+  cost_dollars: number;
+  estimated_dollars: number;
+  failed: number;
+}
+
+export interface ExaSpend {
+  days: number;
+  month: string;
+  totals: ExaSpendTotals;
+  by_workspace: (ExaSpendTotals & { workspace: string })[];
+  by_knowledge_base: {
+    workspace: string;
+    knowledge_base: string;
+    calls: number;
+    cost_dollars: number;
+    month_cost_dollars: number | null;
+    cap_dollars: number | null;
+    over_cap: boolean;
+  }[];
+  by_feature: (ExaSpendTotals & { feature: string })[];
+  by_day: (ExaSpendTotals & { day: string })[];
+  by_outcome: Record<string, number>;
+}
+
+export interface ExaCallsQuery {
+  knowledge_base?: string;
+  feature?: string;
+  workspace?: string;
+  days?: number;
+  limit?: number;
+  before?: string;
 }
 
 export type WebResearchMode = "off" | "fallback" | "always" | "agentic";

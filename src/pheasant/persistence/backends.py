@@ -114,7 +114,14 @@ class _PgConnection:
 class PostgresBackend(StateBackend):
     dialect = POSTGRES
 
-    def __init__(self, dsn: str, *, pool_size: int = 10, application_name: str = "pheasant"):
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        pool_size: int = 10,
+        application_name: str = "pheasant",
+        scoped: bool = True,
+    ):
         try:
             import pg8000  # noqa: F401
             import sqlalchemy  # noqa: F401
@@ -132,6 +139,7 @@ class PostgresBackend(StateBackend):
             max_size=max(1, int(pool_size)),
             application_name=application_name,
             autocommit=False,
+            scoped=scoped,
         )
 
     @property
@@ -371,6 +379,9 @@ class PostgresBackend(StateBackend):
         self._local.dirty = False
         self._finish()
 
+    def begin_snapshot(self) -> None:
+        self._conn().begin_repeatable_read()
+
     def enter_transaction(self) -> None:
         self._local.depth = int(getattr(self._local, "depth", 0) or 0) + 1
 
@@ -438,10 +449,10 @@ class PostgresBackend(StateBackend):
         return "postgres"
 
 
-def open_backend(dsn: str, *, pool_size: int = 10) -> StateBackend:
+def open_backend(dsn: str, *, pool_size: int = 10, scoped: bool = True) -> StateBackend:
     if not dsn:
         raise ValueError(
             "no DSN was resolved for the state database. Set storage.dsn_env to the "
             "name of an environment variable holding a PostgreSQL connection string."
         )
-    return PostgresBackend(dsn, pool_size=pool_size)
+    return PostgresBackend(dsn, pool_size=pool_size, scoped=scoped)

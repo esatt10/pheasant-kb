@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -125,20 +127,96 @@ def test_a_code_comment_or_a_rule_is_not_a_heading(region):
     assert not any("---" in q or "===" in q for q in guide["questions"])
 
 
-def test_a_question_no_scoped_search_can_answer_is_dropped(region, monkeypatch):
-    real = retrieval.search
+def test_a_section_with_nothing_under_it_is_not_asked_about_and_nothing_is_searched(
+    region, monkeypatch
+):
+    def refuse(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("building a guide must not search")
 
-    def search(context: Any, request: retrieval.SearchRequest) -> dict[str, Any]:
-        if request.query == "Rollback":
-            return {"results": []}
-        return real(context, request)
+    monkeypatch.setattr(retrieval, "search", refuse)
+    (region["workspace"] / "empty.md").write_text(
+        "# Empty\n\n## Canary rotation\n\n", encoding="utf-8"
+    )
+    region["tools"].engine.sync_source("docs", "incremental")
+    guide = _overview(region)["guide"]
 
-    monkeypatch.setattr(retrieval, "search", search)
-    region["tools"].services.state.execute("DELETE FROM source_guides")
-    questions = _overview(region)["guide"]["questions"]
+    assert "Canary rotation" in {entry["heading"] for entry in guide["headings"]}
+    assert "What is Freeze windows?" in guide["questions"]
+    assert not any("Canary rotation" in q for q in guide["questions"])
 
-    assert "How does Rollback work?" not in questions
-    assert "What is Freeze windows?" in questions
+
+def _slow_build(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, list[str]]:
+    release, built = threading.Event(), []
+    real = source_guides._build
+
+    def build(context: Any, source_name: str, *args: Any) -> dict[str, Any]:
+        built.append(source_name)
+        assert release.wait(30)
+        return real(context, source_name, *args)
+
+    monkeypatch.setattr(source_guides, "_build", build)
+    monkeypatch.setattr(source_guides, "BUILD_WAIT_SECONDS", 0.05)
+    return release, built
+
+
+def _settled() -> None:
+    until = time.monotonic() + 30
+    while source_guides._BUILDING and time.monotonic() < until:
+        time.sleep(0.02)
+    assert not source_guides._BUILDING
+
+
+def test_a_page_load_serves_the_stale_guide_and_builds_once_behind_it(region, monkeypatch):
+    first = _overview(region)["guide"]
+    services = region["tools"].services
+    services.state.execute(
+        "UPDATE source_guides SET generation = generation || 'x', "
+        "guide_json = replace(guide_json, ?, ?)",
+        (first["generation"], first["generation"] + "x"),
+    )
+    release, built = _slow_build(monkeypatch)
+
+    for _ in range(4):
+        body = region["client"].get("/assistant/suggestions").json()
+        assert [entry["question"] for entry in body["questions"]] == first["questions"]
+    assert _overview(region)["guide"]["questions"] == first["questions"]
+    assert built == ["docs"]
+
+    release.set()
+    _settled()
+    rows = services.state.rows("SELECT generation FROM source_guides")
+    assert [row["generation"] for row in rows] == [first["generation"]]
+
+
+def test_a_page_load_never_waits_for_a_missing_guide(region, monkeypatch):
+    release, built = _slow_build(monkeypatch)
+    for _ in range(3):
+        body = region["client"].get("/assistant/suggestions").json()
+        assert body["questions"] == [] and body["pending"] == 1
+    assert _overview(region)["guide"]["pending"] is True
+    assert built == ["docs"]
+    release.set()
+    _settled()
+    assert region["client"].get("/assistant/suggestions").json()["questions"]
+
+
+def test_a_callers_guide_is_kept_for_that_caller_only(region):
+    services, kb = region["tools"].services, region["config"].knowledge_base_id
+    region["config"].security.acl_enforced = True
+    services.state.execute(
+        "UPDATE artifacts SET acl = ? WHERE relative_path = 'deploys.md'",
+        ('{"allow": ["user:dana@example.com"], "public": false}',),
+    )
+    dana = source_guides.guide(services, "docs", kb, "dana@example.com")
+    eve = source_guides.guide(services, "docs", kb, "eve@example.com")
+    assert "Freeze windows" in {entry["heading"] for entry in dana["headings"]}
+    assert "Freeze windows" not in {entry["heading"] for entry in eve["headings"]}
+    assert services.state.rows("SELECT 1 FROM source_guides") == []
+    assert source_guides.guide(services, "docs", kb, "dana@example.com") is dana
+
+    services.state.execute("UPDATE artifacts SET acl = ?", ('{"allow": ["user:kim@example.com"]}',))
+    withdrawn = source_guides.guide(services, "docs", kb, "dana@example.com")
+    assert withdrawn["headings"] == [] and withdrawn["questions"] == []
 
 
 def test_the_guide_is_stored_reused_and_rebuilt_when_the_source_changes(region):

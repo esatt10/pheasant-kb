@@ -110,7 +110,7 @@ def test_sync_link_survives_resize_reload_and_back(browser: Any, region: dict) -
             page.set_viewport_size({"width": width, "height": 850})
             assert page.locator(".appnav__primary a .appnav__label").evaluate_all(
                 "labels => labels.map(label => label.textContent.trim())"
-            ) == ["Ask", "Sources", "Graph", "Knowledge Builder", "Artifacts", "Activity"]
+            ) == ["Ask", "Sources", "Graph", "Artifacts", "Activity"]
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.get_by_role("searchbox", name="Filter sources by name").fill("notes")
         sync.click()

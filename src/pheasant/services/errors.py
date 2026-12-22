@@ -153,6 +153,18 @@ class RegionBusy(ServiceError):
         self.what = what
 
 
+class EvidenceUnknown(ServiceError):
+    status = 503
+    code = "EVIDENCE_UNKNOWN"
+    retryable = True
+
+    def __init__(self, skipped: list[str]) -> None:
+        super().__init__(
+            f"The {', '.join(skipped)} search ran out of time, so what this question finds "
+            "is not known; try again shortly"
+        )
+
+
 class AssistantBusy(ServiceError):
     status = 429
     code = "ASSISTANT_BUSY"
@@ -538,3 +550,26 @@ from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' r
 from pheasant.services.live_errors import *  # noqa: E402,F401,F403 (live sources)
 from pheasant.services.stewardship_errors import *  # noqa: E402,F401,F403 (stewardship)
 from pheasant.services.workspace_errors import *  # noqa: E402,F401,F403 (workspaces)
+
+
+class PrivateNeedsRowSecurity(ServiceError):
+    status = 409
+    code = "PRIVATE_NEEDS_ROW_SECURITY"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "private needs forced row security: set storage.row_security: true and restart, "
+            "or choose owner, members or everyone"
+        )
+
+
+class KnowledgeBaseFrozen(ServiceError):
+    status = 423
+    code = "KNOWLEDGE_BASE_FROZEN"
+
+    def __init__(self, kb_id: str) -> None:
+        super().__init__(
+            f"Knowledge base {kb_id} is frozen because its owner's account is disabled. "
+            "Restore it or share it to keep it."
+        )
+        self.kb_id = kb_id

@@ -254,9 +254,10 @@ class SchedulerService:
             logger.info("Scheduler stopped")
 
     def _run(self) -> None:
+        from pheasant.persistence import workspace_scope
         from pheasant.telemetry.usage import channel
 
-        with channel("indexing"):
+        with channel("indexing"), workspace_scope.system():
             self._beat_forever()
 
     def _beat_forever(self) -> None:

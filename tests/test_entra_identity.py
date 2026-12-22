@@ -667,3 +667,21 @@ def test_a_discovery_document_for_another_issuer_is_refused(
     with pytest.raises(entra.EntraUnavailable):
         entra.discovery(ISSUER)
     assert entra.EntraVerifier(ISSUER, [CLIENT]).verify(Issuer().sign(Issuer().claims())) is None
+
+
+def test_an_extension_token_is_a_verified_person() -> None:
+    from pheasant.security.identity import (
+        EXTENSION_OAUTH,
+        Identity,
+        bind_identity,
+        effective_principal,
+        reset_identity,
+    )
+
+    identity = Identity("alice@example.com", EXTENSION_OAUTH, client_id="x" * 32)
+    assert identity.is_person
+    token = bind_identity(identity)
+    try:
+        assert effective_principal("mallory@example.com") == "alice@example.com"
+    finally:
+        reset_identity(token)

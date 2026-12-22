@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 326 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 366 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -827,6 +827,17 @@ model), a popover on a desktop and a sheet on a phone; below the answer one
 action row (Watch, Save as report, Draw a diagram, Not answered) and "How
 this was answered" folded. Text is never under 12px, targets 24px (44px on
 touch). `ui/tests/answer-chrome.test.mjs`.
+
+**Pages share one cache, and floating icons are the controls over content**
+(`ui/src/api/cache.ts`, `polling.ts`, `ambientSignal.ts`; `ui/src/shell/Floating.tsx`,
+`BottomSheet.tsx`). The cache is one person's in one knowledge base and a change
+of either empties it, so nothing else resets queries. Every query's request is
+aborted when nobody watches it, except the first load of the lists in
+`FINISH_FIRST_LOAD`. Poll through `pollWhile` / `pollEvery`: they slow with the
+answer's own time and with an idle person. The Graph page has no canvas view;
+boards are a tab of Knowledge Builder, on unless `PHEASANT_FLUID_PILOT=0`, and
+its tables are made at boot (`persistence/fluid_schema.py`) because a request
+runs as a role that may not create one. `tests/test_shell_phone_browser.py`.
 
 **A running sync can be stopped from any process** (`sync/cancellation.py`,
 `services/sync_control.py`, table `sync_runs`; MCP `cancel_sync`, `POST
@@ -1650,7 +1661,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   reported in `keywords`; `@pheasant` alone counts anywhere.
   `tests/test_answer_keywords.py`. The UI's quick reference
   (`ui/src/chat/KeywordReference.tsx`, **@ keywords** / Ctrl+/) is a non-modal
-  card docked beside the chat column, never over it or the sources rail; its
+  card docked beside the chat column, never over it; its
   `PHEASANT_PHRASES` are held to the reader by a test that fills their slots.
 - **A source browses like a file collection** (`services.source_browser`; MCP
   `browse_source` / `read_document`, HTTP `GET /documents/tree`,
@@ -1671,7 +1682,12 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   before this has none until it changes or a `full` sync re-reads it;
   `tests/test_web_page_snapshot.py`. The web
   UI's taxonomy view (`ui/src/browser/`, lazy-loaded) is a tab of the
-  right-hand panel by default, beside Artifacts, Graph and Node. Every Notebook
+  right-hand panel, beside Node and open by default. Its first level is the
+  sources (`SourceLevel.tsx`, `SourceCard.tsx`; there is no sources rail): a
+  tick adds a source to the question's scope without opening it
+  (`state/sourceScope.ts`), a folder scope shows as a partial tick, and each
+  card syncs its source and reads the state off Activity
+  (`browser/sourceSync.ts`). Every Notebook
   section is a tile (`ui/src/components/Tiles.tsx`): dragged by its grip (or
   arrow keys) to any column, folded to its header anywhere, and portalled so
   a move never remounts it (a streaming answer keeps streaming). The panel
@@ -1680,7 +1696,11 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   docks again -- `state/session.tsx` keeps a tab in `docked` or in a column,
   never both. The taxonomy view sizes itself by container query (under
   640px: the list or the open file). Below 860px the Notebook is one tile at
-  a time behind a tab strip (Chat, Sources, Taxonomy, Graph). Placement is
+  a time (chat or taxonomy), switched by floating buttons
+  (`ui/src/shell/Floating.tsx`): on a phone the messages fill the page, the
+  composer is one row and every answer setting is in one sheet;
+  `tests/test_sources_browser.py` holds messages at 65% of `#main` at 390x664.
+  Placement is
   deliberately not persisted, so a reload restores the default. A cited passage opened in
   the viewer is highlighted in every rendering with text, not only the source
   view (`browser/passage.ts`: letters-and-digits matching with anchor voting,
@@ -1691,7 +1711,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   listing from the index and opens the view there, honouring the chat's
   source scope. A "Search this folder/file" toggle (`browser/ScopeToggle.tsx`)
   sets `pathScope`, sent as `path_prefix` with every question; at a source's
-  root it is the rail's source toggle. **Omit from answers**
+  root it asks that source alone. **Omit from answers**
   (`browser/OmitToggle.tsx`) keeps a session list sent as `exclude_documents`.
   `@current`, `@dir` and `@exclude <names>` say the same in a message, count
   anywhere, and narrow `@pheasant` lookups too (`assistant/inventory_scope.py`);
@@ -1963,7 +1983,10 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   nothing): the question's own words go to a search service
   (a SearXNG instance at `PHEASANT_WEB_SEARCH_URL` or `assistant.web.search_url`,
   free and keyless, behind `web.search.FACTORIES`; Bing's API is retired and
-  Google's closed to new customers; `docker-compose.web-search.yml` runs one; none is
+  Google's closed to new customers; `docker-compose.web-search.yml` runs one; Exa
+  is a second provider resolved by `services/search_providers.provider_chain`,
+  not `FACTORIES`, because its key is per workspace (docs/how-to/exa.md);
+  Webset tables use the table pilot (`table_answers._load_columns`); none is
   `NOT_CONNECTED` and fetches nothing, so the suite stays offline), up to
   `max_pages` public pages are read (every redirect re-checked, robots.txt
   honoured, HTML only, bounded), and the answer is rewritten with them as
@@ -2750,6 +2773,8 @@ import the sandbox never wires fails to **load at all**. Two hot loops
 fall back to pure Python on any error — acceleration is a performance path,
 never a correctness dependency.
 
+**Capture from anywhere** (`extensions/capture`, package pheasant_capture; slices S1-S13 in `docs/plans/capture-from-anywhere.md`). A signed-in person saves a page with its note and highlights through `POST /captures` (`http.py`, `service.py`), the MV3 browser extension (`extensions/capture/browser`, built by `build.mjs`, node-tested under `browser/tests`, browser-tested in `tests/test_capture_browser.py`) or the MCP tools `capture_page` and `add_page`. Each save is one receipt and one document under `captures|added|trail|agents/<host>/`, keyed per person and URL within a knowledge base; highlights anchor in `highlights.py` and are cited as "your highlight" (`tests/test_capture_highlights.py`). Trail (`trail.py`, `gates.py`, `sessions.py`) keeps what passes four gates (rules, device, relevance, threshold), with per-person audited settings and deletes through the archive path (`tests/test_capture_surfaces.py`). `agent_log.py` logs agent searches and fetches idempotently (`POST /trail/agent-events`), and the `pheasant-kb` plugin (`extensions/capture/plugin/pheasant-kb`, hooks and skills) is checked by `tests/test_capture_plugin.py`. Private visibility is `services/private_visibility.py` and needs `storage.row_security` (`PRIVATE_NEEDS_ROW_SECURITY`); the extension signs in as `extension_oauth` with the pinned ids in `config/identity.py` and `security/extension_clients.py` (`tests/test_capture_api.py`). Benchmarks: `benchmarks/capture-benchmark.json` is run by `python -m pheasant_capture.benchmark --suite all --scale small`, which judges every target in its report and reports region suites as `not_run` without a region URL; `replay.py` scores the labelled two-week replay in `benchmarks/capture-replay-format.json`; `tests/test_capture_benchmark.py` runs each suite on a fake region. CI runs the browser tests in `mcp-app-browser` and the `capture-benchmarks` job.
+
 ---
 
 ## 6. Traps this codebase has already fallen into
@@ -2757,6 +2782,11 @@ never a correctness dependency.
 Each of these cost real time. They are listed because the shape recurs.
 Several name SQLite, the `local` queue or the graph file, which 2.0 removed;
 they stay for the lesson, not as a description of the code.
+
+- **Exa search and table loads (2026-12).** `ExaClient` runs its inner
+  `outbound.call` under `bind(None)` because `WebArm` already charges each
+  search to the answer's budget; binding again spends it twice. The table
+  pilot's row-by-row `executemany` was its bottleneck; columns now load at once.
 
 - **A new table reaches an existing Postgres region only through
   `_migrate_postgres`'s `required` map.** On Postgres the DDL is skipped
@@ -4242,6 +4272,53 @@ they stay for the lesson, not as a description of the code.
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a
   surface returns is converted where it is read, and the test asserts the types.
 
+- **A row security policy is part of every plan, and the planner guesses at
+  it.** `current_setting(...) IN ('*', workspace_id)` is estimated to admit
+  0.5% of rows and admits all of them, so on a policied region the BM25 scan
+  looked dearer than fetching a source's rows and sorting them by `<@>`, which
+  scores each chunk standalone: 18-26 s against 0.1 s on 62k chunks, 13-15 s
+  on prod, with the SQL and the metric (`path="index"`) unchanged. The policy
+  is a `CASE` now (estimated at half), and the lexical scan does not depend on
+  estimates at all: `pg_driver.planner_settings` sends `enable_sort`,
+  `enable_seqscan` and `enable_material` off with that one statement, in the
+  same round trip. JIT is off for every connection, because one inflated
+  estimate bought 7 s of compilation for a 20 ms query. Two siblings: `@@` is
+  not leakproof, so under forced policies the GIN index was never used and
+  every graph search read the whole node index (`workspace_rls.
+  _indexable_text_match`, superuser only); and a `unfenced` fallback scored
+  the corpus (now at most 2,000 rows). A test database is owned by a
+  superuser, who bypasses policies: assert a plan as the app role
+  (`tests/test_search_plans_under_row_security.py`).
+- **A scope sent with every transaction is sent to databases it does not
+  describe.** The fleet directory is another database, and its DDL ran as the
+  request's app role; a failed open leaked a pool and was retried
+  on every request. Its backend is `scoped=False`, and a failure waits 60 s.
+  The scope is also a query, so `SET TRANSACTION` after it is refused:
+  `Backend.begin_snapshot` opens the transaction at its isolation level.
+
+- **On network storage a page read alone is a round trip, so count the reads
+  a query waits for.** One cold graph search read ~3,500 pages of a 110k-node
+  graph, half of them one primary-key lookup at a time; warm it was
+  milliseconds, so only prod showed it. `graph_rows.read_ahead` fetches
+  many nodes as a bitmap scan with `effective_io_concurrency`, which asks for
+  heap pages before they are needed (the same rows, ~500 single reads), and
+  the edge vocabulary seeks `idx_graph_edges_type` once per type (19 pages)
+  where a `DISTINCT` read the whole edge table after every commit. A graph
+  arm past 3 s is skipped in a hybrid search (`arms_skipped`, outcome
+  `skipped`); a graph search on its own is not.
+  Whatever compares or stores a search passes `complete=True`, which has no
+  limit, and treats `arms_skipped` as unknown, never as a changed corpus
+  (`tests/test_skipped_graph_arm.py`).
+- **`CREATE INDEX CONCURRENTLY` waits for every open snapshot, and a process
+  waiting for a lock has one.** Built inside the boot migration, it waited for
+  the other starting processes, which waited (`SELECT pg_advisory_lock`) for
+  the schema lock its own process held. Postgres sees two sessions and no
+  cycle, so every start on prod ran to the 120 s timeout. A search index is
+  built by `sync/index_builder.py` now: on the indexer, after it serves, under
+  a lease, cancelling itself when a process is starting or anyone waits on it.
+  A migration never builds one concurrently, and a repeat start waits for no
+  writer (`tests/test_concurrent_starts.py`).
+
 ---
 
 ## 7. Pointers
@@ -4249,6 +4326,8 @@ they stay for the lesson, not as a description of the code.
 - **Architecture:** `docs/architecture.md` · **Graph taxonomy:**
   `docs/graph_model.md` · **Config:** `docs/configuration.md`
 - **Setup:** `docs/how-to/setup.md` (the wizard is `src/pheasant/setup_wizard.py`)
+- **Exa search, query/cost log, Websets:** `docs/how-to/exa.md`,
+  `docs/plans/exa-search.md`
 - **MCP:** `docs/mcp_tools.md`, `docs/mcp_client.md` ·
   **HTTP:** `docs/reference/http-api.md`
 - **Scale:** `docs/how-to/capacity-planning.md`,

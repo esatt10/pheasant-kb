@@ -43,9 +43,37 @@ logger = logging.getLogger(__name__)
 VALID_MODES = {"hybrid", "text", "graph", "vector"}
 
 MAX_RESULTS_CEILING = 500
+GRAPH_ARM_SECONDS = 3.0
 
 _TOP_LEVEL_SEARCHES = FairAdmission(4)
 _POSTGRES_LEXICAL_SEARCHES = FairAdmission(2)
+
+
+class ArmSkipped(Exception):
+    pass
+
+
+def _within(seconds: float, search: Any) -> list[dict[str, Any]]:
+    from pheasant.request_budget import remaining_seconds, tightened
+
+    with tightened(seconds):
+        try:
+            return search()
+        except Exception as exc:
+            if (remaining_seconds() or 0.0) <= seconds * 0.2:
+                raise ArmSkipped from exc
+            raise
+
+
+def _clocked(name: str, search: Any, arm_ms: dict[str, float]) -> Any:
+    def timed() -> Any:
+        began = time.perf_counter()
+        try:
+            return search()
+        finally:
+            arm_ms[name] = round((time.perf_counter() - began) * 1000.0, 3)
+
+    return timed
 
 
 def _bounded_top_level_search(fn):
@@ -91,6 +119,7 @@ class HybridSearch:
         observed: bool = True,
     ):
         self.store = store
+        self.graph_arm_seconds = GRAPH_ARM_SECONDS
         self.observed = observed
         self.vector = vector
         self.node_index = node_index
@@ -126,6 +155,8 @@ class HybridSearch:
         exclude_sources: list[str] | None = None,
         source_names: list[str] | None = None,
         live: Any = None,
+        complete: bool = False,
+        arm_ms: dict[str, float] | None = None,
     ) -> dict:
         principal, principal_groups = scoped_principal(principal, principal_groups)
         mode = mode if mode in VALID_MODES else "hybrid"
@@ -228,15 +259,21 @@ class HybridSearch:
 
             jobs["text"] = search_text
         if mode in {"hybrid", "graph"} and graph is not None:
-            jobs["graph"] = lambda: search_graph(
-                graph,
-                query,
-                max_results=fetch_n,
-                source_name=source_name,
-                node_index=self.node_index,
-                wasm_relationship_search=self.wasm_relationship_search,
-                **arm_names,
-            )
+
+            def search_nodes() -> list[dict[str, Any]]:
+                return search_graph(
+                    graph,
+                    query,
+                    max_results=fetch_n,
+                    source_name=source_name,
+                    node_index=self.node_index,
+                    wasm_relationship_search=self.wasm_relationship_search,
+                    **arm_names,
+                )
+
+            jobs["graph"] = search_nodes
+            if mode == "hybrid" and not explain and not complete:
+                jobs["graph"] = lambda: _within(self.graph_arm_seconds, search_nodes)
         if mode in {"hybrid", "vector"} and self.vector is not None:
             jobs["vector"] = lambda: self.vector.search(
                 query,
@@ -248,7 +285,10 @@ class HybridSearch:
 
         if live is not None:
             jobs = {**(jobs if live.local else {}), "live": lambda: live.run(query, max_results)}
+        if arm_ms is not None:
+            jobs = {name: _clocked(name, job, arm_ms) for name, job in jobs.items()}
         failed_arms: list[str] = []
+        skipped_arms: list[str] = []
         if len(jobs) == 1:
             name, job = next(iter(jobs.items()))
             collected = {name: job()}
@@ -262,7 +302,16 @@ class HybridSearch:
                     except Exception as exc:
                         from pheasant.request_budget import DeadlineExceeded, remaining_seconds
 
-                        if isinstance(exc, DeadlineExceeded) or (
+                        if isinstance(exc, ArmSkipped) and remaining_seconds() != 0.0:
+                            logger.warning(
+                                "hybrid search: the %s arm took over %.1f s and was skipped",
+                                name,
+                                self.graph_arm_seconds,
+                            )
+                            collected[name] = []
+                            skipped_arms.append(name)
+                            continue
+                        if isinstance(exc, (ArmSkipped, DeadlineExceeded)) or (
                             remaining_seconds() is not None and (remaining_seconds() or 0) <= 0
                         ):
                             raise DeadlineExceeded(
@@ -297,6 +346,7 @@ class HybridSearch:
             _record_arms(stages, "candidates", text_results, vector_results, graph_results)
             stages["arms_run"] = sorted(jobs)
             stages["arms_failed"] = sorted(failed_arms)
+            stages["arms_skipped"] = sorted(skipped_arms)
 
         def _filter_stage(name: str) -> None:
             if stages is None:
@@ -424,6 +474,8 @@ class HybridSearch:
             payload["counts"]["live"], payload["live"] = len(live_results), live_report
         if failed_arms:
             payload["arm_failures"] = sorted(failed_arms)
+        if skipped_arms:
+            payload["arms_skipped"] = sorted(skipped_arms)
         if enforced and kept_back:
             payload["withheld"] = kept_back
         if memory_index:
@@ -514,6 +566,8 @@ def _merge_rrf(
     live: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     def key_of(item: dict[str, Any]) -> str:
+        if item.get("kind") == "relationship" and item.get("source") and item.get("target"):
+            return f"{item['source']}|{item.get('edge_type') or ''}|{item['target']}"
         return str(item.get("chunk_id") or item.get("node_id") or item.get("title") or "")
 
     arms: tuple[tuple[str, list[dict[str, Any]]], ...] = (

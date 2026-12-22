@@ -600,6 +600,26 @@ class Scanner:
         out = replace(parsed, chunks=chunks, headings=new_headings) if changed else parsed
         return Verdict(outcome, findings, out, masked)
 
+    def mask_text(self, text: str) -> tuple[str, list[str]]:
+        spans: list[tuple[int, int, str]] = []
+        for detector, start, end, value in self._matches(text or ""):
+            if any(start < s_end and s_start < end for s_start, s_end, _ in spans):
+                continue
+            action, _exception = self._action(detector, value)
+            if action != "allow" or detector.category in NEVER_ALLOWED:
+                spans.append((start, end, detector.name))
+        if not spans:
+            return text, []
+        spans.sort()
+        out: list[str] = []
+        cursor = 0
+        for start, end, name in spans:
+            out.append(text[cursor:start])
+            out.append(f"[masked:{name}]")
+            cursor = end
+        out.append(text[cursor:])
+        return "".join(out), sorted({name for _s, _e, name in spans})
+
     def check_text(self, text: str) -> tuple[str, list[Finding]]:
         found: dict[str, Finding] = {}
         _text, _n, actions = self._scan_text(text, 1, found)

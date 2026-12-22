@@ -11,6 +11,21 @@ export interface TrustChip {
 
 export const MOBILE_TRUST_CHIPS = 4;
 
+export function captureLabel(citation: Citation): string | null {
+  if (citation.highlight) return "your highlight";
+  if (citation.origin === "added") return "you added this";
+  if (citation.origin === "trail" && citation.capture?.captured_at) {
+    const day = new Date(citation.capture.captured_at);
+    if (!Number.isNaN(day.getTime())) {
+      return `you read this on ${day.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}`;
+    }
+    return "you read this";
+  }
+  if (citation.origin === "capture") return "you saved this";
+  if (citation.origin === "agent") return "an agent read this";
+  return null;
+}
+
 export function ago(iso: string | null | undefined, now: number): string | null {
   if (!iso) return null;
   const at = Date.parse(iso);

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { CostSummary, costText } from "@pheasant/ui/admin/CostSummary";
+import { pollEvery } from "@pheasant/ui/api/polling";
 import { gtmApi } from "./api";
 import { gtmLocation } from "./GtmCatalog";
 import type { GtmTelemetry } from "./types";
@@ -51,7 +52,7 @@ export function GtmTelemetryPanel() {
   const data = useQuery<GtmTelemetry, Error>({
     queryKey: ["gtm-telemetry", hours],
     queryFn: () => gtmApi.gtmTelemetry(hours),
-    refetchInterval: 15_000,
+    refetchInterval: pollEvery(15_000),
   });
   if (data.isLoading) return <p className="muted small">Loading GTM telemetry…</p>;
   if (data.isError && !data.data) return (

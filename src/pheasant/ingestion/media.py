@@ -18,6 +18,7 @@ MIME_TYPES = {
 }
 
 PAGE_TYPES = {".html": "text/html"}
+TABLE_TYPES = {".csv": "text/csv"}
 PAGE_SUFFIX = ".html"
 
 _HTML_MIMES = frozenset({"text/html", "application/xhtml+xml"})
@@ -32,7 +33,7 @@ class MediaStore:
 
     def path_for(self, sha256: str, suffix: str) -> Path | None:
         suffix = suffix.lower()
-        known = suffix in MIME_TYPES or suffix in PAGE_TYPES
+        known = suffix in MIME_TYPES or suffix in PAGE_TYPES or suffix in TABLE_TYPES
         if not _SHA_RE.match(sha256 or "") or not known:
             return None
         return self.root / sha256[:2] / f"{sha256}{suffix}"

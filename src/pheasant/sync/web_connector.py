@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import urlparse
 
 from pheasant.config.schema import (
@@ -16,8 +17,9 @@ from pheasant.config.schema import (
     SourceConnectorSettings,
     SourceType,
 )
-from pheasant.ingestion.html_text import looks_like_script_shell
+from pheasant.ingestion.html_text import looks_like_script_shell, looks_like_sign_in
 from pheasant.ingestion.pipeline import _match_any, utc_now, within_max_depth
+from pheasant.persistence import rescued_pages
 from pheasant.persistence.state_store import StateStore
 from pheasant.security.url_policy import require_public_urls
 from pheasant.sync.connectors import (
@@ -80,6 +82,13 @@ def registration_connector(source_type: str, connector: dict[str, Any] | None) -
     return settings
 
 
+class SignInRequired(RuntimeError):
+    code = 401
+
+
+RESCUE_REASONS = ("http_401", "http_403", "sign_in_page", "script_shell")
+
+
 def _wall_clock() -> float:
     return time.time()
 
@@ -99,6 +108,9 @@ class WebCollectionConnector(SourceConnector):
         self.deferred = 0
         self.rendered = 0
         self.script_shells: list[str] = []
+        self.rescue_reasons: dict[str, str] = {}
+        self.rescued = 0
+        self._rescued: dict[str, rescued_pages.RescuedPage] | None = None
         self._adapter_cache: dict[str, Any] = {}
         self._pacer = HostPacer(source, self._robots_text)
         self._over_budget: set[str] = set()
@@ -112,6 +124,9 @@ class WebCollectionConnector(SourceConnector):
         self.deferred = 0
         self.rendered = 0
         self.script_shells = []
+        self.rescue_reasons = {}
+        self.rescued = 0
+        self._rescued = None
         self._adapter_cache = {}
         self._crawl = None
         self._over_budget = set()
@@ -235,6 +250,9 @@ class WebCollectionConnector(SourceConnector):
     def read_item(self, item: ConnectorItem) -> ConnectorPayload:
         self._require_experimental_enabled()
         cached = self._cached_validators(item.uri)
+        rescued = self._rescued_pages().get(item.uri)
+        if rescued is not None:
+            return self._rescued_payload(item, rescued, cached)
         if not self._due(cached):
             self._seen_validators[item.uri] = cached
             self.deferred += 1
@@ -258,13 +276,18 @@ class WebCollectionConnector(SourceConnector):
             if adapter is not None:
                 response = adapter.fetch(item.uri, self._fetch, self._adapter_cache)
             else:
-                response = _urlopen(
-                    item.uri,
-                    headers=source_request_headers(self.source),
-                    timeout=self.source.connector.request_timeout_seconds,
-                    etag=cached.get("etag"),
-                    last_modified=cached.get("last_modified"),
-                )
+                try:
+                    response = _urlopen(
+                        item.uri,
+                        headers=source_request_headers(self.source),
+                        timeout=self.source.connector.request_timeout_seconds,
+                        etag=cached.get("etag"),
+                        last_modified=cached.get("last_modified"),
+                    )
+                except HTTPError as exc:
+                    if exc.code in (401, 403):
+                        self.rescue_reasons[item.uri] = f"http_{exc.code}"
+                    raise
         if response.get("not_modified"):
             self._seen_validators[item.uri] = {
                 **cached,
@@ -280,8 +303,12 @@ class WebCollectionConnector(SourceConnector):
             if rendered is not None:
                 response = {**response, **rendered}
                 content = response["content"]
+        if adapter is None and _served_html(response) and looks_like_sign_in(content):
+            self.rescue_reasons[item.uri] = "sign_in_page"
+            raise SignInRequired(f"the server answered with a sign-in page: {item.uri}")
         if adapter is None and _served_html(response) and looks_like_script_shell(content):
             self.script_shells.append(item.uri)
+            self.rescue_reasons[item.uri] = "script_shell"
             logger.warning(
                 "source %s: %s is a JavaScript application shell - its server sent no "
                 "page content, and pheasant does not run page scripts. Index the "
@@ -314,6 +341,49 @@ class WebCollectionConnector(SourceConnector):
                 **({"adapter": adapter.name, "api_url": response["api_url"]} if adapter else {}),
             },
         )
+
+    def _rescued_pages(self) -> dict[str, rescued_pages.RescuedPage]:
+        if self._rescued is None:
+            try:
+                self._rescued = rescued_pages.for_source(self.state, self.source.name)
+            except Exception as exc:  # noqa: BLE001 - the live site is still read
+                logger.warning("source %s: rescued pages unreadable: %s", self.source.name, exc)
+                self._rescued = {}
+        return self._rescued
+
+    def _rescued_payload(
+        self, item: ConnectorItem, page: rescued_pages.RescuedPage, cached: dict[str, Any]
+    ) -> ConnectorPayload:
+        changed = cached.get("sha256") != page.sha256
+        self._seen_validators[item.uri] = {
+            "etag": None,
+            "last_modified": None,
+            "sha256": page.sha256,
+            **self._schedule(cached, changed=changed, max_age=None),
+            "status": "rescued",
+            "rescued_job": page.job_id,
+            "changed_at": _wall_clock() if changed else cached.get("changed_at"),
+        }
+        self.rescued += 1
+        return ConnectorPayload(
+            item=item,
+            content=page.content,
+            mime_type=page.mime_type,
+            size_bytes=len(page.content),
+            sha256=page.sha256,
+            mtime=None,
+            metadata={"url": item.uri, "rescued_job": page.job_id},
+        )
+
+    def rescue_details(self, items: list[ConnectorItem]) -> dict[str, Any]:
+        if not self.rescue_reasons:
+            return {}
+        paths = {item.uri: item.relative_path for item in items}
+        return {
+            "rescue_reasons": [
+                [paths.get(url, url), url, reason] for url, reason in self.rescue_reasons.items()
+            ]
+        }
 
     def _rendered(self, url: str) -> dict[str, Any] | None:
         if getattr(self.source.sync, "fetch", "direct") != "rendered":
@@ -378,6 +448,7 @@ class WebCollectionConnector(SourceConnector):
                 "revalidated": self.revalidated,
                 "deferred": self.deferred,
                 "script_shells": list(self.script_shells),
+                **({"rescued": self.rescued} if self.rescued else {}),
                 **({"crawl_discovered": len(self._crawl.pages)} if self._crawl else {}),
                 **self._pacer.report(),
             },

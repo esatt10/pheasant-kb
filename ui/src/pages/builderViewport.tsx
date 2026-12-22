@@ -9,11 +9,12 @@ import type {
   RefObject,
 } from "react";
 import { canvasFitAvailableSize, mobileDockMaxHeight } from "./builderCanvasGeometry";
+import { FIT_FLOOR, FIT_MARGIN, fitZoom, type Rect } from "./builderLayout";
 import "./builderViewport.css";
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2.5;
-const FIT_GUTTER = 32;
+const FIT_GUTTER = FIT_MARGIN * 2;
 const PAN_STEP = 64;
 
 export interface BuilderViewportProps {
@@ -35,6 +36,8 @@ export interface BuilderViewport {
   viewportProps: BuilderViewportProps;
   worldStyle: CSSProperties;
   fit: () => void;
+  fitRect: (rect: Rect, zoom?: number) => void;
+  available: () => { width: number; height: number };
   reset: () => void;
   scale: number;
   zoom: (delta: number) => void;
@@ -133,10 +136,8 @@ export function useBuilderViewport(): BuilderViewport {
       bottom: viewportRect.bottom,
       width: viewport.clientWidth,
       height: viewport.clientHeight,
-    }, dock?.getBoundingClientRect());
-    const fitWidth = available.width;
-    const fitHeight = available.height;
-    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(fitWidth / width, fitHeight / height)));
+    }, dock?.getBoundingClientRect(), 0);
+    const next = Math.max(FIT_FLOOR, fitZoom({ x: 0, y: 0, width, height }, available));
     scaleRef.current = next;
     setScale(next);
     requestAnimationFrame(() => {
@@ -148,6 +149,32 @@ export function useBuilderViewport(): BuilderViewport {
       notifyLinks();
     });
   }, [notifyLinks]);
+
+  const available = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return { width: 1, height: 1 };
+    const viewportRect = viewport.getBoundingClientRect();
+    const dock = viewport.closest(".builder-surface")?.querySelector<HTMLElement>(".builder-dock");
+    const room = canvasFitAvailableSize({
+      left: viewportRect.left, top: viewportRect.top, right: viewportRect.right, bottom: viewportRect.bottom,
+      width: viewport.clientWidth, height: viewport.clientHeight,
+    }, dock?.getBoundingClientRect(), 0);
+    return room;
+  }, []);
+
+  const fitRect = useCallback((rect: Rect, requested?: number) => {
+    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, requested ?? Math.max(FIT_FLOOR, fitZoom(rect, available()))));
+    scaleRef.current = next;
+    setScale(next);
+    requestAnimationFrame(() => {
+      const current = viewportRef.current;
+      if (current) {
+        current.scrollLeft = Math.max(0, rect.x * next - FIT_MARGIN);
+        current.scrollTop = Math.max(0, rect.y * next - FIT_MARGIN);
+      }
+      notifyLinks();
+    });
+  }, [available, notifyLinks]);
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "touch") return;
@@ -323,7 +350,7 @@ export function useBuilderViewport(): BuilderViewport {
   }), [finishPan, onClickCapture, onKeyDown, onPointerDown, onPointerMove, panning]);
 
   const toolbar = (
-    <div className="builder-viewport-toolbar" role="group" aria-label="Catalog view controls">
+    <div className="builder-viewport-toolbar builder-zoom-pill" role="group" aria-label="Catalog view controls">
       <Button variant="plain" onClick={fit} title="Fit the catalog to this view">Fit</Button>
       <Button variant="plain" onClick={() => zoom(-0.1)} aria-label="Zoom out" title="Zoom out">−</Button>
       <output aria-label={`Zoom ${Math.round(scale * 100)} percent`}>{Math.round(scale * 100)}%</output>
@@ -339,6 +366,8 @@ export function useBuilderViewport(): BuilderViewport {
     viewportProps,
     worldStyle: { zoom: scale, transformOrigin: "top left" },
     fit,
+    fitRect,
+    available,
     reset,
     scale,
     zoom,

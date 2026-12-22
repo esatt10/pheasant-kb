@@ -1,4 +1,5 @@
 import { useSession } from "../state/session";
+import { selectedSources } from "../state/sourceScope";
 import { Button } from "../components/form";
 
 export function ScopeToggle({
@@ -13,14 +14,17 @@ export function ScopeToggle({
   const { state, dispatch } = useSession();
   const scope = state.pathScope;
   const wholeSource = kind === "folder" && !path;
+  const others = selectedSources(state).filter((name) => name !== source).length;
   const active = wholeSource
-    ? state.sourceFilter === source && !scope
+    ? state.sourceFilter === source && !others && !scope
     : scope?.source === source && scope.path === path;
   const where = wholeSource ? source : `${source}/${path}`;
   const label = active
     ? "Searching only here"
     : wholeSource
-      ? "Search this source"
+      ? others
+        ? "Search only this source"
+        : "Search this source"
       : kind === "file"
         ? "Search this file"
         : "Search this folder";
@@ -44,7 +48,9 @@ export function ScopeToggle({
           ? `Questions are answered only from ${where}. Click to search ${
               wholeSource ? "every source" : `all of ${source}`
             } again.`
-          : `Answer questions only from ${where}`
+          : `Answer questions only from ${where}${
+              others ? `, instead of the ${others === 1 ? "other source" : `${others} other sources`} ticked` : ""
+            }`
       }
     >
       <span className="scope-toggle__icon" aria-hidden>

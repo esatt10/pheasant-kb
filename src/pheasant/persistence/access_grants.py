@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import cache_key
+
 USER = "user"
 ORG = "org"
 DISABLED = "disabled"
@@ -176,7 +178,7 @@ class Snapshot:
 
 
 def snapshot(state: Any, kb_id: str) -> Snapshot:
-    key = (id(state), kb_id)
+    key = (cache_key.of(state), kb_id)
     now = time.monotonic()
     with _LOCK:
         cached = _SNAPSHOTS.get(key)

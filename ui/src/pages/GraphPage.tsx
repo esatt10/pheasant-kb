@@ -1,60 +1,62 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, TextInput } from "../components/form";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { GraphHub, GraphNode } from "../api/types";
 import { GraphCanvas } from "../graph/LazyGraphCanvas";
-import { GraphLegend } from "../graph/GraphLegend";
-import { HorizonControls } from "../graph/HorizonControls";
+import type { GraphView } from "../graph/GraphCanvas";
+import { GraphControls, type GraphPopover } from "../graph/GraphControls";
 import { NodeInspector } from "../graph/NodeInspector";
-import { PrivateCanvas } from "../graph/PrivateCanvas";
+import { GraphSkeleton, SkeletonRows } from "../components/Skeleton";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { BottomSheet } from "../shell/BottomSheet";
+import "../graph/graphPage.css";
 import { useHorizonGraph } from "../graph/useHorizonGraph";
+import { rememberedRoot } from "../graph/root";
 import { colorForNode } from "../graph/graphStyles";
 import { DEFAULT_DEPTH, useSession } from "../state/session";
+
+const RETIRED_PARAMS = ["mode", "union", "q"];
 
 export function GraphPage() {
   const { state, dispatch } = useSession();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const graphMode: "explore" | "canvas" = searchParams.get("mode") === "canvas" ? "canvas" : "explore";
   const fromAsk = searchParams.get("from") === "ask";
-  const initialUnion = useMemo(
-    () => (searchParams.get("union") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
-    [searchParams],
-  );
-  const initialQuestion = searchParams.get("q") ?? "";
-  const setGraphMode = (next: "explore" | "canvas") => {
-    const params = new URLSearchParams(searchParams);
-    if (next === "canvas") params.set("mode", "canvas");
-    else params.delete("mode");
-    setSearchParams(params, { replace: true });
-  };
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
-  const centerParam = searchParams.get("center");
-  useEffect(() => {
-    if (!centerParam) return;
-    dispatch({ type: "center-node", nodeId: centerParam });
-    setTab("node");
-    const params = new URLSearchParams(searchParams);
-    params.delete("center");
-    setSearchParams(params, { replace: true });
-  }, [centerParam]);
-  const [sideCollapsed, setSideCollapsed] = useState<boolean>(() => {
+  const phone = useMediaQuery("(max-width: 899px)");
+  const [panelOpen, setPanelOpen] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem("pheasant.graph.sideCollapsed") === "1";
+      return !phone && sessionStorage.getItem("pheasant.graph.panel") === "1";
     } catch {
       return false;
     }
   });
-  const toggleSide = () =>
-    setSideCollapsed((value) => {
-      try {
-        sessionStorage.setItem("pheasant.graph.sideCollapsed", value ? "0" : "1");
-      } catch {
-      }
-      return !value;
-    });
+  const showPanel = useCallback((open: boolean) => {
+    setPanelOpen(open);
+    try {
+      sessionStorage.setItem("pheasant.graph.panel", open ? "1" : "0");
+    } catch {
+    }
+  }, []);
+  const closePanel = useCallback(() => showPanel(false), [showPanel]);
+  const [popover, setPopover] = useState<GraphPopover>(null);
+  const [covered, setCovered] = useState(0);
+  const view = useRef<GraphView>(null);
+  const centerParam = searchParams.get("center");
+  const retired = RETIRED_PARAMS.some((name) => searchParams.has(name));
+  useEffect(() => {
+    if (!centerParam && !retired) return;
+    if (centerParam) {
+      dispatch({ type: "center-node", nodeId: centerParam });
+      setTab("node");
+      if (!phone) showPanel(true);
+    }
+    const params = new URLSearchParams(searchParams);
+    for (const name of ["center", ...RETIRED_PARAMS]) params.delete(name);
+    setSearchParams(params, { replace: true });
+  }, [centerParam, retired]);
   const [pathFrom, setPathFrom] = useState("");
   const [pathTo, setPathTo] = useState("");
   const [pathQuery, setPathQuery] = useState<{ from: string; to: string } | null>(null);
@@ -63,12 +65,13 @@ export function GraphPage() {
   const diagnostics = useQuery({
     queryKey: ["graph-diagnostics"],
     queryFn: () => api.graphDiagnostics(20),
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
+    enabled: tab === "overview" && panelOpen,
+    staleTime: 5 * 60_000,
   });
 
-  const centerId = state.centerId ?? overview.data?.knowledge_base ?? null;
-  const { graph, isLoading, isFetching, mode } = useHorizonGraph({
+  const root = overview.data?.knowledge_base ?? rememberedRoot();
+  const centerId = centerParam ?? state.centerId ?? root;
+  const { graph, phase, error, refetch, isFetching, mode } = useHorizonGraph({
     centerId,
     depth: state.depth,
     showAll: state.showAll,
@@ -76,7 +79,7 @@ export function GraphPage() {
     hiddenTypes: state.hiddenTypes,
     sourceFilter: state.sourceFilter,
     selectedId: state.selectedId,
-    enabled: overview.isSuccess && graphMode === "explore",
+    enabled: centerId !== null || overview.isSuccess,
   });
 
   const nodeById = useMemo(
@@ -93,170 +96,27 @@ export function GraphPage() {
 
   const centerLabel = centerId ? (nodeById.get(centerId)?.label ?? centerId) : null;
 
-  if (graphMode === "canvas") {
-    return (
-      <div
-        className="graph-page--canvas-mode"
-        style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}
-      >
-        <div
-          className="graph-mode-bar"
-          role="toolbar"
-          aria-label="Graph mode"
-          style={{
-            display: "flex",
-            gap: 8,
-            padding: "8px 12px",
-            borderBottom: "1px solid var(--border)",
-            alignItems: "center",
-          }}
-        >
-          {fromAsk ? (
-            <Button variant="ghost" size="small" onClick={() => navigate("/")}>
-              ← Back to Ask
+  const panel = (
+    <div className="side">
+        <div className="tabs graph-page__tabs" role="tablist" aria-label="Graph details">
+          {([["overview", "Diagnostics"], ["path", "Path"], ["node", "Node"]] as const).map(([id, label]) => (
+            <Button variant="plain" key={id} role="tab" aria-selected={tab === id}
+              className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>
+              {label}
             </Button>
-          ) : null}
-          <div role="tablist" aria-label="View mode" style={{ display: "inline-flex", gap: 4 }}>
-            <Button variant="ghost" size="small" role="tab" aria-selected={false} onClick={() => setGraphMode("explore")}>
-              Explore
+          ))}
+          {phone ? null : (
+            <Button variant="plain" className="btn btn--small btn--icon" onClick={closePanel}
+              title="Give the graph the whole width" aria-label="Close graph details">
+              ›
             </Button>
-            <Button variant="primary" size="small" role="tab" aria-selected={true} onClick={() => setGraphMode("canvas")}>
-              Canvas
-            </Button>
-          </div>
-        </div>
-        <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <PrivateCanvas
-            onExplore={() => setGraphMode("explore")}
-            initialUnion={initialUnion}
-            initialQuestion={initialQuestion}
-          />
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className={`graph-page${sideCollapsed ? " graph-page--side-collapsed" : ""}`}>
-      <section className="graph-page__canvas">
-        <div className="graph-overlay" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-          {fromAsk ? (
-            <Button variant="ghost" size="small" onClick={() => navigate("/")}>
-              ← Back to Ask
-            </Button>
-          ) : null}
-          <div role="tablist" aria-label="View mode" style={{ display: "inline-flex", gap: 4 }}>
-            <Button variant="primary" size="small" role="tab" aria-selected={true} onClick={() => setGraphMode("explore")}>
-              Explore
-            </Button>
-            <Button variant="ghost" size="small" role="tab" aria-selected={false} onClick={() => setGraphMode("canvas")}>
-              Canvas
-            </Button>
-          </div>
-          <HorizonControls
-            mode={mode}
-            depth={state.depth}
-            centerLabel={centerLabel}
-            surfacedCount={state.surfacedIds.length}
-            nodeCount={graph.nodes.length}
-            truncated={Boolean(graph.truncated)}
-            busy={isFetching}
-            dirty={
-              state.selectedId !== null ||
-              state.centerId !== null ||
-              state.surfacedIds.length > 0 ||
-              state.showAll ||
-              state.depth !== DEFAULT_DEPTH
-            }
-            layout={state.layout}
-            onLayout={(layout) => dispatch({ type: "set-layout", layout })}
-            onDepth={(depth) => dispatch({ type: "set-depth", depth })}
-            onShowAll={(value) => dispatch({ type: "show-all", value })}
-            onClearAnswerFilter={() => dispatch({ type: "clear-answer-filter" })}
-            onClear={() => dispatch({ type: "clear-view" })}
-          />
-        </div>
-        {isLoading ? (
-          <div className="centered muted">
-            <span className="spinner" />
-          </div>
-        ) : graph.nodes.length === 0 ? (
-          <div className="centered muted small">
-            Nothing within {state.depth} layers of here. Widen the depth, or show all.
-          </div>
-        ) : (
-          <GraphCanvas
-            nodes={graph.nodes}
-            links={graph.links}
-            depths={graph.depths}
-            selectedId={state.selectedId}
-            focusIds={state.focusIds}
-            citedIds={[]}
-            layoutName={state.layout}
-            spacing={1}
-            shapeAlgorithm="node_type"
-            onSelect={(id) => {
-              dispatch({ type: "select-node", nodeId: id });
-              if (id) {
-                setTab("node");
-                if (sideCollapsed) toggleSide();
-              }
-            }}
-            onRecenter={(id) => dispatch({ type: "center-node", nodeId: id })}
-          />
-        )}
-        <GraphLegend
-          counts={overview.data?.node_counts ?? {}}
-          hidden={state.hiddenTypes}
-          onToggle={(nodeType) => dispatch({ type: "toggle-type", nodeType })}
-        />
-      </section>
-
-      {sideCollapsed ? (
-        <aside className="graph-page__side">
-          <div className="rail-collapsed__body">
-            <Button variant="plain"
-              className="btn btn--small btn--icon"
-              onClick={toggleSide}
-              title="Show diagnostics and path"
-              aria-label="Show graph side panel"
-            >
-              ‹
-            </Button>
-            <span className="rail-collapsed__label">Diagnostics · Path</span>
-          </div>
-        </aside>
-      ) : (
-      <aside className="graph-page__side">
-        <div className="tabs graph-page__tabs">
-          <Button variant="plain"
-            className={tab === "overview" ? "tab active" : "tab"}
-            onClick={() => setTab("overview")}
-          >
-            Diagnostics
-          </Button>
-          <Button variant="plain" className={tab === "path" ? "tab active" : "tab"} onClick={() => setTab("path")}>
-            Path
-          </Button>
-          <Button variant="plain" className={tab === "node" ? "tab active" : "tab"} onClick={() => setTab("node")}>
-            Node
-          </Button>
-          <Button variant="plain"
-            className="btn btn--small btn--icon"
-            onClick={toggleSide}
-            title="Collapse the side panel to give the graph the whole width"
-            aria-label="Collapse graph side panel"
-          >
-            ›
-          </Button>
+          )}
         </div>
 
         {tab === "overview" ? (
           <div className="pane__body pane__body--pad">
             {diagnostics.isLoading ? (
-              <p className="muted small">
-                <span className="spinner" /> Walking the graph…
-              </p>
+              <SkeletonRows rows={8} label="Counting nodes and edges" />
             ) : diagnostics.isError ? (
               <div className="banner banner--error">{(diagnostics.error as Error).message}</div>
             ) : diagnostics.data ? (
@@ -407,8 +267,96 @@ export function GraphPage() {
             />
           </div>
         ) : null}
-      </aside>
-      )}
+    </div>
+  );
+
+  return (
+    <div className={`graph-page${panelOpen && !phone ? " graph-page--panel" : ""}`}>
+      <section className="graph-page__canvas" aria-label="Graph">
+        {phase === "loading" ? (
+          <GraphSkeleton />
+        ) : phase === "failed" ? (
+          <div className="graph-empty" role="alert">
+            <p>{error?.message ?? "The graph could not be read."}</p>
+            <Button onClick={() => void refetch()}>Try again</Button>
+          </div>
+        ) : phase === "empty" ? (
+          <div className="graph-empty">
+            <p>
+              {mode === "all"
+                ? "No nodes to show. Add a source, or turn node types back on in the legend."
+                : `Nothing within ${state.depth} layer${state.depth === 1 ? "" : "s"} of here.`}
+            </p>
+            {mode === "all" ? null : <Button onClick={() => dispatch({ type: "show-all", value: true })}>Show the whole graph</Button>}
+          </div>
+        ) : (
+          <GraphCanvas
+            view={view}
+            coveredBelow={phone && panelOpen ? covered : 0}
+            nodes={graph.nodes}
+            links={graph.links}
+            depths={graph.depths}
+            selectedId={state.selectedId}
+            focusIds={state.focusIds}
+            citedIds={[]}
+            layoutName={state.layout}
+            spacing={1}
+            shapeAlgorithm="node_type"
+            onSelect={(id) => {
+              dispatch({ type: "select-node", nodeId: id });
+              setPopover(null);
+              if (id) {
+                setTab("node");
+                showPanel(true);
+              } else if (phone) closePanel();
+            }}
+            onRecenter={(id) => dispatch({ type: "center-node", nodeId: id })}
+          />
+        )}
+        <GraphControls
+          mode={mode}
+          depth={state.depth}
+          centerLabel={centerLabel}
+          surfacedCount={state.surfacedIds.length}
+          nodes={graph.nodes}
+          loading={phase === "loading"}
+          refreshing={isFetching}
+          truncated={Boolean(graph.truncated)}
+          dirty={
+            state.selectedId !== null ||
+            state.centerId !== null ||
+            state.surfacedIds.length > 0 ||
+            state.showAll ||
+            state.depth !== DEFAULT_DEPTH
+          }
+          layout={state.layout}
+          counts={overview.data?.node_counts ?? {}}
+          hiddenTypes={state.hiddenTypes}
+          panelOpen={panelOpen}
+          sheetOpen={phone && panelOpen}
+          popover={popover}
+          onPopover={setPopover}
+          onBack={fromAsk ? () => navigate("/") : undefined}
+          onLayout={(layout) => dispatch({ type: "set-layout", layout })}
+          onDepth={(depth) => dispatch({ type: "set-depth", depth })}
+          onShowAll={(value) => dispatch({ type: "show-all", value })}
+          onToggleType={(nodeType) => dispatch({ type: "toggle-type", nodeType })}
+          onClearAnswerFilter={() => dispatch({ type: "clear-answer-filter" })}
+          onClear={() => dispatch({ type: "clear-view" })}
+          onFit={() => view.current?.fit()}
+          onZoom={(factor) => view.current?.zoomBy(factor)}
+          onPanel={() => { setPopover(null); showPanel(!panelOpen); }}
+          onFind={(nodeId) => {
+            dispatch({ type: "center-node", nodeId });
+            setTab("node");
+            showPanel(true);
+          }}
+        />
+        {phone && panelOpen ? (
+          <BottomSheet label="graph details" onClose={closePanel} onHeight={setCovered}>{panel}</BottomSheet>
+        ) : null}
+      </section>
+      {panelOpen && !phone ? <aside className="graph-page__side" aria-label="Graph details">{panel}</aside> : null}
     </div>
   );
 }

@@ -47,7 +47,6 @@ from pheasant.persistence.state_store import StateStore
 from pheasant.registry.source_registry import SourceRegistry
 from pheasant.search import embedding_selection
 from pheasant.search.node_index import NodeIndex
-from pheasant.search.node_index import reconcile as reconcile_node_index
 from pheasant.search.vector_store import (
     VectorSearcher,
     vector_indexer_from_config,
@@ -63,6 +62,7 @@ from pheasant.sync import (
     permissions,
     post_sync,
     reconcile,
+    upkeep,
 )
 from pheasant.sync import doc_timing as timings
 from pheasant.sync import health as read_health
@@ -404,22 +404,7 @@ class SyncEngine:
             return 0
 
     def reconcile_node_index(self, source_name: str, *, missing: bool = False) -> None:
-        saved = True
-
-        def working() -> Any:
-            with self._sync_mutex:
-                self._ensure_persisted_graph_loaded()
-                return self.graph_builder.graph
-
-        graph = working if (saved or missing or self._graph_loaded) else None
-        reconcile_node_index(
-            self.node_index,
-            source_name,
-            kb_id=self.config.knowledge_base_id,
-            graph=graph,
-            saved_rows=saved,
-            missing=missing,
-        )
+        upkeep.reconcile_nodes(self, source_name, missing=missing)
 
     def rebuild_node_index(self) -> int:
         graph = self.graph_builder.graph
@@ -1364,13 +1349,9 @@ class SyncEngine:
         graph_flush.flush_source(self, source.name)
         pruned_vectors = 0
         if self.vectors is not None:
-            live_chunk_ids = {
-                str(row["id"])
-                for row in self.state.rows(
-                    "SELECT id FROM chunks WHERE source_id=?", (source.name,)
-                )
-            }
-            pruned_vectors = self.vectors.prune_source(source.name, live_chunk_ids)
+            pruned_vectors = upkeep.prune_vectors(
+                self, source.name, changed=bool(indexed or changed_ids or mode == "full")
+            )
         with self._sync_mutex:
             self._project_memory_records(source)
             dirty_scope = self._ENRICH_DIRTY_SCOPE.format(name=source.name)
@@ -1602,7 +1583,13 @@ class SyncEngine:
     def region_searcher(self) -> Any:
         return follow_up.region_searcher(self)
 
-    def _sync_source(
+    def _sync_source(self, source_name: str, *args: Any, **kwargs: Any) -> SyncResult:
+        from pheasant.persistence import workspace_scope
+
+        with workspace_scope.system():
+            return self._sync_source_as_system(source_name, *args, **kwargs)
+
+    def _sync_source_as_system(
         self,
         source_name: str,
         mode: SyncMode = "incremental",
@@ -1965,6 +1952,8 @@ class SyncEngine:
                 )
             unreadable.require_some_read(total_items)
             details_extra.update(unreadable.details())
+            if rescue_details := getattr(connector, "rescue_details", None):
+                details_extra.update(rescue_details(items))
             readable_share = read_health.percent(total_items - len(unreadable), len(unreadable))
             outcome = read_health.status_for(readable_share)
             if len(unreadable):

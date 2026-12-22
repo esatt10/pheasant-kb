@@ -9,7 +9,9 @@ import socket
 import ssl
 import uuid
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -89,6 +91,9 @@ EXECUTEMANY_BLOCK_BYTES = 4 * 1024 * 1024
 _READ_BUFFER_BYTES = 256 * 1024
 
 
+_SETTINGS = {"jit": "off"}
+
+
 def connect(
     dsn: str | ConnectParams,
     *,
@@ -96,6 +101,7 @@ def connect(
     application_name: str | None = None,
     connect_timeout: float | None = None,
     settings: Mapping[str, str] | None = None,
+    scoped: bool = True,
 ) -> Connection:
     import pg8000.native
 
@@ -124,7 +130,7 @@ def connect(
             password=params.password,
             ssl_context=ssl_context,
             application_name=name,
-            startup_params=_startup_options(params.options, settings) or None,
+            startup_params=_startup_options(params.options, {**_SETTINGS, **(settings or {})}),
             sock=sock,
         )
     except Exception as exc:  # noqa: BLE001 - normalized below
@@ -143,7 +149,7 @@ def connect(
         raise error from exc
     raw._usock.settimeout(None)
     raw._sock = raw._usock.makefile(mode="rwb", buffering=_READ_BUFFER_BYTES)
-    return Connection(raw, autocommit=autocommit)
+    return Connection(raw, autocommit=autocommit, scoped=scoped)
 
 
 _INT2, _INT4, _INT8, _NUMERIC = 21, 23, 20, 1700
@@ -328,6 +334,11 @@ def _bind_message(name: bytes, encoded: Sequence[bytes | None]) -> bytes:
 
 
 _BEGIN_MESSAGES = _message(b"P", b"\x00BEGIN\x00\x00\x00") + _bind_message(b"\x00", ()) + _EXECUTE
+_BEGIN_SNAPSHOT_MESSAGES = (
+    _message(b"P", b"\x00BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY\x00\x00\x00")
+    + _bind_message(b"\x00", ())
+    + _EXECUTE
+)
 
 
 _UNPIPELINED = re.compile(
@@ -337,10 +348,28 @@ _UNPIPELINED = re.compile(
 )
 
 
+_PLANNER: ContextVar[str | None] = ContextVar("pheasant_planner_settings", default=None)
+
+
+@contextmanager
+def planner_settings(**settings: str) -> Iterator[None]:
+    if not all(re.fullmatch(r"[a-z_]+=[a-z0-9_.]+", f"{k}={v}") for k, v in settings.items()):
+        raise ValueError(f"not a planner setting: {settings}")
+    calls = " || ".join(f"set_config('{k}', '{v}', true)" for k, v in settings.items())
+    token = _PLANNER.set(f"SELECT 1 WHERE ({calls}) IS NULL" if calls else None)
+    try:
+        yield
+    finally:
+        _PLANNER.reset(token)
+
+
 def _scope_messages(raw: Any) -> bytes:
     from pheasant.persistence.workspace_scope import prelude_sql
 
-    sql = prelude_sql()
+    return _setting_messages(raw, prelude_sql())
+
+
+def _setting_messages(raw: Any, sql: str | None) -> bytes:
     if sql is None:
         return b""
     return (
@@ -389,8 +418,10 @@ class _Prepared:
 
 
 class Connection:
-    def __init__(self, raw: Any, *, autocommit: bool = False):
+    def __init__(self, raw: Any, *, autocommit: bool = False, scoped: bool = True):
         self._raw = raw
+        self._scoped = scoped
+        self._begin = _BEGIN_MESSAGES
         _install_row_decoder(raw)
         self._autocommit = autocommit
         self._broken = False
@@ -446,8 +477,22 @@ class Connection:
         if self.in_transaction:
             return b""
         if self._autocommit:
-            return b"" if _UNPIPELINED.match(sql) else _scope_messages(self._raw)
-        return _BEGIN_MESSAGES + _scope_messages(self._raw)
+            return b"" if _UNPIPELINED.match(sql) else self._scope_bytes()
+        begin, self._begin = self._begin, _BEGIN_MESSAGES
+        return begin + self._scope_bytes()
+
+    def _scope_bytes(self) -> bytes:
+        scope = _scope_messages(self._raw) if self._scoped else b""
+        return scope + _setting_messages(self._raw, _PLANNER.get())
+
+    def begin_repeatable_read(self) -> None:
+        if self.in_transaction or self._autocommit:
+            raise InterfaceError("a snapshot must open its own transaction")
+        self._begin = _BEGIN_SNAPSHOT_MESSAGES
+        try:
+            self.execute("SELECT 1")
+        finally:
+            self._begin = _BEGIN_MESSAGES
 
     def _close_bytes(self, raw: Any) -> bytes:
         if not self._pending_close:

@@ -16,6 +16,7 @@ from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
 from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.descriptions import PROMPTS, RESOURCES, TOOLS
+from pheasant.mcp_server.exa_tools import register_exa_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
 from pheasant.mcp_server.fluid_ask_tools import register_fluid_ask_tools
 from pheasant.mcp_server.fluid_canvas_tools import register_fluid_canvas_tools
@@ -42,6 +43,7 @@ from pheasant.mcp_server.team_tools import register_team_tools
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.mcp_server.watch_tools import register_watch_tools
 from pheasant.mcp_server.web_research_tools import register_web_research_tools
+from pheasant.services.fluid_cut import pilot_tools_listed
 from pheasant.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -253,6 +255,7 @@ def create_mcp_server(
         web: str | bool | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_trail: bool = False,
     ) -> dict:
         return tools.search_context(
             knowledge_base,
@@ -283,6 +286,7 @@ def create_mcp_server(
             web=web,
             knowledge_bases=knowledge_bases,
             composition_v1=composition_v1,
+            include_trail=include_trail,
         )
 
     @mcp.tool(description=TOOLS["search_context_batch"])
@@ -644,10 +648,11 @@ def create_mcp_server(
     register_access_tools(mcp, tools, anticipated)
     register_model_tools(mcp, tools, anticipated)
     register_web_research_tools(mcp, tools, anticipated)
+    register_exa_tools(mcp, tools, anticipated)
     register_answer_tools(mcp, tools, anticipated)
     register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
-    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
+    if pilot_tools_listed():
         register_fluid_search_tools(mcp, tools, anticipated)
         register_fluid_ask_tools(mcp, tools, anticipated)
         register_fluid_canvas_tools(mcp, tools, anticipated)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 import urllib.error
 import urllib.parse
@@ -174,7 +175,8 @@ def run_account_check(
             from pheasant.security import entra
 
             token = entra.managed_identity_token(
-                GRAPH_RESOURCE, settings.federated_identity_client_id or None
+                GRAPH_RESOURCE,
+                os.environ.get("AZURE_CLIENT_ID") or settings.federated_identity_client_id or None,
             )
 
             def lookup(subject: str) -> bool:

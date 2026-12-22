@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Iterable, Mapping
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 
 API_VERSION = 1
 ENTRY_POINT = "pheasant.extensions"
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,11 @@ class Extension:
     entity_seeds: Callable[[Any, str], Iterable[Mapping[str, Any]]] | None = None
     page_renderer: Callable[[], Callable[[str], tuple[str, str, str]] | None] | None = None
     public_paths: tuple[str, ...] = ()
+    private_tables: Mapping[str, str] = field(default_factory=dict)
+    hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None
+    search_arms: Mapping[str, Callable[[Any, str, int], list[dict[str, Any]]]] = field(
+        default_factory=dict
+    )
 
 
 @cache
@@ -174,6 +181,31 @@ def installed_extensions() -> tuple[Extension, ...]:
         "chat keyword",
     )
     return tuple(found)
+
+
+def annotate_hits(context: Any, hits: list[dict[str, Any]]) -> None:
+    if not hits:
+        return
+    for extension in installed_extensions():
+        if extension.hit_annotations is None:
+            continue
+        try:
+            extension.hit_annotations(context, hits)
+        except Exception:
+            _LOG.warning("hit annotations of %s failed", extension.id, exc_info=True)
+
+
+def search_arm_hits(context: Any, arm: str, query: str, limit: int) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for extension in installed_extensions():
+        hook = extension.search_arms.get(arm)
+        if hook is None:
+            continue
+        try:
+            found.extend(hook(context, query, limit) or ())
+        except Exception:
+            _LOG.warning("search arm %s of %s failed", arm, extension.id, exc_info=True)
+    return found
 
 
 def _unique(values, label: str) -> None:

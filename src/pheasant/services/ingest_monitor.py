@@ -40,11 +40,21 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
     renderer = _renderer_available()
     measured = _measured(context, configured)
     now = datetime.now(UTC)
+    from pheasant.sync.pipeline import one_default_interval
+
+    names = [
+        name
+        for name in sorted(kb_scope.sources_of(context.state, kb_id, configured))
+        if not name.startswith("__")
+    ]
+    registered = _registered(context, names)
+    health, shells = _reading(context, list(registered.values()))
+    with one_default_interval(context.config, context.state):
+        detection = {name: detection_for(context, registered[name]) for name in names}
+        targets = {name: target_for(registered[name], context) for name in names}
     rows = []
-    for name in sorted(kb_scope.sources_of(context.state, kb_id, configured)):
-        if name.startswith("__"):
-            continue
-        source = context.state.get_source(name) or {"name": name}
+    for name in names:
+        source = registered[name]
         partition = partitions.partition_of(configured, name)
         mark = marks.get(name)
         rows.append(
@@ -58,12 +68,14 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
                 },
                 "freshness": {
                     **_freshness(mark, now),
-                    "target": target_for(source, context),
+                    "target": targets[name],
                     "measured": measured.get(name),
-                    "detection": detection_for(context, source),
+                    "detection": detection[name],
                 },
                 "links": {"catching_up": name in owed},
-                "unreadable": _unreadable(context, source, renderer),
+                "unreadable": _unreadable(
+                    source, renderer, health.get(name) or {}, shells.get(name) or []
+                ),
             }
         )
     members = _members(context, owners)
@@ -211,13 +223,39 @@ def fixes_for(source_type: str | None, error: str | None, *, renderer: bool) -> 
     return [{"action": action, "label": FIX_LABELS[action]} for action in actions]
 
 
-def _unreadable(context: ServiceContext, source: dict[str, Any], renderer: bool) -> dict[str, Any]:
-    from pheasant.sync.health import script_shells, source_health
+def _registered(context: ServiceContext, names: list[str]) -> dict[str, dict[str, Any]]:
+    if not names:
+        return {}
+    clause, params = context.state.dialect.in_clause("name", names)
+    found = {
+        str(row["name"]): dict(row)
+        for row in context.state.rows(f"SELECT * FROM sources WHERE {clause}", tuple(params))
+    }
+    return {name: found.get(name) or {"name": name} for name in names}
+
+
+def _reading(
+    context: ServiceContext, sources: list[dict[str, Any]]
+) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
+    from pheasant.sync.checkpoint_view import views
+    from pheasant.sync.health import health_by_source
 
     try:
-        health = source_health(context.state, source) or {}
-    except Exception:  # noqa: BLE001 - a source with no sync yet has no health
+        health = health_by_source(context.state, sources)
+    except Exception:  # noqa: BLE001 - the monitor still says what it knows
+        logger.warning("ingest monitor could not score its sources", exc_info=True)
         health = {}
+    try:
+        seen = views(context.state, [str(source["name"]) for source in sources])
+    except Exception:  # noqa: BLE001 - no checkpoints, no shells
+        logger.warning("ingest monitor could not read checkpoints", exc_info=True)
+        seen = {}
+    return health, {name: sorted(view.script_shells) for name, view in seen.items()}
+
+
+def _unreadable(
+    source: dict[str, Any], renderer: bool, health: dict[str, Any], shells: list[str]
+) -> dict[str, Any]:
     kind = source.get("type")
     items = [
         {
@@ -228,10 +266,6 @@ def _unreadable(context: ServiceContext, source: dict[str, Any], renderer: bool)
         }
         for item in (health.get("unreadable_sample") or [])
     ]
-    try:
-        shells = sorted(script_shells(context.state, str(source["name"])))
-    except Exception:  # noqa: BLE001 - no checkpoint, no shells
-        shells = []
     for url in shells[: max(0, MAX_ITEMS - len(items))]:
         error = "the server sent a script shell: almost no text without running the page"
         items.append(

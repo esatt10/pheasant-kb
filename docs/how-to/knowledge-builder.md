@@ -1,6 +1,8 @@
 # Knowledge Builder
 
-Open **Knowledge Builder** in the left navigation. It uses the workspace catalog, independent of the KB open in Ask or Graph. Graph explores the current KB. Private boards are still available for annotations and temporary tasks.
+Open **Knowledge Builder** in the left navigation. It uses the workspace catalog, independent of the KB open in Ask or Graph. Graph explores the current KB. Its two tabs are **Compose** and **Boards**; boards hold annotations and temporary tasks, and `/boards` opens that tab.
+
+Knowledge Builder is on by default. `PHEASANT_FLUID_PILOT=0` on the API turns it off: its routes answer a JSON 404, the navigation entry goes, and the page says so. Saved compositions and boards stay in the database and return with it. Its MCP tools are listed only when the setting is exactly `1`. Compositions and boards belong to the person who made them, so a region without a sign-in asks for one first.
 
 ## Build from files
 

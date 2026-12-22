@@ -53,7 +53,7 @@ identity. See [document ingestion](document-ingest.md)
 for filtering and limits.
 
 UI uploads appear under their source (normally `uploads`). The Sources page and
-Notebook source rail show the ZIP filename beneath that source. An upload-owned
+the Ask page's Taxonomy show the ZIP filename beneath that source. An upload-owned
 folder indexes all supported file types, including ZIPs, after a restart even
 if its generated source entry omitted an `include` list. Removing a source
 clears its indexed content and, for a UI-owned upload folder, its uploaded

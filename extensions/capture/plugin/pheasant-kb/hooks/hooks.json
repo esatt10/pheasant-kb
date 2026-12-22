@@ -1,0 +1,58 @@
+{
+  "description": "Record every web search and fetch in your own pheasant research log.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^(WebSearch|WebFetch|mcp__(?!.*pheasant-kb__(log_agent_search|prior_searches|agent_searches)$).*(search|fetch|research|browse|crawl|scrape).*)$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:pheasant-kb:pheasant-kb",
+            "tool": "log_agent_search",
+            "input": {
+              "tool": "${tool_name}",
+              "query": "${tool_input.query}",
+              "url": "${tool_input.url}",
+              "results": "${tool_response}",
+              "agent": "claude-code",
+              "session": "${session_id}",
+              "repo": "${cwd}",
+              "idempotency_key": "${tool_use_id}"
+            },
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/log-event\" event",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/log-event\" prompt",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/log-event\" replay",
+            "async": true,
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

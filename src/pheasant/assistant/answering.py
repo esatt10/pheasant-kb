@@ -172,6 +172,7 @@ def answer_question(
     exclude_sources: list[str] | None = None,
     attachments: Any = None,
     live: Any = None,
+    complete_search: bool = False,
 ) -> dict:
     from pheasant.assistant import (
         conversation,
@@ -262,6 +263,7 @@ def answer_question(
         attachments=None if directives.search else attachments,
         live=None if directives.search else live,
         annotate_okf=not directives.search,
+        complete=complete_search,
     )
 
     name = resolve_workflow_name(
@@ -583,6 +585,8 @@ def answer_question(
             or (llm is not None and result.mode == "extractive")
         ),
     }
+    if skipped := retriever.arms_skipped():
+        payload["arms_skipped"] = skipped
     if withheld := getattr(retriever, "_withheld", 0):
         payload["withheld"] = withheld
     if judged := getattr(result, "decisions", None):

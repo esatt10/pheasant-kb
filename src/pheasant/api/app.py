@@ -25,15 +25,10 @@ from pheasant.api.assistant_routes import register_assistant_routes
 from pheasant.api.auth import install_guard, register_identity_routes
 from pheasant.api.connection_routes import register_connection_routes
 from pheasant.api.control_routes import register_control_routes
+from pheasant.api.exa_routes import register_exa_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
-from pheasant.api.fluid_ask_routes import register_fluid_ask_routes
-from pheasant.api.fluid_canvas_routes import register_fluid_canvas_routes
-from pheasant.api.fluid_entity_routes import register_fluid_entity_routes
-from pheasant.api.fluid_evidence_history_routes import register_fluid_evidence_history_routes
-from pheasant.api.fluid_evidence_routes import register_fluid_evidence_routes
-from pheasant.api.fluid_routes import register_fluid_routes
-from pheasant.api.fluid_search_routes import register_fluid_search_routes
+from pheasant.api.fluid_pilot import register_fluid_pilot, start_fluid_upkeep
 from pheasant.api.gap_routes import register_gap_routes
 from pheasant.api.guard_routes import register_guard_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
@@ -56,6 +51,7 @@ from pheasant.api.sync_wait_routes import register_sync_wait_routes
 from pheasant.api.table_pilot_routes import register_table_pilot_routes
 from pheasant.api.team_routes import register_team_routes
 from pheasant.api.telemetry_status_routes import register_telemetry_status_routes
+from pheasant.api.ui_files import PUBLIC_UI_FILES
 from pheasant.api.watch_routes import register_watch_routes
 from pheasant.api.web_research_routes import register_web_research_routes
 from pheasant.assistant.credentials import SessionKeyStore
@@ -826,6 +822,9 @@ def create_app(
     if config is None:
         config = load_config(resolved_config_path)
     role_policy = resolve_role(config, role)
+    from pheasant.persistence import workspace_scope
+
+    workspace_scope.serve_requests()
     if role_policy.role is Role.WORKER:
         raise RoleConfigurationError(
             "role 'worker' is served by `pheasant worker --transport grpc`, not by the "
@@ -1077,9 +1076,12 @@ def create_app(
     from pheasant.api.workspace_binding import install_workspace_binding
 
     install_workspace_binding(app, services=services)
+    from pheasant.security import extension_clients
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"] if cors_settings.cors_allow_all_origins else cors_settings.cors_origins,
+        allow_origin_regex=extension_clients.origin_regex(config.security.entra),
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -1272,7 +1274,7 @@ def create_app(
             path = request.url.path
             if is_ui_route(path.rstrip("/")) and is_document_navigation(request):
                 return True
-            return path in {"/", "/index.html", "/pheasant.png"} or path.startswith("/assets/")
+            return path in PUBLIC_UI_FILES or path.startswith("/assets/")
 
         from pheasant.services.region_controls import suspension
 
@@ -1705,14 +1707,7 @@ def create_app(
     from pheasant.api.scale_routes import register_scale_routes
 
     register_scale_routes(app, services=services)
-    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
-        register_fluid_search_routes(app, services=services)
-        register_fluid_ask_routes(app, services=services)
-        register_fluid_canvas_routes(app, services=services)
-        register_fluid_entity_routes(app, services=services)
-        register_fluid_evidence_history_routes(app, services=services)
-        register_fluid_evidence_routes(app, services=services)
-        register_fluid_routes(app, services=services)
+    register_fluid_pilot(app, services=services)
     if os.environ.get("PHEASANT_TABLES_PILOT", "1") != "0":
         register_table_pilot_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
@@ -1737,6 +1732,11 @@ def create_app(
 
     @app.get("/sources")
     def sources() -> list[dict]:
+        from pheasant.services import fluid_cut, fluid_cut_views
+
+        cut = fluid_cut.cut_for(services, None)
+        if cut is not None:
+            return _with_sync_state(fluid_cut_views.sources(services, cut))
         kb_id = services.knowledge_base(None)
         return _with_sync_state(SourceRegistry(config, state).list_sources(knowledge_base=kb_id))
 
@@ -3401,11 +3401,14 @@ def create_app(
             "empty tree rather than an error."
         ),
     )
-    def taxonomy(
-        source: str | None = None,
-        path: str | None = None,
-        max_nodes: int = 2000,
-    ) -> dict:
+    def taxonomy(source: str | None = None, path: str | None = None, max_nodes: int = 2000) -> dict:
+        from pheasant.services import fluid_cut_views
+
+        return fluid_cut_views.outlined(
+            services, lambda s, p: _outline(s, p, max_nodes), source, path
+        )
+
+    def _outline(source: str | None, path: str | None, max_nodes: int) -> dict:
         from pheasant.ingestion.taxonomy import (
             Ordinal,
             SectionHeading,
@@ -3540,6 +3543,9 @@ def create_app(
             exclude_edge_types=_edge_type_set(exclude_edge_types),
             exclude_node_types=_edge_type_set(exclude_types),
         )
+        from pheasant.services.graph import _admit_private
+
+        payload = _admit_private(state, payload, node_id)
         scope = _graph_scope()
         if scope.whole:
             return payload
@@ -3565,15 +3571,21 @@ def create_app(
         exclude_types: str | None = None,
     ) -> dict:
         types = [t for t in edge_types.split(",") if t] if edge_types else None
+        from pheasant.services.graph import _admit_private
+
         return graph_views.scope_slice(
-            graph_slice(
-                serving_graph,
+            _admit_private(
+                state,
+                graph_slice(
+                    serving_graph,
+                    node_id,
+                    depth,
+                    types,
+                    limit,
+                    exclude_edge_types=_edge_type_set(exclude_edge_types),
+                    exclude_node_types=_edge_type_set(exclude_types),
+                ),
                 node_id,
-                depth,
-                types,
-                limit,
-                exclude_edge_types=_edge_type_set(exclude_edge_types),
-                exclude_node_types=_edge_type_set(exclude_types),
             ),
             _graph_scope(),
         )
@@ -4578,12 +4590,9 @@ def create_app(
         }
 
     register_artifact_routes(app, services=services)
-    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
-        from pheasant.services import fluid_evidence
-
-        fluid_evidence.purge_expired(services.state)
-        app.state.scheduler_upkeep.append(lambda: fluid_evidence.purge_expired(services.state))
+    start_fluid_upkeep(app, services=services)
     register_web_research_routes(app, services=services)
+    register_exa_routes(app, services=services)
     register_setting_scope_routes(app, services=services)
     register_answer_routes(app, services=services)
     register_guard_routes(app, services=services)
@@ -4692,9 +4701,9 @@ def _mount_ui(app: FastAPI, config: PheasantConfig) -> None:
     target = next((c for c in candidates if c.exists() and c.is_dir()), None)
     if target is None:
         return
-    from fastapi.staticfiles import StaticFiles
+    from pheasant.api.ui_files import UiFiles
 
-    app.mount("/", StaticFiles(directory=str(target), html=True), name="ui")
+    app.mount("/", UiFiles(app=app, directory=str(target)), name="ui")
     app.state.ui_dist = str(target)
 
     index = target / "index.html"

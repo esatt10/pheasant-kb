@@ -10,5 +10,6 @@ class KnowledgeBaseSettings(ModelMixin):
     enabled: bool = True
     default_ttl_days: int = 0
     purge_grace_hours: int = 48
+    private_retention_days: int = 30
     max_pooled: int = 200
     pooled_limit_gb: float = 0.0

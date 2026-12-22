@@ -104,6 +104,8 @@ def _blank() -> dict[str, Any]:
         "output_tokens": 0,
         "cached_input_tokens": 0,
         "embedding_tokens": 0,
+        "web_searches": 0,
+        "web_search_cost": 0.0,
         "cost": 0.0,
     }
 
@@ -119,6 +121,12 @@ def _add(into: dict[str, Any], row: dict[str, Any], prices: dict[str, Any]) -> N
     elif kind == metering.EMBEDDING:
         into["model_calls"] += int(row["requests"])
         into["embedding_tokens"] += int(row["input_tokens"])
+    elif kind == metering.WEB_SEARCH:
+        into["web_searches"] += int(row["requests"])
+        amount = _cost(row, prices) or 0.0
+        into["web_search_cost"] += amount
+        into["cost"] += amount
+        return
     else:
         into["model_calls"] += int(row["requests"])
         into["input_tokens"] += int(row["input_tokens"])
@@ -173,6 +181,7 @@ def channel_cost(context: ServiceContext, channel: str, *, hours: float) -> dict
     def shown(entry: dict[str, Any]) -> dict[str, Any]:
         entry = {key: value for key, value in entry.items() if key not in ("questions", "searches")}
         entry["cost"] = round(entry["cost"], 4) if show_cost else None
+        entry["web_search_cost"] = round(entry["web_search_cost"], 4) if show_cost else None
         return entry
 
     return {
@@ -265,6 +274,7 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
     def shown(entry: dict[str, Any]) -> dict[str, Any]:
         entry = dict(entry)
         entry["cost"] = round(entry["cost"], 4) if show_cost else None
+        entry["web_search_cost"] = round(entry["web_search_cost"], 4) if show_cost else None
         return entry
 
     people = sorted(

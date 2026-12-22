@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pheasant.persistence import cache_key
 from pheasant.services import ServiceContext
 
 COUNT_TTL_SECONDS = 30.0
@@ -24,7 +25,7 @@ def question_count(context: ServiceContext, kb_id: str) -> tuple[int, int]:
     settings = context.config.evaluation
     needed = int(settings.proof.minimum_eligible_queries)
     since = _since(int(settings.cohorts.rolling_lookback_days))
-    key = (id(context.state), kb_id, since[:13])
+    key = (cache_key.of(context.state), kb_id, since[:13])
     now = time.monotonic()
     with _LOCK:
         cached = _COUNTS.get(key)

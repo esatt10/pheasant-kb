@@ -6,6 +6,7 @@ from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.answer_tables import ANSWER_SCHEMA
 from pheasant.persistence.commit_fence import FENCE_SCHEMA
 from pheasant.persistence.document_timings import TIMINGS_SCHEMA
+from pheasant.persistence.exa_calls import SCHEMA as EXA_CALLS_SCHEMA
 from pheasant.persistence.gap_store import GAP_SCHEMA
 from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
@@ -29,6 +30,21 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
   config_hash TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS person_defaults (
+  workspace_id TEXT NOT NULL,
+  principal TEXT NOT NULL,
+  default_kb TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, principal)
+);
+CREATE TABLE IF NOT EXISTS private_scopes (
+  kb_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  path_prefix TEXT NOT NULL DEFAULT '',
+  owner_principal TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (source_id, path_prefix)
 );
 CREATE TABLE IF NOT EXISTS knowledge_base_lifecycle (
   kb_id TEXT PRIMARY KEY,
@@ -1127,6 +1143,7 @@ CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA + QUESTION_COMPANIONS_SCHEMA
+CORE_SCHEMA += EXA_CALLS_SCHEMA
 
 POSTGRES_EXTRAS = """\
 CREATE TABLE IF NOT EXISTS chunks_fts (

@@ -3,6 +3,7 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -16,6 +17,7 @@ from pheasant.sync import engine as sync_engine_module
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.locks import SourceLeaseError
 from tests.conftest import make_vector_engine, run_sync, sync_result_counts
+from tests.test_private_visibility import region  # noqa: F401
 
 
 def test_same_process_writers_share_exclusion_through_the_database(loaded_config):
@@ -698,6 +700,52 @@ def test_a_web_collection_resync_is_free_and_state_is_unchanged(tmp_path: Path) 
     assert first.indexed_artifacts == 2
     assert second.indexed_artifacts == 0
     assert second.skipped_artifacts == 2
+    assert [dict(r) for r in snapshot] == [dict(r) for r in after]
+
+
+def test_an_exa_webset_resync_is_free_and_state_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant.config.schema import PheasantConfig
+    from pheasant.web import exa
+    from tests.fake_exa import FakeExa
+
+    fake = FakeExa()
+    monkeypatch.setattr(exa, "DEFAULT_TRANSPORT", fake)
+    monkeypatch.setenv("EXA_IDEMPOTENCY_KEY", "exa-idempotency-key")
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "webset-idempotency",
+                "state_path": str(tmp_path / "state"),
+                "workspace_root": str(tmp_path),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "sources": [
+                {
+                    "name": "webset",
+                    "type": "exa_webset",
+                    "path": "/unused",
+                    "include": ["**/*"],
+                    "connector": {"api_key_env": "EXA_IDEMPOTENCY_KEY", "connection": "none"},
+                    "exa_webset": {"webset_id": "ws_abc"},
+                    "sync": {"on_startup": False},
+                }
+            ],
+        }
+    )
+    engine = SyncEngine(config)
+    first = engine.sync_source("webset", "incremental")
+    snapshot = engine.state.rows(
+        "SELECT id, sha256 FROM artifacts WHERE source_id = ? ORDER BY id", ("webset",)
+    )
+    second = engine.sync_source("webset", "incremental")
+    after = engine.state.rows(
+        "SELECT id, sha256 FROM artifacts WHERE source_id = ? ORDER BY id", ("webset",)
+    )
+
+    assert first.indexed_artifacts == 9
+    assert second.indexed_artifacts == 0
     assert [dict(r) for r in snapshot] == [dict(r) for r in after]
 
 
@@ -1954,3 +2002,169 @@ def test_a_follow_up_pass_runs_once_reads_the_index_and_never_chains(
     assert "follow_up" not in again.details and again.indexed_artifacts == 0
     assert engine.loaded_graph_generation == generation
     engine.close()
+
+
+def _private_rows(state: Any, source: str) -> list[tuple[str, str | None]]:
+    from pheasant.persistence import workspace_scope
+
+    with workspace_scope.system():
+        return sorted(
+            (str(r["id"]), r["private_owner"])
+            for r in state.rows(
+                "SELECT id, private_owner FROM chunks WHERE source_id = ?", (source,)
+            )
+        )
+
+
+def test_resyncing_a_private_kb_keeps_its_rows_and_owner_stamps(region_private) -> None:
+    tools, source = region_private
+    before = _private_rows(tools.state, source)
+    generation = tools.engine.graph_store.published_generation(tools.config.knowledge_base_id)[
+        "generation_id"
+    ]
+    from pheasant.persistence import workspace_scope
+
+    with workspace_scope.system():
+        again = tools.engine.sync_source(source, "incremental")
+    kb = tools.config.knowledge_base_id
+    moved = tools.engine.graph_store.published_generation(kb)["generation_id"]
+    with workspace_scope.system():
+        full = tools.engine.sync_source(source, "full")
+    assert again.status == "healthy" and again.details.get("indexed", 0) == 0
+    assert moved == generation
+    assert full.status == "healthy"
+    assert before and {owner for _, owner in before} == {"dana@example.com"}
+    assert _private_rows(tools.state, source) == before
+
+
+def test_marking_and_unmarking_private_restores_the_same_state(region_private) -> None:
+    from pheasant.persistence import private_scope
+
+    tools, source = region_private
+    before = _private_rows(tools.state, source)
+    from pheasant.persistence import workspace_scope
+
+    with workspace_scope.system():
+        tools.state.conn.execute(
+            "UPDATE knowledge_base_lifecycle SET visibility='everyone' WHERE kb_id = ?",
+            (source.split("~")[0],),
+        )
+        tools.state.conn.commit()
+    private_scope.invalidate()
+    private_scope.restamp(tools.state, source_ids=[source])
+    shared = _private_rows(tools.state, source)
+    assert {owner for _, owner in shared} == {None}
+    with workspace_scope.system():
+        tools.state.conn.execute(
+            "UPDATE knowledge_base_lifecycle SET visibility='private' WHERE kb_id = ?",
+            (source.split("~")[0],),
+        )
+        tools.state.conn.commit()
+    private_scope.invalidate()
+    private_scope.restamp(tools.state, source_ids=[source])
+    assert _private_rows(tools.state, source) == before
+    assert [i for i, _ in shared] == [i for i, _ in before]
+
+
+@pytest.fixture
+def region_private(region):  # noqa: F811
+    from tests.test_private_visibility import KB
+
+    return region["tools"], f"{KB}~notes"
+
+
+def test_a_rescued_pass_then_an_incremental_equals_a_full_sync(tmp_path: Path) -> None:
+    pytest.importorskip("pheasant_capture")
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from pheasant.config.schema import PheasantConfig
+    from pheasant.persistence import rescued_pages
+
+    sign_in = b"<html><body><form><input type='password' name='pw'></form></body></html>"
+    page = b"<html><body><p>public page about herons</p></body></html>"
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path.startswith("/locked"):
+                self.send_response(401)
+                self.end_headers()
+                return
+            body = sign_in if self.path.startswith("/login") else page
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    urls = [f"{base}/open", f"{base}/login/1", f"{base}/locked/2"]
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "rescue-idempotency",
+                "defaults": "standalone",
+                "state_path": str(tmp_path / "state"),
+                "workspace_root": str(tmp_path),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "ingestion": {"extractor": {"html_text": True}},
+            "sources": [
+                {
+                    "name": "web",
+                    "type": "web_collection",
+                    "urls": urls,
+                    "connector": {"allow_experimental": True},
+                    "sync": {"on_startup": False},
+                }
+            ],
+        }
+    )
+    engine = SyncEngine(config)
+
+    def state_of() -> list[dict]:
+        rows = engine.state.rows(
+            "SELECT a.id, a.sha256, COUNT(c.id) AS chunks FROM artifacts a LEFT JOIN chunks c "
+            "ON c.artifact_id = a.id WHERE a.source_id = ? GROUP BY a.id, a.sha256 ORDER BY a.id",
+            ("web",),
+        )
+        return [dict(r) for r in rows]
+
+    try:
+        engine.sync_source("web", "incremental")
+        assert len(state_of()) == 1
+        for url in urls[1:]:
+            rescued_pages.put(
+                engine.state,
+                source_id="web",
+                url=url,
+                content=f"<html><body><p>rescued text of {url}</p></body></html>",
+                mime_type="text/html",
+                job_id="bj-test",
+                job_pages=2,
+                principal="dana@example.com",
+                rescued_by="dana",
+                rescued_at="2026-12-21T22:15:00Z",
+            )
+        rescued = engine.sync_source("web", "incremental")
+        after_rescue = state_of()
+        again = engine.sync_source("web", "incremental")
+        incremental = state_of()
+        engine.sync_source("web", "full")
+        full = state_of()
+    finally:
+        engine.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert rescued.indexed_artifacts == 2
+    assert len(after_rescue) == 3
+    assert again.indexed_artifacts == 0
+    assert after_rescue == incremental == full

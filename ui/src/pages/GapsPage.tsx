@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Button, TextArea, TextInput } from "../components/form";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { pollEvery } from "../api/polling";
+import { SkeletonRows } from "../components/Skeleton";
 import type { GapStatus, KnowledgeGap, KnowledgeGapDetail } from "../api/types";
 import { usePermissions } from "../state/permissions";
 import "./gaps.css";
@@ -50,11 +52,12 @@ export function GapsPage() {
         sort,
         limit: 100,
       }),
-    refetchInterval: 30_000,
+    refetchInterval: pollEvery(30_000),
+    placeholderData: keepPreviousData,
   });
   const data = list.data;
 
-  if (list.isError) {
+  if (list.isError && !data) {
     return (
       <div className="page page--wide">
         <h1>Knowledge gaps</h1>
@@ -139,9 +142,7 @@ export function GapsPage() {
       ) : null}
 
       {list.isLoading ? (
-        <p className="muted">
-          <span className="spinner" /> Loading…
-        </p>
+        <SkeletonRows label="Loading gaps" />
       ) : gaps.length === 0 ? (
         <div className="empty-state">
           <h2>{status === "working" ? "No open gaps" : `No ${STATUS_LABEL[status].toLowerCase()} gaps`}</h2>

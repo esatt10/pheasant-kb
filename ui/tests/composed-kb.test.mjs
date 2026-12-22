@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { load } from "./load.mjs";
+
+const { builderHref, compositionSummary, isComposed, originsLine, readOnlyActions, selectorLabel } = await load("sources/composed.ts");
+
+test("only a composition or a read-only knowledge base is treated as composed", () => {
+  assert.equal(isComposed(null), false);
+  assert.equal(isComposed(undefined), false);
+  assert.equal(isComposed({ kind: "configured" }), false);
+  assert.equal(isComposed({ kind: "composed" }), true);
+  assert.equal(isComposed({ kind: "task", read_only: true }), true);
+  assert.equal(isComposed({ kind: "configured", read_only: false }), false);
+});
+
+test("Open in Builder names the knowledge base and encodes it", () => {
+  assert.equal(builderHref("launch"), "/builder?kb=launch");
+  assert.equal(builderHref("launch team/x"), "/builder?kb=launch%20team%2Fx");
+});
+
+test("the composition summary counts files and names the revision", () => {
+  assert.equal(compositionSummary({ file_count: 4, revision: 1 }), "4 files · revision 1");
+  assert.equal(compositionSummary({ file_count: 1, revision: null }), "1 file");
+  assert.equal(compositionSummary({}), "0 files");
+});
+
+test("origins read as a list, and an empty set says so", () => {
+  assert.equal(originsLine(["delivery", "engineering"]), "delivery, engineering");
+  assert.equal(originsLine([]), "no origins");
+  assert.equal(originsLine(undefined), "no origins");
+});
+
+test("a selector reads as its fields", () => {
+  assert.equal(selectorLabel({ type: "source", name: "engineering~docs" }), "type source · name engineering~docs");
+  assert.equal(selectorLabel({ paths: ["a", "b"] }), 'paths ["a","b"]');
+});
+
+test("read-only sources keep only the actions that write nothing", () => {
+  const items = [
+    { id: "browse" },
+    { id: "export" },
+    { id: "edit", permission: "sources.manage" },
+    { id: "remove", permission: "sources.manage" },
+  ];
+  assert.deepEqual(readOnlyActions(items, true).map((item) => item.id), ["browse", "export"]);
+  assert.deepEqual(readOnlyActions(items, false).map((item) => item.id), ["browse", "export", "edit", "remove"]);
+});

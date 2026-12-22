@@ -14,6 +14,7 @@ import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
 import { TelemetryPanel } from "../admin/TelemetryPanel";
 import { UsagePanel } from "../admin/UsagePanel";
 import { WebResearchPanel } from "../admin/WebResearchPanel";
+import { WebSearchPanel } from "../admin/WebSearchPanel";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { useUiExtensions } from "../extensions";
 import { api, getActiveKnowledgeBase } from "../api/client";
@@ -31,6 +32,7 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
   { id: "telemetry", label: "Telemetry", permission: "security.manage" },
   { id: "controls", label: "Controls", permission: "security.manage" },
   { id: "web", label: "Web research", permission: "settings.manage" },
+  { id: "web-search", label: "Web search", permission: "security.manage" },
   { id: "answers", label: "Answers", permission: "settings.manage" },
   { id: "guard", label: "Content guard", permission: "settings.manage" },
   { id: "config", label: "Configuration", permission: "settings.manage" },
@@ -95,6 +97,7 @@ export function AdminPage() {
         {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
         {current.id === "controls" ? <ControlsPanel /> : null}
         {current.id === "web" ? <WebResearchPanel scope={scope} /> : null}
+        {current.id === "web-search" ? <WebSearchPanel /> : null}
         {current.id === "answers" ? <AnswersPanel scope={scope} /> : null}
         {current.id === "guard" ? <ContentGuardPanel scope={scope} /> : null}
         {current.id === "config" ? (

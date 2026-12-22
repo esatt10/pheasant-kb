@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 HIERARCHY_EDGE_TYPE = "contains"
+EDGE_TYPE_INDEX = "idx_graph_edges_type"
+BACKGROUND_INDEXES = {EDGE_TYPE_INDEX: "graph_edges(kb_id, type)"}
 
 
 def migrate_derived_indexes(store: Any) -> None:
@@ -19,8 +21,23 @@ def migrate_derived_indexes(store: Any) -> None:
     _chunks_text_hash_lookup(store)
     _large_text_compression(store)
     from pheasant.persistence import workspace_rls
+    from pheasant.persistence.node_index_schema import NODE_INDEXES, POSTGRES_SCHEMA
 
+    if not _present(store, NODE_INDEXES):
+        store.conn.executescript(POSTGRES_SCHEMA)
+        store.conn.commit()
     workspace_rls.migrate(store)
+    from pheasant.persistence import private_scope
+
+    private_scope.migrate(store)
+
+
+def _present(store: Any, relations: tuple[str, ...]) -> bool:
+    row = store.rows(
+        "SELECT bool_and(to_regclass(name) IS NOT NULL) AS ok FROM unnest(?::text[]) AS name",
+        (list(relations),),
+    )
+    return bool(row and row[0]["ok"])
 
 
 def _applied(store: Any, marker: str) -> bool:

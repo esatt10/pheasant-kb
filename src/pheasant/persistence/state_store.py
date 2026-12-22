@@ -13,6 +13,7 @@ from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIR
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
 from pheasant.persistence.document_timings import REQUIRED_COLUMNS as TIMING_REQUIRED_COLUMNS
+from pheasant.persistence.exa_calls import REQUIRED_COLUMNS as EXA_REQUIRED_COLUMNS
 from pheasant.persistence.gap_store import REQUIRED_COLUMNS as GAP_REQUIRED_COLUMNS
 from pheasant.persistence.guard_tables import REQUIRED_COLUMNS as GUARD_REQUIRED_COLUMNS
 from pheasant.persistence.lexical_index import (
@@ -103,7 +104,10 @@ class StateStore:
         return self.backend.conn
 
     def migrate(self) -> None:
-        self._migrate_postgres()
+        from pheasant.persistence import workspace_scope
+
+        with workspace_scope.system():
+            self._migrate_postgres()
 
     _EVALUATION_RUN_COLUMNS: tuple[tuple[str, str], ...] = (
         ("phase", "TEXT"),
@@ -171,7 +175,7 @@ class StateStore:
             )
             self.conn.commit()
             version = self.rows("SELECT value FROM pheasant_schema_meta WHERE key=?", ("core",))
-            required = {
+            required: dict[str, str | tuple[str, ...]] = {
                 "artifact_outbox": "revision",
                 "artifacts": "acl",
                 "index_tasks": "id",
@@ -203,7 +207,9 @@ class StateStore:
                 "watch_notices": "read_at",
                 "change_cursors": "position_id",
                 "source_guides": "guide_json",
-                "chunks": "page_end",
+                "chunks": ("page_end", "private_owner"),
+                "person_defaults": "default_kb",
+                "private_scopes": "owner_principal",
                 **GAP_REQUIRED_COLUMNS,
                 **QUESTION_COMPANIONS_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
@@ -212,10 +218,13 @@ class StateStore:
                 **ANSWER_REQUIRED_COLUMNS,
                 **GUARD_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
+                **EXA_REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(
-                column in self.backend.table_columns(table) for table, column in required.items()
+                set((column,) if isinstance(column, str) else column)
+                <= set(self.backend.table_columns(table))
+                for table, column in required.items()
             )
             if version and str(version[0]["value"]) == SCHEMA_VERSION and schema_present:
                 migrate_derived_indexes(self)

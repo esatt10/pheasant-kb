@@ -316,6 +316,7 @@ def run_repository_benchmark(
                         max_results=8,
                         source_name=name,
                         graph=engine.graph_builder.graph,
+                        complete=True,
                     )
                     elapsed = time.perf_counter() - started
                     search_rows.append(

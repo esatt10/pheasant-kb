@@ -111,6 +111,22 @@ def install_guard(
                 content={"detail": "this region requires a bearer token"},
                 headers={"WWW-Authenticate": challenge},
             )
+        from pheasant.security import extension_clients
+
+        denied = extension_clients.refusal(identity, path, request.headers)
+        if denied is not None:
+            access_log.info(
+                "%s %s 401 principal=%s auth=%s refused",
+                request.method,
+                path,
+                identity.principal,
+                identity.method,
+            )
+            return JSONResponse(
+                status_code=401,
+                content={"detail": denied, "code": "PERSON_SIGN_IN_REQUIRED"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         request.state.identity = identity
         token = bind_identity(identity)
         from pheasant.security.authorization import _REFRESH
@@ -411,11 +427,23 @@ class RegionOAuthProvider:
 
         from pheasant.persistence import auth_tokens
 
+        builtin = self.service.extension_client(client_id)
+        if builtin is not None:
+            return OAuthClientInformationFull.model_validate(builtin)
         data = await run_in_threadpool(auth_tokens.load_client, self.service.state, client_id)
         return OAuthClientInformationFull.model_validate(data) if data else None
 
     async def register_client(self, client_info: Any) -> None:
+        from mcp.server.auth.provider import RegistrationError
+
         from pheasant.persistence import auth_tokens
+        from pheasant.security import extension_clients
+
+        if extension_clients.claims_reserved_host(client_info.redirect_uris or ()):
+            raise RegistrationError(
+                "invalid_redirect_uri",
+                "browser extension redirect hosts are reserved for the region's own extension",
+            )
 
         data = client_info.model_dump(mode="json", exclude_none=True)
         await run_in_threadpool(

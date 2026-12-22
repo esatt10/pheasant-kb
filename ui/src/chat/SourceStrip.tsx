@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Citation } from "../api/types";
 import type { OpenFile } from "../state/browserNavigation";
+import { captureLabel } from "./trustModel";
 
 const SOURCE_PREVIEW_COUNT = 3;
 
@@ -60,6 +61,7 @@ export function SourceStrip({
     <div className="sources-strip">
       {visible.map((citation) => {
         const section = sectionLabel(citation.heading_path);
+        const capture = captureLabel(citation);
         const knowledge = citation.artifact ?? citation.memory;
         const web = webLink(citation);
         const detection = monitor.data?.sources.find((row) => row.source === citation.source_id)?.freshness.detection;
@@ -90,6 +92,11 @@ export function SourceStrip({
             {knowledge ? (
               <span className="source-chip__memory" title={`asserted ${knowledge.asserted_at ?? "unknown"}`}>
                 {knowledge.scope ?? "artifact"}
+              </span>
+            ) : null}
+            {capture ? (
+              <span className="source-chip__memory source-chip__capture" title={capture}>
+                {capture}
               </span>
             ) : null}
             {citation.origin === "attachment" ? (

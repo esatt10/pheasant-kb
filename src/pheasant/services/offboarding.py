@@ -222,7 +222,10 @@ def disable_person(
 
     for who in {email, subject} - {""}:
         watch_notices.pause_principal(context, who)
-    return {"status": "disabled", **result}
+    from pheasant.services import private_visibility
+
+    frozen = private_visibility.freeze_owner(context, email or subject)
+    return {"status": "disabled", **result, "frozen_knowledge_bases": frozen}
 
 
 def enable_person(context: ServiceContext, *, person: str) -> dict[str, Any]:

@@ -53,17 +53,8 @@ export const CORE_PLACES: readonly Place[] = [
     group: "more",
     section: "Workspace",
     order: 10,
-    keywords: ["build", "documents", "knowledge builder"],
-  },
-  {
-    id: "boards",
-    to: "/boards",
-    label: "Private boards",
-    icon: "boards",
-    group: "more",
-    section: "Workspace",
-    order: 20,
-    keywords: ["boards", "canvas", "private canvas"],
+    matches: ["/boards"],
+    keywords: ["build", "documents", "knowledge builder", "boards", "private boards", "canvas"],
   },
   {
     id: "watches",
@@ -102,6 +93,8 @@ export interface ExtensionNav {
   section?: string;
   icon?: string;
   order?: number;
+  landing?: string;
+  label?: string;
 }
 
 export interface ExtensionPlaces {
@@ -113,19 +106,10 @@ export interface ExtensionPlaces {
 export function navigation(
   extensions: readonly ExtensionPlaces[],
   can: (permission: string) => boolean,
+  off: readonly string[] = [],
 ): { primary: Place[]; more: Place[]; all: Place[] } {
-  const allowed = CORE_PLACES.filter((place) => !place.permission || can(place.permission));
-  const contributed: Place[] = extensions.flatMap((extension, index) =>
-    extension.routes.map((route, routeIndex) => ({
-      id: `${extension.id}:${route.path}`,
-      to: route.path,
-      label: route.label,
-      icon: extension.nav?.icon ?? "extension",
-      group: "more" as const,
-      section: extension.nav?.section ?? "Extensions",
-      order: (extension.nav?.order ?? 100 + index * 10) + routeIndex,
-    })),
-  );
+  const allowed = CORE_PLACES.filter((place) => !off.includes(place.id) && (!place.permission || can(place.permission)));
+  const contributed = extensions.flatMap(extensionPlaces);
   const byOrder = (a: Place, b: Place) => a.order - b.order || a.label.localeCompare(b.label);
   const primary = allowed.filter((place) => place.group === "primary").sort(byOrder).slice(0, PRIMARY_LIMIT);
   const more = [...allowed.filter((place) => place.group === "more"), ...contributed].sort(
@@ -133,6 +117,34 @@ export function navigation(
   );
   const all = [...primary, ...more];
   return { primary, more, all };
+}
+
+function extensionPlaces(extension: ExtensionPlaces, index: number): Place[] {
+  const shared = {
+    icon: extension.nav?.icon ?? "extension",
+    group: "more" as const,
+    section: extension.nav?.section ?? "Extensions",
+  };
+  const order = extension.nav?.order ?? 100 + index * 10;
+  const landing = extension.routes.find((route) => route.path === extension.nav?.landing);
+  if (landing) {
+    return [{
+      ...shared,
+      id: `${extension.id}:${landing.path}`,
+      to: landing.path,
+      label: extension.nav?.label ?? landing.label,
+      order,
+      matches: extension.routes.filter((route) => route !== landing).map((route) => route.path),
+      keywords: extension.routes.map((route) => route.label),
+    }];
+  }
+  return extension.routes.map((route, routeIndex) => ({
+    ...shared,
+    id: `${extension.id}:${route.path}`,
+    to: route.path,
+    label: route.label,
+    order: order + routeIndex,
+  }));
 }
 
 function sectionRank(section: string | undefined): number {

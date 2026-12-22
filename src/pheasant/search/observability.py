@@ -26,12 +26,17 @@ def _emit(payload: dict[str, Any], stages: dict[str, Any] | None) -> None:
     results = payload.get("results") or []
 
     failed = set((stages or {}).get("arms_failed") or [])
+    skipped = set(payload.get("arms_skipped") or [])
     ran = set((stages or {}).get("arms_run") or []) or {arm for arm in ARMS if arm in counts}
     for arm in ARMS:
         if arm not in ran and arm not in counts:
             continue
         size = int(counts.get(arm) or 0)
-        outcome = "failed" if arm in failed else ("ok" if size else "empty")
+        outcome = "ok" if size else "empty"
+        if arm in failed:
+            outcome = "failed"
+        elif arm in skipped:
+            outcome = "skipped"
         registry.inc("pheasant_retrieval_arm_total", arm=arm, outcome=outcome)
         registry.observe("pheasant_retrieval_arm_candidates", float(size), arm=arm)
 
@@ -86,6 +91,8 @@ def stage_digest(payload: dict[str, Any], stages: dict[str, Any] | None) -> dict
     if not stages:
         return digest
     digest["arms_failed"] = sorted(stages.get("arms_failed") or [])
+    if stages.get("arms_skipped"):
+        digest["arms_skipped"] = sorted(stages["arms_skipped"])
     filters = {
         name: sum(len(dropped) for dropped in (per_arm or {}).values())
         for name, per_arm in (stages.get("filters") or {}).items()

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ProgressBar, formatDuration } from "@pheasant/ui/components/SyncProgress";
+import { pollWhile } from "@pheasant/ui/api/polling";
 import { gtmApi } from "./api";
 import type { GtmCatalogActivity, GtmResearchCompany } from "./types";
 import { Button } from "@pheasant/ui/components/form";
@@ -57,10 +58,8 @@ export function GtmResearchActivity({ source }: { source: string }) {
   const activity = useQuery({
     queryKey: ["gtm-catalog", source, "activity"],
     queryFn: () => gtmApi.readGtmActivity(source),
-    refetchInterval: (query) => {
-      const state = query.state.data?.state;
-      return state === "running" || state === "stopping" ? 2000 : 15000;
-    },
+    refetchInterval: pollWhile<GtmCatalogActivity>((data) =>
+      data?.state === "running" || data?.state === "stopping" ? 2000 : 15_000),
   });
   const stop = useMutation({
     mutationFn: () => gtmApi.stopGtmResearch(source),

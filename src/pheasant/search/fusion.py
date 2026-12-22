@@ -86,9 +86,9 @@ def fuse(
     for item in ordered:
         if len(selected) >= max_results:
             break
-        if item.kind != "relationship" and item.node_id and item.node_id in seen_nodes:
-            continue
-        if item.node_id:
+        if item.kind != "relationship" and item.node_id:
+            if item.node_id in seen_nodes:
+                continue
             seen_nodes.add(item.node_id)
         selected.append(item)
 

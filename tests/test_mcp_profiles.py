@@ -37,7 +37,7 @@ def test_the_agent_url_is_the_core_list_plus_what_extensions_nominate(monkeypatc
     mcp = build(monkeypatch)
     agent = {tool.name for tool in listed(mcp, profiles.AGENT)}
     assert agent == set(profiles.AGENT_CORE_TOOLS) | nominated()
-    assert len(profiles.AGENT_CORE_TOOLS) == 37
+    assert len(profiles.AGENT_CORE_TOOLS) == 39
     assert agent < {tool.name for tool in listed(mcp)}, "a profile only narrows /mcp"
 
 
@@ -74,7 +74,10 @@ def test_a_tool_outside_the_profile_is_refused_with_where_it_is(monkeypatch):
     with pytest.raises(ToolError, match=r"grant_access is not served at /mcp/agent; connect /mcp"):
         asyncio.run(call())
     for extension in extensions.installed_extensions():
-        hidden = sorted(set(extension.mcp_permissions) - nominated())[0]
+        outside = sorted(set(extension.mcp_permissions) - nominated())
+        if not outside:
+            continue
+        hidden = outside[0]
 
         async def extension_call(name=hidden):
             with profiles.serving(profiles.AGENT):
@@ -139,7 +142,10 @@ def test_every_repository_skill_is_served_byte_for_byte(monkeypatch):
             uri = f"skill://pheasant/{path.parent.name}/SKILL.md"
             assert uri in served, uri
             assert served[uri].mime_type == skills.MIME_TYPE
-            assert served[uri].description == skills.frontmatter(path.read_text())["description"]
+            assert (
+                served[uri].description
+                == skills.frontmatter(path.read_text(encoding="utf-8"))["description"]
+            )
             out[path] = list(await mcp.read_resource(uri))[0].content
         return out
 

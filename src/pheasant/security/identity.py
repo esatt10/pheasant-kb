@@ -12,6 +12,7 @@ SERVICE_TOKEN = "service_token"
 MANAGED_IDENTITY = "managed_identity"
 WORKPLACE_LINK = "workplace_link"
 LOCAL_SESSION = "local_session"
+EXTENSION_OAUTH = "extension_oauth"
 
 SHARED_TOKEN_PRINCIPAL = "shared-token"
 
@@ -28,6 +29,7 @@ class Identity:
     permissions: tuple[str, ...] | None = None
     expires_at: float | None = None
     client_name: str = ""
+    client_id: str = ""
 
     @property
     def is_person(self) -> bool:
@@ -36,6 +38,7 @@ class Identity:
             ENTRA_SSO,
             PERSONAL_KEY,
             MCP_OAUTH,
+            EXTENSION_OAUTH,
             WORKPLACE_LINK,
             LOCAL_SESSION,
         }

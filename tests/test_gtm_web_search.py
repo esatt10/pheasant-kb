@@ -385,3 +385,43 @@ def test_a_secondary_page_is_read_only_after_the_company_s_own() -> None:
 
     first = AnswerRequest(question="What does Acme do?", exclude_documents=left_out)
     assert native_description._researched(first).exclude_documents is None
+
+
+def test_gtm_searches_companies_and_news_windows_through_exa(region, monkeypatch) -> None:
+    from pheasant.connections import resolve
+    from pheasant.persistence import workspace_scope
+    from pheasant.services.workspaces import workspace_of_kb
+    from pheasant.web import exa
+    from tests.fake_exa import FakeExa
+    from tests.test_exa_provider_chain import _put
+
+    fake = FakeExa()
+    monkeypatch.setattr(exa, "DEFAULT_TRANSPORT", fake)
+    monkeypatch.delenv("PHEASANT_CREDENTIAL_KEY", raising=False)
+    resolve.install(region.config, region.state)
+    kb = region.config.knowledge_base_id
+    try:
+        _put(region.state, "exa", workspace_of_kb(region, kb), "exa-gtm-key-0123456789")
+        web_research.update(region, {"mode": "fallback", "providers": ["exa", "searxng"]}, "t")
+        searcher = web_search.for_knowledge_base(region.config, region.state, kb)
+        assert isinstance(searcher, web_search.RegionSearch)
+        run = workflow.initialize(Request(website=SITE, search=False))
+        news = {"query": "acme news", "kind": "news", "attempts": 0}
+        workflow._search(run, news, searcher)
+        until = date.fromisoformat(run["as_of"])
+        since = until - timedelta(days=run["request"]["signal_days"])
+        body = fake.requests[-1]["body"]
+        assert body["startPublishedDate"] == f"{since.isoformat()}T00:00:00.000Z"
+        assert body["endPublishedDate"] == f"{until.isoformat()}T23:59:59.999Z"
+        assert body["category"] == "news"
+        assert run["web_search"]["provider"] == "exa" and news["provider"] == "exa"
+        identity = {"query": "acme company", "kind": "identity", "attempts": 0}
+        workflow._search(run, identity, searcher)
+        assert fake.requests[-1]["body"]["category"] == "company"
+        assert "startPublishedDate" not in fake.requests[-1]["body"]
+        with workspace_scope.pool():
+            rows = [dict(r) for r in region.state.rows("SELECT feature, caller FROM exa_calls")]
+        assert rows and all(r == {"feature": "gtm", "caller": "gtm"} for r in rows)
+    finally:
+        web_research.update(region, {"providers": []}, "t")
+        resolve.uninstall()

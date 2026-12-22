@@ -7,6 +7,7 @@ from typing import Any
 
 from pheasant.persistence import workspace_scope
 from pheasant.persistence.lexical_index import bm25_document_expression, bm25_index_name
+from pheasant.persistence.pg_driver import planner_settings
 from pheasant.search.ranking import RankingParameters
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,9 @@ _BM25_CANDIDATE_FACTOR = 2
 _BM25_SCAN_HEADROOM = 2
 _BM25_SCAN_WIDEN = 8
 _BM25_SCAN_CEILING = 8192
+_BM25_EXACT_CEILING = 2000
+
+INDEX_ORDER = {"enable_sort": "off", "enable_seqscan": "off", "enable_material": "off"}
 
 _bm25_fallback_warned = False
 _bm25_weights_warned = False
@@ -128,7 +132,8 @@ def bm25_scan_limits(max_results: int, *, filtered: bool) -> list[int]:
         return [depth]
     limits = [depth * _BM25_SCAN_HEADROOM]
     while limits[-1] < _BM25_SCAN_CEILING:
-        limits.append(min(_BM25_SCAN_CEILING, limits[-1] * _BM25_SCAN_WIDEN))
+        wider = limits[-1] * _BM25_SCAN_WIDEN
+        limits.append(wider if wider * 2 <= _BM25_SCAN_CEILING else _BM25_SCAN_CEILING)
     return limits
 
 
@@ -157,6 +162,14 @@ def _scan(expression: str, query_text: str, targets: list[tuple[str, str]], scan
     return f"(SELECT * FROM ({union}) AS scanned ORDER BY bm25_cost, chunk_id LIMIT ?)"
 
 
+def _reads_chunks(*parts: str) -> bool:
+    return any(re.search(r"\bchunks\.", part) for part in parts)
+
+
+_CHUNK_COLUMNS = "chunks.text, chunks.start_line, chunks.end_line"
+_CHUNK_JOIN = "JOIN chunks ON chunks.id = chunks_fts.chunk_id"
+
+
 def pg_textsearch_sql(
     query_text: str,
     counts: tuple[int, ...],
@@ -176,9 +189,10 @@ def pg_textsearch_sql(
     targets = targets or _default_targets(counts)
     depth = bm25_candidate_depth(max_results)
     limit = scan_limit if scan_limit is not None else depth
+    inside = _CHUNK_JOIN if _reads_chunks(prior_sql, memory_join, filter_where) else ""
     sql = f"""
-    SELECT chunk_id, source_id, artifact_id, path, heading_path, text,
-           start_line, end_line, absolute_path, relative_path,
+    SELECT candidates.chunk_id, candidates.source_id, candidates.artifact_id, candidates.path,
+           candidates.heading_path, {_CHUNK_COLUMNS}, absolute_path, relative_path,
            bm25_cost / prior AS rank_score, admits, passed, scanned
     FROM (
         SELECT *
@@ -188,13 +202,12 @@ def pg_textsearch_sql(
                    count(*) FILTER (WHERE admits) OVER () AS passed
             FROM (
                 SELECT chunks_fts.chunk_id, chunks_fts.source_id, chunks_fts.artifact_id,
-                       chunks_fts.path, chunks_fts.heading_path, chunks.text,
-                       chunks.start_line, chunks.end_line, artifacts.path AS absolute_path,
+                       chunks_fts.path, chunks_fts.heading_path, artifacts.path AS absolute_path,
                        artifacts.relative_path, chunks_fts.bm25_cost,
                        {prior_sql} AS prior,
                        COALESCE(chunks_fts.bm25_cost < 0{filter_where}, FALSE) AS admits
                 FROM {_scan(expression, query_text, targets, scan_where)} AS chunks_fts
-                JOIN chunks ON chunks.id = chunks_fts.chunk_id
+                {inside}
                 JOIN artifacts ON artifacts.id = chunks_fts.artifact_id
                 {memory_join}
             ) AS judged
@@ -202,6 +215,7 @@ def pg_textsearch_sql(
         ORDER BY admits DESC, bm25_cost, chunk_id
         LIMIT ?
     ) AS candidates
+    JOIN chunks ON chunks.id = candidates.chunk_id
     ORDER BY admits DESC, rank_score, chunk_id
     LIMIT ?
     """
@@ -213,7 +227,7 @@ def pg_textsearch_sql(
     return sql, [*prior_params, *filter_params, *scans, depth, max_results]
 
 
-def pg_textsearch_unfenced_sql(
+def pg_textsearch_exact_sql(
     query_text: str,
     counts: tuple[int, ...],
     *,
@@ -225,39 +239,55 @@ def pg_textsearch_unfenced_sql(
     max_results: int,
     targets: list[tuple[str, str]] | None = None,
 ) -> tuple[str, list[object]]:
-    expression = bm25_document_expression(counts, table="chunks_fts")
+    expression = bm25_document_expression(counts, table="admitted")
     targets = targets or _default_targets(counts)
     depth = bm25_candidate_depth(max_results)
+    inside = _CHUNK_JOIN if _reads_chunks(prior_sql, memory_join, filter_where) else ""
     parts = [
-        f"""(SELECT chunks_fts.chunk_id, chunks_fts.source_id, chunks_fts.artifact_id,
-               chunks_fts.path, chunks_fts.heading_path, chunks.text,
-               chunks.start_line, chunks.end_line, artifacts.path AS absolute_path,
-               artifacts.relative_path,
-               ({expression}) <@> to_bm25query('{query_text}', '{index}') AS bm25_cost,
-               {prior_sql} AS prior
+        f"""(SELECT {number} AS part, chunks_fts.chunk_id, chunks_fts.source_id,
+               chunks_fts.artifact_id, chunks_fts.title, chunks_fts.path,
+               chunks_fts.heading_path, chunks_fts.text, artifacts.path AS absolute_path,
+               artifacts.relative_path, {prior_sql} AS prior
         FROM {_relation(table)}
-        JOIN chunks ON chunks.id = chunks_fts.chunk_id
+        {inside}
         JOIN artifacts ON artifacts.id = chunks_fts.artifact_id
         {memory_join}
         WHERE TRUE{filter_where}
-        ORDER BY ({expression}) <@> '{index}:{query_text}'::bm25query
         LIMIT ?)"""
-        for table, index in targets
+        for number, (table, _index) in enumerate(targets)
     ]
     union = "\n UNION ALL \n".join(parts)
+    cost = " ".join(
+        f"WHEN {number} THEN ({expression}) <@> to_bm25query('{query_text}', '{index}')"
+        for number, (_table, index) in enumerate(targets)
+    )
     sql = f"""
-    SELECT chunk_id, source_id, artifact_id, path, heading_path, text,
-           start_line, end_line, absolute_path, relative_path,
-           bm25_cost / prior AS rank_score
-    FROM ({union}) AS candidates
-    WHERE bm25_cost < 0
+    SELECT candidates.chunk_id, candidates.source_id, candidates.artifact_id, candidates.path,
+           candidates.heading_path, {_CHUNK_COLUMNS}, absolute_path, relative_path,
+           bm25_cost / prior AS rank_score, scanned
+    FROM (
+        SELECT * FROM (
+            SELECT admitted.*, count(*) OVER () AS scanned, CASE part {cost} END AS bm25_cost
+            FROM (SELECT * FROM ({union}) AS united LIMIT ?) AS admitted
+        ) AS scored
+        WHERE bm25_cost < 0
+        ORDER BY bm25_cost, chunk_id
+        LIMIT ?
+    ) AS candidates
+    JOIN chunks ON chunks.id = candidates.chunk_id
     ORDER BY rank_score, chunk_id
     LIMIT ?
     """
     params: list[object] = []
     for _target in targets:
-        params.extend([*prior_params, *filter_params, depth])
-    return sql, [*params, max_results]
+        params.extend([*prior_params, *filter_params, _BM25_EXACT_CEILING])
+    return sql, [*params, _BM25_EXACT_CEILING, depth, max_results]
+
+
+def _merged(scanned: list[Any], exact: list[Any], max_results: int) -> list[Any]:
+    held = {str(row["chunk_id"]): row for row in [*exact, *scanned]}
+    ordered = sorted(held.values(), key=lambda row: (row["rank_score"], str(row["chunk_id"])))
+    return ordered[:max_results]
 
 
 def bm25_rows(
@@ -277,6 +307,7 @@ def bm25_rows(
     filtered = bool(joined_where or memory_join)
     depth = bm25_candidate_depth(max_results)
     targets = scan_targets(state, counts)
+    result: list[Any] = []
     for attempt, scan_limit in enumerate(bm25_scan_limits(max_results, filtered=filtered)):
         sql, params = pg_textsearch_sql(
             query_text,
@@ -292,12 +323,13 @@ def bm25_rows(
             scan_limit=scan_limit,
             targets=targets,
         )
-        result = state.rows(sql, tuple(params))
+        with planner_settings(**INDEX_ORDER):
+            result = state.rows(sql, tuple(params))
         scanned = int(result[0]["scanned"]) if result else 0
         passed = int(result[0]["passed"]) if result else 0
         if passed >= depth or scanned < scan_limit:
             return [row for row in result if row["admits"]], ("widened" if attempt else "index")
-    sql, params = pg_textsearch_unfenced_sql(
+    sql, params = pg_textsearch_exact_sql(
         query_text,
         counts,
         prior_sql=prior_sql,
@@ -308,4 +340,7 @@ def bm25_rows(
         max_results=max_results,
         targets=targets,
     )
-    return state.rows(sql, tuple(params)), "unfenced"
+    exact = state.rows(sql, tuple(params))
+    if exact and int(exact[0]["scanned"]) < _BM25_EXACT_CEILING:
+        return exact, "unfenced"
+    return _merged([row for row in result if row["admits"]], exact, max_results), "unfenced"

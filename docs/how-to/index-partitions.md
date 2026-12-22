@@ -45,6 +45,12 @@ cannot commit after its successor took over. Killing an indexer mid-commit
 therefore leaves either the whole commit or none of it, and the redelivered
 task is applied by the new owner (`tests/test_indexer_failover.py`).
 
+### An idle indexer
+
+With nothing to claim, an indexer waits on a subscription to its own subjects,
+so a publish wakes it at once. It also looks every two seconds, which is how a
+delayed retry or a partition taken from another indexer is found.
+
 ### NATS 2.11
 
 On NATS 2.11 or later each partition consumer is a `pinned_client` priority

@@ -5,21 +5,10 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from pheasant.persistence.node_index_schema import POSTGRES_SCHEMA
+
 logger = logging.getLogger(__name__)
 
-POSTGRES_SCHEMA = """
-CREATE TABLE IF NOT EXISTS graph_nodes_fts (
-  node_id TEXT PRIMARY KEY,
-  source_id TEXT,
-  body TEXT,
-  search_vector tsvector GENERATED ALWAYS AS (
-    to_tsvector('simple', coalesce(body, ''))
-  ) STORED
-);
-CREATE INDEX IF NOT EXISTS idx_graph_nodes_fts_vector
-  ON graph_nodes_fts USING GIN (search_vector);
-CREATE INDEX IF NOT EXISTS idx_graph_nodes_fts_source ON graph_nodes_fts(source_id);
-"""
 
 _UNSAFE = re.compile(r"[^\w\s]", re.UNICODE)
 

@@ -1,0 +1,8 @@
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; max-height: 96%; background: var(--bg-raised); border: 1px solid var(--border); border-bottom: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.14); transition: height 180ms ease-out; animation: sheet-in 180ms ease-out; }
+.sheet--dragging { transition: none; }
+.sheet__handle { position: relative; flex: none; height: 44px; touch-action: none; cursor: grab; }
+.sheet__grip { position: absolute; top: 9px; left: 50%; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: var(--border-strong); }
+.sheet__close { position: absolute; top: 0; right: 4px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--text-soft); cursor: pointer; }
+.sheet__body { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: -4px; overflow: hidden; }
+@keyframes sheet-in { from { transform: translateY(40%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sheet { transition: none; animation: none; } }

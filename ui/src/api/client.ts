@@ -1,3 +1,4 @@
+import { ambientSignal } from "./ambientSignal";
 import type { VisibilityToken } from "../activity/receipt";
 import { browserTraceparent } from "../telemetry";
 import type {
@@ -33,6 +34,7 @@ import type {
   GraphSlice,
   McpInfo,
   NeighborsResponse,
+  CompositionOverview,
   NodeLinkGraph,
   Overview,
   QuickAddResponse,
@@ -42,6 +44,7 @@ import type {
   SearchMode,
   SearchResponse,
   SourceRecord,
+  BrowserJob,
   SourceTypeCatalog,
   SourceWritePayload,
   SyncResult,
@@ -94,6 +97,12 @@ import type {
   ArtifactSettings,
   ArtifactSettingsView,
   WebResearchSettings,
+  WebSearchWorkspace,
+  ExaCallsPage,
+  ExaCallsQuery,
+  ExaSpend,
+  ExaWebsetLinked,
+  ExaWebsetPreview,
   GuardPolicy,
   GuardFindingPage,
   SettingScopes,
@@ -182,6 +191,12 @@ export function setActiveKnowledgeBase(id: string | null): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(KNOWLEDGE_BASE_CHANGED_EVENT));
   }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === KNOWLEDGE_BASE_KEY) window.dispatchEvent(new Event(KNOWLEDGE_BASE_CHANGED_EVENT));
+  });
 }
 
 export function onKnowledgeBaseChanged(listener: () => void): () => void {
@@ -441,6 +456,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const { headers: initialHeaders, ...requestInit } = init ?? {};
   const fetchInit = {
     ...requestInit,
+    signal: requestInit.signal ?? ambientSignal(),
     headers: requestHeaders(initialHeaders, true, isPoll(path, requestInit.method)),
   };
   let requestPath = `${API_BASE}${path}`;
@@ -598,6 +614,7 @@ export const api = {
   indexingTimings: (hours = 24, recent = 20) =>
     request<IndexingTimings>(`/indexing/timings?hours=${hours}&recent=${recent}`),
   overview: () => request<Overview>("/overview"),
+  compositionOverview: () => request<CompositionOverview>("/knowledge-base/overview"),
   currentWorkspace: () => request<CurrentWorkspace>("/workspaces/current"),
 
   graph: (options: GraphQueryOptions = {}) =>
@@ -647,6 +664,11 @@ export const api = {
     request<TaxonomyResponse>(`/taxonomy${qs({ source: options.source, path: options.path })}`),
 
   sources: () => request<SourceRecord[]>("/sources"),
+  browserJobs: () =>
+    request<{ jobs: BrowserJob[] }>("/me/browser-jobs").then(
+      (answer) => answer.jobs ?? [],
+      () => [] as BrowserJob[],
+    ),
   sourceTypes: () => request<SourceTypeCatalog>("/sources/types"),
   quickAdd: (body: {
     target: string;
@@ -1085,6 +1107,22 @@ export const api = {
   webResearch: (scope?: SettingScope) => request<WebResearchSettings>("/research/settings", scopedInit(scope)),
   configureWebResearch: (changes: Partial<WebResearchSettings["settings"]>, scope?: SettingScope) =>
     request<WebResearchSettings>("/research/settings", scopedWrite(changes, scope)),
+  webSearchWorkspace: () =>
+    request<WebSearchWorkspace>("/research/workspace", { headers: { "x-pheasant-knowledge-base": "" } }),
+  configureWebSearchWorkspace: (changes: Partial<WebSearchWorkspace["settings"]> & { reset?: string[] }) =>
+    request<WebSearchWorkspace>("/research/workspace", {
+      method: "PUT",
+      headers: { "content-type": "application/json", "x-pheasant-knowledge-base": "" },
+      body: JSON.stringify(changes),
+    }),
+  exaCalls: (params: ExaCallsQuery = {}) =>
+    request<ExaCallsPage>(`/research/exa/calls${qs({ ...params })}`, { headers: { "x-pheasant-knowledge-base": "" } }),
+  previewExaWebset: (webset_id: string) =>
+    request<ExaWebsetPreview>("/sources/exa-websets/preview", { method: "POST", body: JSON.stringify({ webset_id }) }),
+  linkExaWebset: (body: { name: string; webset_id: string; table_name?: string | null }) =>
+    request<ExaWebsetLinked>("/sources/exa-websets", { method: "POST", body: JSON.stringify(body) }),
+  exaSpend: (days = 30) =>
+    request<ExaSpend>(`/research/exa/spend${qs({ days })}`, { headers: { "x-pheasant-knowledge-base": "" } }),
   settingScopes: (knowledgeBase?: string | null) =>
     request<SettingScopes>(`/settings/scopes${qs({ knowledge_base: knowledgeBase ?? undefined })}`, {
       headers: { "x-pheasant-knowledge-base": "" },

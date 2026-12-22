@@ -96,9 +96,14 @@ def _check_guard(scanner: Any, relative: str, content: bytes) -> None:
         raise ContentGuardBlocked(relative, blocked)
 
 
-def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any]:
-    require_permission("sources.manage")
+def check_content_guard(context: ServiceContext, kb_id: str, relative: str, content: bytes) -> None:
+    scanner = _blocking_scanner(context, kb_id)
+    if scanner is not None:
+        _check_guard(scanner, relative, content)
 
+
+def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any]:
+    _require_submitter(context, request)
     if not request.items:
         raise InvalidRequest("A submission needs at least one item")
     kb_id = resolve_write_kb(context, request.knowledge_base)
@@ -286,11 +291,28 @@ def _artifact_id(source_name: str, relative: str) -> str:
     return f"file:{source_name}:{relative}:branch=none"
 
 
-def resolve_write_kb(context: ServiceContext, requested: str | None) -> str:
-    from pheasant.services import kb_scope, knowledge_bases
+def _require_submitter(context: ServiceContext, request: SubmissionRequest | None) -> None:
+    from pheasant.security.authorization import allowed
+    from pheasant.services import default_kb, private_visibility
 
-    require_permission("sources.manage")
+    if allowed("sources.manage"):
+        return
+    target = None
+    if request is not None:
+        target = request.knowledge_base or default_kb.for_writes(context)
+    if not target or not private_visibility.owns_private_kb(context, target):
+        require_permission("sources.manage")
+
+
+def resolve_write_kb(context: ServiceContext, requested: str | None) -> str:
+    from pheasant.security.authorization import allowed
+    from pheasant.services import default_kb, kb_scope, knowledge_bases, private_visibility
+
+    if not requested and not kb_scope.requested():
+        requested = default_kb.for_writes(context)
     kb_id = context.knowledge_base(requested)
+    if not allowed("sources.manage") and not private_visibility.owns_private_kb(context, kb_id):
+        require_permission("sources.manage")
     bound = kb_scope.requested()
     if bound and context.knowledge_base(bound) != kb_id:
         raise InvalidRequest("knowledge base differs from the request scope")

@@ -562,9 +562,12 @@ Expanded, any scroll zooms and a touch drag pans too. **Fit** frames the whole
 diagram again, including anything you dragged outside it. Like a rearranged
 layout, the zoom is a view: nothing about it is saved or sent anywhere.
 
-In the web UI the graph canvas (the **Graph** page and the notebook's graph
-panel) has the same three controls in its bottom-right corner, alongside the
-mouse wheel and drag it always had.
+On the **Graph** page the controls are floating icons over the graph: find a
+node, layout and legend at the top right; depth and the whole graph at the
+bottom left; fit and the details panel at the bottom right, with zoom buttons
+where there is a mouse. Diagnostics, Path and Node open beside the graph, or on
+a phone in a sheet you drag, which also opens when you tap a node. Touch pans
+with one finger and zooms with two.
 
 Over MCP this is the standard `ui/request-display-mode` request. The view shows
 its Expand button only if the host lists `fullscreen` in

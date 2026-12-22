@@ -44,7 +44,6 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
       return;
     }
     setActiveKnowledgeBase(id === configured ? null : id);
-    void queryClient.resetQueries();
   }
 
   return (

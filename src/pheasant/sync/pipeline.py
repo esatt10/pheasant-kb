@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -10,6 +13,9 @@ SCHEDULES = ("auto", "manual")
 MAX_DEFERRAL_INTERVALS = 4
 CADENCES = (900, 1800, 3600, 7200, 21600, 43200, 86400, 604800)
 SCHEDULE_SECTION = "sync_schedule"
+_DEFAULT_INTERVAL: ContextVar[tuple[int | None] | None] = ContextVar(
+    "pheasant_default_interval", default=None
+)
 
 
 class PipelineDeleted(ValueError):
@@ -34,7 +40,19 @@ def runs_automatically(source: Any) -> bool:
     )
 
 
+@contextmanager
+def one_default_interval(config: Any, state: Any) -> Iterator[None]:
+    token = _DEFAULT_INTERVAL.set((default_interval(config, state),))
+    try:
+        yield
+    finally:
+        _DEFAULT_INTERVAL.reset(token)
+
+
 def default_interval(config: Any, state: Any) -> int | None:
+    held = _DEFAULT_INTERVAL.get()
+    if held is not None:
+        return held[0]
     scheduler = getattr(getattr(config, "sync", None), "scheduler", None)
     configured = getattr(scheduler, "default_source_interval_seconds", None)
     try:

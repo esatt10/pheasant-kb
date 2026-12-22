@@ -4,6 +4,7 @@ export interface OpenFile {
   chunkId?: string | null;
   anchor?: string | null;
   passage?: string | null;
+  highlights?: readonly string[] | null;
   awaitIndex?: boolean;
 }
 

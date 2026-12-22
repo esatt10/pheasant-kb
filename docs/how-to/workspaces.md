@@ -27,6 +27,14 @@ knowledge base is the **default workspace**, whose id is
   workspace, each partition with its own BM25 index, so a company's scores
   come from its own documents' statistics and its searches read only its
   partition.
+- **Indexes under the policies.** PostgreSQL uses an index for a filter on a
+  policied table only when the filter's operator is marked leakproof, and the
+  full-text match (`@@`) is not. The migration marks its two functions
+  (`ts_match_vq`, `ts_match_qv`) `LEAKPROOF` in pheasant's database: they
+  return a boolean and never quote a row in an error, so no refused row is
+  revealed. That takes a superuser, which the shipped Postgres gives pheasant;
+  on a server where pheasant's role is not one, the start logs the statements
+  to run once, and until then a graph search reads the whole node index.
 - **Scoped arms.** The text and graph arms filter a multi-source scope inside
   their own queries, as the vector arm already did, so a small knowledge base
   is not cut from a shared top-k.

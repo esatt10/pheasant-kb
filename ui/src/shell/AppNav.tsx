@@ -4,8 +4,10 @@ import { Link, useLocation } from "react-router-dom";
 import { useSyncReturn } from "./useSyncReturn";
 import { useActivity } from "../activity/ActivityProvider";
 import { api } from "../api/client";
+import { pollEvery } from "../api/polling";
+import { preloadPage } from "./pages";
 import { badge } from "../activity/model";
-import { useUiExtensions } from "../extensions";
+import { useBuilderAvailable, useUiExtensions } from "../extensions";
 import { usePermissions } from "../state/permissions";
 import { Icon } from "./Icon";
 import { isCurrent, navigation, sections, type Place } from "./places";
@@ -13,6 +15,7 @@ import { Button } from "../components/form";
 
 export function AppNav() {
   const extensions = useUiExtensions();
+  const builder = useBuilderAvailable();
   const { can } = usePermissions();
   const { items } = useActivity();
   const location = useLocation();
@@ -27,9 +30,9 @@ export function AppNav() {
   });
   const navRef = useRef<HTMLElement>(null);
 
-  const { primary, more } = navigation(extensions, can);
+  const { primary, more } = navigation(extensions, can, builder === false ? ["builder"] : []);
   const activity = badge(items);
-  const watched = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), refetchInterval: 60_000, retry: false });
+  const watched = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), refetchInterval: pollEvery(60_000), retry: false });
   const watchCount = (watched.data?.unread ?? 0) + (watched.data?.unread_notices ?? 0);
   const watchBadge = watchCount ? { count: watchCount, tone: "accent", noun: "new" } : undefined;
   const moreCurrent = more.some((place) => isCurrent(place, location.pathname));
@@ -133,6 +136,8 @@ function PlaceLink({
       className={`appnav__link${current ? " appnav__link--current" : ""}`}
       aria-current={current ? "page" : undefined}
       title={place.label}
+      onPointerEnter={() => preloadPage(place.to)}
+      onFocus={() => preloadPage(place.to)}
     >
       <span className="appnav__icon">
         <Icon name={place.icon} />

@@ -4,12 +4,14 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, getActiveKnowledgeBase, request } from "../api/client";
 import { useActivity } from "../activity/ActivityProvider";
+import { activityDetail } from "../activity/details";
 import { IndexingTimings } from "../activity/IndexingTimings";
 import { IngestMonitor } from "../activity/IngestMonitor";
 import { SyncPreview } from "../activity/SyncPreview";
 import { caption, ORIGIN_LABEL, stateLabel, type ActivityItem, type ActivityListing } from "../activity/model";
 import { CancelSyncButton } from "../components/CancelSyncButton";
 import { ProgressBar, formatBytes } from "../components/SyncProgress";
+import { SkeletonRows } from "../components/Skeleton";
 import { useUiExtensions } from "../extensions";
 import { dismissTransfer, useBackground, type Transfer } from "../state/background";
 import { usePermissions } from "../state/permissions";
@@ -38,13 +40,14 @@ export function ActivityPage() {
   const [filter, setFilter] = useState<Filter>("all");
 
   const active = items.filter((item) => item.active);
-  const finished = items.filter((item) => !item.active);
+  const finished = items.filter((item) => !item.active && item.state !== "attention");
   const attention = items.filter(needsAttention);
   const shown = useMemo(() => {
     const pick = filter === "active" ? active : filter === "attention" ? attention : items;
     return {
       active: pick.filter((item) => item.active),
-      finished: pick.filter((item) => !item.active),
+      waiting: pick.filter((item) => item.state === "attention"),
+      finished: pick.filter((item) => !item.active && item.state !== "attention"),
     };
   }, [filter, items, active, attention]);
 
@@ -82,7 +85,7 @@ export function ActivityPage() {
           <p className="muted">
             {active.length
               ? `${active.length} running or waiting.`
-              : "Nothing running."}{" "}
+              : listing === null ? "" : "Nothing running."}{" "}
             Syncs, uploads, exports and extension runs, from the web, the API and agents.
           </p>
         </div>
@@ -103,7 +106,7 @@ export function ActivityPage() {
       </div>
 
       {view === "history" ? (
-        <Suspense fallback={<span className="spinner" />}>
+        <Suspense fallback={<SkeletonRows label="Loading pipelines" />}>
           <SyncsPage embedded />
         </Suspense>
       ) : view === "timings" ? (
@@ -163,6 +166,23 @@ export function ActivityPage() {
             </section>
           ) : null}
 
+          {shown.waiting.length ? (
+            <section className="activity__group" aria-label="Needs attention">
+              <h2 className="activity__group-title">Needs attention</h2>
+              <ul className="activity__list">
+                {shown.waiting.map((item) => (
+                  <ActivityRow
+                    key={item.id}
+                    item={item}
+                    onClear={item.clearable ? () => clear.mutate(item) : undefined}
+                    clearing={clear.isPending}
+                    onChanged={refresh}
+                  />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           {shown.finished.length ? (
             <section className="activity__group" aria-label="Finished">
               <h2 className="activity__group-title">Finished</h2>
@@ -179,7 +199,9 @@ export function ActivityPage() {
             </section>
           ) : null}
 
-          {!shown.active.length && !shown.finished.length && !transfers.length ? (
+          {listing === null && !items.length && connection !== "offline" && connection !== "refused" ? (
+            <SkeletonRows label="Loading activity" />
+          ) : !shown.active.length && !shown.waiting.length && !shown.finished.length && !transfers.length ? (
             <div className="activity__empty">
               <p>{filter === "all" ? "Nothing has run yet." : "Nothing here right now."}</p>
               <p className="muted small">
@@ -199,6 +221,7 @@ export function ActivityPage() {
 
 function needsAttention(item: ActivityItem): boolean {
   return (
+    item.state === "attention" ||
     item.state === "stalled" ||
     item.lapsed ||
     item.retry ||
@@ -231,7 +254,7 @@ function FilterChip({
 }
 
 function tone(item: ActivityItem): string {
-  if (item.state === "stalled" || item.lapsed || item.retry) return "warn";
+  if (item.state === "attention" || item.state === "stalled" || item.lapsed || item.retry) return "warn";
   if (item.state !== "done") return "busy";
   if (item.outcome === "failed" || item.outcome === "dead") return "error";
   if (item.outcome === "partial" || item.failed_files) return "warn";
@@ -239,9 +262,10 @@ function tone(item: ActivityItem): string {
   return "ok";
 }
 
-function ActivityRow({ item, onClear, clearing }: {
-  item: ActivityItem; onClear?: () => void; clearing?: boolean;
+function ActivityRow({ item, onClear, clearing, onChanged }: {
+  item: ActivityItem; onClear?: () => void; clearing?: boolean; onChanged?: () => void;
 }) {
+  const Detail = item.attention ? activityDetail(item.kind) : undefined;
   const extensions = useUiExtensions();
   const { noteRequested } = useActivity();
   const sync = useMutation({
@@ -270,6 +294,7 @@ function ActivityRow({ item, onClear, clearing }: {
         <ProgressBar fraction={item.state === "waiting" || item.state === "requested" ? null : fraction} active={item.active} stalled={item.state === "stalled"} compact />
       ) : null}
       <div className="activity-row__caption small">{caption(item)}</div>
+      {Detail ? <Detail item={item} onChanged={onChanged ?? (() => undefined)} /> : null}
 
       {perSource ? (
         <ul className="activity-row__sources">
@@ -315,8 +340,8 @@ function ActivityRow({ item, onClear, clearing }: {
             </Link>
           ) : null}
           {onClear ? (
-            <Button variant="plain" type="button" className="btn btn--small btn--quiet" onClick={onClear} disabled={clearing} aria-label={`Clear ${item.label}`}>
-              Clear
+            <Button variant="plain" type="button" className="btn btn--small btn--quiet" onClick={onClear} disabled={clearing} aria-label={`${item.state === "attention" ? "Dismiss" : "Clear"} ${item.label}`}>
+              {item.state === "attention" ? "Dismiss all" : "Clear"}
             </Button>
           ) : null}
           {sync.error ? <span className="error small">{(sync.error as Error).message}</span> : null}

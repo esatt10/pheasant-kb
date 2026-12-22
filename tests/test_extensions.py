@@ -22,7 +22,11 @@ def test_optional_http_contribution_and_discovery(monkeypatch):
     monkeypatch.setattr(extension_routes, "installed_extensions", lambda: ())
     extension_routes.register_extension_routes(app, None)
     client = TestClient(app)
-    assert client.get("/extensions").json() == {"api_version": 1, "extensions": []}
+    assert client.get("/extensions").json() == {
+        "api_version": 1,
+        "extensions": [],
+        "features": {"builder": True},
+    }
     assert client.get("/example/report").status_code == 404
 
     def register(app, _services):
