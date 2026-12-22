@@ -29,7 +29,6 @@ __all__ = [
 _REQUESTED: ContextVar[str | None] = ContextVar("pheasant_requested_kb", default=None)
 _CURRENT: ContextVar[str | None] = ContextVar("pheasant_current_kb", default=None)
 _ACROSS: ContextVar[tuple[str, ...] | None] = ContextVar("pheasant_across_kbs", default=None)
-_CAPABILITIES: ContextVar[frozenset[str]] = ContextVar("pheasant_capabilities", default=frozenset())
 _ENDPOINT_BOUNDS: ContextVar[tuple[str, tuple[str, ...]] | None] = ContextVar(
     "pheasant_endpoint_bounds", default=None
 )
@@ -46,22 +45,6 @@ def bind_endpoint_bounds(kind: str, knowledge_bases: tuple[str, ...]) -> Iterato
 
 def endpoint_bounds() -> tuple[str, tuple[str, ...]] | None:
     return _ENDPOINT_BOUNDS.get()
-
-
-def bind_capabilities(names: Any) -> Token:
-    return _CAPABILITIES.set(frozenset(str(n).strip() for n in names or () if str(n).strip()))
-
-
-def unbind_capabilities(token: Token) -> None:
-    _CAPABILITIES.reset(token)
-
-
-def capabilities() -> frozenset[str]:
-    return _CAPABILITIES.get()
-
-
-def has_capability(name: str) -> bool:
-    return name in _CAPABILITIES.get()
 
 
 NOTHING = "~none~"
@@ -94,11 +77,6 @@ def binds_request(fn: Callable[..., Any]) -> Callable[..., Any]:
         named = (getattr(request, "knowledge_base", None) or "").strip()
         if not named:
             return fn(context, request, *args, **kwargs)
-        from pheasant.services import fluid_cut
-
-        if fluid_cut.is_virtual(context, named):
-            with bound(named):
-                return fn(context, request, *args, **kwargs)
         with bound(context.knowledge_base(named)):
             return fn(context, request, *args, **kwargs)
 
@@ -235,18 +213,10 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
 
     identity = current_identity()
     if identity is not None and identity.tenant_id == TENANT and name != configured:
-        from pheasant.services import fluid_cut
-
-        if name not in allowed_kbs(context.state) and not fluid_cut.known_virtual_kb(
-            context.state, name
-        ):
+        if name not in allowed_kbs(context.state):
             raise UnknownKnowledgeBase(name)
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
-        if row is None:
-            from pheasant.services import fluid_cut
-
-            fluid_cut.refuse_native(context, name)
         if (
             row is None
             or row.get("status") == "purged"

@@ -2,9 +2,7 @@ import { SHOW_ARTIFACTS_EVENT } from "../artifacts/ArtifactsPanel";
 import { Button, serviceErrorMessage } from "../components/form";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { awaitingFirstAnswer, pollWhile } from "../api/polling";
-import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
 import type { Overview } from "../api/types";
-import { isComposed } from "../sources/composed";
 import { createPortal } from "react-dom";
 import { DragHandle } from "../browser/DragHandle";
 import type { CSSProperties } from "react";
@@ -69,8 +67,6 @@ export function Notebook() {
     queryFn: api.overview,
     refetchInterval: pollWhile<Overview>((data) => (data?.sources?.some((s) => s.syncing) ? 1500 : false)),
   });
-  const active = useActiveKnowledgeBase();
-  const composed = isComposed(active.entry);
   useEffect(() => {
     if (!overview.data) return;
     if (state.sourceFilter && !overview.data.sources.some((s) => s.name === state.sourceFilter)) {
@@ -402,7 +398,6 @@ export function Notebook() {
                     sources: overview.data?.sources ?? [],
                     waiting: awaitingFirstAnswer(overview),
                     error: contentError,
-                    readOnly: composed,
                     onAdd: () => setAdding(true),
                   }}
                   onAsk={askInChat}

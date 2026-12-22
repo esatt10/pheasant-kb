@@ -3,7 +3,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from pheasant.services.fluid_entities import Entities
+from pheasant.services.entity_edits import Entities
 
 
 class Plan(BaseModel):
@@ -28,7 +28,7 @@ class Undo(BaseModel):
     reason: str
 
 
-def register_fluid_entity_routes(app: FastAPI, *, services: Any) -> None:
+def register_entity_edit_routes(app: FastAPI, *, services: Any) -> None:
     def call(fn):
         try:
             return fn()

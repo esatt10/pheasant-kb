@@ -1288,30 +1288,6 @@ select.text-input {
   font-size: calc(13.5px * var(--fs));
 }
 
-.suggestions {
-  display: flex;
-  flex-direction: column;
-  gap: calc(8px * var(--sp));
-  text-align: left;
-}
-
-.suggestion {
-  padding: calc(10px * var(--sp)) calc(14px * var(--sp));
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--bg);
-  cursor: pointer;
-  font-size: calc(13px * var(--fs));
-  color: var(--text-soft);
-  text-align: left;
-}
-
-.suggestion:hover {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
 .graph-pane__body {
   position: relative;
   flex: 1;
@@ -6419,8 +6395,6 @@ select.text-input {
 
 .attachment-chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-bottom: calc(6px * var(--sp)); }
 .attachment-status { color: var(--muted); }
-.next-questions { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }
-.suggestion--small { font-size: 0.85em; padding: calc(4px * var(--sp)) calc(10px * var(--sp)); }
 
 .live-toggle input[type="checkbox"] {
   width: 24px;
@@ -6616,7 +6590,6 @@ select.text-input {
 .msg .source-chip__memory,
 .msg .source-chip__visualize,
 .msg .sources-strip__toggle,
-.msg .suggestion,
 .msg .trace__toggle {
   font-size: max(12px, calc(12px * var(--fs)));
 }

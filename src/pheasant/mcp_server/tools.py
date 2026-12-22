@@ -178,14 +178,10 @@ class PheasantTools(
         task = self._publish_sync(source_name, "incremental", operation="prune_documents")
         return {"status": "queued", "queued_tasks": [task["task_id"]]}
 
-    def list_knowledge_bases(
-        self, overview: bool = False, access: bool = False, composition_v1: bool = False
-    ) -> dict:
+    def list_knowledge_bases(self, overview: bool = False, access: bool = False) -> dict:
         from pheasant.services import knowledge_bases
 
-        return knowledge_bases.list_for_mcp(
-            self.services, overview_mode=overview, access=access, composition_v1=composition_v1
-        )
+        return knowledge_bases.list_for_mcp(self.services, overview_mode=overview, access=access)
 
     def register_source(
         self,
@@ -390,17 +386,6 @@ class PheasantTools(
         limit: int = 100,
         offset: int = 0,
     ) -> dict:
-        from pheasant.services import fluid_cut, fluid_cut_views
-
-        cut = fluid_cut.cut_for(self.services, knowledge_base)
-        if cut is not None:
-            listed = fluid_cut_views.sources(
-                self.services, cut, enabled=enabled, status=status, source_type=source_type
-            )
-            return {
-                "sources": listed[offset : offset + limit],
-                "pagination": {"limit": limit, "offset": offset},
-            }
         kb_id = self.services.knowledge_base(knowledge_base)
         return {
             "sources": SourceRegistry(self.config, self.state).list_sources(
@@ -732,11 +717,10 @@ class PheasantTools(
         live: str | None = None,
         web: Any = None,
         knowledge_bases: list[str] | None = None,
-        composition_v1: bool = False,
         include_trail: bool = False,
         complete: bool = False,
     ) -> dict:
-        if not knowledge_bases and not composition_v1:
+        if not knowledge_bases:
             self._require_knowledge_base(knowledge_base)
         return retrieval_service.search(
             self.services,
@@ -766,7 +750,6 @@ class PheasantTools(
                 as_of=as_of,
                 expand=expand,
                 knowledge_bases=knowledge_bases,
-                composition_v1=composition_v1,
                 include_trail=include_trail,
                 complete=complete,
             ),
@@ -781,7 +764,7 @@ class PheasantTools(
         per_query: bool = True,
         **criteria: Any,
     ) -> dict:
-        if not criteria.get("knowledge_bases") and not criteria.get("composition_v1"):
+        if not criteria.get("knowledge_bases"):
             self._require_knowledge_base(knowledge_base)
         return retrieval_service.search_batch(
             self.services,
@@ -1547,12 +1530,6 @@ class PheasantTools(
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:
         self.services.knowledge_base(knowledge_base)
-
-    def _require_readable(self, knowledge_base: str | None) -> None:
-        from pheasant.services import fluid_cut
-
-        if not fluid_cut.is_virtual(self.services, knowledge_base):
-            self.services.knowledge_base(knowledge_base)
 
     def _require_source(self, source_name: str) -> None:
         if not self.state.get_source(source_name):

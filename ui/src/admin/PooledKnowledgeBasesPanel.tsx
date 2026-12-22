@@ -137,17 +137,13 @@ function RemovalDialog({
   onRemoved: () => void;
 }) {
   const [typed, setTyped] = useState("");
-  const [acknowledged, setAcknowledged] = useState(false);
-  const impact = useQuery({ queryKey: ["knowledge-bases", kb.id, "removal-impact"], queryFn: () => knowledgeBases.removalImpact(kb.id), retry: false });
   const remove = useMutation({
     mutationFn: async () => immediate
-      ? knowledgeBases.removeNow(kb.id, typed.trim(), acknowledged)
-      : knowledgeBases.remove(kb.id, acknowledged),
+      ? knowledgeBases.removeNow(kb.id, typed.trim())
+      : knowledgeBases.remove(kb.id),
     onSuccess: onRemoved,
   });
   const matches = !immediate || typed.trim() === kb.id;
-  const hasDependents = impact.data?.has_dependents === true;
-  const ready = !!impact.data && !impact.isFetching && !impact.isError && (!hasDependents || acknowledged);
   return (
     <div className="modal-scrim" onClick={onClose}>
       <div className="modal modal--narrow" role="dialog" aria-label={immediate ? `Remove ${kb.name} now` : `Schedule removal of ${kb.name}`} onClick={(event) => event.stopPropagation()}>
@@ -161,7 +157,7 @@ function RemovalDialog({
           className="admin-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (matches && ready && !remove.isPending) remove.mutate();
+            if (matches && !remove.isPending) remove.mutate();
           }}
         >
           <p className="admin-form__wide">
@@ -169,21 +165,6 @@ function RemovalDialog({
               ? <>This skips the waiting period and cannot be undone. Its {kb.source_count} source{kb.source_count === 1 ? "" : "s"}, {compact(kb.documents)} documents and index will be removed now for everyone who uses it.</>
               : <>Removal is scheduled after the region&apos;s grace period; you can cancel it before then. Its {kb.source_count} source{kb.source_count === 1 ? "" : "s"} and {compact(kb.documents)} documents will be removed.</>}
           </p>
-          {impact.isLoading ? <p className="muted small admin-form__wide">Checking saved compositions…</p> : null}
-          {impact.isError ? <div className="banner banner--error admin-form__wide">Could not check compositions: {(impact.error as Error).message}</div> : null}
-          {hasDependents ? (
-            <div className="admin-form__wide">
-              <strong>Other knowledge bases depend on this KB.</strong>
-              <ul>
-                {impact.data!.dependents.map((dependent) => <li key={dependent.id}>{dependent.id} (revision {dependent.revision})</li>)}
-                {impact.data!.other_dependents ? <li>One or more private builds you cannot view</li> : null}
-              </ul>
-              <label style={{display:"flex",alignItems:"flex-start",gap:8}}>
-                <Checkbox style={{width:"auto",flex:"none"}} checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
-                I understand these knowledge bases may lose access to files and search results.
-              </label>
-            </div>
-          ) : null}
           {immediate ? (
             <Field label={<>Type <code>{kb.id}</code> to confirm</>} className="admin-form__wide">
               <TextInput plain value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus spellCheck={false} />
@@ -191,7 +172,7 @@ function RemovalDialog({
           ) : null}
           {remove.isError ? <div className="banner banner--error admin-form__wide">{(remove.error as Error).message}</div> : null}
           <div className="admin-form__wide">
-            <Button variant="danger" type="submit" disabled={!matches || !ready || remove.isPending}>
+            <Button variant="danger" type="submit" disabled={!matches || remove.isPending}>
               {remove.isPending ? "Removing…" : immediate ? "Remove now" : "Schedule removal"}
             </Button>
             <Button onClick={onClose}>
@@ -294,9 +275,6 @@ function Row({
                 Open
               </Button>
             ) : null}
-            <a className="btn btn--small" href={`/builder?kb=${encodeURIComponent(kb.id)}`}>
-              Open canvas
-            </a>
             {kb.lifecycle === "active" ? (
               <>
                 <Button size="small" aria-expanded={team} onClick={() => setTeam(!team)}>

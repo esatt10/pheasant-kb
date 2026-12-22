@@ -15,7 +15,6 @@ from pheasant.services import (
     attachments,
     kb_scope,
     live_sources,
-    source_guides,
     usage_traces,
     verification,
     watch_chat,
@@ -93,7 +92,6 @@ class AnswerRequest:
     web: str | None = None
     reuse: str | None = None
     knowledge_bases: list[str] | None = None
-    composition_v1: bool = False
     complete_search: bool = False
 
 
@@ -116,17 +114,10 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     direct_search = _direct_search(context, request)
     if request.save is True and not direct_search:
         require_permission("artifacts.manage")
-    from pheasant.services import fluid_cut
+    from pheasant.services import workspace_answer
 
-    union = None
-    if request.knowledge_bases or fluid_cut.involves_virtual(context, request.knowledge_base, None):
-        union = fluid_cut.union_for(
-            context, request.knowledge_base, request.knowledge_bases, request.composition_v1
-        )
-        if request.save is True and not union.native:
-            from pheasant.services.errors import ReadOnlyComposition
-
-            raise ReadOnlyComposition(union.names[0] if union.names else "composition")
+    if request.knowledge_bases:
+        workspace_answer.resolve(context, request.knowledge_bases)
     else:
         context.knowledge_base(request.knowledge_base)
     settings = getattr(context.config, "assistant", None)
@@ -203,11 +194,21 @@ def answer(
     from pheasant.request_budget import activate
 
     budget = request_budget or create_request_budget(context, request)
-    from pheasant.services import answer_extras, artifacts, chat_commands, fluid_cut
+    from pheasant.services import answer_extras, artifacts, chat_commands, workspace_answer
 
-    union, kb_id, source_name, source_names, exclude_sources = fluid_cut.prepare_answer(
-        context, request
-    )
+    across: tuple[str, ...] = ()
+    source_name, source_names, exclude_sources = None, None, None
+    if request.knowledge_bases:
+        across = workspace_answer.resolve(context, request.knowledge_bases)
+        kb_id = context.config.knowledge_base_id
+    else:
+        kb_id = context.knowledge_base(request.knowledge_base)
+        named = artifacts.scope_in(
+            context, kb_id, request.artifacts, request.source_name, request.source_names
+        )
+        source_name, source_names, exclude_sources = kb_scope.scope(
+            context.state, kb_id, context.config.knowledge_base_id, *named
+        )
     from pheasant.services import models
     from pheasant.telemetry import usage as metering
 
@@ -265,7 +266,7 @@ def answer(
                     context, kb_id, request, asked, source_name, source_names, exclude_sources
                 )
             scope = (source_name, source_names, exclude_sources)
-            if direct_search or union is not None:
+            if direct_search or across:
                 from pheasant.services.answer_reuse import Probe
 
                 probe = Probe(asked=asked)
@@ -275,17 +276,14 @@ def answer(
                 )
             asked = probe.asked
             search_engine = (
-                fluid_cut.CutSearcher(context.searcher, context, union)
-                if union is not None
+                workspace_answer.WorkspaceSearcher(context.searcher, context, across)
+                if across
                 else context.searcher
-            )
-            answer_kb = (
-                kb_id if union is not None else context.knowledge_base(request.knowledge_base)
             )
             payload = probe.hit or answer_question(
                 asked,
                 search=search_engine,
-                knowledge_base=answer_kb,
+                knowledge_base=kb_id,
                 config=config,
                 graph=context.graph,
                 state=context.state,
@@ -325,9 +323,8 @@ def answer(
                 live=live,
                 **({"complete_search": True} if request.complete_search else {}),
             )
-            if union is not None:
-                fluid_cut.verify_union(context, union)
-                payload["workspace_scope"] = union.describe()
+            if across:
+                payload["workspace_scope"] = workspace_answer.describe(across)
             live_sources.report(payload, live)
             attachments.outcome(attached, payload)
             from pheasant.assistant.citation_targets import locate_all
@@ -349,16 +346,6 @@ def answer(
                     routed,
                     on_step,
                 )
-            payload["suggestions"] = (
-                []
-                if direct_search or union is not None
-                else source_guides.next_questions(
-                    context,
-                    answer_kb,
-                    asked,
-                    payload.get("citations") or [],
-                )
-            )
             payload["query_embedding"] = embedding_metrics.as_dict()
             payload["models"] = (
                 {"chat": None, "decision": None}
@@ -374,7 +361,7 @@ def answer(
                 payload["verification"] = vouched
             kept = (
                 None
-                if union is not None
+                if across
                 else artifacts.keep_composed(
                     context,
                     request.question,

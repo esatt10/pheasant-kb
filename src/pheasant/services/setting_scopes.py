@@ -111,15 +111,6 @@ def pooled(context: ServiceContext, knowledge_base: str | None = None) -> str | 
     return None if kb_id == context.config.knowledge_base_id else kb_id
 
 
-def _readable(context: ServiceContext, knowledge_base: str | None) -> str:
-    from pheasant.services import fluid_cut, kb_scope
-
-    name = (knowledge_base or "").strip() or kb_scope.requested()
-    if name and fluid_cut.is_virtual(context, name):
-        return context.config.knowledge_base_id
-    return context.knowledge_base(knowledge_base)
-
-
 def _row(context: ServiceContext, kb_id: str, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
     state = getattr(context, "state", None)
     if state is None:
@@ -154,7 +145,7 @@ def read(
     else:
         data, meta = _row(context, workspace_key(context), name)
     overlay = {k: v for k, v in data.items() if k in keep}
-    readable = _readable(context, knowledge_base)
+    readable = context.knowledge_base(knowledge_base)
     out_meta: dict[str, Any] = {
         **meta,
         "scope": spec.scope,

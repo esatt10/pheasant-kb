@@ -28,19 +28,11 @@ read is not read now: it is answered once indexed, and the answer says so.
 ## Source guides
 
 Each source has a guide, built without a model from what is indexed: its main
-headings (from the taxonomy's sections, or Markdown `#` headings), the
-entities its documents mention, and up to five questions such as "How do I
-rotate a token?". A question is kept only if its section has text under it, or
-its entity is spelled in the documents that mention it. Building one reads a
-bounded number of chunks and runs no search.
+headings (from the taxonomy's sections, or Markdown `#` headings) and the
+entities its documents mention. Building one reads a bounded number of chunks
+and runs no search. It describes the source; it suggests no questions.
 
 - `describe_source` and `GET /sources/{name}/overview` carry it as `guide`.
-- `GET /assistant/suggestions` opens the chat on starter questions from every
-  guide, round-robin, in place of the fixed list. It answers from the guides
-  that are stored, a stale one included; a missing or stale one is built behind
-  the request, once per source, and `pending` counts the sources with none yet.
-- Every answer carries `suggestions`: up to three next questions from the
-  guides of the sources it cited, read from stored guides with no search.
 
 A guide is stored per knowledge base and source (`source_guides`), rebuilt
 when the source's document count or last index time moves, and after each

@@ -1,7 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { Button, serviceErrorMessage } from "@pheasant/ui/components/form";
-import { builderFolderLink } from "@pheasant/ui/browser/builderLink";
 import { captureApi } from "./api";
 import { EmptyTab } from "./EmptyTab";
 import { TRAIL_SETTINGS_KEY, TrailSettings, useTrailSettings } from "./TrailSettings";
@@ -88,7 +86,6 @@ function SessionBlock({
   onMakePrivate: (captureId: string) => void;
   onNeverSite: (host: string) => void;
 }) {
-  const knowledgeBase = session.events[0]?.knowledge_base;
   return (
     <section className="trail-session" aria-label={`Session on ${dayLabel(session.started_at)}`}>
       <div className="trail-session__head">
@@ -96,11 +93,6 @@ function SessionBlock({
           {dayLabel(session.started_at)}
           {session.folder ? ` · ${session.folder}` : ""}
         </h2>
-        {knowledgeBase && session.uploads.length > 0 ? (
-          <Link className="small" to={session.folder ? builderFolderLink(knowledgeBase, "captures", session.folder) : `/builder?kb=${encodeURIComponent(knowledgeBase)}`}>
-            Open in Builder
-          </Link>
-        ) : null}
       </div>
       <p className="small muted">
         {session.events.length} item{session.events.length === 1 ? "" : "s"}

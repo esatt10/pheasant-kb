@@ -3,14 +3,7 @@ from __future__ import annotations
 from pheasant.services.errors import ServiceError
 
 __all__ = [
-    "CompositionChanged",
-    "CompositionPlanRefused",
-    "CompositionUnsupported",
     "ConfiguredKnowledgeBase",
-    "DependentsAcknowledgementRequired",
-    "ReadOnlyComposition",
-    "ScopeLimitExceeded",
-    "TaskExpired",
     "KnowledgeBaseArchived",
     "KnowledgeBaseExists",
     "KnowledgeBaseLimit",
@@ -28,17 +21,6 @@ class KnowledgeBaseExists(ServiceError):
 
     def __init__(self, kb_id: str) -> None:
         super().__init__(f"A knowledge base named {kb_id!r} already exists on this region")
-
-
-class DependentsAcknowledgementRequired(ServiceError):
-    status = 409
-    code = "DEPENDENTS_ACKNOWLEDGEMENT_REQUIRED"
-
-    def __init__(self) -> None:
-        super().__init__(
-            "Saved compositions depend on this knowledge base; "
-            "acknowledge dependents before removal"
-        )
 
 
 class KnowledgeBaseArchived(ServiceError):
@@ -124,63 +106,4 @@ class KnowledgeBaseNotServedHere(ServiceError):
         super().__init__(
             f"This MCP URL serves {', '.join(repr(k) for k in served)}, not {kb_id!r}: "
             f"connect /k/{kb_id}/mcp or /mcp/workspace to reach it"
-        )
-
-
-class CompositionUnsupported(ServiceError):
-    status = 422
-    code = "COMPOSITION_UNSUPPORTED"
-
-    def __init__(self, kb_id: str) -> None:
-        super().__init__(
-            f"{kb_id!r} is a composed knowledge base: send X-Pheasant-Capabilities: "
-            "composition_v1 (or composition_v1=true) to read it"
-        )
-
-
-class ReadOnlyComposition(ServiceError):
-    status = 422
-    code = "READ_ONLY_COMPOSITION"
-
-    def __init__(self, kb_id: str) -> None:
-        super().__init__(
-            f"{kb_id!r} is a composed knowledge base: it is read-only here and owns no "
-            "sources. Search, ask, list documents or open the graph; change what it "
-            "selects in Knowledge Builder"
-        )
-
-
-class CompositionPlanRefused(ServiceError):
-    status = 400
-    code = "COMPOSITION_PLAN_REFUSED"
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(f"Knowledge Builder could not save this composition: {reason}")
-
-
-class TaskExpired(ServiceError):
-    status = 410
-    code = "TASK_EXPIRED"
-
-    def __init__(self, kb_id: str) -> None:
-        super().__init__(f"Task knowledge base {kb_id!r} has expired or was ended")
-
-
-class ScopeLimitExceeded(ServiceError):
-    status = 422
-    code = "SCOPE_LIMIT_EXCEEDED"
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(detail)
-
-
-class CompositionChanged(ServiceError):
-    status = 409
-    code = "COMPOSITION_CHANGED"
-    retryable = True
-
-    def __init__(self, kb_id: str) -> None:
-        super().__init__(
-            f"{kb_id!r} changed while this call ran (selection, access or a document "
-            "revision): retry"
         )

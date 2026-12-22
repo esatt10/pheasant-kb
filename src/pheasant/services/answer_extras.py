@@ -96,45 +96,6 @@ def finish(
 
     payload["entities"] = named(context, payload) if retain else []
     payload["receipt"] = receipt(context.config, payload, cost)
-    if retain:
-        try:
-            import uuid
-
-            from pheasant.security.identity import current_identity
-            from pheasant.services import evidence_index
-
-            ident = current_identity()
-            owner = ident.principal.lower() if ident and ident.principal else "shared-token"
-            run_id = str(payload.get("run_id") or payload.get("answer_id") or uuid.uuid4().hex)
-            cites = payload.get("citations") or []
-            occs = [
-                {
-                    "origin": kb_id,
-                    "document_id": c.get("artifact_id") or c.get("node_id") or "",
-                    "chunk_id": c.get("chunk_id") or c.get("node_id") or "",
-                    "source": c.get("source_id") or c.get("source") or "",
-                    "path": c.get("relative_path") or c.get("path") or "",
-                    "sha256": c.get("sha256") or "",
-                    "chunk_sha256": c.get("chunk_sha256") or "",
-                    "stages": ["returned", "supplied", "cited"],
-                }
-                for c in cites
-            ]
-            evidence_index.record_compact(
-                context.state,
-                owner,
-                run_id,
-                kind="ask",
-                query=str(payload.get("question") or probe.asked),
-                occurrences=occs,
-            )
-            payload["receipt"]["run_id"] = run_id
-            payload["receipt"]["codec"] = "zlib-dict-v1"
-        except Exception:
-            from pheasant.services import evidence_index
-
-            if evidence_index.strict_mode():
-                raise
     if probe.hit is None and retain:
         answer_reuse.keep(context, kb_id, probe, payload)
     elif probe.hit is not None and probe.why is None:

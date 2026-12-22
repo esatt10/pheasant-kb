@@ -23,7 +23,6 @@ import type {
   AttachResult,
   ChatAnswer,
   ConfirmResult,
-  SuggestedQuestion,
   HistoryTurn,
   VisualResponse,
   WorkflowStep,
@@ -34,7 +33,6 @@ import type {
   GraphSlice,
   McpInfo,
   NeighborsResponse,
-  CompositionOverview,
   NodeLinkGraph,
   Overview,
   QuickAddResponse,
@@ -316,9 +314,6 @@ export function requestHeaders(initial?: HeadersInit, json = true, poll = false)
   if (knowledgeBase && !headers.has("x-pheasant-knowledge-base")) {
     headers.set("x-pheasant-knowledge-base", knowledgeBase);
   }
-  if (!headers.has("x-pheasant-capabilities")) {
-    headers.set("x-pheasant-capabilities", "composition_v1");
-  }
   const token = getApiToken();
   if (token && !headers.has("authorization")) {
     headers.set("authorization", `Bearer ${token}`);
@@ -528,25 +523,6 @@ async function saveDownload(path: string, fallback: string): Promise<string> {
   return name;
 }
 
-export async function downloadQuestionExport(compositionId:string,purpose:"okf"|"training"|"evaluation"):Promise<string> {
-  const response=await fetch(`${API_BASE}/builder/question-exports`,{
-    method:"POST",
-    headers:requestHeaders({"x-pheasant-knowledge-base":""}),
-    body:JSON.stringify({composition_id:compositionId,purpose}),
-  });
-  if(response.status===401)signalApiAuthRequired();
-  if(!response.ok){
-    const detail=await response.json().then(body=>body?.detail).catch(()=>null);
-    throw new ApiError(detail?String(detail):`${response.status} ${response.statusText}`,response.status);
-  }
-  const disposition=response.headers.get("content-disposition")??"";
-  const name=/filename="?([^";]+)"?/.exec(disposition)?.[1]??`qa-${purpose}.zip`;
-  const url=URL.createObjectURL(await response.blob());
-  const link=document.createElement("a");link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),10_000);
-  return name;
-}
-
 const UPLOAD_PATHS = new WeakMap<File, string>();
 
 export function setUploadPath(file: File, path: string): void {
@@ -614,7 +590,6 @@ export const api = {
   indexingTimings: (hours = 24, recent = 20) =>
     request<IndexingTimings>(`/indexing/timings?hours=${hours}&recent=${recent}`),
   overview: () => request<Overview>("/overview"),
-  compositionOverview: () => request<CompositionOverview>("/knowledge-base/overview"),
   currentWorkspace: () => request<CurrentWorkspace>("/workspaces/current"),
 
   graph: (options: GraphQueryOptions = {}) =>
@@ -943,8 +918,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  suggestions: () =>
-    request<{ knowledge_base: string; questions: SuggestedQuestion[] }>("/assistant/suggestions"),
   chat: (body: {
     question: string;
     session_id?: string | null;
@@ -957,7 +930,6 @@ export const api = {
     decision_model?: string | null;
     model_routing?: Partial<ModelRoutingPolicy> | null;
     knowledge_bases?: string[] | null;
-    composition_v1?: boolean;
   }) =>
     request<ChatAnswer>("/assistant/chat", {
       method: "POST",
@@ -973,7 +945,6 @@ export const api = {
       source_name?: string | null;
       source_names?: string[] | null;
       knowledge_bases?: string[] | null;
-      composition_v1?: boolean;
       intent?: "knowledge" | "procedural" | "compose" | null;
       path_prefix?: string | null;
       live?: "include" | "exclude" | "only" | null;

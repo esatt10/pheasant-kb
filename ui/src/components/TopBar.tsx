@@ -1,6 +1,5 @@
 import { Button } from "./form";
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -26,7 +25,6 @@ import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function TopBar() {
-  const central = ["/builder", "/boards"].includes(useLocation().pathname);
   const [theme, toggleTheme] = useTheme();
   const [showMcp, setShowMcp] = useState(false);
   const [showApiAuth, setShowApiAuth] = useState(false);
@@ -88,7 +86,7 @@ export function TopBar() {
   }, [queryClient]);
 
   const standalone = useMediaQuery("(display-mode: standalone)");
-  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000, enabled: !central });
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000 });
   const root = overview.data?.knowledge_base;
   useEffect(() => {
     if (root) rememberRoot(root);
@@ -117,7 +115,7 @@ export function TopBar() {
             {workspaceName}
           </span>
         ) : null}
-        {central ? <span className="muted small">Workspace</span> : <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />}
+        <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />
       </div>
 
       <Button variant="plain"

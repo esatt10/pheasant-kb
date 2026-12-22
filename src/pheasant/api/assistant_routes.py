@@ -52,7 +52,6 @@ class ChatRequest(BaseModel):
     web: str | bool | None = None
     reuse: str | None = None
     knowledge_bases: list[str] | None = None
-    composition_v1: bool = False
 
     def service_request(self, channel: str = "api") -> assistant_service.AnswerRequest:
         return assistant_service.AnswerRequest(
@@ -88,7 +87,6 @@ class ChatRequest(BaseModel):
             web=self.web,
             reuse=self.reuse,
             knowledge_bases=self.knowledge_bases,
-            composition_v1=self.composition_v1,
         )
 
 
@@ -258,20 +256,6 @@ def register_assistant_routes(
             for entry in req.documents
         ]
         return attachments.add(services, items, req.knowledge_base)
-
-    @app.get(
-        "/assistant/suggestions",
-        description=(
-            "Starter questions from each source's guide (`services.source_guides.starters`).\n"
-            "\n"
-            "Every one was checked against a search scoped to its source, so the chat\n"
-            "never opens on a question the region cannot answer."
-        ),
-    )
-    def assistant_suggestions(request: Request, knowledge_base: str | None = None) -> dict:
-        from pheasant.services import source_guides
-
-        return source_guides.starters(services, knowledge_base, _principal(request))
 
     @app.post(
         "/assistant/attachments/confirm",

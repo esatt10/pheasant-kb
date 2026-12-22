@@ -22,9 +22,6 @@ from pheasant.persistence.lexical_index import (
     validate_lexical_index,
 )
 from pheasant.persistence.live_schema import REQUIRED_COLUMNS as LIVE_REQUIRED_COLUMNS
-from pheasant.persistence.question_companions import (
-    REQUIRED_COLUMNS as QUESTION_COMPANIONS_REQUIRED_COLUMNS,
-)
 from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
 from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_COLUMNS
@@ -211,7 +208,6 @@ class StateStore:
                 "person_defaults": "default_kb",
                 "private_scopes": "owner_principal",
                 **GAP_REQUIRED_COLUMNS,
-                **QUESTION_COMPANIONS_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
                 **TIMING_REQUIRED_COLUMNS,
                 **commit_fence.REQUIRED_COLUMNS,
@@ -1015,9 +1011,9 @@ class StateStore:
         placeholders = ",".join("?" for _ in ids)
         params = tuple(ids)
         with self.conn:
-            from pheasant.persistence.question_companions import retract_in_transaction
+            from pheasant.persistence import retired_tables
 
-            retract_in_transaction(self, ids)
+            retired_tables.forget_documents(self, ids)
             self.conn.execute(
                 f"DELETE FROM chunks_fts WHERE artifact_id IN ({placeholders})", params
             )
@@ -1036,9 +1032,9 @@ class StateStore:
 
     def delete_source(self, source_id: str) -> None:
         with self.conn:
-            from pheasant.persistence.question_companions import retract_source_in_transaction
+            from pheasant.persistence import retired_tables
 
-            retract_source_in_transaction(self, source_id)
+            retired_tables.forget_source(self, source_id)
             self.conn.execute(
                 "INSERT INTO removed_sources(source_id, removed_at) VALUES(?,?) "
                 "ON CONFLICT(source_id) DO UPDATE SET removed_at=excluded.removed_at",

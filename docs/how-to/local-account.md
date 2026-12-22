@@ -1,6 +1,6 @@
 # Optional local account
 
-The local account gives one person a private pilot identity alongside the
+The local account gives one person a private identity alongside the
 region's shared service token. It is disabled unless
 `PHEASANT_LOCAL_ACCOUNTS=1` is set on the API process. A local account is a
 proof of control of that local account; it does not verify a real-world

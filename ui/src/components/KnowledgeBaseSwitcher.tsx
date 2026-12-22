@@ -81,13 +81,6 @@ function label(entry: KnowledgeBaseEntry): string {
   const name = entry.name;
   if (entry.lifecycle === "archived") return `${name} (archived)`;
   if (entry.lifecycle === "purge_scheduled") return `${name} (being removed)`;
-  if (entry.kind === "task") {
-    const expires = expiresIn(entry.lease_expires_at ?? entry.expires_at);
-    return expires ? `⏱ ${name} (${expires})` : `⏱ ${name}`;
-  }
-  if (entry.kind === "composed" || entry.composition_mode === "reference") {
-    return `◇ ${name}`;
-  }
   const expires = entry.kind === "short" ? expiresIn(entry.expires_at) : null;
   const shown = entry.visibility && entry.visibility !== "everyone" ? `🔒 ${name}` : name;
   return expires ? `${shown} (expires ${expires})` : shown;
@@ -101,7 +94,6 @@ export function NewKnowledgeBaseDialog({
   onCreated: (entry: KnowledgeBaseEntry) => void;
 }) {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [name, setName] = useState("");
   const [lifetime, setLifetime] = useState("0");
   const [sources, setSources] = useState("");
@@ -190,33 +182,6 @@ export function NewKnowledgeBaseDialog({
             It shares this region's indexer and search, so it is ready as soon as its sources sync. A
             short-lived one is archived when its time is up and can be restored.
           </p>
-          <div
-            className="admin-form__wide"
-            style={{
-              padding: "8px 10px",
-              border: "1px solid var(--border)",
-              borderRadius: 6,
-              minWidth: 0,
-              maxWidth: "100%",
-              boxSizing: "border-box",
-              whiteSpace: "normal",
-              overflowWrap: "break-word",
-            }}
-          >
-            <p className="small muted" style={{ margin: "0 0 6px", whiteSpace: "normal" }}>
-              Want to combine existing indexed documents with zero duplication? Referencing keeps
-              original source cursors intact (read-only membership rules), unlike copying.
-            </p>
-            <Button size="small"
-              type="button"
-              onClick={() => {
-                onClose();
-                navigate("/builder");
-              }}
-            >
-              ◇ Reference existing knowledge (Knowledge Builder)
-            </Button>
-          </div>
           {error ? <div className="banner banner--error admin-form__wide">{error}</div> : null}
           <div className="admin-form__wide">
             <Button variant="primary" type="submit" disabled={busy || !name.trim()}>

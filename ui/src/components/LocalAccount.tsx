@@ -43,7 +43,7 @@ export function LocalAccount() {
     <Button size="small" type="button" onClick={() => setOpen(true)}>Local account</Button>
     {open && <div className="modal-scrim" onClick={close}><div className="modal modal--narrow" onClick={(event) => event.stopPropagation()}>
       <header className="modal__header"><h2>Local account</h2><Button variant="icon" type="button" onClick={close} aria-label="Close">✕</Button></header>
-      <p className="muted small">A personal local session gives access to private compositions. Your existing API connection stays available.</p>
+      <p className="muted small">A personal local session gives access to your private knowledge bases. Your existing API connection stays available.</p>
       {principal && <p className="small">Signed in as <strong>{principal}</strong></p>}
       <form className="auth-section" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void action(config.enrolled ? "/auth/local/login" : "/auth/local/enroll", config.enrolled ? { password } : { bootstrap, password }); }}>
         {!config.enrolled && <label className="field"><span>One-time enrollment value</span><TextInput type="password" autoComplete="off" value={bootstrap} onChange={(event) => setBootstrap(event.target.value)} required /></label>}

@@ -66,9 +66,8 @@ class AssistantTools(ComposeTools, ResearchTools):
         web: str | bool | None = None,
         reuse: str | None = None,
         knowledge_bases: list[str] | None = None,
-        composition_v1: bool = False,
     ) -> dict:
-        if not knowledge_bases and not composition_v1:
+        if not knowledge_bases:
             self._require_knowledge_base(knowledge_base)
         from pheasant.services import assistant as assistant_service
 
@@ -108,7 +107,6 @@ class AssistantTools(ComposeTools, ResearchTools):
                 web=web,
                 reuse=reuse,
                 knowledge_bases=knowledge_bases,
-                composition_v1=composition_v1,
             ),
             on_step=on_step,
         )
@@ -252,7 +250,6 @@ def register_assistant_tools(
         web: str | bool | None = None,
         reuse: str | None = None,
         knowledge_bases: list[str] | None = None,
-        composition_v1: bool = False,
     ) -> dict:
         return tools.ask_knowledge_base(
             knowledge_base,
@@ -287,7 +284,6 @@ def register_assistant_tools(
             web=web,
             reuse=reuse,
             knowledge_bases=knowledge_bases,
-            composition_v1=composition_v1,
         )
 
     @mcp.tool(meta=app_meta(), description=TOOLS["create_visual"])

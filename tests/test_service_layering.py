@@ -47,7 +47,6 @@ LAYERS: dict[str, int] = {
     "decision": 1,
     "analytics": 1,
     "capacity": 1,
-    "companion_rules": 1,
     "evalset": 1,
     "git_auth": 1,
     "jobs": 1,

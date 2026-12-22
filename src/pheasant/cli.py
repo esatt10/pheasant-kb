@@ -189,13 +189,6 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
         log_drainer.start()
     if refresher is not None:
         refresher.start()
-    from pheasant.services.companion_worker import CompanionService
-
-    companions = (
-        CompanionService(app_obj.state.engine.state, cfg) if policy.runs_scheduler else None
-    )
-    if companions is not None:
-        companions.start()
     background = _extension_background(app_obj, cfg, config_path, policy)
     if policy.indexes_locally:
         from pheasant.sync.index_builder import IndexBuilder
@@ -208,8 +201,6 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
     try:
         uvicorn.run(app_obj, host=cfg.server.host, port=cfg.server.port)
     finally:
-        if companions is not None:
-            companions.stop()
         for service in background:
             try:
                 service.stop()

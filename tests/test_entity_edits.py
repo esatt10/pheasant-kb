@@ -5,7 +5,7 @@ from pheasant.persistence.state_store import StateStore
 from pheasant.security.authorization import PermissionDenied
 from pheasant.security.identity import Identity, bind_identity, reset_identity
 from pheasant.services import ServiceContext
-from pheasant.services.fluid_entities import Entities
+from pheasant.services.entity_edits import Entities
 from tests.conftest import seed_source
 
 

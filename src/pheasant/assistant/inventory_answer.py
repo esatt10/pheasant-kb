@@ -375,13 +375,7 @@ def _render_overview(asked: InventoryQuestion, result: dict[str, Any], max_items
         f"{_n(totals.get('documents', 0), 'document')} "
         f"({_size(totals.get('size_bytes'))}) across {_n(totals.get('sources', 0), 'source')}."
     ]
-    if result.get("kind") == "composed":
-        origins = ", ".join(f"`{o}`" for o in result.get("origins") or []) or "no origins"
-        lines.append(
-            f"\nComposed from {origins}: {_n(result.get('file_count') or 0, 'file')} selected, "
-            f"revision {result.get('revision')}."
-        )
-    elif result.get("description"):
+    if result.get("description"):
         lines.append(f"\n{result['description']}")
     if result.get("last_indexed_at"):
         lines.append(f"\nLast indexed {_when(result['last_indexed_at'])}.")

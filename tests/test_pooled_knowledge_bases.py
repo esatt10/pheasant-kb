@@ -538,22 +538,7 @@ def test_every_refusal_is_a_service_error_in_the_contract_table() -> None:
     assert issubclass(KnowledgeBaseArchived, ServiceError)
 
 
-def test_starter_questions_come_only_from_the_knowledge_base_asked_about(
-    region: dict[str, Any], launched: dict[str, Any]
-) -> None:
-    client = region["client"]
-    pooled = client.get("/assistant/suggestions", headers={HEADER: KB})
-    assert pooled.status_code == 200, pooled.text
-    questions = pooled.json()["questions"]
-    assert questions, "the pooled source offers no starter; the test proves nothing"
-    assert {q["source"] for q in questions} == {POOLED_SOURCE}
-    assert not any("~" in q["question"] for q in questions)
-
-    configured = client.get("/assistant/suggestions").json()["questions"]
-    assert POOLED_SOURCE not in {q["source"] for q in configured}
-
-
-def test_a_finished_sync_stores_a_pooled_guide_where_its_answers_read_it(
+def test_a_finished_sync_stores_a_pooled_guide_under_its_knowledge_base(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:
     from pheasant.services import source_guides
@@ -563,11 +548,27 @@ def test_a_finished_sync_stores_a_pooled_guide_where_its_answers_read_it(
     services.state.execute("DELETE FROM source_guides WHERE source_name = ?", (POOLED_SOURCE,))
     change = Change(id="e1", source_id=POOLED_SOURCE, status="healthy", finished_at="", details={})
     assert source_guides.consume(services, [change]) == 1
-
-    citation = [{"source_id": POOLED_SOURCE}]
-    offered = source_guides.next_questions(services, KB, "anything else", citation)
-    assert offered and {q["source"] for q in offered} == {POOLED_SOURCE}
+    assert source_guides._stored(services, KB, POOLED_SOURCE)
     assert not source_guides._stored(services, region["configured"], POOLED_SOURCE)
+
+
+def test_one_question_reads_only_the_knowledge_bases_it_names(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools = region["client"], region["tools"]
+    configured = region["configured"]
+    question = "launch plan"
+    both = tools.ask_knowledge_base(None, question, knowledge_bases=[configured, KB])
+    assert both["workspace_scope"] == {"knowledge_bases": [configured, KB]}
+    assert POOLED_SOURCE in {c.get("source_id") for c in both["citations"]}, both["citations"]
+    assert "suggestions" not in both
+
+    one = client.post("/assistant/chat", json={"question": question, "knowledge_bases": [KB]})
+    assert one.status_code == 200, one.text
+    cited = {c.get("source_id") or c.get("source_name") for c in one.json()["citations"]}
+    assert cited == {POOLED_SOURCE}
+    unknown = client.post("/assistant/chat", json={"question": question, "knowledge_bases": ["no"]})
+    assert unknown.json()["code"] == "UNKNOWN_KNOWLEDGE_BASE"
 
 
 def test_a_submission_can_be_synced_by_the_name_it_returns(region: dict[str, Any]) -> None:
@@ -662,41 +663,3 @@ def test_the_ask_pane_overview_lists_only_the_knowledge_base_s_own_sources(
     assert POOLED_SOURCE not in names(configured) and "docs" in names(configured)
     assert pooled["indexed_artifacts"] >= len(LAUNCH), "counts its own documents"
     assert configured["indexed_artifacts"] > 0
-
-
-def test_removal_preflight_requires_acknowledgement(region: dict[str, Any]) -> None:
-    import json
-
-    from pheasant.persistence import fluid as fluid_storage
-
-    tools, client = region["tools"], region["client"]
-    state = tools.services.state
-    kb_service.create(tools.services, kb_service.CreateRequest(name="Dependent target"))
-    fluid_storage.initialize(state)
-    owner = json.dumps(["tenant", "private-owner", "workspace", None])
-    try:
-        with state.backend.conn as conn:
-            conn.execute(
-                "INSERT INTO fluid_heads(owner,id,revision,expression) VALUES(?,?,?,?)",
-                (owner, "private-build", 1, json.dumps({"type": "leaf", "kb": "dependent-target"})),
-            )
-        impact = client.get("/knowledge-bases/dependent-target/removal-impact")
-        assert impact.status_code == 200, impact.text
-        assert impact.json()["has_dependents"] is True
-        assert impact.json()["dependents"] == []
-        assert impact.json()["other_dependents"] is True
-        preflight = tools.manage_knowledge_base("dependent-target", "removal_impact")
-        assert preflight["knowledge_base"]["has_dependents"] is True
-        denied = client.delete("/knowledge-bases/dependent-target")
-        assert denied.status_code == 409
-        assert denied.json()["code"] == "DEPENDENTS_ACKNOWLEDGEMENT_REQUIRED"
-        denied_now = client.post(
-            "/knowledge-bases/dependent-target/remove-now", json={"confirm": "dependent-target"}
-        )
-        assert denied_now.status_code == 409
-        assert denied_now.json()["code"] == "DEPENDENTS_ACKNOWLEDGEMENT_REQUIRED"
-        scheduled = client.delete("/knowledge-bases/dependent-target?acknowledge_dependents=true")
-        assert scheduled.status_code == 200
-    finally:
-        with state.backend.conn as conn:
-            conn.execute("DELETE FROM fluid_heads WHERE owner=?", (owner,))

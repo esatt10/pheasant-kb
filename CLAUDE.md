@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 366 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 350 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -403,10 +403,11 @@ sync, and its job reads `succeeded` before anything is indexed.
    builds again takes `default_config_data()`, which leaves the storage paths
    derived from `state_path` unset.
 8. **The MCP tool surface is public API.** Renaming or removing a tool breaks
-   deployed agents — additive evolution only, deprecate before remove. One
-   sanctioned exception to date: `export_obsidian_notes` was removed outright
-   when the exporter behind it was deleted, because there was nothing left for
-   the tool to do. That is a precedent for "the feature is gone", not for
+   deployed agents — additive evolution only, deprecate before remove. Two
+   sanctioned exceptions to date: `export_obsidian_notes`, removed outright
+   when the exporter behind it was deleted, and the 38 Knowledge Builder,
+   board and question-companion tools (with `composition_v1`), removed with
+   those features in 2.10. Each had nothing left to do. That is a precedent for "the feature is gone", not for
    renames.
 9. **Some things stay local.** The Azure kit and case study under
    `examples/compose-ai-platform/` are never pushed, and irreversible
@@ -834,10 +835,13 @@ touch). `ui/tests/answer-chrome.test.mjs`.
 of either empties it, so nothing else resets queries. Every query's request is
 aborted when nobody watches it, except the first load of the lists in
 `FINISH_FIRST_LOAD`. Poll through `pollWhile` / `pollEvery`: they slow with the
-answer's own time and with an idle person. The Graph page has no canvas view;
-boards are a tab of Knowledge Builder, on unless `PHEASANT_FLUID_PILOT=0`, and
-its tables are made at boot (`persistence/fluid_schema.py`) because a request
-runs as a role that may not create one. `tests/test_shell_phone_browser.py`.
+answer's own time and with an idle person. The Graph page has no canvas view.
+Knowledge Builder (saved compositions, boards, question companions) and the
+ready-made questions were removed in 2.10: `/builder` and `/boards` open Ask,
+their tables stay in an existing database and nothing creates them, and
+`persistence/retired_tables.py` still deletes the quotes they hold when a
+document goes. A question across several knowledge bases is
+`services/workspace_answer.py`. `tests/test_shell_phone_browser.py`.
 
 **A running sync can be stopped from any process** (`sync/cancellation.py`,
 `services/sync_control.py`, table `sync_runs`; MCP `cancel_sync`, `POST
@@ -1638,7 +1642,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   module") falls through to retrieval, a near miss gets `inventory_hint`, and a
   failed lookup is answered by the workflow. `assistant.inventory.mode:
   keyword|off` narrows it. `tests/test_assistant_inventory.py` holds a
-  labelled set with both sides, the UI's own starter prompts included.
+  labelled set with both sides.
 - **One source, one document, and the links between them** come the same way
   (`assistant.inventory_focus` reads, `services.inventory_detail` answers; MCP
   `describe_source` / `describe_document` / `list_document_links`, HTTP
@@ -2047,8 +2051,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `tests/test_workplace.py`.
 - **A file can be asked about before it is indexed** (`services/attachments.py`,
   `services/source_guides.py`, table `source_guides`; `POST
-  /assistant/attachments`, `/assistant/attachments/confirm`, `GET
-  /assistant/suggestions`, `attachments` on `/assistant/chat` and MCP
+  /assistant/attachments`, `/assistant/attachments/confirm`, `attachments` on `/assistant/chat` and MCP
   `ask_knowledge_base`, the chat's +). Files land through
   `services.ingestion.submit` (receipts, denylist, a started sync); a question
   naming their receipt ids reads an unindexed one now with
@@ -2057,10 +2060,8 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   answer's `confirmation` is `pending` until indexed, then a search in the
   attachments' sources confirms it with no model call or it is answered again.
   No new MCP tool: `submit_documents` + `ask_knowledge_base(attachments)`. Each
-  source's **guide** (headings incl. Markdown `#` lines, `mentions` entities,
-  templated questions each checked by a scoped search; no model) rides
-  `describe_source`, opens the chat (`starters`) and gives every answer
-  `suggestions` from stored guides only. It is rebuilt when its generation
+  source's **guide** (headings incl. Markdown `#` lines, `mentions` entities;
+  no model, and no suggested questions) rides `describe_source`. It is rebuilt when its generation
   (doc count, last index time) moves and by a change-feed consumer after a
   sync; under ACL enforcement it is per caller and never stored.
   `tests/test_ask_as_you_add.py`, `tests/test_source_guides.py`.

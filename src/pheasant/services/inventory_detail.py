@@ -9,7 +9,7 @@ from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_EDGE_TYPES
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.services import ServiceContext, source_guides, stewardship, team
+from pheasant.services import ServiceContext, kb_scope, source_guides, stewardship, team
 from pheasant.services.errors import DocumentNotFound, InvalidRequest, SourceNotFound
 from pheasant.services.inventory import (
     ARTIFACT_SCOPE,
@@ -56,14 +56,11 @@ def source(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    from pheasant.services import fluid_cut_views
-
-    kb_id, cut = fluid_cut_views.scope_of(context, knowledge_base)
+    kb_id = context.knowledge_base(knowledge_base)
     row = _registered(context, name)
-    fluid_cut_views.require_source(context, kb_id, cut, str(row["name"]))
+    kb_scope.require_source(context, kb_id, str(row["name"]))
     source_name = str(row["name"])
-    everything = fluid_cut_views.keep(cut, _artifacts(context, principal, principal_groups))
-    home = fluid_cut_views.origin_of(cut, source_name) if cut is not None else kb_id
+    everything = _artifacts(context, principal, principal_groups)
     own = [r for r in everything if str(r["source_id"]) == source_name]
 
     extensions: Counter[str] = Counter(extension_of(r["relative_path"]) for r in own)
@@ -115,13 +112,13 @@ def source(
         "by_directory": by_directory,
         "recent": [document_row(r) for r in recent],
         "links": links,
-        "guide": source_guides.guide(context, source_name, home, principal, principal_groups),
+        "guide": source_guides.guide(context, source_name, kb_id, principal, principal_groups),
     }
     answer["source"].update(team.source_block(context, source_name, str(row.get("type") or "")))
     if row.get("type") == "live":
         from pheasant.services import live_sources
 
-        answer["live"] = live_sources.describe_block(context, home, source_name)
+        answer["live"] = live_sources.describe_block(context, kb_id, source_name)
     return answer
 
 
@@ -168,16 +165,14 @@ def document(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    from pheasant.services import fluid_cut_views
-
-    kb_id, cut = fluid_cut_views.scope_of(context, knowledge_base)
+    kb_id = context.knowledge_base(knowledge_base)
     wanted = _clean_path(path)
     if not wanted:
         raise InvalidRequest("path must name a document")
     if source_name:
         _registered(context, source_name)
-        fluid_cut_views.require_source(context, kb_id, cut, source_name)
-    found = _find(context, wanted, source_name, principal, principal_groups, cut=cut)
+        kb_scope.require_source(context, kb_id, source_name)
+    found = _find(context, wanted, source_name, principal, principal_groups)
     if not found:
         raise DocumentNotFound(path)
     if len(found) > 1:
@@ -207,7 +202,7 @@ def document(
         "chunks": chunks,
         "outline": _outline(context, artifact_id),
         "symbols": _symbols(context, artifact_id),
-        **_document_links(context, artifact_id, principal, principal_groups, cut),
+        **_document_links(context, artifact_id, principal, principal_groups),
         "links_catching_up": catching_up(context, [str(row["source_id"])]),
     }
 
@@ -218,11 +213,7 @@ def _find(
     source_name: str | None,
     principal: str | None,
     groups: list[str] | None,
-    *,
-    cut: Any = None,
 ) -> list[Any]:
-    from pheasant.services import fluid_cut_views
-
     admit = reader(context, principal, groups)
     acl = ", a.acl" if admit is not None else ""
     base = (
@@ -265,7 +256,6 @@ def _find(
         )
         if admit is not None:
             rows = admit(rows)
-        rows = fluid_cut_views.keep(cut, rows)
         if rows:
             return rows
     return []
@@ -305,10 +295,7 @@ def _document_links(
     artifact_id: str,
     principal: str | None,
     groups: list[str] | None,
-    cut: Any = None,
 ) -> dict[str, Any]:
-    from pheasant.services import fluid_cut_views
-
     if context.graph is None:
         return {"links_to": None, "linked_from": None, "unresolved_references": None}
     graph = context.graph
@@ -316,14 +303,10 @@ def _document_links(
     if _has_in_edges(graph):
         into = list(_incoming(graph, [artifact_id], everyone=[]))
     else:
-        everyone = [
-            str(r["id"]) for r in fluid_cut_views.keep(cut, _artifacts(context, principal, groups))
-        ]
+        everyone = [str(r["id"]) for r in _artifacts(context, principal, groups)]
         into = list(_incoming(graph, [artifact_id], everyone=everyone))
     endpoints = {t for _s, t, _ in out} | {s for s, _t, _ in into} | {artifact_id}
     readable = _rows_for(context, sorted(endpoints), principal, groups)
-    if cut is not None:
-        readable = {k: v for k, v in readable.items() if fluid_cut_views.keep(cut, [v])}
     own_source = str(readable[artifact_id]["source_id"]) if artifact_id in readable else None
 
     def listed(pairs: dict[tuple[str, str], set[str]], far: int) -> list[dict[str, Any]]:
@@ -381,16 +364,13 @@ def _resolved_references(graph: Any, artifact_id: str) -> set[tuple[Any, Any]]:
 
 
 def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
-    from pheasant.services import fluid_cut_views
-
-    kb_id, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
-    owed = sorted(cut.allowed_sources) if cut is not None else None
+    kb_id = context.knowledge_base(request.knowledge_base)
     limit = max(1, min(int(request.limit), MAX_LINKS))
     offset = max(0, int(request.offset))
     for name in (request.source_name, request.other_source):
         if name:
             _registered(context, name)
-            fluid_cut_views.require_source(context, kb_id, cut, name)
+            kb_scope.require_source(context, kb_id, name)
     if request.other_source and not request.source_name:
         raise InvalidRequest("other_source needs source_name: links between which two sources?")
     if request.direction not in (None, "in", "out"):
@@ -405,7 +385,6 @@ def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
             request.source_name,
             request.principal,
             request.principal_groups,
-            cut=cut,
         )
         if not found:
             raise DocumentNotFound(request.document)
@@ -434,12 +413,10 @@ def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
             "total": 0,
             "pagination": _pagination(limit, offset, 0, 0),
             "filters": filters,
-            "catching_up": catching_up(context, owed, kb_id),
+            "catching_up": catching_up(context, None, kb_id),
         }
 
-    everything = fluid_cut_views.keep(
-        cut, _artifacts(context, request.principal, request.principal_groups)
-    )
+    everything = _artifacts(context, request.principal, request.principal_groups)
     by_id = {str(r["id"]): r for r in everything}
     a, b = request.source_name, request.other_source
     if anchor:
@@ -508,7 +485,7 @@ def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
         "total": len(kept),
         "pagination": _pagination(limit, offset, len(page), len(kept)),
         "filters": filters,
-        "catching_up": catching_up(context, owed, kb_id),
+        "catching_up": catching_up(context, None, kb_id),
     }
 
 

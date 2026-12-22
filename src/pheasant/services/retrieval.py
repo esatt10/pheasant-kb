@@ -138,7 +138,6 @@ class SearchRequest:
     trace_id: str | None = None
     expand: Any = None
     knowledge_bases: list[str] | None = None
-    composition_v1: bool = False
     include_trail: bool = False
     complete: bool = False
 
@@ -180,10 +179,8 @@ class FilesRequest:
 
 
 def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
-    from pheasant.services import fluid_cut, models
+    from pheasant.services import models
 
-    if (hit := fluid_cut.maybe_search(context, request)) is not None:
-        return hit
     if workspace_search.wanted(request) is not None:
         return workspace_search.run(context, request)
     kb_id = context.knowledge_base(request.knowledge_base)
@@ -203,9 +200,7 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     floor = visibility.search_floor(context, request.visible_after, kb_id)
     with metering.METER.timed(metering.SEARCH), reading_at_least(floor):
         payload = _search(context, request, kb_id, snapshot, live)
-    from pheasant.services.companion_packages import live_navigation
-
-    return live_navigation(agentic_web.finish_search(payload, web), kb_id)
+    return agentic_web.finish_search(payload, web)
 
 
 def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> SearchRequest:
@@ -415,10 +410,6 @@ class BatchSearchRequest:
 
 def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[str, Any]:
     queries = _batch_queries(request.queries, request.criteria.max_results)
-    from pheasant.services import fluid_cut
-
-    if (hit := fluid_cut.maybe_search_batch(context, request, queries)) is not None:
-        return hit
     if workspace_search.wanted(request.criteria) is not None:
         return workspace_search.run_batch(context, request, queries)
     kb_id = context.knowledge_base(request.criteria.knowledge_base)

@@ -46,17 +46,6 @@ export const CORE_PLACES: readonly Place[] = [
     keywords: ["workspace", "knowledge bases", "overview", "switch"],
   },
   {
-    id: "builder",
-    to: "/builder",
-    label: "Knowledge Builder",
-    icon: "builder",
-    group: "more",
-    section: "Workspace",
-    order: 10,
-    matches: ["/boards"],
-    keywords: ["build", "documents", "knowledge builder", "boards", "private boards", "canvas"],
-  },
-  {
     id: "watches",
     to: "/watches",
     label: "Watches",
@@ -106,9 +95,8 @@ export interface ExtensionPlaces {
 export function navigation(
   extensions: readonly ExtensionPlaces[],
   can: (permission: string) => boolean,
-  off: readonly string[] = [],
 ): { primary: Place[]; more: Place[]; all: Place[] } {
-  const allowed = CORE_PLACES.filter((place) => !off.includes(place.id) && (!place.permission || can(place.permission)));
+  const allowed = CORE_PLACES.filter((place) => !place.permission || can(place.permission));
   const contributed = extensions.flatMap(extensionPlaces);
   const byOrder = (a: Place, b: Place) => a.order - b.order || a.label.localeCompare(b.label);
   const primary = allowed.filter((place) => place.group === "primary").sort(byOrder).slice(0, PRIMARY_LIMIT);

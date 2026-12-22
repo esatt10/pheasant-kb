@@ -20,7 +20,6 @@ import { PageSkeleton } from "./components/Skeleton";
 import {
   AdminPage,
   ArtifactsPage,
-  BuilderPage,
   EvaluationPage,
   GapsPage,
   GraphPage,
@@ -58,8 +57,8 @@ export function App() {
                     <Routes>
                       <Route path="/" element={<Notebook />} />
                       <Route path="/graph" element={<GraphPage />} />
-                      <Route path="/boards" element={<BuilderPage />} />
-                      <Route path="/builder" element={<BuilderPage />} />
+                      <Route path="/boards" element={<Navigate to="/" replace />} />
+                      <Route path="/builder" element={<Navigate to="/" replace />} />
                       {bundledUiExtensions.flatMap((extension) =>
                         extension.routes.map(({ path, Page }) => (
                           <Route

@@ -86,7 +86,7 @@ test("agent filters become a query, and an empty filter is not a filter", async 
 
 test("the trail page offers the four actions and the settings panel", () => {
   const page = read("TrailPage.tsx");
-  for (const label of ["Remove", "Make private", "Not work", "Never this site", "Open in Builder"]) {
+  for (const label of ["Remove", "Make private", "Not work", "Never this site"]) {
     assert.match(page, new RegExp(label));
   }
   assert.match(page, /captureApi\.putTrailSettings\(\{ never_collect: withEntry/);

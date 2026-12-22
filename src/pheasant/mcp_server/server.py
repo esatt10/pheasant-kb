@@ -16,15 +16,9 @@ from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
 from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.descriptions import PROMPTS, RESOURCES, TOOLS
+from pheasant.mcp_server.entity_edit_tools import register_entity_edit_tools
 from pheasant.mcp_server.exa_tools import register_exa_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
-from pheasant.mcp_server.fluid_ask_tools import register_fluid_ask_tools
-from pheasant.mcp_server.fluid_canvas_tools import register_fluid_canvas_tools
-from pheasant.mcp_server.fluid_entity_tools import register_fluid_entity_tools
-from pheasant.mcp_server.fluid_evidence_history_tools import register_fluid_evidence_history_tools
-from pheasant.mcp_server.fluid_evidence_tools import register_fluid_evidence_tools
-from pheasant.mcp_server.fluid_search_tools import register_fluid_search_tools
-from pheasant.mcp_server.fluid_tools import register_fluid_tools
 from pheasant.mcp_server.gap_tools import register_gap_tools
 from pheasant.mcp_server.graph_tools import register_graph_tools
 from pheasant.mcp_server.guard_tools import register_guard_tools
@@ -43,7 +37,6 @@ from pheasant.mcp_server.team_tools import register_team_tools
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.mcp_server.watch_tools import register_watch_tools
 from pheasant.mcp_server.web_research_tools import register_web_research_tools
-from pheasant.services.fluid_cut import pilot_tools_listed
 from pheasant.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -91,10 +84,8 @@ def create_mcp_server(
 
     @mcp.tool(description=TOOLS["list_knowledge_bases"])
     @anticipated
-    def list_knowledge_bases(
-        overview: bool = False, access: bool = False, composition_v1: bool = False
-    ) -> dict:
-        return tools.list_knowledge_bases(overview, access, composition_v1)
+    def list_knowledge_bases(overview: bool = False, access: bool = False) -> dict:
+        return tools.list_knowledge_bases(overview, access)
 
     @mcp.tool(description=TOOLS["register_source"])
     @anticipated
@@ -254,7 +245,6 @@ def create_mcp_server(
         live: str | None = None,
         web: str | bool | None = None,
         knowledge_bases: list[str] | None = None,
-        composition_v1: bool = False,
         include_trail: bool = False,
     ) -> dict:
         return tools.search_context(
@@ -285,7 +275,6 @@ def create_mcp_server(
             live=live,
             web=web,
             knowledge_bases=knowledge_bases,
-            composition_v1=composition_v1,
             include_trail=include_trail,
         )
 
@@ -315,7 +304,6 @@ def create_mcp_server(
         artifacts: str | bool | None = None,
         live: str | None = None,
         knowledge_bases: list[str] | None = None,
-        composition_v1: bool = False,
     ) -> dict:
         return tools.search_context_batch(
             knowledge_base,
@@ -340,7 +328,6 @@ def create_mcp_server(
             artifacts=artifacts,
             live=live,
             knowledge_bases=knowledge_bases,
-            composition_v1=composition_v1,
         )
 
     @mcp.tool(description=TOOLS["describe_retrieval"])
@@ -652,14 +639,8 @@ def create_mcp_server(
     register_answer_tools(mcp, tools, anticipated)
     register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
-    if pilot_tools_listed():
-        register_fluid_search_tools(mcp, tools, anticipated)
-        register_fluid_ask_tools(mcp, tools, anticipated)
-        register_fluid_canvas_tools(mcp, tools, anticipated)
-        register_fluid_entity_tools(mcp, tools, anticipated)
-        register_fluid_evidence_history_tools(mcp, tools, anticipated)
-        register_fluid_evidence_tools(mcp, tools, anticipated)
-        register_fluid_tools(mcp, tools, anticipated)
+    if os.environ.get("PHEASANT_ENTITY_EDIT_TOOLS") == "1":
+        register_entity_edit_tools(mcp, tools, anticipated)
     if os.environ.get("PHEASANT_TABLES_PILOT") == "1":
         register_table_pilot_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)

@@ -1,8 +1,8 @@
 from pheasant.mcp_server.descriptions import TOOLS
-from pheasant.services.fluid_entities import Entities
+from pheasant.services.entity_edits import Entities
 
 
-def register_fluid_entity_tools(mcp, tools, anticipated):
+def register_entity_edit_tools(mcp, tools, anticipated):
     @mcp.tool(description=TOOLS["get_pilot_entity"])
     @anticipated
     def get_pilot_entity(knowledge_base: str, entity_id: str):

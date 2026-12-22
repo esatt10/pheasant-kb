@@ -2,7 +2,6 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
 from pheasant.extensions import API_VERSION, installed_extensions
-from pheasant.services.fluid_cut import pilot_enabled
 
 
 def register_extension_routes(app: FastAPI, services) -> None:
@@ -14,7 +13,6 @@ def register_extension_routes(app: FastAPI, services) -> None:
                 {"id": extension.id, "ui_routes": list(extension.ui_routes)}
                 for extension in installed_extensions()
             ],
-            "features": {"builder": pilot_enabled()},
         }
 
     def operations(routes) -> set[tuple[str, str]]:

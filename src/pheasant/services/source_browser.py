@@ -138,13 +138,6 @@ class ReadRequest:
 
 
 def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
-    from pheasant.services import fluid_cut
-
-    cut = fluid_cut.cut_for(context, request.knowledge_base)
-    if cut is not None:
-        from pheasant.services import fluid_cut_views
-
-        return fluid_cut_views.browse(context, cut, request)
     kb_id = context.knowledge_base(request.knowledge_base)
     limit = max(1, min(int(request.limit), MAX_FILES))
     offset = max(0, int(request.offset))
@@ -222,11 +215,11 @@ def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
 
 
 def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    from pheasant.services import fluid_cut_views
+    from pheasant.services import kb_scope
 
-    kb_id, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
-    row = _resolve(context, request.path, request.source_name, request, cut)
-    fluid_cut_views.require_source(context, kb_id, cut, str(row["source_id"]))
+    kb_id = context.knowledge_base(request.knowledge_base)
+    row = _resolve(context, request.path, request.source_name, request)
+    kb_scope.require_source(context, kb_id, str(row["source_id"]))
     artifact_id = str(row["id"])
     relative = str(row["relative_path"] or "")
     fetched = is_fetched_page(row["path"], relative, row["mime_type"])
@@ -293,10 +286,8 @@ def _content(context: ServiceContext, row: Any) -> tuple[str | None, str | None,
 
 
 def raw_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    from pheasant.services import fluid_cut_views
-
-    _kb, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
-    row = _resolve(context, request.path, request.source_name, request, cut)
+    context.knowledge_base(request.knowledge_base)
+    row = _resolve(context, request.path, request.source_name, request)
     relative = str(row["relative_path"] or "")
     mime = RAW_TYPES.get(PurePosixPath(relative).suffix.lower())
     if mime is None:
@@ -483,7 +474,6 @@ def _resolve(
     path: str,
     source_name: str | None,
     request: ReadRequest,
-    cut: Any = None,
 ) -> Any:
     from pheasant.services.inventory_detail import _clean_path, _find, _registered
 
@@ -492,9 +482,7 @@ def _resolve(
         raise InvalidRequest("path must name a document")
     if source_name:
         _registered(context, source_name)
-    found = _find(
-        context, wanted, source_name, request.principal, request.principal_groups, cut=cut
-    )
+    found = _find(context, wanted, source_name, request.principal, request.principal_groups)
     if not found:
         raise DocumentNotFound(path)
     if len(found) > 1:

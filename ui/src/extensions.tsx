@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, type ComponentType, type ReactNode } from "react";
+import { createContext, useContext, type ComponentType, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import bundledExtensions from "virtual:pheasant-extensions";
 import { request } from "./api/client";
@@ -71,20 +71,15 @@ for (const extension of bundledExtensions) {
   if (extension.graphColors) registerExtensionGraphColors(extension.graphColors);
 }
 const ActiveExtensions = createContext<readonly UiExtension[]>([]);
-const RegionFeatures = createContext<{ settled: boolean; builder: boolean | undefined }>({ settled: false, builder: undefined });
+const ExtensionsSettled = createContext(false);
 
 interface RegionExtensions {
   api_version: number;
   extensions: { id: string; ui_routes: string[] }[];
-  features?: { builder?: boolean };
-}
-
-export function useBuilderAvailable(): boolean | undefined {
-  return useContext(RegionFeatures).builder;
 }
 
 export function useExtensionsSettled(): boolean {
-  return useContext(RegionFeatures).settled;
+  return useContext(ExtensionsSettled);
 }
 
 export function ExtensionsProvider({ children }: { children: ReactNode }) {
@@ -100,11 +95,9 @@ export function ExtensionsProvider({ children }: { children: ReactNode }) {
       entry.id === extension.id && extension.routes.every((route) => entry.ui_routes.includes(route.path))))
     : [];
   const settled = ready && (!connected || installed.data !== undefined || installed.isError);
-  const builder = installed.data?.features?.builder;
-  const features = useMemo(() => ({ settled, builder }), [settled, builder]);
-  return <RegionFeatures.Provider value={features}>
+  return <ExtensionsSettled.Provider value={settled}>
     <ActiveExtensions.Provider value={active}>{children}</ActiveExtensions.Provider>
-  </RegionFeatures.Provider>;
+  </ExtensionsSettled.Provider>;
 }
 
 export function useUiExtensions() {

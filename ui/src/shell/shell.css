@@ -336,10 +336,6 @@
   place-items: center;
 }
 
-.appnav__short-name {
-  display: none;
-}
-
 .appnav__label {
   min-width: 0;
   overflow: hidden;
@@ -525,18 +521,6 @@
 }
 
 @media (max-width: 599px) {
-  .appnav .appnav__link:has(.appnav__short-name) .appnav__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .appnav__short-name {
-    display: inline;
-  }
-
   .appnav__primary .appnav__link {
     font-size: clamp(10px, 2.8vw, 12px);
     padding-inline: 0;
