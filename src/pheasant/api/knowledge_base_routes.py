@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, unquote
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+from pheasant.api import served_routes
 from pheasant.registry.kb_names import KB_ID, owner_of
 from pheasant.services import kb_scope
 from pheasant.services import knowledge_bases as kb_service
@@ -15,6 +16,7 @@ from pheasant.services.errors import (
     CompositionUnsupported,
     KnowledgeBaseScopeUnsupported,
     ReadOnlyComposition,
+    ServedQueryOnly,
     SourceNotFound,
     UnknownKnowledgeBase,
 )
@@ -338,6 +340,11 @@ class KnowledgeBaseBinding:
         caps: set[str],
     ) -> tuple[int, bytes] | None:
         is_virtual = False
+        if kb_id != configured and served_routes.is_link(self.services, kb_id):
+            method = str(scope.get("method") or "GET").upper()
+            if served_routes.open_to(path, method):
+                return None
+            return _refusal(ServedQueryOnly(kb_id))
         if kb_id != configured:
             if not KB_ID.match(kb_id):
                 return _refusal(UnknownKnowledgeBase(kb_id))

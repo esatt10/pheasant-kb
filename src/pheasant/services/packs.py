@@ -41,7 +41,6 @@ BATCH = 50
 PREVIEW_SCAN = 300
 OWN_SAMPLE = 8
 ORIGIN_FIELDS = ("include", "exclude", "max_depth")
-_SAVED = re.compile(r"--([0-9a-f]{16,40})/")
 
 
 def now() -> str:
@@ -320,7 +319,7 @@ def _documents(
             row = rows.get(artifact_id)
             if row is None:
                 continue
-            if artifact_scope.is_artifacts_source(source) and not _sources_leave(
+            if artifact_scope.is_artifacts_source(source) and not pack_scope.sources_leave(
                 state, path, leaving
             ):
                 unsourced[source] += 1
@@ -343,7 +342,7 @@ def _documents(
                 "git_commit": row["git_commit"],
                 "address": addresses.get((source, path)),
                 "masked": artifact_id in masked,
-                "acl": row.get("acl") if pack_scope._restricted(row.get("acl")) else None,
+                "acl": row.get("acl") if pack_scope.restricted(row.get("acl")) else None,
                 "attributes": json.dumps(attributes, ensure_ascii=False, sort_keys=True),
             }
             passages = [
@@ -372,26 +371,6 @@ def _documents(
     ):
         for source, count in sorted(counts.items()):
             scope.leave_out(code, reason, part=scope.parts[source], documents=count)
-
-
-def _sources_leave(state: Any, path: str, leaving: set[tuple[str, str]]) -> bool:
-    found = _SAVED.search(path)
-    rows = (
-        state.rows("SELECT payload_json FROM saved_artifacts WHERE id=?", (found.group(1),))
-        if found
-        else []
-    )
-    if not rows:
-        return False
-    payload = json.loads(rows[0]["payload_json"] or "{}")
-    for citation in payload.get("citations") or []:
-        cited = (str(citation.get("source") or ""), str(citation.get("path") or ""))
-        if cited in leaving:
-            continue
-        if citation.get("type") == "web_page" and portability.public_address(citation.get("url")):
-            continue
-        return False
-    return True
 
 
 def _origin(part: pack_scope.Part) -> dict[str, Any]:

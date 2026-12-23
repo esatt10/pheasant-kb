@@ -65,6 +65,12 @@ grants anything:
 | POST | `/knowledge-bases/{id}/redact` | Withdraw `documents` of a `source` from every published version. |
 | POST | `/knowledge-bases/packs/keys/rotate` · `/keys/recovery` | Change the signing key; make the recovery key, shown once. A signed-in Admin. |
 | GET · POST · DELETE | `/knowledge-bases/packs/signers` | Trusted signers; trust one (`pack`, `fingerprint`) or stop trusting it (`/signers/{fingerprint}`). |
+| GET · POST | `/knowledge-bases/{id}/grants` | Who may [ask it](../how-to/serve-a-knowledge-base.md); serve it (`sources`, `mode` passages or answers, `per_minute`, `share`, `ends_at`, `person`, `keep_words`). `preview: true` only says what may be served. MCP `manage_knowledge_base` `grants`, `serve`. |
+| PATCH · DELETE | `/knowledge-bases/{id}/grants/{grant}` | Change or end a grant. Opening more needs a signed-in person. MCP `change_grant`, `end_grant`. |
+| POST | `/knowledge-bases/{id}/grants/{grant}/confirm` | Confirm the company that accepted, send a new invitation, or take over a paused grant. A signed-in person; HTTP only. |
+| POST | `/knowledge-bases/grants/inspect` · `/grants/accept` | Read an invitation; accept it (`invitation`, `name`; a signed-in Admin). MCP `inspect_pack`, `open_pack`. |
+| GET · POST | `/knowledge-bases/grants/requests` | Parts of yours someone wants to serve, and your answer (`grant`, `source`, `agree`; a signed-in person). MCP `manage_knowledge_base` `grant_requests` lists them. |
+| PATCH · DELETE | `/knowledge-bases/{id}/served` | On one served to you: `in_workspace_search`, `keep_words`; or stop using it. MCP `served_settings`, `leave_served`. |
 | GET | `/knowledge-bases/packs/address` | This region's pack address and signing fingerprint. |
 | PUT | `/sources/{name}/sharing` | Whether a source may leave in a pack or be served (`pack`, `serve`: `auto`, `yes`, `no`). |
 | POST | `/sources/{name}/attach` · `/attach/confirm` | Give a packed source its place here (`path`, `urls` or `connection`); remove what its first sync did not find. MCP `manage_knowledge_base` `attach_source`, `confirm_source`. |

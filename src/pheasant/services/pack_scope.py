@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +18,7 @@ PRIVATE = "PACK_PRIVATE"
 ACL_UNMAPPED = "PACK_ACL_UNMAPPED"
 HELD = "HELD_FOR_REVIEW"
 UNSOURCED = "ORIGIN_NOT_INCLUDED"
+_SAVED = re.compile(r"--([0-9a-f]{16,40})/")
 _LIMITED = ("private", "owner")
 
 
@@ -105,6 +107,14 @@ def _composed(context: ServiceContext, cut: Any, sealed: bool) -> tuple[Scope, l
         for doc in cut.documents
         for place in (doc.get("permitted_paths") or [doc])
     ]
+    for link in cut.links:
+        scope.left_out.append(
+            {
+                "code": "SERVED_NOT_KEEPABLE",
+                "reason": "it is served by someone else, so it cannot be passed on",
+                "knowledge_base": link,
+            }
+        )
     origin_of = {doc["source"]: doc["origin"] for doc in documents}
     names = sorted(origin_of)
     clause, params = context.state.dialect.in_clause("name", names)
@@ -141,13 +151,17 @@ def _composed(context: ServiceContext, cut: Any, sealed: bool) -> tuple[Scope, l
 
 
 def _apply_rules(
-    context: ServiceContext, scope: Scope, counts: dict[str, int], audience: list[str]
+    context: ServiceContext,
+    scope: Scope,
+    counts: dict[str, int],
+    audience: list[str],
+    way: str = portability.PACK,
 ) -> None:
     for part in scope.parts.values():
         if not part.allowed:
             continue
         rule = portability.rule_for(
-            {"name": part.source, "type": part.type, "config": part.config}, portability.PACK
+            {"name": part.source, "type": part.type, "config": part.config}, way
         )
         count = counts.get(part.source, 0)
         if not rule.allowed:
@@ -204,7 +218,7 @@ def _facts(context: ServiceContext, ids: list[str]) -> dict[str, dict[str, Any]]
     return found
 
 
-def _restricted(acl: Any) -> bool:
+def restricted(acl: Any) -> bool:
     if not acl:
         return False
     try:
@@ -222,6 +236,7 @@ def resolve(
     keep_access_lists: bool = False,
     principal: str | None = None,
     principal_groups: list[str] | None = None,
+    way: str = portability.PACK,
 ) -> Scope:
     from pheasant.services import fluid_cut
 
@@ -238,7 +253,7 @@ def resolve(
     counts: dict[str, int] = defaultdict(int)
     for candidate in candidates:
         counts[candidate["source"]] += 1
-    _apply_rules(context, scope, counts, audience)
+    _apply_rules(context, scope, counts, audience, way)
     facts = _facts(context, [str(c["id"]) for c in candidates])
     admit = inventory.reader(context, principal, principal_groups)
     if admit is not None:
@@ -263,7 +278,7 @@ def resolve(
         if hidden and not own and not _own_private_part(context, scope, part, sealed):
             private[source].add(group)
             continue
-        if _restricted(fact.get("acl")) and not keep_access_lists:
+        if restricted(fact.get("acl")) and not keep_access_lists:
             listed[source].add(group)
             continue
         taken = (source, candidate["path"], str(candidate["id"]))
@@ -303,3 +318,27 @@ def _note_unseen_private(context: ServiceContext, scope: Scope, seen: dict[str, 
         return
     if any(str(m.get("source_id")) in scope.parts for m in marks) and not seen:
         scope.leave_out(PRIVATE, "some documents here are private to their owner")
+
+
+def sources_leave(state: Any, path: str, leaving: Container[tuple[str, str]]) -> bool:
+    found = _SAVED.search(path)
+    rows = (
+        state.rows("SELECT payload_json FROM saved_artifacts WHERE id=?", (found.group(1),))
+        if found
+        else []
+    )
+    if not rows:
+        return False
+    payload = json.loads(rows[0]["payload_json"] or "{}")
+    for citation in payload.get("citations") or []:
+        cited = (str(citation.get("source") or ""), str(citation.get("path") or ""))
+        if cited in leaving:
+            continue
+        if citation.get("type") == "web_page" and portability.public_address(citation.get("url")):
+            continue
+        return False
+    return True
+
+
+def is_saved(path: str) -> bool:
+    return _SAVED.search(path) is not None

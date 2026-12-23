@@ -417,7 +417,11 @@ export interface Citation {
   heading_path?: string;
   memory?: CitationMemory;
   artifact?: CitationMemory & { semantic_type?: string };
-  origin?: "attachment" | "live" | "capture" | "added" | "trail" | "agent";
+  origin?: "attachment" | "live" | "capture" | "added" | "trail" | "agent" | "served";
+  knowledge_base?: string;
+  served_by?: string;
+  part?: string;
+  cite?: string;
   capture?: { capture_id: string; url: string; note: string; captured_at: string };
   highlight?: { seq: number; exact: string; note: string; anchored: "exact" | "moved" };
   receipt_id?: string;
@@ -926,7 +930,19 @@ export interface SearchCoverage {
   parts: { knowledge_base: string; status: string; note: string; passages_waiting?: number }[];
 }
 
+export interface AnswerOrigin {
+  knowledge_base: string;
+  origin: "own" | "served";
+  by?: string | null;
+  answered: boolean;
+  passages?: number;
+  code?: string;
+  detail?: string;
+  resets_at?: string;
+}
+
 export interface ChatAnswer {
+  origins?: AnswerOrigin[];
   coverage?: SearchCoverage;
   as_of?: AsOf;
   termination_reason?: string;

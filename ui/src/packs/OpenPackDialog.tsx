@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { packs, type InspectedPack, type OpenMode } from "../api/packs";
 import { Button, Checkbox, Field, SegmentedControl, TextInput } from "../components/form";
 import { OPEN_MODES, count, endLine, modelLine, nextLine, size } from "./words";
+import { InvitationPanel } from "./InvitationPanel";
 import { useJob } from "./useJob";
 import "./packs.css";
 
@@ -54,9 +55,9 @@ export function OpenPackDialog({ onClose, onOpened }: { onClose: () => void; onO
   const updates = pack?.update_for?.[0];
   return (
     <div className="modal-scrim" onClick={onClose}>
-      <div className="modal packs" role="dialog" aria-modal="true" aria-label="Open a pack" onClick={(event) => event.stopPropagation()}>
+      <div className="modal packs" role="dialog" aria-modal="true" aria-label="Open a pack or invitation" onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
-          <h2>Open a pack</h2>
+          <h2>Open a pack or invitation</h2>
           <Button variant="icon" onClick={onClose} aria-label="Close">✕</Button>
         </header>
         <Field label="Pack file (.pkpack)" hint="Nothing is added until you press Open.">
@@ -71,6 +72,7 @@ export function OpenPackDialog({ onClose, onOpened }: { onClose: () => void; onO
             }}
           />
         </Field>
+        {pack || inspect.isPending ? null : <InvitationPanel onAccepted={onClose} />}
         {inspect.isPending ? <p className="muted" role="status">Checking the file…</p> : null}
         {pack ? (
           <section aria-label="What it holds">

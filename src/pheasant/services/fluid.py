@@ -83,6 +83,13 @@ class Fluid:
         ).fetchall()
         return {r[0]: (int(r[1]), json.loads(r[2])) for r in rows}
 
+    def _whole_only(self, kb):
+        from pheasant.services import served_links
+        from pheasant.services.errors import OriginNoFiles
+
+        if hasattr(self, "context") and served_links.find(self.context, kb) is not None:
+            raise OriginNoFiles(kb)
+
     def _resolve(self, actor, heads, changes, bounds, *, committing=False, missing=None):
         if bounds is not None:
             bounds = {tuple(v) for v in bounds}
@@ -269,6 +276,7 @@ class Fluid:
                         or any(not isinstance(p, str) or not p or len(p) > 2048 for p in path)
                     ):
                         raise ValueError("invalid taxonomy selection")
+                self._whole_only(child["kb"])
                 docs = visit(child, depth + 1, stack)
                 if kind == "taxonomy":
                     kb = child["kb"]
@@ -315,6 +323,7 @@ class Fluid:
                     if identity in selected:
                         raise ValueError("duplicate exact file identity")
                     selected.add(identity)
+                self._whole_only(child["kb"])
                 docs = visit(child, depth + 1, stack)
                 return {
                     k: d for k, d in docs.items() if (d["id"], d["source"], d["path"]) in selected
@@ -642,7 +651,7 @@ def _taxonomy_paths(graph, docs):
 def _bind_context(context, workspace, *, shared):
     from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
     from pheasant.security.identity import current_identity
-    from pheasant.services import inventory, kb_scope
+    from pheasant.services import inventory, kb_scope, served_links
 
     identity = current_identity()
     if (
@@ -663,6 +672,8 @@ def _bind_context(context, workspace, *, shared):
             return False
         try:
             kb_scope.invalidate()
+            if (link := served_links.find(context, kb)) is not None:
+                return served_links.status_of(context, link)[0] != "ended"
             return context.knowledge_base(kb) == kb
         except Exception:
             return False
@@ -670,6 +681,8 @@ def _bind_context(context, workspace, *, shared):
     def documents(request_actor, kb):
         if not authorize(request_actor, kb):
             raise ValueError("origin unavailable")
+        if served_links.find(context, kb) is not None:
+            return []
         owned, params = kb_scope.artifact_clause(context, kb)
         rows = context.state.rows(
             "SELECT a.id,a.source_id,a.relative_path,a.sha256,a.acl FROM artifacts a "

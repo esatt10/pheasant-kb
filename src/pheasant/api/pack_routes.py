@@ -6,6 +6,7 @@ from fastapi import FastAPI, File, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from pheasant.api.served_routes import register_served_routes
 from pheasant.packs import MEDIA_TYPE
 from pheasant.services import (
     pack_approvals,
@@ -18,6 +19,7 @@ from pheasant.services import (
     pack_versions,
     packs,
     portability,
+    served_grants,
 )
 
 
@@ -44,6 +46,10 @@ class ExportBody(BaseModel):
     preview: bool = False
     principal: str | None = None
     principal_groups: list[str] | None = None
+
+
+class InspectBody(BaseModel):
+    invitation: str
 
 
 class OpenBody(BaseModel):
@@ -112,6 +118,7 @@ def _request(kb_id: str, body: ExportBody) -> packs.ExportRequest:
 
 
 def register_pack_routes(app: FastAPI, *, services: Any) -> None:
+    register_served_routes(app, services=services)
     app.state.scheduler_upkeep = [
         *getattr(app.state, "scheduler_upkeep", []),
         lambda: pack_open.beat(services),
@@ -186,6 +193,13 @@ def register_pack_routes(app: FastAPI, *, services: Any) -> None:
         if file is not None:
             return pack_open.receive(services, file.file, int(file.size or 0))
         return pack_open.inspect(services, pack)
+
+    @app.post(
+        "/knowledge-bases/grants/inspect",
+        description=("Read an invitation without accepting it (`services.served_grants.inspect`)."),
+    )
+    def inspect_invitation(body: InspectBody) -> dict:
+        return served_grants.inspect(services, body.invitation)
 
     @app.post(
         "/knowledge-bases/packs/open",

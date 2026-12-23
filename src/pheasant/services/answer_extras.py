@@ -106,7 +106,7 @@ def finish(
             ident = current_identity()
             owner = ident.principal.lower() if ident and ident.principal else "shared-token"
             run_id = str(payload.get("run_id") or payload.get("answer_id") or uuid.uuid4().hex)
-            cites = payload.get("citations") or []
+            cites = [c for c in payload.get("citations") or [] if c.get("origin") != "served"]
             occs = [
                 {
                     "origin": kb_id,

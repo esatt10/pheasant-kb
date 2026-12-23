@@ -1,6 +1,6 @@
 # Knowledge packs: acceptance criteria
 
-The test list for `docs/plans/knowledge-packs.md`, after step 2 (export, open, copy, mount, subscribe, update, roll back and redaction). `[x]` passes in the named test, `[~]` is partly met with the gap stated, `[ ]` is not met.
+The test list for `docs/plans/knowledge-packs.md`, after step 3 (export, open, copy, mount, subscribe, update, roll back, redaction, and serving inside one region). `[x]` passes in the named test, `[~]` is partly met with the gap stated, `[ ]` is not met.
 
 ## API
 
@@ -29,6 +29,8 @@ The test list for `docs/plans/knowledge-packs.md`, after step 2 (export, open, c
 - [ ] **PERF-3** Not measured. The test compares search results on two small documents only.
 - [~] **PERF-4** An update holds only changed documents and is smaller than the pack. Not measured against the 5% limit; the file has a fixed cost of tens of KB, so a very small change will exceed it. `test_pack_updates::test_an_update_sends_what_changed_and_switches_in_one_step`.
 
+- [~] **Added time for a served search (target: under 50 ms at p95 in the same region)** Measured on a laptop against PostgreSQL in Docker, 200 searches each way: 57 ms direct and 109 ms served at p95, so 52 ms added; 32 ms added at the median. Most of it is ten or so extra database round trips at about 3 ms each here. Not measured on a hosted region.
+
 ## Extensions
 
 - [ ] **EXT-1** No test packs a GTM collection yet.
@@ -44,18 +46,35 @@ The test list for `docs/plans/knowledge-packs.md`, after step 2 (export, open, c
 
 ## Serving and security
 
-- [ ] **SRV-1 to SRV-5** Steps 3 and 4. Only the setting on each source exists.
-- [ ] **SEC-1 to SEC-12** Steps 3 and 4.
+Measured in one region. Between regions is step 4.
+
+- [x] **SRV-1** A grant is made, limited, confirmed, listed and ended over HTTP, MCP and the Workspace page. Confirming needs a signed-in person, so it has no MCP action. `test_serving::test_an_invitation_opens_nothing_until_a_person_confirms_the_company`, `test_serving_edges::test_an_agent_prepares_and_only_a_person_confirms`, `test_the_agent_tools_serve_list_and_end`.
+- [x] **SRV-2** It is in the switcher and both lists, and answers the calls that exist today. `test_serving::test_four_operations_open_and_everything_else_is_refused`, `test_a_colleague_asks_under_their_own_name`.
+- [~] **SRV-3** `origins` names the one that failed and the answer goes on, tested over HTTP. MCP returns the same payload; the UI shows "Without …" beside the answer. `test_serving::test_an_unreachable_part_never_fails_the_whole_answer`.
+- [x] **SRV-4** `test_serving::test_a_new_source_is_not_served_until_it_is_added`.
+- [x] **SRV-5** `test_serving::test_both_sides_record_one_crossing_without_the_words`.
+- [x] **SEC-1** `test_serving::test_the_serving_path_imports_no_vault_connector_or_live_source`.
+- [x] **SEC-2** `test_serving_composed::test_a_thousand_questions_reach_no_live_source_connector_or_secret`.
+- [~] **SEC-3** Eleven other routes and every agent tool that takes a knowledge base refuse it. Not every route is tried; the rest are closed by one path list. `test_serving::test_four_operations_open_and_everything_else_is_refused`, `test_serving_edges::test_every_other_tool_refuses_a_served_knowledge_base`.
+- [ ] **SEC-4** Step 4: there is no token yet.
+- [~] **SEC-5** The limit holds in the database under a lock, and the owner is told at 80%. Not run against two replicas at once. `test_serving::test_the_limits_hold_and_say_when_they_reset`.
+- [x] **SEC-6** `test_serving::test_a_passage_carries_the_allowed_fields_and_nothing_else`, `test_serving_edges::test_every_other_tool_refuses_a_served_knowledge_base` for errors.
+- [~] **SEC-7** Links and images are taken out of served text and it reaches the prompt labelled as evidence. One injected passage is tried, without a real model. `test_serving_edges::test_an_instruction_inside_a_passage_does_nothing`.
+- [~] **SEC-8** Only the person's own words leave, once per turn, before any passage is read. No canary is planted in another knowledge base. `test_serving::test_only_words_of_the_question_leave_with_secrets_removed`.
+- [x] **SEC-9** `test_serving_edges::test_served_questions_teach_neither_side`.
+- [~] **SEC-10** A served knowledge base cannot be served on, alone or as a part. There is no hop count until step 4. `test_serving_composed::test_a_served_knowledge_base_is_a_part_and_goes_no_further`.
+- [ ] **SEC-11** Step 4.
+- [~] **SEC-12** Every serving test runs with row security on, and rows that were not granted never appear. Embeddings are off in these tests, so the vector index is not covered.
 
 ## Composed knowledge bases
 
-- [~] **CMP-1** Export works over HTTP and MCP, and the opened copy is an ordinary knowledge base. Publishing and serving are later. `test_composed_packs`, `test_pack_surfaces::test_a_composition_is_exported_by_name_over_mcp`.
+- [~] **CMP-1** Export works over HTTP and MCP, and the opened copy is an ordinary knowledge base. Serving works over HTTP, not yet from the Knowledge Builder; MCP serving is tested on an ordinary knowledge base. `test_composed_packs`, `test_serving_composed::test_a_composition_is_served_whole_with_each_part_checked`.
 - [~] **CMP-2** Selected, allowed and agreed files are tested for folder, shared, own and duplicate parts, not for every mix. `test_composed_packs`.
 - [~] **CMP-3** It answers, lists and exports as partial with a part missing. MCP is not tested for this. `test_composed_packs::test_an_unavailable_part_is_reported_and_never_a_deletion`.
-- [~] **CMP-4** A withdrawn part leaves with the next version and the others are untouched. Served answers are step 3. `test_composed_pack_updates::test_a_withdrawn_part_goes_with_the_next_version`.
+- [x] **CMP-4** A withdrawn part leaves with the next version and leaves served answers, and the others are untouched. `test_serving_composed::test_a_composition_is_served_whole_with_each_part_checked`, `test_composed_pack_updates::test_a_withdrawn_part_goes_with_the_next_version`.
 - [x] **CMP-5** A part with a named owner waits for that person, also when the shared key asks. `test_composed_packs::test_someone_elses_part_waits_for_its_owner`, `test_the_shared_key_cannot_ask_for_a_yes`.
-- [ ] **CMP-6** Step 3.
-- [~] **CMP-7** A missing part's name is not in the pack. Served answers are step 3. `test_composed_packs::test_an_unavailable_part_is_reported_and_never_a_deletion`.
+- [x] **CMP-6** Two compositions sharing a part draw on one limit. `test_serving_composed::test_two_compositions_draw_on_one_limit`.
+- [~] **CMP-7** A waiting or withdrawn part is never mentioned in a served answer, and a missing part's name is not in the pack. A deleted part is not tested while served. `test_serving_composed::test_a_composition_is_served_whole_with_each_part_checked`, `test_composed_packs::test_an_unavailable_part_is_reported_and_never_a_deletion`.
 - [x] **CMP-8** The text leaves every kept version, the rows, guides and update files. `test_composed_pack_updates::test_a_redaction_in_one_part_leaves_every_version`, `test_pack_updates::test_a_redaction_reaches_every_kept_version`.
 - [ ] **CMP-9** The generated test over every kind of part waits for serve and merge.
 - [~] **CMP-10** Search, tables, entity cards and graph use the same files. The list is not yet compared with the pack in one test. `test_composed_reads_everywhere`.
@@ -76,7 +95,7 @@ The test list for `docs/plans/knowledge-packs.md`, after step 2 (export, open, c
 - [~] **EMB-7** A part without vectors is not ranked down, tested on the ranking step alone. `test_pack_copies::test_a_part_without_vectors_is_not_ranked_down_for_it`.
 - [x] **EMB-8** The exporter leaves out vectors that do not belong to their text. The opener checks 64 random passages of another company's pack too, and makes wrong vectors again. `test_packs::test_vectors_that_belong_to_other_text_are_made_again`.
 - [~] **EMB-9** A subscriber keeping the pack's model answers from the old index until the switch. When the region changes its own model, its index is still rebuilt in place, as before, so meaning search is thin until it finishes. `test_pack_updates::test_a_pack_can_keep_its_own_model`.
-- [~] **EMB-10** Coverage is on search and answers and shown in the UI. The no-names rule is step 3. `test_pack_copies::test_partial_meaning_search_is_said_with_the_results`.
+- [~] **EMB-10** Coverage is on search and answers and shown in the UI. A served answer reports it without part names, which no test covers. `test_pack_copies::test_partial_meaning_search_is_said_with_the_results`.
 
 ## Edge cases
 
@@ -91,6 +110,10 @@ The test list for `docs/plans/knowledge-packs.md`, after step 2 (export, open, c
 ## Where the code differs from the page
 
 - A pack holds no graph layer. The graph is rebuilt from the documents when it is opened.
+- Served questions do not use the graph: a graph hit has no place in the allowed fields.
+- A served record may carry `part`, the label a composition's owner chose.
+- The owner learns of the 80% mark in the grant list and the audit trail, not as a message.
+- An answer that asks a served knowledge base uses no web research and no live source.
 - `merge` is refused with `PACK_MODE_UNAVAILABLE`, a code the page does not list.
 - `COMPOSITION_NOT_SAVED` is defined but nothing raises it: the server never sees an unsaved composition.
 - The shared key can export a composition of parts nobody owns. It is refused with `COMPOSITION_NEEDS_OWNER` when a part has a named owner, because only a person can ask another person.

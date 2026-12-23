@@ -8,6 +8,8 @@ import { ExportPackDialog } from "../packs/ExportPackDialog";
 import { HeldPackDialog } from "../packs/HeldPackDialog";
 import { OpenPackDialog } from "../packs/OpenPackDialog";
 import { PackRequests } from "../packs/PackRequests";
+import { ServeDialog } from "../packs/ServeDialog";
+import { ServedDialog } from "../packs/ServedDialog";
 import { badgeLine, needsAttention, sentence } from "../packs/words";
 
 export function WorkspacePage() {
@@ -15,6 +17,8 @@ export function WorkspacePage() {
   const [exporting, setExporting] = useState<KnowledgeBaseEntry | null>(null);
   const [opening, setOpening] = useState(false);
   const [versions, setVersions] = useState<KnowledgeBaseEntry | null>(null);
+  const [serve, setServe] = useState<KnowledgeBaseEntry | null>(null);
+  const [served, setServed] = useState<string | null>(null);
   const list = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, retry: false });
   const scopes = useQuery({
     queryKey: ["setting-scopes", null],
@@ -30,6 +34,7 @@ export function WorkspacePage() {
   const configured = list.data?.configured ?? "";
   const active = getActiveKnowledgeBase() || configured;
   const entries = (list.data?.knowledge_bases ?? []).filter((entry) => entry.lifecycle !== "purged");
+  const servedEntry = entries.find((entry) => entry.id === served);
   const totals = entries.reduce(
     (sum, entry) => ({ documents: sum.documents + entry.documents, sources: sum.sources + entry.source_count }),
     { documents: 0, sources: 0 },
@@ -51,7 +56,7 @@ export function WorkspacePage() {
         </p>
       ) : null}
       <div className="workspace__actions">
-        <Button data-permission="sources.manage" onClick={() => setOpening(true)}>Open a pack</Button>
+        <Button data-permission="sources.manage" onClick={() => setOpening(true)}>Open a pack or invitation</Button>
       </div>
       <PackRequests />
       <ul className="workspace__grid" aria-label="Knowledge bases">
@@ -69,14 +74,17 @@ export function WorkspacePage() {
                   ⏱ Task{entry.lease_expires_at ? ` · expires ${new Date(entry.lease_expires_at).toLocaleTimeString()}` : ""}
                 </span>
               ) : null}
+              {entry.kind === "served" ? <span className="pill">Served{entry.served?.by ? ` by ${entry.served.by}` : " to you"}</span> : null}
+              {entry.kind === "served" && entry.served?.status !== "active" ? <span className="pill pill--warn">{sentence(entry.served?.status ?? "ended")}</span> : null}
               {entry.pack ? <span className="pill">{badgeLine(entry.pack)}</span> : null}
               {entry.pack && needsAttention(entry.pack) ? <span className="pill pill--warn">{sentence(entry.pack.status)}</span> : null}
-              {entry.lifecycle !== "active" ? <span className="pill">{lifecycleLabel(entry)}</span> : null}
+              {entry.lifecycle !== "active" && entry.kind !== "served" ? <span className="pill">{lifecycleLabel(entry)}</span> : null}
             </div>
             {entry.description ? <p className="small">{entry.description}</p> : null}
             {entry.origins?.length ? (
               <p className="small muted">References: {entry.origins.join(", ")}</p>
             ) : null}
+            {entry.kind === "served" ? null : (
             <dl className="workspace__facts small">
               <dt>Documents</dt>
               <dd>{entry.documents.toLocaleString()}</dd>
@@ -87,6 +95,7 @@ export function WorkspacePage() {
               <dt>Last indexed</dt>
               <dd>{entry.last_indexed_at ? new Date(entry.last_indexed_at).toLocaleString() : "Never"}</dd>
             </dl>
+            )}
             <div className="workspace__actions">
               <Button size="small"
                 disabled={entry.id === active}
@@ -99,7 +108,13 @@ export function WorkspacePage() {
                   Versions
                 </Button>
               ) : null}
-              {entry.lifecycle === "active" ? (
+              {entry.kind === "served" ? (
+                <Button size="small" aria-label={`Settings of ${entry.name}`} onClick={() => setServed(entry.id)}>Settings</Button>
+              ) : null}
+              {entry.lifecycle === "active" && entry.kind !== "served" ? (
+                <Button size="small" aria-label={`Serve ${entry.name}`} onClick={() => setServe(entry)}>Serve</Button>
+              ) : null}
+              {entry.lifecycle === "active" && entry.kind !== "served" ? (
                 <Button size="small" aria-label={`Export ${entry.name} as a pack`} onClick={() => setExporting(entry)}>
                   Export pack
                 </Button>
@@ -109,6 +124,8 @@ export function WorkspacePage() {
         ))}
       </ul>
       {exporting ? <ExportPackDialog knowledgeBase={exporting.id} name={exporting.name} onClose={() => setExporting(null)} /> : null}
+      {serve ? <ServeDialog knowledgeBase={serve.id} name={serve.name} onClose={() => setServe(null)} /> : null}
+      {servedEntry ? <ServedDialog entry={servedEntry} onClose={() => setServed(null)} /> : null}
       {versions ? <HeldPackDialog knowledgeBase={versions.id} name={versions.name} onClose={() => setVersions(null)} /> : null}
       {opening ? (
         <OpenPackDialog

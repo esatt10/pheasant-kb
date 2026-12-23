@@ -550,6 +550,7 @@ from pheasant.services.history_errors import *  # noqa: E402,F401,F403 (past ver
 from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' refusals)
 from pheasant.services.live_errors import *  # noqa: E402,F401,F403 (live sources)
 from pheasant.services.pack_errors import *  # noqa: E402,F401,F403 (knowledge packs)
+from pheasant.services.served_errors import *  # noqa: E402,F401,F403 (serving)
 from pheasant.services.stewardship_errors import *  # noqa: E402,F401,F403 (stewardship)
 from pheasant.services.workspace_errors import *  # noqa: E402,F401,F403 (workspaces)
 

@@ -223,8 +223,10 @@ def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
 
 
 def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    from pheasant.services import history
+    from pheasant.services import history, served
 
+    if (passage := served.open_passage(context, request.knowledge_base, request.path)) is not None:
+        return passage
     with history.reading(context, request.as_of) as instant:
         read = _read_document(context, request, instant)
         if instant is not None:

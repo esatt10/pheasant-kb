@@ -13,6 +13,7 @@ from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
 from pheasant.persistence.live_schema import LIVE_SCHEMA
 from pheasant.persistence.pack_tables import PACK_SCHEMA
+from pheasant.persistence.served_tables import SERVED_SCHEMA
 from pheasant.persistence.sql import Dialect
 from pheasant.persistence.team_schema import TEAM_SCHEMA
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
@@ -1143,7 +1144,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
-CORE_SCHEMA += PACK_SCHEMA
+CORE_SCHEMA += PACK_SCHEMA + SERVED_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA
 CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA

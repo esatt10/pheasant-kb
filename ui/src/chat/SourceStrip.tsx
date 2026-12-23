@@ -110,6 +110,11 @@ export function SourceStrip({
                 live
               </span>
             ) : null}
+            {citation.origin === "served" ? (
+              <span className="source-chip__memory" title={`From ${citation.knowledge_base}${citation.served_by ? `, served by ${citation.served_by}` : ""}. Not stored here.`}>
+                {citation.served_by ?? citation.knowledge_base}
+              </span>
+            ) : null}
             {citation.type === "web_page" ? (
               <span className="source-chip__memory" title={`read ${citation.read_at ?? "just now"}`}>
                 {citation.as_of ? `web, ${dayLabel(citation.as_of)}` : "web"}

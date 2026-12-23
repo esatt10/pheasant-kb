@@ -10,6 +10,7 @@ from pheasant.services import ServiceContext, audit, kb_scope
 from pheasant.services.errors import InvalidRequest
 
 ANYONE = "anyone with the file"
+SERVED = "served:"
 
 
 def me() -> str | None:
@@ -82,7 +83,7 @@ def request(
     return asked
 
 
-def listing(context: ServiceContext) -> dict[str, Any]:
+def listing(context: ServiceContext, served: bool = False) -> dict[str, Any]:
     rows = [
         dict(row)
         for row in context.state.rows(
@@ -91,6 +92,8 @@ def listing(context: ServiceContext) -> dict[str, Any]:
     ]
     mine, asked = [], []
     for row in rows:
+        if str(row["audience"]).startswith(SERVED) != served:
+            continue
         entry = {
             "source": row["source_id"],
             "knowledge_base": row["origin_kb"],
@@ -110,6 +113,12 @@ def decide(context: ServiceContext, source: str, audience: str, agree: bool) -> 
     identity = current_identity()
     if identity is not None and not identity.is_person:
         raise PermissionDenied("sources.manage")
+    if audience.startswith(SERVED):
+        from pheasant.services.errors import PersonRequired
+        from pheasant.services.served_grants import signed_in
+
+        if not signed_in():
+            raise PersonRequired("Agreeing to serve a part")
     rows = context.state.rows(
         "SELECT kb_id, origin_kb FROM pack_approvals WHERE source_id=? AND audience=?",
         (source, audience),

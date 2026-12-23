@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 380 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 383 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2433,9 +2433,25 @@ operator provisions, the users decide.
   every kept version and is applied even when updates are manual. A pack
   keeping its own model has its own index (`search/pack_index.py`), and
   nothing writes its chunks to the region's (`VectorIndexer.hold(apart=True)`).
-  Serve and merge are not built. `tests/test_packs.py`,
+  Merge is not built. `tests/test_packs.py`,
   `tests/test_composed_packs.py`, `tests/test_pack_updates.py`,
   `tests/test_composed_pack_updates.py`.
+- **A served knowledge base is asked, never opened** (`services/served_gate.py`,
+  `served_projection.py`, `served_limits.py`, `served_grants.py` on the serving
+  side; `served_links.py`, `served.py`, `served_answer.py` on the asking one;
+  tables in `persistence/served_tables.py`; `/knowledge-bases/{id}/grants*`, MCP
+  `manage_knowledge_base`; `docs/how-to/serve-a-knowledge-base.md`).
+  `served_gate.cross` is the one crossing: it reads the grant fresh, binds the
+  serving workspace with no role, searches only the granted sources (no graph,
+  live, web or past), and returns records built from `projection.FIELDS`, never
+  a filtered internal hit. It runs on its own pool thread, so no transaction
+  names both workspaces, and a test fails if that path imports the vault, a
+  connector or the live arm. The asking side sends one text per turn, the
+  person's own words through `security/egress`, before anything is planned.
+  `kb_scope.resolve` refuses a link, so a new operation is closed to one until
+  it asks for it. Confirming and widening need a signed-in person
+  (`signed_in`). Only within one region so far. `tests/test_serving.py`,
+  `tests/test_serving_composed.py`, `tests/test_serving_edges.py`.
 - **A pooled knowledge base pays for what it holds, and searches only its own
   vectors** (`search/vector_scope.py`, `search/vector_resident.py`,
   `search/embedding_reuse.py`, `search/vector_location.py`,

@@ -21,7 +21,7 @@ from pheasant.services.errors import (
     RemovalConfirmationRequired,
     UnknownKnowledgeBase,
 )
-from pheasant.services.kb_dependencies import _impact, name_taken
+from pheasant.services.kb_dependencies import impact, name_taken, refuse_unacknowledged
 
 logger = logging.getLogger(__name__)
 
@@ -421,7 +421,7 @@ def list_for_mcp(
 def list_all(
     context: ServiceContext, *, include_archived: bool = True, composition_v1: bool = False
 ) -> list[dict[str, Any]]:
-    from pheasant.services import kb_scope, pack_versions
+    from pheasant.services import kb_scope, pack_versions, served_links
 
     configured = context.config.knowledge_base_id
     packed = pack_versions.badges(context)
@@ -429,7 +429,8 @@ def list_all(
     rows = context.state.rows(
         "SELECT kb.id, kb.name, kb.description, kb.created_at, kb.updated_at, l.kind, "
         "l.status AS lifecycle, l.visibility, l.owner, l.expires_at, l.purge_after, l.pinned, "
-        "l.copied_from FROM knowledge_bases kb LEFT JOIN knowledge_base_lifecycle l "
+        "l.copied_from, l.workspace_id "
+        "FROM knowledge_bases kb LEFT JOIN knowledge_base_lifecycle l "
         "ON l.kb_id=kb.id ORDER BY kb.name"
     )
     listed: list[dict[str, Any]] = []
@@ -464,10 +465,11 @@ def list_all(
             entry.setdefault("composition_mode", "owned")
             entry.setdefault("lifetime_mode", "managed")
         listed.extend(fluid_cut.list_virtual(context))
+    listed.extend(served_links.entries(context))
     listed.sort(
         key=lambda entry: (
             entry["kind"] != "configured",
-            entry["kind"] in {"composed", "task"},
+            entry["kind"] in {"composed", "task", "served"},
             entry["name"].lower(),
         )
     )
@@ -475,8 +477,10 @@ def list_all(
 
 
 def describe(context: ServiceContext, kb_id: str) -> dict[str, Any]:
-    from pheasant.services import fluid_cut
+    from pheasant.services import fluid_cut, served
 
+    if (told := served.describe(context, kb_id)) is not None:
+        return told
     cut = fluid_cut.cut_for(context, kb_id)
     if cut is not None:
         from pheasant.services import portability
@@ -575,18 +579,17 @@ def removal_impact(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     storage.initialize(context.state)
     with context.state.backend.conn as conn:
         storage.lock(conn)
-        return _impact(conn, kb_id, shared_owner)
+        return impact(context, conn, kb_id, shared_owner)
 
 
 def _mark_for_removal(context, kb_id, acknowledged, when, archived_at):
     from pheasant.persistence import fluid as storage
-    from pheasant.services.kb_errors import DependentsAcknowledgementRequired
 
     storage.initialize(context.state)
     with context.state.backend.conn as conn:
         storage.lock(conn)
-        if not acknowledged and _impact(conn, kb_id)["has_dependents"]:
-            raise DependentsAcknowledgementRequired()
+        if not acknowledged:
+            refuse_unacknowledged(context, conn, kb_id)
         _set(
             context,
             kb_id,

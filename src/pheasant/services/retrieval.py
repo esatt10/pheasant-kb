@@ -205,6 +205,13 @@ def _past(context: ServiceContext, request: SearchRequest, instant: str) -> str:
 
 
 def _search_now(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
+    from pheasant.services import served
+
+    hit = served.search(context, request, _search_own)
+    return hit if hit is not None else _search_own(context, request)
+
+
+def _search_own(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     from pheasant.services import fluid_cut, models
 
     if (hit := fluid_cut.maybe_search(context, request)) is not None:
@@ -459,8 +466,10 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
 
 def _search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[str, Any]:
     queries = _batch_queries(request.queries, request.criteria.max_results)
-    from pheasant.services import fluid_cut
+    from pheasant.services import fluid_cut, served
 
+    if (hit := served.search_batch(context, request, queries)) is not None:
+        return hit
     if (hit := fluid_cut.maybe_search_batch(context, request, queries)) is not None:
         return hit
     if workspace_search.wanted(request.criteria) is not None:

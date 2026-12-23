@@ -399,10 +399,20 @@ def _report_from_answer(answer: dict[str, Any], question: str) -> dict[str, Any]
     }
 
 
+def _refuse_served(citations: Any, turns: Any = ()) -> None:
+    from pheasant.services import served
+    from pheasant.services.errors import ServedNotKeepable
+
+    for held in (citations, *(turn.get("citations") for turn in turns)):
+        if served.names_served(held or ()):
+            raise ServedNotKeepable("Part of this answer")
+
+
 def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
     from pheasant.services.artifact_trace import channel_of, thread_payload, trace_of
 
     who = owner(request.principal)
+    _refuse_served(request.citations, [t for t in request.turns or [] if isinstance(t, dict)])
     if request.kind is not None and request.kind not in KINDS:
         raise InvalidRequest(f"kind must be one of {', '.join(KINDS)}")
     kind = request.kind
@@ -438,6 +448,7 @@ def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
         if not kept.get("answer"):
             raise InvalidRequest("that answer is not finished yet; save it once it is done")
         answer = kept["answer"]
+        _refuse_served(answer.get("citations"))
         question = str(answer.get("question") or "")
         payload = _report_from_answer(answer, question)
         kind = kind or payload.pop("kind", None) or "report"

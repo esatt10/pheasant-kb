@@ -25,6 +25,7 @@ from pheasant.persistence.live_schema import REQUIRED_COLUMNS as LIVE_REQUIRED_C
 from pheasant.persistence.pack_tables import REQUIRED_COLUMNS as PACK_REQUIRED_COLUMNS
 from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
+from pheasant.persistence.served_tables import REQUIRED_COLUMNS as SERVED_REQUIRED_COLUMNS
 from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_COLUMNS
 
 logger = logging.getLogger(__name__)
@@ -218,6 +219,7 @@ class StateStore:
                 **ANSWER_REQUIRED_COLUMNS,
                 **GUARD_REQUIRED_COLUMNS,
                 **PACK_REQUIRED_COLUMNS,
+                **SERVED_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
                 **EXA_REQUIRED_COLUMNS,
                 **document_history.REQUIRED_COLUMNS,
