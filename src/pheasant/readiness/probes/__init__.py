@@ -105,6 +105,7 @@ PROBE_ORDER: tuple[str, ...] = (
     "memory_state_reported",
     "memory_export",
     "memory_as_of",
+    "corpus_as_of",
     "principal_isolation",
     "structured_errors",
     "search_latency",

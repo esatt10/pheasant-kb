@@ -119,6 +119,10 @@ class GTMConnector(SourceConnector):
     content_guard_exception = "business_contact"
     complete_listing = True
 
+    @classmethod
+    def is_public_page(cls, relative_path: str) -> bool:
+        return "pages" in relative_path.split("/")[:2]
+
     @property
     def catalog(self) -> bool:
         return bool((self.source.extension_settings or {}).get("catalog"))

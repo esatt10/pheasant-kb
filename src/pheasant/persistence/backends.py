@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from typing import Any
 
+from pheasant.persistence import time_travel
 from pheasant.persistence.pg_liveness import is_disconnect
 from pheasant.persistence.sql import POSTGRES, Dialect, Row
 from pheasant.telemetry.spans import instrument
@@ -411,11 +412,12 @@ class PostgresBackend(StateBackend):
         self._local.adapter = None
 
     def table_columns(self, table: str) -> set[str]:
-        found = self.rows(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_name=? AND table_schema=current_schema()",
-            (table,),
-        )
+        with time_travel.latest():
+            found = self.rows(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name=? AND table_schema=current_schema()",
+                (table,),
+            )
         return {str(row["column_name"]) for row in found}
 
     @contextmanager

@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.config.assistant_web import MODES, AssistantWebSettings
+from pheasant.persistence import time_travel
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, web_verdict
 from pheasant.services.errors import InvalidRequest
@@ -17,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 SECTION = "web_research"
 NOT_CONNECTED = "WEB_SEARCH_NOT_CONNECTED"
+NOT_DATED = (
+    "the web was not read: only Exa can read it as it was then, and Exa is not connected "
+    "and listed for this knowledge base"
+)
 CHANGEABLE = (
     "mode",
     "keep",
@@ -376,9 +381,15 @@ def augment(
     block["reason"] = why
     if not run:
         return block
+    as_of = time_travel.bound()
     provider = provider or search_providers.provider_chain(
-        context, getattr(request, "knowledge_base", None), "answer"
+        context, getattr(request, "knowledge_base", None), "answer", as_of=as_of
     )
+    if as_of:
+        block["as_of"] = as_of
+    if provider is None and as_of:
+        block["reason"] = NOT_DATED
+        return block
     if provider is None:
         block["reason"] = NOT_CONNECTED
         block["note"] = (
@@ -428,7 +439,10 @@ def augment(
         if len(pages) >= limit or time.monotonic() >= deadline:
             break
         try:
-            page = page_of(hit) or reader.read(hit.url)
+            page = page_of(hit)
+            if page is None and as_of:
+                raise PageRefused("Exa holds no copy of this page from then")
+            page = page or reader.read(hit.url)
         except PageRefused as exc:
             block["refused"].append({"url": hit.url, "reason": str(exc)})
             continue
@@ -512,6 +526,7 @@ def _rewrite(
                 "url": page.url,
                 "site": page.site,
                 "read_at": read_at,
+                **({"as_of": block["as_of"]} if block.get("as_of") else {}),
             }
         )
         documents[index] = WebDocument(url=page.url, text=page.text, read_at=read_at)
@@ -609,6 +624,9 @@ def _keep(
     ]
     if not helped:
         block["keep"] = "no page helped the answer, so none was kept"
+        return
+    if time_travel.bound() is not None:
+        block["keep"] = "a page read as it was in the past is cited, not kept"
         return
     if not settings.keep:
         block["keep"] = "keeping pages is off"

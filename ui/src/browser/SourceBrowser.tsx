@@ -11,6 +11,7 @@ import { useUiExtensions } from "../extensions";
 import { ArchivedList } from "./ArchivedList";
 import { DragHandle } from "./DragHandle";
 import { ExportButton } from "./ExportButton";
+import { PastPagesButton } from "./PastPages";
 import { FolderMark } from "./FolderMark";
 import { builderFolderLink } from "./builderLink";
 import { RemoveButton } from "./RemoveButton";
@@ -162,6 +163,9 @@ export function SourceBrowser({
           ) : null}
           {browser.source && first?.source === browser.source ? (
             <ExportButton key={`export:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
+          ) : null}
+          {browser.source && first?.source === browser.source && !first.path ? (
+            <PastPagesButton key={`past:${browser.source}`} source={browser.source} />
           ) : null}
           {browser.source && first?.source === browser.source && first.path ? (
             <FolderMark key={`mark:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
@@ -366,6 +370,7 @@ export function SourceBrowser({
               passage={browser.file.passage}
               highlights={browser.file.highlights}
               awaitIndex={browser.file.awaitIndex}
+              asOf={browser.file.asOf}
               onClose={() => dispatch({ type: "close-file" })}
               onOpenPath={(path, anchor) =>
                 dispatch({ type: "open-file", file: { source: browser.file!.source, path, anchor }, within: true })

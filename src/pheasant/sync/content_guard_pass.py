@@ -33,6 +33,7 @@ class GuardPass:
     exception_findings: int = 0
     kept: set[str] = field(default_factory=set)
     held_ids: set[str] = field(default_factory=set)
+    masked_ids: set[str] = field(default_factory=set)
     keep_media: bool = True
     removed: int = 0
 
@@ -115,6 +116,7 @@ class GuardPass:
             return Decision(None, keep_media=False)
         self.kept.add(parsed.id)
         if verdict.masked:
+            self.masked_ids.add(parsed.id)
             self.masked_documents += 1
             self.masked_values += verdict.masked
         return Decision(verdict.parsed, keep_media=not verdict.masked)

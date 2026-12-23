@@ -81,7 +81,8 @@ TOOLS: dict[str, str] = {
         "\n"
         "web: off|fallback|always. session: opaque conversation key.\n"
         "attachments: submit_documents receipt ids. live: same as search_context.\n"
-        'reuse: "off" skips cache. "receipt": time, calls, tokens.'
+        'reuse: "off" skips cache. "receipt": time, calls, tokens.\n'
+        "as_of: answer as things stood on that date (see search_context)."
     ),
     "ask_pilot_task": "Return extractive evidence from the task's frozen eligible revisions.",
     "assess_evidence": (
@@ -274,6 +275,16 @@ TOOLS: dict[str, str] = {
         "day and outcome."
     ),
     "preview_exa_webset": "Exa Webset by id: title, entity, criteria, enrichments.",
+    "add_past_pages": (
+        "Fill in a web source's past from Exa: its pages as they were on as_of,\n"
+        "kept as past versions. At most 25 a call (repeat for remaining); billed\n"
+        "per page, so dry_run first for the count and price."
+    ),
+    "list_document_versions": (
+        "One document's versions, newest first, with when each was current and\n"
+        "why it ended. Pass a version's as_of to read_document. Works for a\n"
+        "document its origin has since deleted."
+    ),
     "link_exa_webset": (
         "Link an Exa Webset by id as a read-only source: item documents plus\n"
         "table/<table_name>.csv; then sync_source."
@@ -870,7 +881,8 @@ TOOLS: dict[str, str] = {
         "path_contains (a case-insensitive substring of the relative path),\n"
         "path_prefix (one folder or file of source_name, exact, as\n"
         "browse_source lists it) and exclude_documents (names, paths or ids to\n"
-        "leave out; a name matching nothing in scope is refused).\n"
+        "leave out; a name matching nothing in scope is refused). as_of lists\n"
+        "what was held on that date.\n"
         'order is "path" (by source, then path) or "recent" (last indexed\n'
         "first). Pages with limit (at most 500) and offset, and returns the\n"
         "total with has_more. Each document's id is its graph node id, so\n"
@@ -1101,7 +1113,8 @@ TOOLS: dict[str, str] = {
         "the one indexed, otherwise the chunks reassembled in order; PDFs and\n"
         "office documents as their extracted text), how to render it (viewer,\n"
         "language), its section outline with line numbers, and, given a cited\n"
-        "passage's chunk_id, the lines that passage spans (focus)."
+        "passage's chunk_id, the lines that passage spans (focus). as_of reads\n"
+        "it as it was then (dates: list_document_versions)."
     ),
     "recheck_documents": (
         'Read pages that did not read again. ``when``: "now" (a sync starts)\n'
@@ -1319,9 +1332,10 @@ TOOLS: dict[str, str] = {
         "state or refused with SNAPSHOT_DRIFTED naming the sections that moved,\n"
         "so two runs naming one snapshot cannot silently see different corpora.\n"
         "\n"
-        "as_of is the instant memory validity is evaluated at, accepted here as\n"
-        "well as inside artifact_policy so it reaches the lineage block even\n"
-        "where the region holds no records at all."
+        "as_of (a date, or an ISO time) searches the past: documents, records\n"
+        "and, with Exa, the web as they stood then, never later text. Leave it\n"
+        'out for the latest. The "as_of" block says from when history is\n'
+        "complete; graph and live sources have no past and are left out."
     ),
     "search_context_batch": (
         "Search for many queries in one call and return one merged context.\n"
@@ -1632,6 +1646,8 @@ FACADE_SUMMARIES: dict[str, str] = {
     "configure_web_search": "",
     "get_exa_spend": "",
     "list_exa_calls": "",
+    "add_past_pages": "",
+    "list_document_versions": "",
     "link_exa_webset": "",
     "preview_exa_webset": "",
     "connect_organization": "",

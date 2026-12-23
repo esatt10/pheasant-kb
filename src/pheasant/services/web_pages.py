@@ -9,6 +9,13 @@ from pheasant.services.errors import DocumentNotFound, InvalidRequest
 
 
 def page_snapshot(context: ServiceContext, request: Any) -> dict[str, Any]:
+    from pheasant.services import history
+
+    with history.reading(context, request.as_of):
+        return _page_snapshot(context, request)
+
+
+def _page_snapshot(context: ServiceContext, request: Any) -> dict[str, Any]:
     from pheasant.services import fluid_cut_views
     from pheasant.services.source_browser import _resolve
 

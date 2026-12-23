@@ -34,12 +34,27 @@ class DocumentsRequest:
     principal_groups: list[str] | None = None
     path_prefix: str | None = None
     exclude_documents: list[str] | None = None
+    as_of: str | None = None
 
 
 def documents(context: ServiceContext, request: DocumentsRequest) -> dict[str, Any]:
-    from pheasant.services import fluid_cut
+    from pheasant.services import history
+
+    with history.reading(context, request.as_of) as instant:
+        listed = _documents(context, request, instant)
+        if instant is not None:
+            history.annotate(context, listed["documents"])
+            listed["as_of"] = history.describe(context, instant)
+    return listed
+
+
+def _documents(
+    context: ServiceContext, request: DocumentsRequest, instant: str | None
+) -> dict[str, Any]:
+    from pheasant.services import fluid_cut, history
 
     cut = fluid_cut.cut_for(context, request.knowledge_base)
+    history.refuse_with(instant, a_composition=cut is not None)
     if cut is not None:
         return fluid_cut.documents(context, cut, request)
     kb_id = context.knowledge_base(request.knowledge_base)

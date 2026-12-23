@@ -16,6 +16,7 @@ import { RemoveButton } from "./RemoveButton";
 import { focusFromPassage, passageText, useCaptureHighlights, usePassageHighlight } from "./passage";
 import { ScopeToggle } from "./ScopeToggle";
 import { useViewerKnowledgeBase } from "./viewerScope";
+import { PastBanner, VersionPicker } from "./VersionPicker";
 import { Button, TextInput } from "../components/form";
 
 type Mode = "rendered" | "source";
@@ -54,6 +55,7 @@ export function FileViewer({
   passage,
   highlights,
   awaitIndex,
+  asOf,
   onClose,
   onOpenPath,
   onBrowse,
@@ -67,6 +69,7 @@ export function FileViewer({
   passage?: string | null;
   highlights?: readonly string[] | null;
   awaitIndex?: boolean;
+  asOf?: string | null;
   onClose: () => void;
   onOpenPath: (path: string, anchor?: string) => void;
   onBrowse: (folder: string) => void;
@@ -74,9 +77,13 @@ export function FileViewer({
   onShowInGraph: (nodeId: string) => void;
 }) {
   const knowledgeBase = useViewerKnowledgeBase();
+  const opened = `${source}/${path}/${asOf ?? ""}`;
+  const [picked, setPicked] = useState<{ file: string; asOf: string | null } | null>(null);
+  const shown = picked?.file === opened ? picked.asOf : (asOf ?? null);
+  const pick = (instant: string | null) => setPicked({ file: opened, asOf: instant });
   const content = useQuery({
-    queryKey: ["document-content", source, path, chunkId ?? null, ...(knowledgeBase ? [knowledgeBase] : [])],
-    queryFn: () => api.documentContent({ source, path, chunkId, knowledgeBase }),
+    queryKey: ["document-content", source, path, chunkId ?? null, shown, ...(knowledgeBase ? [knowledgeBase] : [])],
+    queryFn: () => api.documentContent({ source, path, chunkId, asOf: shown, knowledgeBase }),
     retry: (failures) => Boolean(awaitIndex) && failures < 30,
     retryDelay: 2000,
   });
@@ -92,6 +99,7 @@ export function FileViewer({
     return (
       <div className="viewer viewer--empty">
         <p className="error small">{(content.error as Error | null)?.message ?? "This file could not be opened."}</p>
+        <VersionPicker source={source} path={path} asOf={shown} onPick={pick} />
         <Button size="small" onClick={onClose}>
           Close
         </Button>
@@ -100,8 +108,10 @@ export function FileViewer({
   }
   return (
     <LoadedViewer
-      key={`${source}/${path}/${chunkId ?? ""}`}
+      key={`${source}/${path}/${chunkId ?? ""}/${shown ?? ""}`}
       data={content.data}
+      asOf={shown}
+      onPickVersion={pick}
       anchor={anchor ?? null}
       hint={chunkId ? null : (passage ?? null)}
       captures={highlights ?? null}
@@ -116,6 +126,8 @@ export function FileViewer({
 
 function LoadedViewer({
   data,
+  asOf,
+  onPickVersion,
   anchor,
   hint,
   captures,
@@ -126,6 +138,8 @@ function LoadedViewer({
   onShowInGraph,
 }: {
   data: DocumentContent;
+  asOf: string | null;
+  onPickVersion: (instant: string | null) => void;
   anchor: string | null;
   hint: string | null;
   captures: readonly string[] | null;
@@ -203,7 +217,7 @@ function LoadedViewer({
 
   const download = async () => {
     if (!data.raw.mime_type) return;
-    const url = await api.documentRawObjectUrl({ source: doc.source, path: doc.path, mimeType: data.raw.mime_type, knowledgeBase });
+    const url = await api.documentRawObjectUrl({ source: doc.source, path: doc.path, mimeType: data.raw.mime_type, asOf, knowledgeBase });
     const anchor = window.document.createElement("a");
     anchor.href = url;
     anchor.download = doc.name;
@@ -286,7 +300,9 @@ function LoadedViewer({
             </span>
           ) : null}
           {data.truncated ? <span className="pill pill--warn">truncated</span> : null}
+          <VersionPicker source={doc.source} path={doc.path} asOf={asOf} onPick={onPickVersion} />
         </div>
+        {data.as_of ? <PastBanner data={data} onLatest={() => onPickVersion(null)} /> : null}
         <div className="viewer__toolbar">
           {renderable && (text !== "" || page) ? (
             <div className="segmented" role="group" aria-label="View">
@@ -419,6 +435,7 @@ function LoadedViewer({
             passage,
             jump,
             anchor,
+            asOf,
             onOpenPath,
             onBrowse,
           })}
@@ -441,6 +458,7 @@ function renderView({
   passage,
   jump,
   anchor,
+  asOf,
   onOpenPath,
   onBrowse,
 }: {
@@ -456,6 +474,7 @@ function renderView({
   passage: string | null;
   jump: { item: OutlineItem; nonce: number } | null;
   anchor: string | null;
+  asOf: string | null;
   onOpenPath: (path: string, anchor?: string) => void;
   onBrowse: (folder: string) => void;
 }) {
@@ -517,7 +536,7 @@ function renderView({
     case "html":
       return <HtmlView html={text} scripts={doc.source === ARTIFACTS_SOURCE} />;
     case "page":
-      return data.page ? <PageView source={doc.source} path={doc.path} url={data.page.url} /> : source();
+      return data.page ? <PageView source={doc.source} path={doc.path} url={data.page.url} asOf={asOf} /> : source();
     case "svg":
       return <SvgView text={text} />;
     case "pdf":
@@ -525,6 +544,7 @@ function renderView({
         <PdfView
           source={doc.source}
           path={doc.path}
+          asOf={asOf}
           passage={passage}
           passageAt={lineFocus ? (lineFocus.start - 1) / Math.max(1, text.split("\n").length - 1) : null}
         />
@@ -554,6 +574,7 @@ function renderView({
         <AudioView
           source={doc.source}
           path={doc.path}
+          asOf={asOf}
           mimeType={data.raw.mime_type}
           available={data.raw.available}
           transcript={data.content}

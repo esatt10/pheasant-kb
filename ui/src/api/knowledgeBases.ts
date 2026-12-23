@@ -33,6 +33,7 @@ export interface KnowledgeBaseStorage {
   vector_bytes: { disk: number; resident: number; dimensions: number | null };
   postgres_bytes: { estimate: number | null; basis: string };
   reused_embeddings_30d: number;
+  history?: { versions: number; bytes: number };
   limit_gb?: number;
   limit_used?: number;
 }

@@ -135,6 +135,7 @@ class ReadRequest:
     chunk_id: str | None = None
     principal: str | None = None
     principal_groups: list[str] | None = None
+    as_of: str | None = None
 
 
 def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
@@ -222,9 +223,23 @@ def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
 
 
 def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    from pheasant.services import fluid_cut_views
+    from pheasant.services import history
+
+    with history.reading(context, request.as_of) as instant:
+        read = _read_document(context, request, instant)
+        if instant is not None:
+            history.annotate(context, [read["document"]])
+            read["as_of"] = history.describe(context, instant)
+    return read
+
+
+def _read_document(
+    context: ServiceContext, request: ReadRequest, instant: str | None
+) -> dict[str, Any]:
+    from pheasant.services import fluid_cut_views, history
 
     kb_id, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
+    history.refuse_with(instant, a_composition=cut is not None)
     row = _resolve(context, request.path, request.source_name, request, cut)
     fluid_cut_views.require_source(context, kb_id, cut, str(row["source_id"]))
     artifact_id = str(row["id"])
@@ -293,6 +308,13 @@ def _content(context: ServiceContext, row: Any) -> tuple[str | None, str | None,
 
 
 def raw_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
+    from pheasant.services import history
+
+    with history.reading(context, request.as_of):
+        return _raw_document(context, request)
+
+
+def _raw_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
     from pheasant.services import fluid_cut_views
 
     _kb, cut = fluid_cut_views.scope_of(context, request.knowledge_base)

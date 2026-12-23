@@ -216,3 +216,64 @@ def _search_latency(context: ProbeContext) -> ProbeResult:
             "budget_ms": budget,
         },
     )
+
+
+@probe("corpus_as_of")
+def _corpus_as_of(context: ProbeContext) -> ProbeResult:
+    from pheasant.persistence import time_travel
+    from pheasant.readiness.probes import PROBE_SOURCE
+    from pheasant.readiness.probes.ingestion import index_probe_source
+    from pheasant.services import history
+    from pheasant.services import ingestion as ingest_service
+
+    if not history.enabled(context.services):
+        raise NotRunnable("storage.history.enabled is off, so no past version is kept")
+    path = f"replay-{context.run_id}.md"
+
+    def write(edition: str) -> str:
+        ingest_service.submit(
+            context.services,
+            ingest_service.SubmissionRequest(
+                items=[
+                    ingest_service.SubmissionItem(
+                        relative_path=path,
+                        content=(
+                            f"# Replay\n\nThe {PROBE_MARKER} replay holds its {edition} edition.\n"
+                        ).encode(),
+                    )
+                ],
+                source_name=PROBE_SOURCE,
+                agent_id="readiness",
+            ),
+        )
+        index_probe_source(context)
+        return time_travel.now()
+
+    def read(as_of: str | None) -> str:
+        payload = retrieval_service.search(
+            context.services,
+            retrieval_service.SearchRequest(
+                query=f"{PROBE_MARKER} replay edition",
+                mode="text",
+                max_results=5,
+                source_name=PROBE_SOURCE,
+                path_prefix=path,
+                as_of=as_of,
+                complete=True,
+            ),
+        )
+        text = str(payload.get("results"))
+        return "+".join(word for word in ("former", "latter") if word in text) or "nothing"
+
+    first = write("former")
+    deadline = time.monotonic() + 3.0
+    while time_travel.now() == first and time.monotonic() < deadline:
+        time.sleep(0.05)
+    write("latter")
+    latest, past = read(None), read(first)
+    return ProbeResult(
+        "corpus_as_of",
+        latest == "latter" and past == "former",
+        f"the latest search read the {latest} edition and the one as of {first} the {past}",
+        observed={"as_of": first, "latest": latest, "past": past},
+    )

@@ -180,6 +180,31 @@ class FilesRequest:
 
 
 def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
+    from pheasant.services import history
+
+    with history.reading(context, request.as_of) as instant:
+        if instant is None:
+            return _search_now(context, request)
+        payload = _search_now(context, replace(request, as_of=_past(context, request, instant)))
+        payload["as_of"] = history.describe(context, instant)
+        return payload
+
+
+def _past(context: ServiceContext, request: SearchRequest, instant: str) -> str:
+    from pheasant.services import fluid_cut, history
+
+    history.refuse_with(
+        instant,
+        mode_graph=request.mode == "graph",
+        expand=parse_expansion(request.expand) is not None,
+        a_composition=fluid_cut.involves_virtual(
+            context, request.knowledge_base, request.knowledge_bases
+        ),
+    )
+    return instant
+
+
+def _search_now(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     from pheasant.services import fluid_cut, models
 
     if (hit := fluid_cut.maybe_search(context, request)) is not None:
@@ -227,9 +252,11 @@ def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> Sear
 def _require_snapshot(context: ServiceContext, snapshot_id: str | None) -> Any:
     if not snapshot_id:
         return None
+    from pheasant.persistence import time_travel
     from pheasant.services import snapshots as snapshot_service
 
-    return snapshot_service.require_current(context, snapshot_id)
+    with time_travel.latest():
+        return snapshot_service.require_current(context, snapshot_id)
 
 
 def _search(
@@ -301,7 +328,12 @@ def _search(
 
     if scope is not None:
         payload["scope"] = scope.as_dict()
-    okf_index.annotate(payload.get("results") or [], getattr(context, "graph", None))
+    if request.as_of is None:
+        okf_index.annotate(payload.get("results") or [], getattr(context, "graph", None))
+    else:
+        from pheasant.services import history
+
+        history.annotate(context, payload.get("results") or [])
     annotate_hits(context, payload.get("results") or [])
     if request.include_trail:
         from pheasant.extensions import search_arm_hits
@@ -412,6 +444,19 @@ class BatchSearchRequest:
 
 
 def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[str, Any]:
+    from pheasant.services import history
+
+    criteria = request.criteria
+    with history.reading(context, criteria.as_of) as instant:
+        if instant is None:
+            return _search_batch(context, request)
+        criteria = replace(criteria, as_of=_past(context, criteria, instant))
+        payload = _search_batch(context, replace(request, criteria=criteria))
+        payload["as_of"] = history.describe(context, instant)
+        return payload
+
+
+def _search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[str, Any]:
     queries = _batch_queries(request.queries, request.criteria.max_results)
     from pheasant.services import fluid_cut
 

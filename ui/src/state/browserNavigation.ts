@@ -6,6 +6,7 @@ export interface OpenFile {
   passage?: string | null;
   highlights?: readonly string[] | null;
   awaitIndex?: boolean;
+  asOf?: string | null;
 }
 
 export interface BrowserState {

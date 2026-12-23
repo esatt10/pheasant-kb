@@ -30,6 +30,7 @@ from pheasant.mcp_server.exa_tools import ExaTools
 from pheasant.mcp_server.fleet_tools import FleetTools
 from pheasant.mcp_server.gap_tools import GapTools
 from pheasant.mcp_server.guard_tools import GuardTools
+from pheasant.mcp_server.history_tools import HistoryTools
 from pheasant.mcp_server.inventory_tools import InventoryTools
 from pheasant.mcp_server.job_tools import JobTools
 from pheasant.mcp_server.live_source_tools import LiveSourceTools
@@ -99,6 +100,7 @@ class PheasantTools(
     ModelTools,
     WebResearchTools,
     ExaTools,
+    HistoryTools,
     AnswerTools,
     GuardTools,
     FleetTools,

@@ -96,6 +96,11 @@ storage:
   graph_path: /state/graphs
   manifest_path: /state/manifests
   max_state_size_gb: 10
+  # Past versions of documents, so `as_of` can ask what was held on a date.
+  # keep_days counts from when a version was replaced; null keeps them all.
+  history:
+    enabled: true
+    keep_days: 365
 
 search:
   default_mode: hybrid

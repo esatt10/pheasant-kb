@@ -143,7 +143,7 @@ def test_a_skipped_probe_is_never_counted_as_passed(bare: dict[str, Any]) -> Non
 
 def test_the_contract_reports_what_this_build_cannot_do(configured: dict[str, Any]) -> None:
     contract = configured["contract"]
-    assert set(contract["unsupported"]) == {"temporal.corpus_as_of", "evidence.claim_stance"}
+    assert set(contract["unsupported"]) == {"evidence.claim_stance"}
     for row in contract["capabilities"]:
         if row["status"] == "unsupported":
             assert row["detail"], f"{row['logical']} is unsupported with no reason"

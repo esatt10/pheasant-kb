@@ -38,6 +38,7 @@ class InventoryTools:
         principal_groups: list[str] | None = None,
         path_prefix: str | None = None,
         exclude_documents: list[str] | None = None,
+        as_of: str | None = None,
     ) -> dict:
         self._require_readable(knowledge_base)
         from pheasant.services import inventory
@@ -56,6 +57,7 @@ class InventoryTools:
                 principal_groups=principal_groups,
                 path_prefix=path_prefix,
                 exclude_documents=list(exclude_documents or []),
+                as_of=as_of,
             ),
         )
 
@@ -204,6 +206,7 @@ class InventoryTools:
         chunk_id: str | None = None,
         principal: str | None = None,
         principal_groups: list[str] | None = None,
+        as_of: str | None = None,
     ) -> dict:
         self._require_readable(knowledge_base)
         from pheasant.services import source_browser
@@ -217,6 +220,7 @@ class InventoryTools:
                 chunk_id=chunk_id,
                 principal=principal,
                 principal_groups=principal_groups,
+                as_of=as_of,
             ),
         )
 
@@ -273,6 +277,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         principal_groups: list[str] | None = None,
         path_prefix: str | None = None,
         exclude_documents: list[str] | None = None,
+        as_of: str | None = None,
     ) -> dict:
         return tools.list_documents(
             knowledge_base,
@@ -286,6 +291,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             principal_groups,
             path_prefix,
             exclude_documents,
+            as_of,
         )
 
     @mcp.tool(description=TOOLS["describe_source"])
@@ -398,9 +404,10 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         chunk_id: str | None = None,
         principal: str | None = None,
         principal_groups: list[str] | None = None,
+        as_of: str | None = None,
     ) -> dict:
         return tools.read_document(
-            knowledge_base, path, source_name, chunk_id, principal, principal_groups
+            knowledge_base, path, source_name, chunk_id, principal, principal_groups, as_of
         )
 
     @mcp.tool(description=TOOLS["export_source"])

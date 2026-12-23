@@ -15,6 +15,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from pheasant.persistence import time_travel
 from pheasant.persistence.pg_dsn import (
     DEFAULT_CONNECT_TIMEOUT,
     KEEPALIVE_COUNT,
@@ -482,8 +483,13 @@ class Connection:
         return begin + self._scope_bytes()
 
     def _scope_bytes(self) -> bytes:
-        scope = _scope_messages(self._raw) if self._scoped else b""
-        return scope + _setting_messages(self._raw, _PLANNER.get())
+        if not self._scoped:
+            return _setting_messages(self._raw, _PLANNER.get())
+        return (
+            _scope_messages(self._raw)
+            + _setting_messages(self._raw, time_travel.prelude_sql())
+            + _setting_messages(self._raw, _PLANNER.get())
+        )
 
     def begin_repeatable_read(self) -> None:
         if self.in_transaction or self._autocommit:

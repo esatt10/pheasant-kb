@@ -28,7 +28,7 @@ GTM research uses the same order with feature `gtm`; news queries send exact pub
 
 ## 3. What leaves the region
 
-Only the query, after the egress screen (emails and other personal data removed; a query with nothing left is never sent), under the workspace's account, with a hashed `userIdentifier`. `options.outbound: off` still keeps a question inside. Pages you keep are stored by URL and re-read by pheasant's own reader; Exa text is not stored for web answers. Tracking parameters (`utm_*`, `gclid`, `fbclid` and similar) are removed from cited URLs.
+Only the query, after the egress screen (emails and other personal data removed; a query with nothing left is never sent), under the workspace's account, with a hashed `userIdentifier`. `options.outbound: off` still keeps a question inside. Pages you keep are stored by URL and re-read by pheasant's own reader; Exa text is not stored for web answers. The exception is one an Admin starts: [past pages](time-travel.md#the-web-as-it-was) keeps the text Exa returns for a past date. A dated question sends the date as well (`snapshotAsOf`). Tracking parameters (`utm_*`, `gclid`, `fbclid` and similar) are removed from cited URLs.
 
 ## 4. Spend caps and the kill switch
 
@@ -51,7 +51,7 @@ Estimates when Exa reports no cost (per search, as of December 2026): `lite` $0.
 - one document per item under `items/<entity>/...md` (properties, criteria with reasoning, enrichments, references);
 - `table/<table_name>.csv` (default `webset`), `table/evidence.csv`, `table/references.csv` (when `evidence` is on) and `table/schema.md`.
 
-It refreshes on the source's sync schedule; only changed items are re-indexed, removed items leave the knowledge base, and a resync with no change indexes nothing. Email and phone enrichments stay out unless `contact_enrichments` is on. Each Websets request is logged as `webset_preview` or `webset_sync`. Settings: `sources[].exa_webset` in [configuration](../configuration.md).
+It refreshes on the source's sync schedule; only changed items are re-indexed, removed items leave the knowledge base, and a resync with no change indexes nothing. Email and phone enrichments stay out unless `contact_enrichments` is on. Each Websets request is logged as `webset_preview` or `webset_sync`; reading past pages as `page_history`. Settings: `sources[].exa_webset` in [configuration](../configuration.md).
 
 ## 7. Query Webset tables
 

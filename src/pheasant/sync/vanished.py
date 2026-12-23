@@ -38,7 +38,7 @@ def prune_vanished(
     with engine._sync_mutex:
         engine._ensure_persisted_graph_loaded()
         for start in range(0, len(ids), DELETE_BATCH):
-            engine.state.delete_artifacts(ids[start : start + DELETE_BATCH])
+            engine.state.delete_artifacts(ids[start : start + DELETE_BATCH], keep_history=True)
         engine.graph_builder.remove_vanished_artifacts(source_name, vanished)
         for path in gone:
             artifacts.pop(path, None)

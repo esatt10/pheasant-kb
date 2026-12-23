@@ -17,7 +17,7 @@ from pheasant.config.live_sources import (
 )
 from pheasant.federation import audit, client, keep
 from pheasant.federation.arm import LiveQuery, fetch_tool, search_tool
-from pheasant.persistence import cache_key
+from pheasant.persistence import cache_key, time_travel
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.errors import (
@@ -494,6 +494,12 @@ def plan(
     if live is not None and live not in LIVE_MODES:
         raise InvalidRequest(f"live is one of {', '.join(LIVE_MODES)}")
     asked = bool(keyed_sources) or live == "only"
+    if time_travel.bound() is not None:
+        if asked:
+            raise InvalidRequest(
+                "as_of cannot be combined with a live source: another system answers as of now"
+            )
+        return None
     available = sources(context, kb_id)
     if not available and not asked:
         return None

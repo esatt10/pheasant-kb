@@ -14,11 +14,13 @@ const MAX_ZOOM = 4;
 export function PdfView({
   source,
   path,
+  asOf,
   passage,
   passageAt = null,
 }: {
   source: string;
   path: string;
+  asOf?: string | null;
   passage: string | null;
   passageAt?: number | null;
 }) {
@@ -31,6 +33,7 @@ export function PdfView({
       <NativePdf
         source={source}
         path={path}
+        asOf={asOf}
         failure={failure}
         citedPage={citedPage}
         onHighlights={() => setNative(false)}
@@ -41,6 +44,7 @@ export function PdfView({
     <PdfPages
       source={source}
       path={path}
+      asOf={asOf}
       passage={passage}
       passageAt={passageAt}
       onCitedPage={setCitedPage}
@@ -53,20 +57,22 @@ export function PdfView({
 function NativePdf({
   source,
   path,
+  asOf,
   failure,
   citedPage,
   onHighlights,
 }: {
   source: string;
   path: string;
+  asOf?: string | null;
   failure: string | null;
   citedPage: number | null;
   onHighlights: () => void;
 }) {
   const knowledgeBase = useViewerKnowledgeBase();
   const { url, error } = useObjectUrl(
-    () => api.documentRawObjectUrl({ source, path, mimeType: "application/pdf", knowledgeBase }),
-    `${source}/${path}`,
+    () => api.documentRawObjectUrl({ source, path, mimeType: "application/pdf", asOf, knowledgeBase }),
+    `${source}/${path}/${asOf ?? ""}`,
   );
   if (error) return <p className="error small viewer-pad">The PDF could not be loaded: {error}</p>;
   if (!url) return <ViewerLoading label="Loading the PDF…" />;
@@ -101,6 +107,7 @@ export function searchOrder(pages: number, at: number | null): number[] {
 function PdfPages({
   source,
   path,
+  asOf,
   passage,
   passageAt,
   onCitedPage,
@@ -109,6 +116,7 @@ function PdfPages({
 }: {
   source: string;
   path: string;
+  asOf?: string | null;
   passage: string | null;
   passageAt: number | null;
   onCitedPage: (page: number | null) => void;
@@ -123,7 +131,7 @@ function PdfPages({
   const [locating, setLocating] = useState(Boolean(passage));
   const knowledgeBase = useViewerKnowledgeBase();
   const stageRef = useRef<HTMLDivElement>(null);
-  const key = `${source}/${path}`;
+  const key = `${source}/${path}/${asOf ?? ""}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -131,7 +139,7 @@ function PdfPages({
     (async () => {
       try {
         const { loadPdf } = await import("./pdfjs");
-        loaded = await loadPdf(api.documentRawSource({ source, path, knowledgeBase }));
+        loaded = await loadPdf(api.documentRawSource({ source, path, asOf, knowledgeBase }));
         if (cancelled) {
           void loaded.destroy();
           return;

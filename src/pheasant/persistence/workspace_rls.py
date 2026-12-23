@@ -28,6 +28,8 @@ SOURCE_SCOPED: dict[str, tuple[str, bool]] = {
     "sources": ("name", False),
     "artifacts": ("source_id", True),
     "chunks": ("source_id", True),
+    "document_versions": ("source_id", True),
+    "chunk_versions": ("source_id", True),
     "symbols": ("source_id", True),
     "artifact_terms": ("source_id", True),
     "memory_records": ("source_id", True),
@@ -379,7 +381,8 @@ def _partition(store: Any) -> None:
 def _compression(store: Any, table: str) -> str:
     found = store.rows(
         "SELECT a.attcompression AS method FROM pg_attribute a JOIN pg_class c "
-        "ON c.oid = a.attrelid WHERE c.relname = ? AND a.attname = 'text'",
+        "ON c.oid = a.attrelid WHERE c.relname = ? AND a.attname = 'text' "
+        "AND c.relnamespace = to_regnamespace(current_schema())",
         (table,),
     )
     return str(found[0]["method"] or "") if found else ""

@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from pheasant.persistence import time_travel
 from pheasant.services import ServiceContext
 
 logger = logging.getLogger(__name__)
@@ -56,7 +57,10 @@ def attach(context: ServiceContext, request: Any, question: str, live: Any) -> A
     from pheasant.services import search_providers
 
     provider = search_providers.provider_chain(
-        context, getattr(request, "knowledge_base", None), "agentic"
+        context,
+        getattr(request, "knowledge_base", None),
+        "agentic",
+        as_of=time_travel.bound(),
     )
     if provider is None:
         return live
@@ -134,10 +138,16 @@ def finish(
 ) -> dict[str, Any]:
     arm = arm_of(query)
     if arm is None:
+        from pheasant.services import web_research
+
         if private(request):
             block["reason"] = "this question is private: nothing was sent outside the region"
         else:
-            block["reason"] = block.get("reason") or "web search did not join this answer"
+            block["reason"] = (
+                web_research.NOT_DATED
+                if time_travel.bound()
+                else block.get("reason") or "web search did not join this answer"
+            )
         return block
     report = arm.report()
     block.update(
@@ -155,12 +165,21 @@ def finish(
             "effort": report["effort"],
         }
     )
+    _dated(block, report)
     if report["degraded"]:
         block["degraded"] = report["degraded"]
     payload["research_plan"] = plan(payload, report, query)
     if any(c.get("type") == "web_page" for c in payload.get("citations") or []):
         keep(context, request, payload, settings, block)
     return block
+
+
+def _dated(block: dict[str, Any], report: dict[str, Any]) -> None:
+    if not report.get("as_of"):
+        return
+    block["as_of"] = report["as_of"]
+    if report["fallbacks"]:
+        block["fallbacks"] = report["fallbacks"]
 
 
 def plan(payload: dict[str, Any], report: dict[str, Any], query: Any) -> dict[str, Any]:
@@ -241,9 +260,10 @@ def for_search(
     if settings.mode == "off":
         block["reason"] = "web research is off in this region"
         return live, block
-    provider = search_providers.provider_chain(context, knowledge_base, "search")
+    as_of = time_travel.bound()
+    provider = search_providers.provider_chain(context, knowledge_base, "search", as_of=as_of)
     if provider is None:
-        block["reason"] = "no web search service is connected"
+        block["reason"] = web_research.NOT_DATED if as_of else "no web search service is connected"
         return live, block
     request = _SearchAsk(effort=effort)
     return compose(context, request, query, live, settings, provider, reader), block
@@ -270,6 +290,7 @@ def search_block(query: Any, block: dict[str, Any]) -> dict[str, Any]:
             "budget": report["budget"],
         }
     )
+    _dated(block, report)
     if report["held_back"]:
         block["held_back"] = report["held_back"]
     if report["degraded"]:

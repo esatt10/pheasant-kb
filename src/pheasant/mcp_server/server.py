@@ -28,6 +28,7 @@ from pheasant.mcp_server.fluid_tools import register_fluid_tools
 from pheasant.mcp_server.gap_tools import register_gap_tools
 from pheasant.mcp_server.graph_tools import register_graph_tools
 from pheasant.mcp_server.guard_tools import register_guard_tools
+from pheasant.mcp_server.history_tools import register_history_tools
 from pheasant.mcp_server.inventory_tools import register_inventory_tools
 from pheasant.mcp_server.job_tools import register_job_tools
 from pheasant.mcp_server.live_source_tools import register_live_source_tools
@@ -649,6 +650,7 @@ def create_mcp_server(
     register_model_tools(mcp, tools, anticipated)
     register_web_research_tools(mcp, tools, anticipated)
     register_exa_tools(mcp, tools, anticipated)
+    register_history_tools(mcp, tools, anticipated)
     register_answer_tools(mcp, tools, anticipated)
     register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)

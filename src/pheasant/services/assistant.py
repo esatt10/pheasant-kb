@@ -94,6 +94,7 @@ class AnswerRequest:
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
     complete_search: bool = False
+    as_of: str | None = None
 
 
 def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
@@ -181,14 +182,50 @@ def answer(
     request_budget: Any = None,
 ) -> dict[str, Any]:
     server_started = time.perf_counter()
-    from dataclasses import replace
-
-    from pheasant.security.authorization import scoped_principal
     from pheasant.services import models as model_catalog
 
     context = model_catalog.effective(context)
-    direct_search = _direct_search(context, request)
+    from pheasant.services import history
 
+    request, past = history.open_answer(context, request)
+    try:
+        return _answer(
+            context,
+            request,
+            past,
+            server_started,
+            credential=credential,
+            env=env,
+            on_step=on_step,
+            on_draft=on_draft,
+            defer_visual=defer_visual,
+            permit=permit,
+            request_budget=request_budget,
+        )
+    finally:
+        past.close()
+
+
+def _answer(
+    context: ServiceContext,
+    request: AnswerRequest,
+    past: Any,
+    server_started: float,
+    *,
+    credential: Any,
+    env: dict[str, str] | None,
+    on_step: Callable[[Any], None] | None,
+    on_draft: Callable[[str], None] | None,
+    defer_visual: bool,
+    permit: AnswerPermit | None,
+    request_budget: Any,
+) -> dict[str, Any]:
+    from dataclasses import replace
+
+    from pheasant.security.authorization import scoped_principal
+    from pheasant.services import history
+
+    direct_search = _direct_search(context, request)
     principal, groups = scoped_principal(request.principal, request.principal_groups)
     request = replace(request, principal=principal, principal_groups=groups)
     admission_started = server_started
@@ -259,6 +296,7 @@ def answer(
                 if direct_search
                 else watch_chat.watch_keyword(context, request)
             )
+            history.refuse_with(past.instant, a_watch=watching)
             attached = (
                 None
                 if direct_search
@@ -270,7 +308,7 @@ def answer(
                     context, kb_id, request, asked, source_name, source_names, exclude_sources
                 )
             scope = (source_name, source_names, exclude_sources)
-            if direct_search or union is not None:
+            if direct_search or union is not None or past.instant is not None:
                 from pheasant.services.answer_reuse import Probe
 
                 probe = Probe(asked=asked)
@@ -292,7 +330,7 @@ def answer(
                 search=search_engine,
                 knowledge_base=answer_kb,
                 config=config,
-                graph=context.graph,
+                graph=context.graph if past.instant is None else None,
                 state=context.state,
                 credential=None if routed else credential,
                 env=answer_env,
@@ -319,8 +357,12 @@ def answer(
                 exclude_documents=request.exclude_documents,
                 current_document=request.current_document,
                 current_directory=request.current_directory,
-                remove_documents=chat_commands.remover(context, request),
-                run_command=chat_commands.commander(context, request),
+                remove_documents=chat_commands.remover(context, request)
+                if past.instant is None
+                else None,
+                run_command=chat_commands.commander(context, request)
+                if past.instant is None
+                else None,
                 unwatch=watch_chat.unwatcher(context, request),
                 web_switch=web_research.switcher(context, request),
                 source_names=source_names,
@@ -339,21 +381,27 @@ def answer(
 
             locate_all(payload)
             annotate_hits(context, payload.get("citations") or [])
+            history.annotate(context, payload.get("citations") or [])
             if not direct_search:
                 web_research.augment(
                     context, request, payload, config, answer_env, credential, on_step, routed, live
                 )
-                answer_extras.after(
-                    context,
-                    request,
-                    probe,
-                    payload,
-                    config,
-                    answer_env,
-                    credential,
-                    routed,
-                    on_step,
-                )
+                if past.instant is None:
+                    answer_extras.after(
+                        context,
+                        request,
+                        probe,
+                        payload,
+                        config,
+                        answer_env,
+                        credential,
+                        routed,
+                        on_step,
+                    )
+            if past.instant is not None:
+                history.cite(context, payload.get("citations") or [], past.instant)
+                past.close()
+                payload["as_of"] = history.describe(context, past.instant)
             payload["query_embedding"] = embedding_metrics.as_dict()
             payload["models"] = (
                 {"chat": None, "decision": None}
@@ -364,6 +412,7 @@ def answer(
                 payload["model_routing"] = routing_trace
             if (
                 not direct_search
+                and past.instant is None
                 and (vouched := verification.for_question(context, asked)) is not None
             ):
                 payload["verification"] = vouched

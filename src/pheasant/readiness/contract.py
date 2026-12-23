@@ -240,15 +240,18 @@ CAPABILITIES: tuple[Capability, ...] = (
         logical="temporal.corpus_as_of",
         gap="G-PHE-010",
         summary="Retrieve the corpus as it stood at an earlier instant.",
-        probes=(),
-        unsupported_reason=(
-            "This region stores one version of its corpus. `as_of` replays memory "
-            "validity — a correction supersedes rather than overwrites — and does "
-            "not reconstruct earlier content. A sealed snapshot plus the drift "
-            "refusal is what stands in for it: a pinned search is answered from "
-            "the sealed state or it is not answered."
+        implementation=(
+            "pheasant.services.history:reading",
+            "pheasant.services.history:document_versions",
         ),
-        notes="The `as_of` half that does work is probed by `memory_as_of`.",
+        mcp_tools=("search_context", "list_document_versions"),
+        http_routes=("/search", "/documents/versions"),
+        probes=("corpus_as_of",),
+        notes=(
+            "Documents and passages are replayed from the versions kept since history began "
+            "here (`as_of.complete_from`). The graph is not versioned and is left out, and "
+            "replaced text is found by its words rather than its meaning."
+        ),
     ),
     Capability(
         logical="temporal.memory_as_of",
