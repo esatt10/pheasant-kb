@@ -270,11 +270,14 @@ def test_a_file_indexed_while_the_question_starts_is_still_read(
 
     headers = _built(region, "shared")
     client = region.as_("shared")
-    text = "# Trip\n\nThe quokka budget is nine dollars."
+    text = base64.b64encode(b"# Trip\n\nThe quokka budget is nine dollars.").decode()
     added = client.post(
         "/assistant/attachments",
         headers=headers,
-        json={"documents": [{"relative_path": "trip.md", "text": text}]},
+        json={
+            "content_encoding": "base64",
+            "documents": [{"relative_path": "trip.md", "text": text}],
+        },
     )
     assert added.status_code == 200, added.text
     inner = attachments.reader

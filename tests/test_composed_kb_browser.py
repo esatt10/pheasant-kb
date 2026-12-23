@@ -68,7 +68,7 @@ def _sign_in(context: Any, who: str, region: Region, url: str, name: str) -> Non
     context.add_init_script(f"sessionStorage.setItem('pheasant.api.token', '{token}')")
 
 
-def _check_sources(page: Any, url: str, name: str, sync_api: Any) -> None:
+def _check_sources(page: Any, url: str, name: str, manages: bool, sync_api: Any) -> None:
     page.goto(f"{url}/sources")
     panel = page.locator("section.composed-from")
     sync_api.expect(panel).to_be_visible(timeout=WAIT)
@@ -78,8 +78,8 @@ def _check_sources(page: Any, url: str, name: str, sync_api: Any) -> None:
     sync_api.expect(panel.get_by_role("link", name="Open in Builder")).to_have_attribute(
         "href", f"/builder?built={name}"
     )
-    sync_api.expect(page.get_by_role("button", name="Advanced…")).to_be_visible()
-    sync_api.expect(page.locator(".quick-add-inline")).to_be_visible()
+    sync_api.expect(page.get_by_role("button", name="Advanced…")).to_be_visible(visible=manages)
+    sync_api.expect(page.locator(".quick-add-inline")).to_be_visible(visible=manages)
     sync_api.expect(page.locator(".source-name-cell", has_text="engineering~docs")).to_be_visible()
     sync_api.expect(page.get_by_text("waiting for the knowledge base")).to_have_count(0)
 
@@ -212,11 +212,13 @@ def test_a_composed_kb_opens_answers_searches_and_draws_under_each_sign_in(
                 context = browser.new_context(viewport={"width": 1440, "height": 900})
                 _sign_in(context, who, region, url, name)
                 page = context.new_page()
-                _check_sources(page, url, name, sync_api)
+                manages = who != "local"
+                _check_sources(page, url, name, manages, sync_api)
                 page.goto(f"{url}/")
                 _ask(page, "what's part of this KB", "Composed from", sync_api)
                 _ask(page, "@search engineeringnote1", "engineering-1", sync_api)
-                _check_kept_here(page, url, name, sync_api)
+                if manages:
+                    _check_kept_here(page, url, name, sync_api)
                 _check_graph(page, url, sync_api)
             finally:
                 browser.close()

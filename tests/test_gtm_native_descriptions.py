@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -750,8 +751,10 @@ def test_a_reply_the_workflow_wrote_after_failing_is_not_an_answer(monkeypatch):
     )
     monkeypatch.setattr(assistant, "answer", lambda _context, _request: next(replies))
 
-    assert native_description._ask(None, None) is None
-    assert native_description._ask(None, None) == {"answer": "Answered.", "degraded": False}
+    context = SimpleNamespace(state=SimpleNamespace(rows=lambda *_: []))
+    request = SimpleNamespace(knowledge_base="kb")
+    assert native_description._ask(context, request) is None
+    assert native_description._ask(context, request) == {"answer": "Answered.", "degraded": False}
 
 
 def test_an_answered_industry_stands_through_a_refresh_whose_question_fails(region, monkeypatch):
