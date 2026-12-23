@@ -8,6 +8,7 @@ __all__ = [
     "CompositionUnsupported",
     "ConfiguredKnowledgeBase",
     "DependentsAcknowledgementRequired",
+    "ComposedSaveRefused",
     "ReadOnlyComposition",
     "ScopeLimitExceeded",
     "TaskExpired",
@@ -147,6 +148,18 @@ class ReadOnlyComposition(ServiceError):
             f"{kb_id!r} is a composed knowledge base: it is read-only here and owns no "
             "sources. Search, ask, list documents or open the graph; change what it "
             "selects in Knowledge Builder"
+        )
+
+
+class ComposedSaveRefused(ServiceError):
+    status = 422
+    code = "COMPOSED_SAVE_REFUSED"
+
+    def __init__(self, kb_id: str, limited: list[str]) -> None:
+        super().__init__(
+            f"{kb_id!r} draws on {len(limited)} knowledge bases that not everyone can open "
+            f"({', '.join(limited)}), so there is no one place this can be kept without showing "
+            "it to the wrong people. Open one of them to save there"
         )
 
 

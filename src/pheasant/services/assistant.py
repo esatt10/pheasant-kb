@@ -425,7 +425,12 @@ def visualize(
     credential: Any = None,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    kb_id = context.knowledge_base(request.knowledge_base)
+    from pheasant.services import fluid_cut
+
+    cut = fluid_cut.cut_for(context, request.knowledge_base)
+    kb_id = (
+        context.config.knowledge_base_id if cut else context.knowledge_base(request.knowledge_base)
+    )
     settings = getattr(context.config, "assistant", None)
     if settings is not None and not getattr(settings, "enabled", True):
         raise AssistantDisabled()
@@ -443,7 +448,7 @@ def visualize(
     from pheasant.graph.query_service import GraphQueryError
 
     if request.node_ids:
-        citations = _named_citations(context, request)
+        citations = _named_citations(context, request, cut)
     else:
         from pheasant.services import retrieval as retrieval_service
 
@@ -451,7 +456,7 @@ def visualize(
             context,
             retrieval_service.SearchRequest(
                 query=text,
-                knowledge_base=kb_id,
+                knowledge_base=cut.kb_id if cut else kb_id,
                 max_results=max(1, min(int(request.max_passages), MAX_VISUAL_PASSAGES)),
                 source_name=request.source_name,
                 principal=request.principal,

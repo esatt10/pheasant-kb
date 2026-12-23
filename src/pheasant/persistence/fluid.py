@@ -22,5 +22,9 @@ def initialize(state):
     fluid_schema.ensure(state, "fluid", SCHEMA)
 
 
-def lock(conn):
-    conn.execute("SELECT pg_advisory_xact_lock(721119860)")
+def lock(conn, owner=None):
+    if owner is None:
+        conn.execute("SELECT pg_advisory_xact_lock(721119860)")
+        return
+    conn.execute("SELECT pg_advisory_xact_lock_shared(721119860)")
+    conn.execute("SELECT pg_advisory_xact_lock(721119861, hashtext(?))", (str(owner),))

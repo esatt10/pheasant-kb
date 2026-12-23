@@ -29,7 +29,6 @@ class State:
 
 @pytest.fixture
 def service(monkeypatch):
-    monkeypatch.setattr(builder_concepts.storage, "lock", lambda conn: None)
     obj = object.__new__(fluid.Fluid)
     obj.state = State()
     obj.authorize_kb = lambda actor, kb: kb == "kb"

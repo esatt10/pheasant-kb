@@ -320,3 +320,51 @@ def test_a_phone_walks_folders_instead_of_a_canvas(region: dict[str, Any]) -> No
     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     assert wide <= 0
     assert errors == []
+
+
+def test_a_built_knowledge_base_saves_draws_and_shows_its_graph(region: dict[str, Any]) -> None:
+    expect, client = region["expect"], region["client"]
+    body = {
+        "id": "launch",
+        "origins": [region["kb"], "engineering"],
+        "expected": 0,
+        "idempotency_key": "k",
+    }
+    plan = client.post("/scope-plans/union", headers=AUTH, json=body).json()
+    saved = client.post(
+        f"/scope-plans/{plan['plan_id']}/apply",
+        headers=AUTH,
+        json={**plan["apply_body"], "preview_token": plan["token"]},
+    )
+    assert saved.status_code == 200, saved.text
+    page, errors = _page(region, viewport={"width": 1440, "height": 900})
+    page.context.add_init_script("localStorage.setItem('pheasant.knowledge-base', 'launch')")
+    refused: list[str] = []
+    page.on(
+        "response",
+        lambda answer: (
+            refused.append(f"{answer.status} {answer.request.method} {answer.url}")
+            if answer.status >= 400
+            else None
+        ),
+    )
+    page.goto(region["url"])
+    box = page.get_by_role("textbox", name="Ask a question")
+    box.fill("How do I rotate the signing key?")
+    box.press("Enter")
+    actions = page.get_by_role("group", name="This answer")
+    expect(actions).to_be_visible(timeout=WAIT)
+    expect(actions.get_by_role("button", name="Watch")).to_have_count(0)
+    actions.get_by_role("button", name="Draw a diagram").click()
+    expect(page.locator(".msg__visual")).to_be_visible(timeout=WAIT)
+    actions.get_by_role("button", name="Save as report").click()
+    expect(actions.get_by_role("button", name="Saved")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("is a composed knowledge base")).to_have_count(0)
+    _shot(page, "built-kb-ask")
+    page.goto(f"{region['url']}/graph")
+    expect(page.locator(".graph-canvas-shell canvas").first).to_be_visible(timeout=WAIT)
+    page.wait_for_timeout(2500)
+    _shot(page, "built-kb-graph")
+    expect(page.get_by_text("is a composed knowledge base")).to_have_count(0)
+    assert refused == []
+    assert [error for error in errors if "sandboxed" not in error] == []

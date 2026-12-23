@@ -14,10 +14,16 @@ from pheasant.security.authorization import require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import kb_scope
 from pheasant.services.inventory import ARTIFACT_SCOPE, reader
-from pheasant.services.inventory_detail import _node_attributes, _outgoing
+from pheasant.services.inventory_detail import (
+    _has_in_edges,
+    _incoming,
+    _node_attributes,
+    _outgoing,
+)
 
 MAX_DOCS = 5000
 MAX_MENTIONS = 10000
+MAX_RELATED_DOCS = 300
 
 
 def _json(value):
@@ -52,26 +58,16 @@ class Entities:
         self.actor = _actor()
         storage.initialize(self.state)
 
-    def _catalog(self, conn):
-        if self.context.graph is None:
-            raise ValueError("entity graph unavailable")
-        self.context.knowledge_base(self.kb)
+    def _readable(self, ids):
         clause, params = kb_scope.artifact_clause(self.context, self.kb)
         rows = self.state.rows(
             "SELECT a.id,a.source_id,a.relative_path,a.sha256,a.acl FROM artifacts a "
-            f"WHERE {ARTIFACT_SCOPE}{clause}",
-            (MEMORY_ARTIFACT_TYPE, *params),
+            f"WHERE {ARTIFACT_SCOPE}{clause} AND a.id = ANY(?::text[])",
+            (MEMORY_ARTIFACT_TYPE, *params, sorted(ids)),
         )
-        rows = [
-            row
-            for row in rows
-            if kb_scope.owner_of(str(row["source_id"]), self.context.config.knowledge_base_id)
-            == self.kb
-        ]
-        if len(rows) > MAX_DOCS:
-            raise ValueError("entity scope exceeds document limit")
+        configured = self.context.config.knowledge_base_id
+        rows = [r for r in rows if kb_scope.owner_of(str(r["source_id"]), configured) == self.kb]
         admit = reader(self.context, None, None)
-        readable_rows = admit(rows) if admit else rows
         visible = {
             str(r["id"]): {
                 "id": str(r["id"]),
@@ -79,37 +75,86 @@ class Entities:
                 "path": str(r["relative_path"]),
                 "sha256": r["sha256"],
             }
-            for r in readable_rows
+            for r in (admit(rows) if admit else rows)
         }
-        docs = {str(r["id"]) for r in rows}
-        mentions = defaultdict(set)
-        for source, target, types in _outgoing(self.context.graph, sorted(docs)):
-            if source in docs and "mentions" in types:
-                mentions[target].add(source)
-        if len(mentions) > MAX_MENTIONS:
-            raise ValueError("entity scope exceeds mention limit")
-        attrs = _node_attributes(self.context.graph, sorted(mentions))
-        mentions = {
-            key: value
-            for key, value in mentions.items()
-            if (attrs.get(key) or {}).get("type") == "entity"
-        }
+        return {str(r["id"]) for r in rows}, visible
+
+    def _everyone(self):
+        if _has_in_edges(self.context.graph):
+            return []
+        clause, params = kb_scope.artifact_clause(self.context, self.kb)
+        rows = self.state.rows(
+            f"SELECT a.id FROM artifacts a WHERE {ARTIFACT_SCOPE}{clause}",
+            (MEMORY_ARTIFACT_TYPE, *params),
+        )
+        if len(rows) > MAX_DOCS:
+            raise ValueError("entity scope exceeds document limit")
+        return [str(r["id"]) for r in rows]
+
+    def _native(self, mentions):
         native = {}
         for source, target, types in _outgoing(self.context.graph, sorted(mentions)):
             if source in mentions and REFERS_TO in types:
                 if source in native and native[source] != target:
                     raise ValueError("ambiguous native entity")
                 native[source] = target
-        overlays = {
+        return native
+
+    def _overlays(self, conn):
+        return {
             str(r[0]): str(r[1])
             for r in conn.execute(
                 "SELECT mention_id,target_id FROM pilot_entity_assignments WHERE kb_id=?",
                 (self.kb,),
             ).fetchall()
         }
+
+    def _group_of(self, conn, entity):
+        attrs = _node_attributes(self.context.graph, [entity]).get(entity) or {}
+        if attrs.get("type") != "entity":
+            return entity
+        found = self._overlays(conn).get(entity) or self._native({entity}).get(entity)
+        if not found:
+            raise ValueError("entity unavailable")
+        return found
+
+    def _catalog(self, conn, entities, extra=()):
+        graph = self.context.graph
+        if graph is None:
+            raise ValueError("entity graph unavailable")
+        self.context.knowledge_base(self.kb)
+        wanted = {str(entity) for entity in entities if entity}
+        overlays = self._overlays(conn)
+        everyone = self._everyone()
+        seeds = {str(mention) for mention in extra}
+        seeds |= {mention for mention, target in overlays.items() if target in wanted}
+        referrers = everyone
+        if everyone:
+            referrers = sorted({t for _s, t, types in _outgoing(graph, everyone) if types})
+        for source, _target, types in _incoming(graph, sorted(wanted), everyone=referrers):
+            if REFERS_TO in types:
+                seeds.add(source)
+        if len(seeds) > MAX_MENTIONS:
+            raise ValueError("entity scope exceeds mention limit")
+        named: defaultdict[str, set[str]] = defaultdict(set)
+        for source, target, types in _incoming(graph, sorted(seeds), everyone=everyone):
+            if "mentions" in types:
+                named[target].add(source)
+        docs, visible = self._readable({doc for held in named.values() for doc in held})
+        mentions = {key: held & docs for key, held in named.items() if held & docs}
+        beside = sorted({doc for held in mentions.values() for doc in held if doc in visible})
+        for source, target, types in _outgoing(graph, beside[:MAX_RELATED_DOCS]):
+            if "mentions" in types and target not in seeds:
+                mentions.setdefault(target, set()).add(source)
+        attrs = _node_attributes(graph, sorted(mentions))
+        mentions = {
+            key: value
+            for key, value in mentions.items()
+            if (attrs.get(key) or {}).get("type") == "entity"
+        }
         return {
             "mentions": mentions,
-            "native": native,
+            "native": self._native(mentions),
             "overlays": overlays,
             "attrs": attrs,
             "visible": visible,
@@ -187,14 +232,15 @@ class Entities:
         if not isinstance(entity, str) or not entity:
             raise ValueError("entity required")
         with self.state.backend.conn as conn:
-            metadata.lock(conn)
-            catalog = self._catalog(conn)
-            if entity in catalog["mentions"]:
-                if entity not in self._visible_mentions(catalog, {entity}):
-                    raise ValueError("entity unavailable")
-                entity = self._group(catalog, entity)
-                if not entity:
-                    raise ValueError("entity unavailable")
+            entity = self._group_of(conn, entity)
+            audited = conn.execute(
+                "SELECT affected_json FROM pilot_entity_audit WHERE kb_id=? "
+                "ORDER BY revision DESC LIMIT 100",
+                (self.kb,),
+            ).fetchall()
+            catalog = self._catalog(
+                conn, [entity], {mention for row in audited for mention in json.loads(row[0])}
+            )
             result = self._detail(catalog, entity)
             history = []
             rows = conn.execute(
@@ -311,7 +357,7 @@ class Entities:
             "expected_revision": expected_revision,
         }
         with self.state.backend.conn as conn:
-            metadata.lock(conn)
+            metadata.lock(conn, f"entities:{self.kb}")
             previous = conn.execute(
                 "SELECT operation_id,request_json,after_json,preview_token,state "
                 "FROM pilot_entity_operations WHERE kb_id=? AND actor=? AND idempotency_key=?",
@@ -330,7 +376,7 @@ class Entities:
                 if kind == "merge"
                 else "overlay:" + uuid.uuid4().hex
             )
-            catalog = self._catalog(conn)
+            catalog = self._catalog(conn, [entity_id, destination], ids)
             before, after, evidence = self._proposal(catalog, request, destination)
             token = _digest(
                 {
@@ -379,7 +425,7 @@ class Entities:
     def apply(self, operation_id, preview_token):
         require_permission("sources.manage")
         with self.state.backend.conn as conn:
-            metadata.lock(conn)
+            metadata.lock(conn, f"entities:{self.kb}")
             row = conn.execute(
                 "SELECT request_json,before_json,after_json,preview_token,state,result_revision "
                 "FROM pilot_entity_operations WHERE operation_id=? AND kb_id=? AND actor=?",
@@ -388,7 +434,9 @@ class Entities:
             if not row or not preview_token or row[3] != preview_token:
                 raise ValueError("entity preview unavailable")
             request, before, after = json.loads(row[0]), json.loads(row[1]), json.loads(row[2])
-            catalog = self._catalog(conn)
+            catalog = self._catalog(
+                conn, [request["entity_id"], *after.values()], [*after, *request["mention_ids"]]
+            )
             if row[4] == "applied":
                 self._require_readable(catalog, after)
                 return {"operation_id": operation_id, "revision": row[5]}
@@ -474,7 +522,7 @@ class Entities:
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
             raise ValueError("a reason of at most 1000 characters is required")
         with self.state.backend.conn as conn:
-            metadata.lock(conn)
+            metadata.lock(conn, f"entities:{self.kb}")
             row = conn.execute(
                 "SELECT before_json,after_json,state,result_revision FROM pilot_entity_operations "
                 "WHERE operation_id=? AND kb_id=? AND actor=?",
@@ -488,7 +536,7 @@ class Entities:
             ):
                 raise ValueError("undo requires the latest operation")
             before, after = json.loads(row[0]), json.loads(row[1])
-            catalog = self._catalog(conn)
+            catalog = self._catalog(conn, after.values(), after)
             self._require_readable(catalog, after)
             if any(catalog["overlays"].get(m) != target for m, target in after.items()):
                 raise ValueError("entity overlay changed")

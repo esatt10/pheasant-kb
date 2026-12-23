@@ -160,7 +160,8 @@ def canvas(service, actor, kind, kb, layout=None, expected=None):
         if _authorized(service, actor, data) != json.loads(encoded):
             raise ValueError("canvas files changed; reload before saving")
     with service.state.backend.conn as conn:
-        storage.lock(conn)
+        if layout is not None:
+            storage.lock(conn, actor)
         row = conn.execute(
             "SELECT revision, layout FROM builder_canvases WHERE owner=? AND kind=? AND kb=?",
             (actor, kind, kb),

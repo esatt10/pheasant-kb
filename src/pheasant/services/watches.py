@@ -210,8 +210,14 @@ def _add_watcher(context: ServiceContext, artifact_id: str, who: str, version: i
 def watch(context: ServiceContext, request: WatchRequest) -> dict[str, Any]:
     require_permission("knowledge.use")
     _require_enabled(context)
-    from pheasant.services import artifacts
+    from pheasant.services import artifacts, fluid_cut, kb_scope
 
+    composed = kb_scope.requested()
+    if composed and fluid_cut.is_virtual(context, composed):
+        raise InvalidRequest(
+            f"{composed!r} is built from other knowledge bases, and watching re-asks one "
+            "knowledge base after its syncs. Open the one the question is about to watch it"
+        )
     who = _who(request.principal)
     if request.artifact_id:
         record = artifacts._load(context, request.artifact_id, request.principal)

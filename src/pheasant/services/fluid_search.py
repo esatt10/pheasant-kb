@@ -24,11 +24,8 @@ def _resolve_scope(
         )
         key = composition_id
     else:
-        from pheasant.persistence import fluid as fluid_storage
-
         fluid._actor(actor)
         with fluid.state.backend.conn as conn:
-            fluid_storage.lock(conn)
             scope = fluid._resolve(actor, fluid._heads(conn, actor), {"draft": expression}, bounds)
         key = "draft"
     documents = [d for d in scope["documents"][key] if origins is None or d["origin"] in origins]

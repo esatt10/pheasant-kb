@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pheasant.persistence import fluid as storage
 from pheasant.services import fluid as fluid_service
 from pheasant.services.fluid_search import MAX_CANDIDATES
 
@@ -48,8 +47,7 @@ def search(service, actor, query, depth, knowledge_bases, files, limit=10):
         expressions[kb] = leaf
 
     def resolve():
-        with service.state.backend.conn as conn:
-            storage.lock(conn)
+        with service.state.backend.conn:
             resolved = service._resolve(actor, {}, expressions, None)["documents"]
         paths = {}
         for docs in resolved.values():

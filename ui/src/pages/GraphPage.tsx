@@ -69,7 +69,8 @@ export function GraphPage() {
     staleTime: 5 * 60_000,
   });
 
-  const root = overview.data?.knowledge_base ?? rememberedRoot();
+  const built = overview.data?.kind === "composed";
+  const root = built ? null : (overview.data?.knowledge_base ?? rememberedRoot());
   const centerId = centerParam ?? state.centerId ?? root;
   const { graph, phase, error, refetch, isFetching, mode } = useHorizonGraph({
     centerId,
@@ -79,7 +80,7 @@ export function GraphPage() {
     hiddenTypes: state.hiddenTypes,
     sourceFilter: state.sourceFilter,
     selectedId: state.selectedId,
-    enabled: centerId !== null || overview.isSuccess,
+    enabled: overview.isSuccess || centerId !== null,
   });
 
   const nodeById = useMemo(

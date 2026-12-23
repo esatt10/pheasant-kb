@@ -156,6 +156,11 @@ def _store(
             )
         if previous["payload"].get("scope", "org") != visibility_scope:
             raise InvalidRequest("a replacement must retain its artifact's visibility scope")
+    from pheasant.services import kb_scope
+
+    asked = kb_scope.requested()
+    if asked and asked != _kb(context) and isinstance(payload.get("trace"), dict):
+        payload = {**payload, "trace": {**payload["trace"], "knowledge_base": asked}}
     payload = {**payload, "scope": visibility_scope}
     from pheasant.services.artifact_evidence import capture, normalize
 

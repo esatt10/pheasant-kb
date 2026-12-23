@@ -367,7 +367,7 @@ class Fluid:
             "bounds": sorted(map(list, bounds)) if bounds is not None else None,
         }
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            storage.lock(conn, actor)
             old = conn.execute(
                 "SELECT id, request, expected FROM fluid_operations WHERE owner=? AND idem=?",
                 (actor, key),
@@ -421,7 +421,7 @@ class Fluid:
         if composition_id == target_id:
             raise ValueError("split target must differ")
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            storage.lock(conn, actor)
             prior = conn.execute(
                 "SELECT request FROM fluid_operations WHERE owner=? AND idem=?", (actor, key)
             ).fetchone()
@@ -488,7 +488,7 @@ class Fluid:
     def preview(self, actor, plan_id):
         actor = self._actor(actor)
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            storage.lock(conn, actor)
             result, token = self._preview(conn, actor, plan_id)
             conn.execute(
                 "UPDATE fluid_operations SET preview=? WHERE id=? AND owner=?",
@@ -499,7 +499,7 @@ class Fluid:
     def apply(self, actor, plan_id, preview_token):
         actor = self._actor(actor)
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            storage.lock(conn, actor)
             request, expected, _, prior, applied = self._operation(conn, actor, plan_id)
             if applied:
                 if prior != preview_token:
@@ -524,7 +524,6 @@ class Fluid:
     def explain(self, actor, composition_id, bounds=None):
         actor = self._actor(actor)
         with self.state.backend.conn as conn:
-            storage.lock(conn)
             heads = self._heads(conn, actor)
             if composition_id not in heads:
                 raise ValueError("composition unavailable")
@@ -534,7 +533,7 @@ class Fluid:
     def undo(self, actor, operation_id, key, bounds=None):
         actor = self._actor(actor)
         with self.state.backend.conn as conn:
-            storage.lock(conn)
+            storage.lock(conn, actor)
             request, expected, before, _, applied = self._operation(conn, actor, operation_id)
             if not applied:
                 raise ValueError("operation has not been applied")

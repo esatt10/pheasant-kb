@@ -3503,6 +3503,10 @@ def create_app(
             return items or None
 
         scope = _graph_scope()
+        if limit is not None and graph_views.stored(serving_graph, scope):
+            shown = (_set(types), _set(exclude_types), source)
+            kb_id = config.knowledge_base_id
+            return graph_views.page(state, kb_id, scope, limit, link_limit, *shown)
         return graph_views.scope_node_link(
             node_link(
                 serving_graph,
@@ -4333,6 +4337,12 @@ def create_app(
 
     @app.get("/overview")
     def overview() -> dict:
+        from pheasant.services import fluid_cut, fluid_cut_views
+
+        if (cut := fluid_cut.cut_for(services, None)) is not None:
+            page = fluid_cut_views.page_overview(services, cut)
+            rows = _with_sync_state(fluid_cut_views.sources(services, cut))
+            return {**page, "sources": rows, "version": __version__}
         graph_obj = serving_graph
         with graph_obj.reading():
             counts = graph_obj.type_counts()

@@ -34,6 +34,16 @@ _ENDPOINT_BOUNDS: ContextVar[tuple[str, tuple[str, ...]] | None] = ContextVar(
     "pheasant_endpoint_bounds", default=None
 )
 
+_HOME: ContextVar[str | None] = ContextVar("pheasant_composed_home", default=None)
+
+
+def bind_home(mode: str | None) -> Token:
+    return _HOME.set(mode)
+
+
+def unbind_home(token: Token) -> None:
+    _HOME.reset(token)
+
 
 @contextmanager
 def bind_endpoint_bounds(kind: str, knowledge_bases: tuple[str, ...]) -> Iterator[None]:
@@ -230,6 +240,11 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
     name = (requested_kb or "").strip() or _REQUESTED.get() or configured
     if name == context.config.knowledge_base_alias:
         name = configured
+    if (mode := _HOME.get()) and name != configured and name == _REQUESTED.get():
+        from pheasant.services import fluid_cut
+
+        if fluid_cut.is_virtual(context, name):
+            name = fluid_cut.home(context, name, writing=mode == "write")
     from pheasant.security.identity import current_identity
     from pheasant.services.local_account import TENANT, allowed_kbs
 

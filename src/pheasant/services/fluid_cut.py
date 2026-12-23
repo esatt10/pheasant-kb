@@ -234,6 +234,35 @@ def builder(context: Any) -> tuple[Any, str]:
             raise PermissionDenied("knowledge.use") from exc
 
 
+def home(context: Any, name: str, *, writing: bool = False) -> str:
+    from pheasant.services import kb_scope
+    from pheasant.services.errors import (
+        ComposedSaveRefused,
+        ReadOnlyComposition,
+        UnknownKnowledgeBase,
+    )
+
+    require_capability(name)
+    if is_task_name(name):
+        raise ReadOnlyComposition(name)
+    service, actor = builder(context)
+    origins = _leaf_origins(service, actor, name)
+    if not origins:
+        raise UnknownKnowledgeBase(name)
+    limited = [
+        kb
+        for kb in origins
+        if (kb_scope.lifecycle_row(context.state, kb) or {}).get("visibility", "everyone")
+        != "everyone"
+    ]
+    if limited:
+        if writing and len(limited) > 1:
+            raise ComposedSaveRefused(name, limited)
+        return limited[0]
+    configured = context.config.knowledge_base_id
+    return configured if configured in origins else origins[0]
+
+
 def resolve(context: Any, name: str, *, composition_v1: bool = False) -> ResolvedCut:
     from pheasant.services.errors import UnknownKnowledgeBase
 
@@ -327,9 +356,6 @@ def _resolve_task(context: Any, service: Any, actor: str, name: str) -> Resolved
         raise UnknownKnowledgeBase(name)
     try:
         with service.state.backend.conn as conn:
-            from pheasant.persistence import fluid as metadata
-
-            metadata.lock(conn)
             row = tasks._row(conn, task_id)
     except ValueError as exc:
         if "expired" in str(exc) or "unavailable or expired" in str(exc):

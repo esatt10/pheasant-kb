@@ -9,6 +9,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
+import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
+import { isComposed } from "../sources/composed";
 import type {
   AnswerDepth,
   AssistantStatus,
@@ -1041,6 +1043,7 @@ function AnswerTurn({
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
   const queryClient = useQueryClient();
   const composed = answer.route?.intent === "compose";
+  const builtKb = isComposed(useActiveKnowledgeBase().entry);
   const question = answer.question || asked || "";
   const written = answer.mode === "llm" || answer.mode === "extractive";
   const saveReport = useMutation({
@@ -1223,7 +1226,7 @@ function AnswerTurn({
       {answer.error ? <p className="error small">{answer.error}</p> : null}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
-          {question && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
+          {question && !builtKb && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
             <Button size="small"
               type="button"
               onClick={() => watch.mutate()}

@@ -24,6 +24,14 @@ CAPABILITIES_HEADER = "x-pheasant-capabilities"
 _VIRTUAL_POST_READ_PATHS = re.compile(
     r"^/(?:api/)?(?:search(?:/batch)?|assistant/chat(?:/stream)?|mcp(?:/.*)?)/?$"
 )
+_HOME_PATHS = re.compile(
+    r"^/(?:api/)?(?:artifacts|watches|gaps|activity|entities|conflicts|jobs"
+    r"|assistant/(?:status|visual|chat/answers)|live-sources|ingest/monitor"
+    r"|documents/archived|telemetry/ui)(?:/.*)?$"
+)
+_HOME_WRITES = re.compile(
+    r"^/(?:api/)?(?:artifacts|watches|gaps|assistant/visual|telemetry/ui)(?:/.*)?$"
+)
 _PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
 _SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
 _SOURCE_QUERY = ("source", "source_name")
@@ -250,6 +258,14 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         return kb_service.cancel_purge(services, kb_id)
 
 
+def _home_mode(scope: dict, path: str) -> str | None:
+    if not _HOME_PATHS.match(path):
+        return None
+    method = str(scope.get("method") or "GET").upper()
+    kept = re.match(r"^/(?:api/)?artifacts/?$", path) and method == "POST"
+    return "write" if kept else "read"
+
+
 def _refusal(error: Exception) -> tuple[int, bytes]:
     body = {
         "detail": str(error),
@@ -313,9 +329,11 @@ class KnowledgeBaseBinding:
             return
         token = kb_scope.bind(requested)
         cap_token = kb_scope.bind_capabilities(caps)
+        home_token = kb_scope.bind_home(_home_mode(scope, path) if requested else None)
         try:
             await self.app(scope, receive, send)
         finally:
+            kb_scope.unbind_home(home_token)
             kb_scope.unbind_capabilities(cap_token)
             kb_scope.unbind(token)
 
@@ -342,7 +360,8 @@ class KnowledgeBaseBinding:
                         return _refusal(CompositionUnsupported(kb_id))
                     method = str(scope.get("method") or "GET").upper()
                     if method in {"POST", "PUT", "PATCH", "DELETE"} and not (
-                        method == "POST" and _VIRTUAL_POST_READ_PATHS.match(path)
+                        (method == "POST" and _VIRTUAL_POST_READ_PATHS.match(path))
+                        or _HOME_WRITES.match(path)
                     ):
                         return _refusal(ReadOnlyComposition(kb_id))
                 else:

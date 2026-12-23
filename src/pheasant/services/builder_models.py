@@ -51,7 +51,7 @@ def _refers(expression: Any, name: str) -> bool:
 def remove(context: ServiceContext, name: str, expected: int) -> dict[str, Any]:
     service, actor = fluid.builder_context(context)
     with service.state.backend.conn as conn:
-        storage.lock(conn)
+        storage.lock(conn, actor)
         heads = service._heads(conn, actor)
         if name not in heads:
             raise ValueError("composition unavailable")

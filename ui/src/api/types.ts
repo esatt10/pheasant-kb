@@ -237,6 +237,7 @@ export interface SyncResult {
 
 export interface Overview {
   knowledge_base: string;
+  kind?: string;
   name: string;
   description?: string;
   version: string;
@@ -246,7 +247,7 @@ export interface Overview {
   chunk_count: number;
   node_counts: Record<string, number>;
   total_nodes: number;
-  total_links: number;
+  total_links?: number;
   has_content: boolean;
   config_path: string;
 }

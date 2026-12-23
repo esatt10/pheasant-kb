@@ -26,7 +26,11 @@ A whole knowledge base, a source or a folder stays live: files indexed there lat
 
 Select the new card, name it and choose **Build knowledge base**. It then appears wherever you choose a knowledge base. To change a built one, edit it in the same way and choose **Save changes**; **Undo changes** goes back to what is saved. **Delete** removes only what you built.
 
-A name becomes 3 to 48 lowercase letters, numbers and dashes, and must not be in use. A built knowledge base is read-only elsewhere, belongs to the person who made it, and shows each reader's access as it is now. One built through the API from topics, or from another built knowledge base, still works; the Builder offers to turn it into a file list before you edit it.
+A name becomes 3 to 48 lowercase letters, numbers and dashes, and must not be in use. A built knowledge base belongs to the person who made it, and shows each reader's access as it is now. One built through the API from topics, or from another built knowledge base, still works; the Builder offers to turn it into a file list before you edit it.
+
+## Use one
+
+Ask, search, taxonomy and the graph work in a built knowledge base, and only see what it holds. It owns no sources, so sources are added and synced in the knowledge bases it draws from. What you save there (reports, files, diagrams) is kept in one of those: this region's own when it is among them, otherwise the first. If one of them is not open to everyone, it is kept there; if several are not, saving is refused, because no one place would suit all their readers. Questions can't be watched from a built knowledge base; open the one the question is about.
 
 On a phone the same choices are a list: pick what you are building at the top, walk the folders, then **Review and save**.
 

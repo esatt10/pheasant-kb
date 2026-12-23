@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 365 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 366 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -4280,6 +4280,17 @@ they stay for the lesson, not as a description of the code.
   local collector. `flush` never waits now, `drain` (from `Tracing.flush`)
   does, and `test_reconfiguring_logging_with_an_exporter_attached_does_not_deadlock`
   runs it in a child, because a hang cannot be caught in-process.
+- **One lock for every person makes every read as slow as the slowest one.**
+  Builder, entity cards and composed-KB reads shared one region-wide exclusive
+  advisory lock, reads included, and the Graph page's entity card held it for
+  194 s on prod while it walked every document's edges: opening Builder took
+  155 s behind it, and nothing logged a wait. Reads take no lock now; a write
+  takes the shared region lock plus its owner's (`persistence/fluid.lock`), and
+  only removing a knowledge base takes it exclusively. The card reads its own
+  mentions' edges. `tests/test_composed_kb_everyday.py` holds the locks and
+  times the reads. The same report found every route a composed KB refused:
+  `kb_scope.bind_home` answers those as one of its origins
+  (`fluid_cut.home`), never for a save two restricted origins would share.
 - **PostgreSQL's `AVG` is a `numeric`, and `numeric` is not a JSON number.**
   A telemetry overview returned it as it came, the payload carried a
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a
