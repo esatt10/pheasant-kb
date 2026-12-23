@@ -25,6 +25,8 @@ class VectorIndexer:
         self.embedder = embedder
         self.donors = donors
         self._reused: dict[str, int] = {}
+        self._offers: dict[str, Callable[[str], list[float] | None]] = {}
+        self._held: set[str] = set()
         self.store = store
         self.max_parallel_embeddings = max(1, int(max_parallel_embeddings or 1))
         configure_parallelism = getattr(embedder, "configure_parallelism", None)
@@ -60,7 +62,9 @@ class VectorIndexer:
         pending = [chunk for chunk in chunk_rows if str(chunk["id"]) not in existing]
         if pending and self.donors is not None:
             pending = self._reuse(source_id, artifact_id, pending)
-        if not pending:
+        if pending and source_id in self._offers:
+            pending = self._take_offered(source_id, artifact_id, pending)
+        if not pending or source_id in self._held:
             return 0
         with self._state:
             for chunk in pending:
@@ -84,6 +88,27 @@ class VectorIndexer:
                 self.flush_pending(on_progress=on_progress, store=False)
         return len(pending)
 
+    def offer(self, source_id: str, vectors: Callable[[str], list[float] | None]) -> None:
+        self._offers[source_id] = vectors
+
+    def hold(self, source_id: str) -> None:
+        self._held.add(source_id)
+        self._offers.pop(source_id, None)
+
+    def release(self, source_id: str) -> None:
+        self._held.discard(source_id)
+
+    def withdraw(self, source_id: str) -> None:
+        self._offers.pop(source_id, None)
+
+    def _take_offered(
+        self, source_id: str, artifact_id: str, pending: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        offered = self._offers[source_id]
+        found = [(chunk, offered(str(chunk.get("text_hash") or ""))) for chunk in pending]
+        self._store_known(source_id, artifact_id, [(c, v) for c, v in found if v is not None])
+        return [chunk for chunk, vector in found if vector is None]
+
     def _reuse(
         self, source_id: str, artifact_id: str, pending: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
@@ -94,22 +119,30 @@ class VectorIndexer:
             if not reused:
                 return pending
             hits = [chunk for chunk in pending if str(chunk["id"]) in reused]
+            self._store_known(source_id, artifact_id, [(c, reused[str(c["id"])]) for c in hits])
+        record_reused(len(hits))
+        return [chunk for chunk in pending if str(chunk["id"]) not in reused]
+
+    def _store_known(
+        self, source_id: str, artifact_id: str, known: list[tuple[dict[str, Any], list[float]]]
+    ) -> None:
+        if not known:
+            return
+        with self._store_lock:
             self._group.add(
-                [str(chunk["id"]) for chunk in hits],
-                [reused[str(chunk["id"])] for chunk in hits],
+                [str(chunk["id"]) for chunk, _ in known],
+                [vector for _, vector in known],
                 [
                     {
                         "source_id": source_id,
                         "artifact_id": artifact_id,
                         "text_hash": chunk.get("text_hash"),
                     }
-                    for chunk in hits
+                    for chunk, _ in known
                 ],
             )
         with self._state:
-            self._reused[source_id] = self._reused.get(source_id, 0) + len(hits)
-        record_reused(len(hits))
-        return [chunk for chunk in pending if str(chunk["id"]) not in reused]
+            self._reused[source_id] = self._reused.get(source_id, 0) + len(known)
 
     def take_reused(self, source_id: str) -> int:
         with self._state:

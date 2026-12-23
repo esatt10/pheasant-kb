@@ -12,6 +12,7 @@ Hook = Callable[[Any, str, str, Any], None]
 BUILTIN: tuple[str, ...] = (
     "pheasant.artifacts.gap_recheck:after_sync",
     "pheasant.sync.provenance:after_sync",
+    "pheasant.packs.opening:after_sync",
 )
 
 _REGISTERED: list[Hook] = []

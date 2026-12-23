@@ -33,6 +33,7 @@ from pheasant.mcp_server.inventory_tools import register_inventory_tools
 from pheasant.mcp_server.job_tools import register_job_tools
 from pheasant.mcp_server.live_source_tools import register_live_source_tools
 from pheasant.mcp_server.model_tools import register_model_tools
+from pheasant.mcp_server.pack_tools import register_pack_tools
 from pheasant.mcp_server.readiness_tools import register_readiness_tools
 from pheasant.mcp_server.region_tools import register_region_tools
 from pheasant.mcp_server.research_tools import register_research_tools
@@ -665,6 +666,7 @@ def create_mcp_server(
     if os.environ.get("PHEASANT_TABLES_PILOT") == "1":
         register_table_pilot_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)
+    register_pack_tools(mcp, tools, anticipated)
     register_gap_tools(mcp, tools, anticipated)
 
     for extension in installed_extensions():

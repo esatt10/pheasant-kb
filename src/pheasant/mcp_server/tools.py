@@ -35,6 +35,7 @@ from pheasant.mcp_server.inventory_tools import InventoryTools
 from pheasant.mcp_server.job_tools import JobTools
 from pheasant.mcp_server.live_source_tools import LiveSourceTools
 from pheasant.mcp_server.model_tools import ModelTools
+from pheasant.mcp_server.pack_tools import PackTools
 from pheasant.mcp_server.readiness_tools import ReadinessTools
 from pheasant.mcp_server.source_url_tools import SourceUrlTools
 from pheasant.mcp_server.sync_control_tools import SyncControlTools
@@ -105,6 +106,7 @@ class PheasantTools(
     GuardTools,
     FleetTools,
     JobTools,
+    PackTools,
     GapTools,
 ):
     def __init__(self, config: PheasantConfig, *, vector: Any = None):

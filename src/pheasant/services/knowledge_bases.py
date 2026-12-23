@@ -42,6 +42,7 @@ class CreateRequest:
     actor: str = "ui"
     transport: str = "http"
     workspace: str | None = None
+    opening: bool = False
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,7 @@ def _require_pooled(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     if (
         row is None
         or kb_scope.is_storage(row)
-        or row["status"] == "purged"
+        or row["status"] in ("purged", "opening")
         or not kb_scope.visible(row, context.state, context.config)
     ):
         raise UnknownKnowledgeBase(kb_id)
@@ -246,7 +247,7 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
         (
             kb_id,
             "short" if expires else "long",
-            "active",
+            "opening" if request.opening else "active",
             request.visibility,
             owner,
             request.template,
@@ -288,6 +289,8 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
         knowledge_base=kb_id,
         details={"visibility": request.visibility},
     )
+    if request.opening:
+        return {"id": kb_id, "name": request.name.strip(), "lifecycle": "opening"}
     described = describe(context, kb_id)
     described["sources_added"] = added
     return described
@@ -436,7 +439,7 @@ def list_all(
         if is_configured:
             row["name"] = context.config.knowledge_base_name
         if not is_configured:
-            if row.get("lifecycle") in (None, "purged") or kb_scope.is_storage(row):
+            if row.get("lifecycle") in (None, "purged", "opening") or kb_scope.is_storage(row):
                 continue
             if not kb_scope.visible(row, context.state, context.config):
                 continue
@@ -472,8 +475,9 @@ def describe(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     kb_id = context.knowledge_base(kb_id)
     for entry in list_all(context):
         if entry["id"] == kb_id:
-            from pheasant.services import kb_scope
+            from pheasant.services import kb_scope, portability
 
+            entry["portability"] = portability.describe(context, kb_id)
             entry["sources"] = (
                 kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id)
                 if kb_id != context.config.knowledge_base_id
@@ -627,6 +631,9 @@ def _purge(context: ServiceContext, kb_id: str, remove_source: Callable[[str], A
         from pheasant.services import composed_storage
 
         composed_storage.purged(context.state, kb_id)
+    from pheasant.services import pack_open
+
+    pack_open.forget(context, kb_id)
     _set(context, kb_id, status="purged")
     return True
 

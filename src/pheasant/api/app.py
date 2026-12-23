@@ -40,6 +40,7 @@ from pheasant.api.knowledge_base_routes import (
 )
 from pheasant.api.live_source_routes import register_live_source_routes
 from pheasant.api.model_routes import register_model_routes
+from pheasant.api.pack_routes import register_pack_routes
 from pheasant.api.readiness_routes import register_readiness_routes
 from pheasant.api.region_routes import register_region_routes
 from pheasant.api.search_models import BatchSearchRequest, SearchRequest
@@ -4617,6 +4618,7 @@ def create_app(
         start_sync=lambda name: _start_sync_receipt(name),
     )
     register_knowledge_base_routes(app, services=services, remove_source=remove_source)
+    register_pack_routes(app, services=services)
 
     if mcp_asgi_app is not None:
 

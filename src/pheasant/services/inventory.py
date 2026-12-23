@@ -163,7 +163,7 @@ def overview(
         return fluid_cut.overview(context, cut)
     kb_id = context.knowledge_base(knowledge_base)
     from pheasant.registry.source_registry import SourceRegistry
-    from pheasant.services import kb_scope
+    from pheasant.services import kb_scope, portability
 
     registered = [
         row
@@ -232,6 +232,7 @@ def overview(
         },
         "by_extension": by_extension,
         "last_indexed_at": max(latest.values(), default=None),
+        "portability": portability.describe(context, kb_id),
     }
 
 

@@ -487,6 +487,11 @@ TOOLS: dict[str, str] = {
         "(every file at its path, a README and the HTML report) as {filename,\n"
         "media_type, base64}. With file, that one file exactly as written."
     ),
+    "export_knowledge_base_pack": (
+        "Export a knowledge base as one signed file. preview=true (default) only says what would\n"
+        "leave and what stays; preview=false starts a job: follow it with wait_for_job, then GET\n"
+        "result.download. recipients (pack addresses) encrypts it. Cannot be recalled once sent."
+    ),
     "export_source": (
         "Export every document of one source as a single file to keep.\n"
         "\n"
@@ -1054,6 +1059,14 @@ TOOLS: dict[str, str] = {
     ),
     "mark_watch_notices_read": (
         "Mark the caller's notices read: ids, or every unread one when omitted."
+    ),
+    "inspect_pack": (
+        "Read a pack (its digest, or content_base64) without opening it: signer, contents, cost,\n"
+        "status and the one next step. An unknown signer is trusted by a signed-in Admin only."
+    ),
+    "open_pack": (
+        "Open an inspected pack, by digest, as a new knowledge base. Returns a job; it appears\n"
+        "once every document is in, text first, meaning search catching up after."
     ),
     "offboarding": (
         "Withdraw or restore a person's access, and limit sessions (Admin).\n"
@@ -1674,6 +1687,7 @@ FACADE_SUMMARIES: dict[str, str] = {
         "What every tuning measure means, and — more usefully — what it does not."
     ),
     "export_artifact": "",
+    "export_knowledge_base_pack": "",
     "export_source": "",
     "export_usage": "",
     "export_usage_traces": "",
@@ -1763,6 +1777,8 @@ FACADE_SUMMARIES: dict[str, str] = {
     "memory_list": "This region's memory records, newest last.",
     "memory_synthesize": "Run one LLM-merge pass now (Phase 4). Off by default and never",
     "memory_write": "Append one memory record and (by default) index it immediately.",
+    "inspect_pack": "",
+    "open_pack": "",
     "offboarding": "",
     "workspaces": "",
     "pin_retrieval_parameters": "Settle parameters so no tuning batch proposes them again.",
