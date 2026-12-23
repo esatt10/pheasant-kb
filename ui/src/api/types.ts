@@ -112,6 +112,7 @@ export interface SourceRecord {
   last_indexed_at?: string;
   checkpoint?: Record<string, unknown> | null;
   uploaded_archives?: string[];
+  owned?: boolean;
   syncing?: boolean;
   sync_error?: string | null;
   job?: JobRecord | null;

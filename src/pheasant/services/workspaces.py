@@ -65,7 +65,14 @@ def workspace_of_kb(context: Any, kb_id: str | None) -> str:
         row = kb_scope.lifecycle_row(context.state, kb_id)
     except Exception:
         row = None
+    if kb_scope.is_storage(row) and not kb_scope.names_storage(kb_id):
+        return caller_workspace_or(context, default)
     return str((row or {}).get("workspace_id") or default)
+
+
+def caller_workspace_or(context: Any, default: str) -> str:
+    caller = caller_workspace(context)
+    return default if caller in (workspace_scope.ALL, workspace_scope.NONE) else caller
 
 
 def workspace_of_tenant(context: Any, tenant_id: str | None) -> dict[str, Any] | None:
@@ -138,7 +145,8 @@ def _public(context: Any, row: dict[str, Any]) -> dict[str, Any]:
     kbs = [
         str(r["kb_id"])
         for r in context.state.rows(
-            "SELECT kb_id FROM knowledge_base_lifecycle WHERE workspace_id=? ORDER BY kb_id",
+            "SELECT kb_id FROM knowledge_base_lifecycle WHERE workspace_id=? "
+            "AND kind<>'composed' ORDER BY kb_id",
             (workspace_id,),
         )
     ]

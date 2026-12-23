@@ -10,7 +10,7 @@ import { Link } from "react-router-dom";
 import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
 import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
-import { isComposed } from "../sources/composed";
+import { isComposed, savedMessage } from "../sources/composed";
 import type {
   AnswerDepth,
   AssistantStatus,
@@ -141,7 +141,7 @@ export function ChatPanel({
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
-      artifactToast(saved.id, "Thread saved");
+      artifactToast(saved.id, savedMessage("Thread saved", saved.source));
     },
   });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1057,7 +1057,7 @@ function AnswerTurn({
       if (saved.visibility) trackWrite({ label: "Report", source: saved.visibility.source_id, token: saved.visibility });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
-      artifactToast(saved.id, composed ? "Files saved" : "Report saved");
+      artifactToast(saved.id, savedMessage(composed ? "Files saved" : "Report saved", saved.source));
     },
   });
   const notAnswered = useMutation({
@@ -1168,10 +1168,10 @@ function AnswerTurn({
             result={frameResult}
             onRedrawn={onDrawn}
             onAsk={onAsk}
-            onSaved={(id) => {
+            onSaved={(id, source) => {
               queryClient.invalidateQueries({ queryKey: ["artifacts"] });
               dispatch({ type: "open-artifact", id });
-              artifactToast(id, "Diagram saved");
+              artifactToast(id, savedMessage("Diagram saved", source));
             }}
             title={visual.diagram?.title ?? "Visual"}
           />

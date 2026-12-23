@@ -49,6 +49,13 @@ def known_virtual_kb(state: Any, name: str | None) -> bool:
     return bool(found)
 
 
+def native_name(state: Any, name: str) -> bool:
+    from pheasant.services import kb_scope
+
+    row = kb_scope.lifecycle_row(state, name)
+    return row is not None and not kb_scope.is_storage(row)
+
+
 def is_virtual(context: Any, name: str | None) -> bool:
     from pheasant.services import kb_scope
 
@@ -56,7 +63,7 @@ def is_virtual(context: Any, name: str | None) -> bool:
     config = context.config
     if not name or name in (config.knowledge_base_id, config.knowledge_base_alias):
         return False
-    if KB_ID.match(name) and kb_scope.lifecycle_row(context.state, name) is not None:
+    if kb_scope.names_storage(name) or (KB_ID.match(name) and native_name(context.state, name)):
         return False
     return known_virtual_kb(context.state, name)
 
@@ -137,6 +144,8 @@ class ResolvedCut:
     task_generation: int | None = None
     lease_expires_at: str | None = None
     origins_named: tuple[str, ...] = ()
+    storage: str | None = None
+    own_sources: tuple[str, ...] = ()
     expression: dict[str, Any] | None = field(default=None, compare=False)
     _by_pair: dict[tuple[str, str], dict[str, Any]] = field(
         default_factory=dict, compare=False, repr=False
@@ -152,6 +161,7 @@ class ResolvedCut:
     @property
     def origins(self) -> tuple[str, ...]:
         found = {str(d["origin"]) for d in self.documents} | set(self.origins_named)
+        found.discard(self.kb_id)
         return tuple(sorted(found))
 
     @property
@@ -160,7 +170,7 @@ class ResolvedCut:
 
     @property
     def allowed_sources(self) -> frozenset[str]:
-        return frozenset(source for source, _ in self._by_pair)
+        return frozenset(source for source, _ in self._by_pair) | set(self.own_sources)
 
     @property
     def pairs(self) -> frozenset[tuple[str, str]]:
@@ -202,7 +212,7 @@ class ResolvedCut:
 def _unbound() -> Any:
     from pheasant.services import kb_scope
 
-    with kb_scope.bound(None), kb_scope.unscoped_across():
+    with kb_scope.bound_storage(None), kb_scope.unscoped_across():
         yield
 
 
@@ -234,13 +244,9 @@ def builder(context: Any) -> tuple[Any, str]:
             raise PermissionDenied("knowledge.use") from exc
 
 
-def home(context: Any, name: str, *, writing: bool = False) -> str:
+def home(context: Any, name: str) -> str:
     from pheasant.services import kb_scope
-    from pheasant.services.errors import (
-        ComposedSaveRefused,
-        ReadOnlyComposition,
-        UnknownKnowledgeBase,
-    )
+    from pheasant.services.errors import ReadOnlyComposition, UnknownKnowledgeBase
 
     require_capability(name)
     if is_task_name(name):
@@ -256,8 +262,6 @@ def home(context: Any, name: str, *, writing: bool = False) -> str:
         != "everyone"
     ]
     if limited:
-        if writing and len(limited) > 1:
-            raise ComposedSaveRefused(name, limited)
         return limited[0]
     configured = context.config.knowledge_base_id
     return configured if configured in origins else origins[0]
@@ -288,10 +292,15 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
         except ValueError:
             raise UnknownKnowledgeBase(name) from None
     documents = admitted_documents(context, tuple(scope["documents"].get(name) or []))
+    from pheasant.services import composed_storage
+
+    storage, own_sources, own = composed_storage.contents(context, actor, name)
     cut = ResolvedCut(
         kb_id=name,
         kind="composition",
-        documents=documents,
+        documents=(*documents, *own),
+        storage=storage,
+        own_sources=tuple(own_sources),
         revision=scope.get("revision"),
         digest=_digest(documents, [scope.get("revision"), scope.get("revisions")]),
         origins_named=_leaf_origins(service, actor, name),
@@ -396,8 +405,6 @@ def verify_unchanged(context: Any, cut: ResolvedCut) -> None:
 
 
 def list_virtual(context: Any) -> list[dict[str, Any]]:
-    from pheasant.services import kb_scope
-
     if not pilot_enabled():
         return []
     try:
@@ -412,11 +419,7 @@ def list_virtual(context: Any) -> list[dict[str, Any]]:
         heads = []
     for head in heads:
         name = str(head["id"])
-        if (
-            not KB_ID.match(name)
-            or name == configured
-            or kb_scope.lifecycle_row(context.state, name) is not None
-        ):
+        if not KB_ID.match(name) or name == configured or native_name(context.state, name):
             continue
         try:
             cut = resolve(context, name, composition_v1=True)
@@ -485,7 +488,8 @@ class Union:
     def retrieval_names(self) -> list[str]:
         names = list(self.native)
         for cut in self.cuts:
-            names.extend(origin for origin in cut.origins if origin not in names)
+            held = [cut.storage] if cut.storage else []
+            names.extend(kb for kb in [*cut.origins, *held] if kb not in names)
         return names
 
     @property

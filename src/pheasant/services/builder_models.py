@@ -5,7 +5,7 @@ from typing import Any
 
 from pheasant.persistence import fluid as storage
 from pheasant.registry.kb_names import KB_ID
-from pheasant.services import ServiceContext, fluid, kb_scope
+from pheasant.services import ServiceContext, composed_storage, fluid, fluid_cut
 
 
 def check_names(context: ServiceContext, changes: dict[str, Any], expected: dict[str, int]) -> None:
@@ -18,9 +18,8 @@ def check_names(context: ServiceContext, changes: dict[str, Any], expected: dict
                 f"{name!r} cannot name a knowledge base: use 3 to 48 lowercase letters, "
                 "numbers and dashes"
             )
-        if (
-            name in (config.knowledge_base_id, config.knowledge_base_alias)
-            or kb_scope.lifecycle_row(context.state, name) is not None
+        if name in (config.knowledge_base_id, config.knowledge_base_alias) or fluid_cut.native_name(
+            context.state, name
         ):
             raise ValueError(f"a knowledge base named {name!r} already exists")
 
@@ -68,4 +67,6 @@ def remove(context: ServiceContext, name: str, expected: int) -> dict[str, Any]:
         conn.execute(
             "DELETE FROM builder_canvases WHERE owner=? AND kind='built' AND kb=?", (actor, name)
         )
-    return {"id": name, "removed": True}
+    removed = {"id": name, "removed": True}
+    after = composed_storage.retire(context, actor, name)
+    return {**removed, "storage_kept_until": after} if after else removed

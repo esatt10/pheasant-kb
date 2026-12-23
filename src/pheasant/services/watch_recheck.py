@@ -311,7 +311,7 @@ def consume(context: ServiceContext, changes: list[Any]) -> dict[str, int]:
         by_kb.setdefault(owner_of(name, configured), set()).add(name)
     totals: dict[str, int] = {}
     for kb_id in sorted(by_kb):
-        with kb_scope.bound(kb_id):
+        with kb_scope.bound_owner(context.state, kb_id):
             result = recheck(context, by_kb[kb_id])
         for key, value in result.items():
             if isinstance(value, int) and not isinstance(value, bool):

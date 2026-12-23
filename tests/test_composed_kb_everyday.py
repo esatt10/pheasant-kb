@@ -48,7 +48,8 @@ def test_a_report_saved_from_a_built_knowledge_base_is_kept_and_listed(
         "/artifacts", headers=headers, json={"markdown": "# Plan\n\nCut over Friday."}
     )
     assert saved.status_code == 200, saved.text
-    assert saved.json()["knowledge_base"] == "delivery"
+    assert saved.json()["knowledge_base"] == "launch"
+    assert saved.json()["source"] == "launch~artifacts"
     listed = client.get("/artifacts", headers=headers).json()["artifacts"]
     assert [row["id"] for row in listed] == [saved.json()["id"]]
     held = client.get("/documents", headers=headers).json()["documents"]
@@ -59,31 +60,7 @@ def test_a_report_saved_from_a_built_knowledge_base_is_kept_and_listed(
         "notes/engineering-2.md",
     }
     joined = {row["source"] for row in held if not row["path"].startswith("notes/")}
-    assert joined <= {"delivery~artifacts"}
-
-
-def test_nothing_is_saved_where_the_wrong_people_could_read_it(
-    region: Region,  # noqa: F811
-) -> None:
-    client, headers = _launch(region)
-    body = {"markdown": "# Plan"}
-    region.state.execute(
-        "UPDATE knowledge_base_lifecycle SET visibility='owner', owner='shared-token' "
-        "WHERE kb_id='engineering'"
-    )
-    time.sleep(2.2)
-    saved = client.post("/artifacts", headers=headers, json=body)
-    assert saved.status_code == 200, saved.text
-    assert saved.json()["knowledge_base"] == "engineering"
-    region.state.execute(
-        "UPDATE knowledge_base_lifecycle SET visibility='owner', owner='shared-token' "
-        "WHERE kb_id='delivery'"
-    )
-    time.sleep(2.2)
-    refused = client.post("/artifacts", headers=headers, json=body)
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "COMPOSED_SAVE_REFUSED"
-    assert client.get("/artifacts", headers=headers).status_code == 200
+    assert joined <= {"launch~artifacts"}
 
 
 def test_a_diagram_is_drawn_from_inside_the_selection_only(

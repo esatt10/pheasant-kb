@@ -55,6 +55,6 @@ test("saving a report shows a toast that links to Artifacts", () => {
   const toast = source("components/Toast.tsx");
   assert.match(toast, /\/artifacts\?artifact=/);
   const chat = source("chat/ChatPanel.tsx");
-  assert.match(chat, /artifactToast\(saved\.id, composed \? "Files saved" : "Report saved"\)/);
+  assert.match(chat, /savedMessage\(composed \? "Files saved" : "Report saved", saved\.source\)/);
   assert.ok(source("App.tsx").includes("<ToastHost />"));
 });

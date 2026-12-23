@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import InvalidRequest, UnknownAttachment
 
 logger = logging.getLogger(__name__)
@@ -63,6 +63,15 @@ def resolve(context: ServiceContext, raw: Any, knowledge_base: str | None) -> li
     ids = receipt_ids(raw)
     if not ids:
         return []
+    from pheasant.services import composed_storage
+
+    with composed_storage.opened(context, knowledge_base):
+        return _resolve(context, ids, kb_scope.storing() or knowledge_base)
+
+
+def _resolve(
+    context: ServiceContext, ids: list[str], knowledge_base: str | None
+) -> list[Attachment]:
     from pheasant.persistence import receipts as receipt_ledger
     from pheasant.security import corpus_policy
     from pheasant.services import ingestion
@@ -381,22 +390,23 @@ def confirm(
     waiting = [a for a in attachments if a.state != "indexed"]
     if waiting:
         return {"status": PENDING, "attachments": states}
-    from pheasant.services import retrieval
+    from pheasant.services import composed_storage, retrieval
 
     cited_ids = {str(item) for item in (cited or [])}
     wanted = {a.receipt_id: a for a in attachments if a.receipt_id in cited_ids}
-    found = retrieval.search(
-        context,
-        retrieval.SearchRequest(
-            query=request.question,
-            knowledge_base=request.knowledge_base,
-            max_results=20,
-            source_names=sorted({a.source_name for a in attachments}),
-            complete=True,
-            principal=request.principal,
-            principal_groups=request.principal_groups,
-        ),
-    )
+    with composed_storage.opened(context, request.knowledge_base):
+        found = retrieval.search(
+            context,
+            retrieval.SearchRequest(
+                query=request.question,
+                knowledge_base=kb_scope.storing() or request.knowledge_base,
+                max_results=20,
+                source_names=sorted({a.source_name for a in attachments}),
+                complete=True,
+                principal=request.principal,
+                principal_groups=request.principal_groups,
+            ),
+        )
     seen: set[Any] = set()
     for hit in found.get("results") or []:
         seen.add(str(hit.get("node_id") or ""))

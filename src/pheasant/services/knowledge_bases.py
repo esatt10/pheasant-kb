@@ -97,6 +97,7 @@ def _require_pooled(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     row = _row(context, kb_id)
     if (
         row is None
+        or kb_scope.is_storage(row)
         or row["status"] == "purged"
         or not kb_scope.visible(row, context.state, context.config)
     ):
@@ -210,7 +211,8 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
     ):
         raise KnowledgeBaseExists(kb_id)
     held = context.state.rows(
-        "SELECT COUNT(*) AS n FROM knowledge_base_lifecycle WHERE status<>'purged'"
+        "SELECT COUNT(*) AS n FROM knowledge_base_lifecycle "
+        "WHERE status<>'purged' AND kind<>'composed'"
     )
     if held and int(held[0]["n"]) >= int(settings.max_pooled):
         raise KnowledgeBaseLimit(int(settings.max_pooled))
@@ -434,7 +436,7 @@ def list_all(
         if is_configured:
             row["name"] = context.config.knowledge_base_name
         if not is_configured:
-            if row.get("lifecycle") is None or row["lifecycle"] == "purged":
+            if row.get("lifecycle") in (None, "purged") or kb_scope.is_storage(row):
                 continue
             if not kb_scope.visible(row, context.state, context.config):
                 continue
@@ -621,6 +623,10 @@ def _purge(context: ServiceContext, kb_id: str, remove_source: Callable[[str], A
     if kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id):
         return False
     context.state.execute("DELETE FROM artifact_receipts WHERE kb_id=?", (kb_id,))
+    if kb_scope.is_storage(kb_scope.lifecycle_row(context.state, kb_id)):
+        from pheasant.services import composed_storage
+
+        composed_storage.purged(context.state, kb_id)
     _set(context, kb_id, status="purged")
     return True
 

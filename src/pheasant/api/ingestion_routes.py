@@ -261,7 +261,7 @@ def register_ingestion_routes(
         def _finish_upload(*args: Any) -> dict:
             from pheasant.services import kb_scope
 
-            with kb_scope.bound(kb_id):
+            with kb_scope.bound_owner(state, kb_id):
                 ingestion_service.resolve_write_kb(services, kb_id)
                 ingestion_service.require_landing_source(config, state, name, directory)
                 return _finish_upload_in_scope(*args)

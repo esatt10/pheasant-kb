@@ -57,9 +57,9 @@ def create_mcp_server(
     config: PheasantConfig, vector: Any = None, *, profile: str | None = None
 ) -> Any:
     server_class = _mcp_server_class()
-    anticipated = _anticipated_failures("tool")
-    anticipated_resource = _anticipated_failures("resource")
     tools = create_mcp_tools(config, vector)
+    anticipated = _anticipated_failures("tool", tools)
+    anticipated_resource = _anticipated_failures("resource", tools)
     mcp = server_class(
         "pheasant",
         instructions=(
@@ -719,7 +719,7 @@ def _mcp_server_class() -> Any:
     return MCPServer
 
 
-def _anticipated_failures(surface: str) -> Any:
+def _anticipated_failures(surface: str, tools: Any = None) -> Any:
     from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
     deliberate = ToolError if surface == "tool" else ResourceError
@@ -736,7 +736,7 @@ def _anticipated_failures(surface: str) -> Any:
         def wrapper(*args, **kwargs):
             def run():
                 try:
-                    with bound_to(operation, kwargs):
+                    with bound_to(operation, kwargs, getattr(tools, "services", None)):
                         return fn(*args, **kwargs)
                 except (ValueError, KeyError) as exc:
                     message = (

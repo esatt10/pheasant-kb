@@ -1073,8 +1073,10 @@ def create_app(
             "server.api.cors_allow_all_origins is on: every browser origin may call this "
             "unauthenticated API. Only do this behind an authenticating ingress."
         )
+    from pheasant.api.composed_binding import install_composed_storage_binding
     from pheasant.api.workspace_binding import install_workspace_binding
 
+    install_composed_storage_binding(app, services=services)
     install_workspace_binding(app, services=services)
     from pheasant.security import extension_clients
 

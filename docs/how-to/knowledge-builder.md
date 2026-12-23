@@ -30,7 +30,11 @@ A name becomes 3 to 48 lowercase letters, numbers and dashes, and must not be in
 
 ## Use one
 
-Ask, search, taxonomy and the graph work in a built knowledge base, and only see what it holds. It owns no sources, so sources are added and synced in the knowledge bases it draws from. What you save there (reports, files, diagrams) is kept in one of those: this region's own when it is among them, otherwise the first. If one of them is not open to everyone, it is kept there; if several are not, saving is refused, because no one place would suit all their readers. Questions can't be watched from a built knowledge base; open the one the question is about.
+Ask, search, taxonomy and the graph work in a built knowledge base, and only see what it holds. The files it draws on are read-only there: they are synced and changed in the knowledge bases they come from.
+
+What you save or upload in a built knowledge base stays in it. Reports, files and diagrams go to its own artifacts source (`launch~artifacts` for one named `launch`) and uploads to `launch~uploads`. Both are searched and browsed with the rest of it, only you can open them, and nothing is added to the knowledge bases it draws from. If you build another knowledge base out of this one, they are not included. A name someone else's built knowledge base already uses gets a short suffix, such as `launch-1a2b3c4d~artifacts`.
+
+Deleting a built knowledge base takes them with it. They are kept for the region's removal period first (`knowledge_bases.purge_grace_hours`), and building one with the same name in that time brings them back. Questions can't be watched from a built knowledge base; open the one the question is about.
 
 On a phone the same choices are a list: pick what you are building at the top, walk the folders, then **Review and save**.
 

@@ -12,7 +12,12 @@ _LOCK = threading.Lock()
 _READY: set[tuple[int, str]] = set()
 
 COMPLETE = {
-    "fluid": {"builder_canvases": "layout", "fluid_heads": "expression", "fluid_operations": "id"},
+    "fluid": {
+        "builder_canvases": "layout",
+        "fluid_heads": "expression",
+        "fluid_operations": "id",
+        "composed_storage": "kb_id",
+    },
     "canvas": {
         "fluid_boards": "snapshot",
         "fluid_board_revisions": "snapshot",

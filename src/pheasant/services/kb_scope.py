@@ -34,11 +34,13 @@ _ENDPOINT_BOUNDS: ContextVar[tuple[str, tuple[str, ...]] | None] = ContextVar(
     "pheasant_endpoint_bounds", default=None
 )
 
-_HOME: ContextVar[str | None] = ContextVar("pheasant_composed_home", default=None)
+_HOME: ContextVar[bool] = ContextVar("pheasant_composed_home", default=False)
+_STORAGE: ContextVar[tuple[str, str] | None] = ContextVar("pheasant_composed_storage", default=None)
+COMPOSED_STORAGE = "composed"
 
 
-def bind_home(mode: str | None) -> Token:
-    return _HOME.set(mode)
+def bind_home(on: bool) -> Token:
+    return _HOME.set(on)
 
 
 def unbind_home(token: Token) -> None:
@@ -96,6 +98,38 @@ def bound(kb_id: str | None) -> Iterator[None]:
         yield
     finally:
         unbind(token)
+
+
+@contextmanager
+def bound_storage(kb_id: str | None, name: str | None = None) -> Iterator[None]:
+    from pheasant.persistence import workspace_scope
+
+    token = _STORAGE.set((kb_id, name or kb_id) if kb_id else None)
+    try:
+        with bound(kb_id), workspace_scope.bind_kb(kb_id or workspace_scope.current_kb()):
+            yield
+    finally:
+        _STORAGE.reset(token)
+
+
+def storing() -> str | None:
+    held = _STORAGE.get()
+    return held[0] if held else None
+
+
+def names_storage(name: str) -> bool:
+    return name in (_STORAGE.get() or ())
+
+
+def is_storage(row: dict[str, Any] | None) -> bool:
+    return row is not None and row.get("kind") == COMPOSED_STORAGE
+
+
+@contextmanager
+def bound_owner(state: Any, kb_id: str) -> Iterator[None]:
+    held = is_storage(lifecycle_row(state, kb_id))
+    with bound_storage(kb_id) if held else bound(kb_id):
+        yield
 
 
 def binds_request(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -240,11 +274,15 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
     name = (requested_kb or "").strip() or _REQUESTED.get() or configured
     if name == context.config.knowledge_base_alias:
         name = configured
-    if (mode := _HOME.get()) and name != configured and name == _REQUESTED.get():
+    if name != configured and names_storage(name):
+        name = str(storing())
+        _CURRENT.set(name)
+        return name
+    if _HOME.get() and name != configured and name == _REQUESTED.get():
         from pheasant.services import fluid_cut
 
         if fluid_cut.is_virtual(context, name):
-            name = fluid_cut.home(context, name, writing=mode == "write")
+            name = fluid_cut.home(context, name)
     from pheasant.security.identity import current_identity
     from pheasant.services.local_account import TENANT, allowed_kbs
 
@@ -258,12 +296,13 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
             raise UnknownKnowledgeBase(name)
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
-        if row is None:
+        if row is None or is_storage(row):
             from pheasant.services import fluid_cut
 
             fluid_cut.refuse_native(context, name)
         if (
             row is None
+            or is_storage(row)
             or row.get("status") == "purged"
             or not visible(row, context.state, context.config)
         ):

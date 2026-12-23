@@ -25,13 +25,11 @@ _VIRTUAL_POST_READ_PATHS = re.compile(
     r"^/(?:api/)?(?:search(?:/batch)?|assistant/chat(?:/stream)?|mcp(?:/.*)?)/?$"
 )
 _HOME_PATHS = re.compile(
-    r"^/(?:api/)?(?:artifacts|watches|gaps|activity|entities|conflicts|jobs"
+    r"^/(?:api/)?(?:watches|gaps|activity|entities|conflicts|jobs"
     r"|assistant/(?:status|visual|chat/answers)|live-sources|ingest/monitor"
-    r"|documents/archived|telemetry/ui)(?:/.*)?$"
+    r"|telemetry/ui)(?:/.*)?$"
 )
-_HOME_WRITES = re.compile(
-    r"^/(?:api/)?(?:artifacts|watches|gaps|assistant/visual|telemetry/ui)(?:/.*)?$"
-)
+_HOME_WRITES = re.compile(r"^/(?:api/)?(?:watches|gaps|assistant/visual|telemetry/ui)(?:/.*)?$")
 _PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
 _SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
 _SOURCE_QUERY = ("source", "source_name")
@@ -258,14 +256,6 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         return kb_service.cancel_purge(services, kb_id)
 
 
-def _home_mode(scope: dict, path: str) -> str | None:
-    if not _HOME_PATHS.match(path):
-        return None
-    method = str(scope.get("method") or "GET").upper()
-    kept = re.match(r"^/(?:api/)?artifacts/?$", path) and method == "POST"
-    return "write" if kept else "read"
-
-
 def _refusal(error: Exception) -> tuple[int, bytes]:
     body = {
         "detail": str(error),
@@ -329,7 +319,7 @@ class KnowledgeBaseBinding:
             return
         token = kb_scope.bind(requested)
         cap_token = kb_scope.bind_capabilities(caps)
-        home_token = kb_scope.bind_home(_home_mode(scope, path) if requested else None)
+        home_token = kb_scope.bind_home(bool(requested and _HOME_PATHS.match(path)))
         try:
             await self.app(scope, receive, send)
         finally:
@@ -351,7 +341,8 @@ class KnowledgeBaseBinding:
             if not KB_ID.match(kb_id):
                 return _refusal(UnknownKnowledgeBase(kb_id))
             row = kb_scope.lifecycle_row(self.services.state, kb_id)
-            if row is None or row.get("status") == "purged":
+            if row is None or kb_scope.is_storage(row) or row.get("status") == "purged":
+                from pheasant.api import composed_binding
                 from pheasant.services import fluid_cut
 
                 if fluid_cut.known_virtual_kb(self.services.state, kb_id):
@@ -362,6 +353,7 @@ class KnowledgeBaseBinding:
                     if method in {"POST", "PUT", "PATCH", "DELETE"} and not (
                         (method == "POST" and _VIRTUAL_POST_READ_PATHS.match(path))
                         or _HOME_WRITES.match(path)
+                        or composed_binding.may_write(path)
                     ):
                         return _refusal(ReadOnlyComposition(kb_id))
                 else:

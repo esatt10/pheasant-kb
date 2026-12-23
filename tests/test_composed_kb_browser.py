@@ -92,6 +92,26 @@ def _ask(page: Any, question: str, expected: str, sync_api: Any) -> None:
     sync_api.expect(page.get_by_text(expected, exact=False).last).to_be_visible(timeout=WAIT)
 
 
+def _check_kept_here(page: Any, url: str, name: str, sync_api: Any) -> None:
+    page.get_by_role("button", name="Save as report").last.click()
+    sync_api.expect(page.get_by_text(f"Report saved to {name}~artifacts")).to_be_visible(
+        timeout=WAIT
+    )
+    page.goto(f"{url}/sources")
+    rows = page.locator("tr")
+    page.get_by_label("Choose files to upload").set_input_files(
+        {"name": "notes.md", "mimeType": "text/markdown", "buffer": b"# Notes\n\nquokka"}
+    )
+    own = rows.filter(has=page.locator(".source-name-cell", has_text=f"{name}~uploads"))
+    sync_api.expect(own).to_be_visible(timeout=WAIT)
+    own.get_by_role("button", name=f"More for {name}~uploads").click()
+    sync_api.expect(page.get_by_role("menuitem", name="Remove…")).to_be_visible()
+    page.keyboard.press("Escape")
+    rows.get_by_role("button", name="More for engineering~docs").click()
+    sync_api.expect(page.get_by_role("menuitem", name="Browse files")).to_be_visible()
+    sync_api.expect(page.get_by_role("menuitem", name="Remove…")).to_have_count(0)
+
+
 def _check_graph(page: Any, url: str, sync_api: Any) -> None:
     with page.expect_response(
         lambda response: "/api/graph" in response.url and response.request.method == "GET",
@@ -195,6 +215,7 @@ def test_a_composed_kb_opens_answers_searches_and_draws_under_each_sign_in(
                 page.goto(f"{url}/")
                 _ask(page, "what's part of this KB", "Composed from", sync_api)
                 _ask(page, "@search engineeringnote1", "engineering-1", sync_api)
+                _check_kept_here(page, url, name, sync_api)
                 _check_graph(page, url, sync_api)
             finally:
                 browser.close()

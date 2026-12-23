@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 366 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 367 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -4289,8 +4289,19 @@ they stay for the lesson, not as a description of the code.
   only removing a knowledge base takes it exclusively. The card reads its own
   mentions' edges. `tests/test_composed_kb_everyday.py` holds the locks and
   times the reads. The same report found every route a composed KB refused:
-  `kb_scope.bind_home` answers those as one of its origins
-  (`fluid_cut.home`), never for a save two restricted origins would share.
+  `kb_scope.bind_home` answers those as one of its origins (`fluid_cut.home`).
+- **A save that needs a home must not borrow one.** A report saved in a built
+  knowledge base first went to one of its origins, so everyone who could open
+  that origin had it and its author could not find it. A built one now has its
+  own storage (`services/composed_storage.py`, table `composed_storage`): a
+  `knowledge_base_lifecycle` row of kind `composed`, made on the first save or
+  upload, holding `<name>~artifacts` and `<name>~uploads`. `kb_scope.resolve`
+  answers it only inside `kb_scope.bound_storage`
+  (`api/composed_binding.py` for HTTP, `mcp_server/kb_binding.py` for MCP), so
+  no name reaches another person's; every listing of lifecycle rows leaves the
+  kind out; and `fluid_cut.resolve` adds its documents to the owner's cut
+  outside the digest, so an upload indexing mid-answer does not refuse it.
+  `tests/test_composed_kb_storage.py`.
 - **PostgreSQL's `AVG` is a `numeric`, and `numeric` is not a JSON number.**
   A telemetry overview returned it as it came, the payload carried a
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a

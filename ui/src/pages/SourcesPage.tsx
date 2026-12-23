@@ -14,6 +14,7 @@ import { AddSourceWizard } from "../sources/AddSourceWizard";
 import { useUiExtensions, type SourceUi } from "../extensions";
 import { TaxonomyOutline } from "../sources/TaxonomyOutline";
 import { QuickAdd } from "../components/QuickAdd";
+import { UploadDrop } from "../components/UploadDrop";
 import { LiveSourcesPanel } from "../sources/LiveSources";
 import { ConnectionsPanel } from "../sources/Connections";
 import { ExaWebsetLink } from "../sources/ExaWebsetLink";
@@ -25,7 +26,7 @@ import { TablesPanel } from "../sources/TablesPanel";
 import { pollEvery, pollWhile } from "../api/polling";
 import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
 import { ComposedFrom } from "../sources/ComposedFrom";
-import { isComposed, readOnlyActions } from "../sources/composed";
+import { builtActions, isComposed, isReadOnlySource, readOnlyActions } from "../sources/composed";
 
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
   { mode: "full", label: "Full re-sync" },
@@ -166,7 +167,7 @@ export function SourcesPage() {
       </div>
 
       {composed && active.id ? <ComposedFrom id={active.id} /> : null}
-      {composed ? null : <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>}
+      {composed ? <UploadDrop onUploaded={invalidate} /> : <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>}
 
       {sources.isLoading && (
         <SkeletonRows label="Loading sources" />
@@ -285,11 +286,12 @@ export function SourcesPage() {
                 ) : null}
               </td>
               <td className="actions-cell">
-                {composed ? null : <SourceSyncButton source={source.name} syncing={Boolean(source.syncing)} queued={pendingBySource.has(source.name)} onSync={() => void startSync(source.name)} />}
+                {isReadOnlySource(composed, source) ? null : <SourceSyncButton source={source.name} syncing={Boolean(source.syncing)} queued={pendingBySource.has(source.name)} onSync={() => void startSync(source.name)} />}
                 <OverflowMenu
                   label={`More for ${source.name}`}
                   items={sourceActions({
-                    readOnly: composed,
+                    readOnly: isReadOnlySource(composed, source),
+                    built: composed,
                     source,
                     appearance,
                     exporting: exportFor === source.name,
@@ -456,6 +458,7 @@ function repositoryVerificationPending(source: SourceRecord): boolean {
 
 function sourceActions({
   readOnly,
+  built,
   source,
   appearance,
   exporting,
@@ -471,6 +474,7 @@ function sourceActions({
   onRemove,
 }: {
   readOnly: boolean;
+  built: boolean;
   source: SourceRecord;
   appearance: ReturnType<SourceUi["appearance"]> | undefined;
   exporting: boolean;
@@ -509,7 +513,7 @@ function sourceActions({
       onSelect: onRemove,
     },
   );
-  return readOnlyActions(items, readOnly);
+  return builtActions(readOnlyActions(items, readOnly), built);
 }
 
 function titleCase(text: string): string {

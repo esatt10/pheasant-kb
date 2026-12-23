@@ -15,6 +15,20 @@ export function isComposed(entry: CompositionEntry | null | undefined): boolean 
   return entry.kind === "composed" || entry.read_only === true;
 }
 
+export function isReadOnlySource(composed: boolean, source: { owned?: boolean } | null | undefined): boolean {
+  return composed && !source?.owned;
+}
+
+export function savedMessage(what: string, source: string | null | undefined): string {
+  return source ? `${what} to ${source}` : what;
+}
+
+const OWN_ACTIONS = new Set(["browse", "export", "outline", "link", "remove"]);
+
+export function builtActions<T extends { id: string }>(items: T[], built: boolean): T[] {
+  return built ? items.filter((item) => OWN_ACTIONS.has(item.id) || item.id.startsWith("sync-")) : items;
+}
+
 export function builderHref(id: string): string {
   return `/builder?built=${encodeURIComponent(id)}`;
 }

@@ -336,7 +336,7 @@ function Session() {
     );
   };
   const remove = (id: string) => {
-    if (!window.confirm(`Delete ${id}? The files stay in the knowledge bases they come from.`)) return;
+    if (!window.confirm(`Delete ${id}? The files it draws on stay where they are. Anything you saved or uploaded in ${id} is deleted with it.`)) return;
     void run("Deleting…", async () => {
       const model = models.find((entry) => entry.id === id)!;
       await removeModel(id, model.revision);

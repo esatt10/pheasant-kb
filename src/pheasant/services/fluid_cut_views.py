@@ -421,6 +421,9 @@ def sources(context: Any, cut: Any, **filters: Any) -> list[dict[str, Any]]:
         for row in registry.list_sources(knowledge_base=origin, limit=10_000, **filters):
             if row.get("name") in wanted:
                 found.append({**row, "origin": origin, "composed_into": cut.kb_id})
+    if cut.storage:
+        for row in registry.list_sources(knowledge_base=cut.storage, limit=10_000, **filters):
+            found.append({**row, "origin": None, "composed_into": cut.kb_id, "owned": True})
     return sorted(found, key=lambda row: str(row.get("name")))
 
 

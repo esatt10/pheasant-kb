@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS fluid_operations (
   preview TEXT, applied INTEGER NOT NULL DEFAULT 0,
   UNIQUE(owner, idem)
 );
+CREATE TABLE IF NOT EXISTS composed_storage (
+  owner TEXT NOT NULL, id TEXT NOT NULL, kb_id TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL, PRIMARY KEY(owner, id)
+);
 """
 
 

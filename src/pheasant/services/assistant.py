@@ -122,7 +122,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         union = fluid_cut.union_for(
             context, request.knowledge_base, request.knowledge_bases, request.composition_v1
         )
-        if request.save is True and not union.native:
+        if request.save is True and not union.native and len(union.cuts) != 1:
             from pheasant.services.errors import ReadOnlyComposition
 
             raise ReadOnlyComposition(union.names[0] if union.names else "composition")
@@ -202,7 +202,13 @@ def answer(
     from pheasant.request_budget import activate
 
     budget = request_budget or create_request_budget(context, request)
-    from pheasant.services import answer_extras, artifacts, chat_commands, fluid_cut
+    from pheasant.services import (
+        answer_extras,
+        artifacts,
+        chat_commands,
+        composed_storage,
+        fluid_cut,
+    )
 
     union, kb_id, source_name, source_names, exclude_sources = fluid_cut.prepare_answer(
         context, request
@@ -361,19 +367,20 @@ def answer(
                 and (vouched := verification.for_question(context, asked)) is not None
             ):
                 payload["verification"] = vouched
-            kept = (
-                None
-                if union is not None
-                else artifacts.keep_composed(
-                    context,
-                    request.question,
-                    request.principal,
-                    payload,
-                    save=request.save,
-                    conversation_id=request.conversation_id,
-                    channel=request.channel,
+            with composed_storage.for_answer(context, request, union) as somewhere:
+                kept = (
+                    artifacts.keep_composed(
+                        context,
+                        request.question,
+                        request.principal,
+                        payload,
+                        save=request.save,
+                        conversation_id=request.conversation_id,
+                        channel=request.channel,
+                    )
+                    if somewhere
+                    else None
                 )
-            )
             if kept is not None:
                 payload["artifact"] = kept
             if watching is not None:

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { builderHref, compositionSummary, isComposed, originsLine, readOnlyActions, selectorLabel } = await load("sources/composed.ts");
+const { builderHref, builtActions, compositionSummary, isComposed, isReadOnlySource, originsLine, savedMessage, readOnlyActions, selectorLabel } = await load("sources/composed.ts");
 
 test("only a composition or a read-only knowledge base is treated as composed", () => {
   assert.equal(isComposed(null), false);
@@ -44,4 +44,19 @@ test("read-only sources keep only the actions that write nothing", () => {
   ];
   assert.deepEqual(readOnlyActions(items, true).map((item) => item.id), ["browse", "export"]);
   assert.deepEqual(readOnlyActions(items, false).map((item) => item.id), ["browse", "export", "edit", "remove"]);
+});
+
+test("only what a built knowledge base holds itself can be changed in it", () => {
+  assert.equal(isReadOnlySource(false, {}), false);
+  assert.equal(isReadOnlySource(true, { owned: true }), false);
+  assert.equal(isReadOnlySource(true, {}), true);
+  assert.equal(isReadOnlySource(true, undefined), true);
+  const items = ["browse", "edit", "sync-full", "promote", "disable", "remove"].map((id) => ({ id }));
+  assert.deepEqual(builtActions(items, true).map((item) => item.id), ["browse", "sync-full", "remove"]);
+  assert.equal(builtActions(items, false).length, items.length);
+});
+
+test("a save names the place it went to", () => {
+  assert.equal(savedMessage("Report saved", "launch~artifacts"), "Report saved to launch~artifacts");
+  assert.equal(savedMessage("Report saved", null), "Report saved");
 });
