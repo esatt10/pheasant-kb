@@ -21,7 +21,7 @@ from pheasant.services.errors import (
     RemovalConfirmationRequired,
     UnknownKnowledgeBase,
 )
-from pheasant.services.kb_dependencies import _impact
+from pheasant.services.kb_dependencies import _impact, name_taken
 
 logger = logging.getLogger(__name__)
 
@@ -209,11 +209,7 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
         private_visibility.require_owner_for_private({}, _actor())
     if request.template not in TEMPLATES:
         raise InvalidRequest(f"template is one of {', '.join(TEMPLATES)}")
-    configured = (context.config.knowledge_base_id, context.config.knowledge_base_alias)
-    if kb_id in configured or context.state.rows(
-        "SELECT 1 FROM knowledge_bases WHERE id=? UNION ALL SELECT 1 FROM fluid_heads WHERE id=?",
-        (kb_id, kb_id),
-    ):
+    if name_taken(context, kb_id):
         raise KnowledgeBaseExists(kb_id)
     held = context.state.rows(
         "SELECT COUNT(*) AS n FROM knowledge_base_lifecycle "

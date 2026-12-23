@@ -682,3 +682,27 @@ def test_removal_preflight_requires_acknowledgement(region: dict[str, Any]) -> N
     finally:
         with state.backend.conn as conn:
             conn.execute("DELETE FROM fluid_heads WHERE owner=?", (owner,))
+
+
+def test_a_new_knowledge_base_cannot_take_the_name_of_a_composition(
+    region: dict[str, Any],
+) -> None:
+    import json
+
+    from pheasant.persistence import fluid as fluid_storage
+
+    state = region["tools"].services.state
+    fluid_storage.initialize(state)
+    owner = json.dumps(["tenant", "builder", "workspace", None])
+    try:
+        with state.backend.conn as conn:
+            conn.execute(
+                "INSERT INTO fluid_heads(owner,id,revision,expression) VALUES(?,?,?,?)",
+                (owner, "taken-build", 1, json.dumps({"type": "leaf", "kb": KB})),
+            )
+        refused = region["client"].post("/knowledge-bases", json={"name": "taken-build"})
+        assert refused.status_code == 409
+        assert refused.json()["code"] == "KNOWLEDGE_BASE_EXISTS"
+    finally:
+        with state.backend.conn as conn:
+            conn.execute("DELETE FROM fluid_heads WHERE owner=?", (owner,))
