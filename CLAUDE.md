@@ -4343,7 +4343,7 @@ they stay for the lesson, not as a description of the code.
   A migration never builds one concurrently, and a repeat start waits for no
   writer (`tests/test_concurrent_starts.py`).
 - **A catalog query by name alone finds the view of that name too.** The
-  `pheasant_asof` views are called `chunks` and `chunks_fts` like the tables
+  dated views (schema pheasant_asof) are called `chunks` and `chunks_fts` like the tables
   they stand in for, so `pg_class.relname = 'chunks_fts'` returns two rows in
   no promised order. A new workspace's partition would then sometimes lose lz4
   (`workspace_rls._compression`). Name the schema, or use `to_regclass`. It
