@@ -25,6 +25,7 @@ class VectorIndexer:
         self.embedder = embedder
         self.donors = donors
         self._reused: dict[str, int] = {}
+        self._apart: set[str] = set()
         self._offers: dict[str, Callable[[str], list[float] | None]] = {}
         self._held: set[str] = set()
         self.store = store
@@ -56,6 +57,8 @@ class VectorIndexer:
         on_progress: Callable[[int], None] | None = None,
     ) -> int:
         self._raise_background_error()
+        if source_id in self._apart:
+            return 0
         ids = [str(chunk["id"]) for chunk in chunk_rows]
         with self._store_lock:
             existing = self.store.existing_ids(ids)
@@ -91,8 +94,9 @@ class VectorIndexer:
     def offer(self, source_id: str, vectors: Callable[[str], list[float] | None]) -> None:
         self._offers[source_id] = vectors
 
-    def hold(self, source_id: str) -> None:
+    def hold(self, source_id: str, apart: bool = False) -> None:
         self._held.add(source_id)
+        (self._apart.add if apart else self._apart.discard)(source_id)
         self._offers.pop(source_id, None)
 
     def release(self, source_id: str) -> None:

@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 378 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 380 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2425,8 +2425,17 @@ operator provisions, the users decide.
   embed the same here (`packs/probe.py`); until a knowledge base has its own,
   results carry `coverage` and a passage is not ranked down for lacking one.
   An attached copy removes nothing on its first sync without a yes
-  (`sync/attached.py`). Mount, serve and merge are not built.
-  `tests/test_packs.py`, `tests/test_composed_packs.py`.
+  (`sync/attached.py`). Mount and subscribe (`pack_follow.py`,
+  `pack_updates.py`, `pack_publish.py`, `packs/versions.py`) are read-only and
+  switch versions in one transaction inside the pack's own sync
+  (`sync/pack_switch.py`): downloads and checks happen before it, so a failure
+  leaves the old version answering. A redaction (`pack_redact.py`) rewrites
+  every kept version and is applied even when updates are manual. A pack
+  keeping its own model has its own index (`search/pack_index.py`), and
+  nothing writes its chunks to the region's (`VectorIndexer.hold(apart=True)`).
+  Serve and merge are not built. `tests/test_packs.py`,
+  `tests/test_composed_packs.py`, `tests/test_pack_updates.py`,
+  `tests/test_composed_pack_updates.py`.
 - **A pooled knowledge base pays for what it holds, and searches only its own
   vectors** (`search/vector_scope.py`, `search/vector_resident.py`,
   `search/embedding_reuse.py`, `search/vector_location.py`,

@@ -40,12 +40,31 @@ class KeyPair:
         return fingerprint(self.public)
 
 
-def _generate(kind: str) -> KeyPair:
+def generate(kind: str) -> KeyPair:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
     made = Ed25519PrivateKey.generate() if kind == SIGNING else X25519PrivateKey.generate()
     return KeyPair(kind, made.public_key().public_bytes_raw(), made.private_bytes_raw())
+
+
+def from_private(kind: str, private: bytes) -> KeyPair:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    made = Ed25519PrivateKey.from_private_bytes(private)
+    return KeyPair(kind, made.public_key().public_bytes_raw(), private)
+
+
+def seal_private(config: Any, pair: KeyPair) -> str:
+    from pheasant.connections import vault
+
+    try:
+        key = vault.resolve_key(
+            config.security.connections, config.pheasant.state_path, create=True
+        )
+        return vault.seal(key, pair.kind, _PROVIDER, {"private": b64(pair.private)})
+    except vault.VaultUnavailable as exc:
+        raise KeyUnavailable(f"This region cannot use its pack keys: {exc}") from exc
 
 
 def region_key(config: Any, state: Any, kind: str) -> KeyPair:
@@ -57,7 +76,7 @@ def region_key(config: Any, state: Any, kind: str) -> KeyPair:
         )
         rows = state.rows("SELECT public_key, sealed FROM pack_keys WHERE kind=?", (kind,))
         if not rows:
-            made = _generate(kind)
+            made = generate(kind)
             sealed = vault.seal(key, kind, _PROVIDER, {"private": b64(made.private)})
             state.execute(
                 "INSERT INTO pack_keys(kind, public_key, sealed, created_at) VALUES(?,?,?,?) "

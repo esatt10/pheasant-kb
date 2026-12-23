@@ -106,7 +106,7 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
     _require_submitter(context, request)
     if not request.items:
         raise InvalidRequest("A submission needs at least one item")
-    kb_id = resolve_write_kb(context, request.knowledge_base)
+    kb_id = resolve_write_kb(context, request.knowledge_base, request.source_name)
     submission_id = request.submission_id or f"sub-{uuid.uuid4().hex[:16]}"
     source_name = scoped_landing_name(context, kb_id, request.source_name, fallback="submissions")
     zone = context.landing_zone()
@@ -304,7 +304,9 @@ def _require_submitter(context: ServiceContext, request: SubmissionRequest | Non
         require_permission("sources.manage")
 
 
-def resolve_write_kb(context: ServiceContext, requested: str | None) -> str:
+def resolve_write_kb(
+    context: ServiceContext, requested: str | None, source: str | None = None
+) -> str:
     from pheasant.security.authorization import allowed
     from pheasant.services import default_kb, kb_scope, knowledge_bases, private_visibility
 
@@ -316,7 +318,7 @@ def resolve_write_kb(context: ServiceContext, requested: str | None) -> str:
     bound = kb_scope.requested()
     if bound and context.knowledge_base(bound) != kb_id:
         raise InvalidRequest("knowledge base differs from the request scope")
-    knowledge_bases.require_writable(context, kb_id)
+    knowledge_bases.require_writable(context, kb_id, source)
     require_room(context, kb_id)
     return kb_id
 

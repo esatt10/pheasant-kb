@@ -123,8 +123,15 @@ def apply_source(engine: Any, source_name: str, on_progress: Any = None) -> Any:
                     engine.graph_builder.graph,
                 )
             if engine.vectors is not None:
-                engine.vectors.prune_source(source_name, set())
-                engine.vectors.flush()
+                from pheasant.sync.pack_switch import later
+
+                later(
+                    engine,
+                    lambda: (
+                        engine.vectors.prune_source(source_name, set()),
+                        engine.vectors.flush(),
+                    ),
+                )
             if uploaded_files is not None and uploaded_files.exists():
                 shutil.rmtree(uploaded_files)
             engine.manifests.delete(source_name)

@@ -115,10 +115,24 @@ It keeps its original type and settings in `pack.origin`, without address, crede
 7. UI.
 8. Tests through HTTP and MCP; docs; the criteria list filled in.
 
-Deferred and refused with `PACK_MODE_UNAVAILABLE` until their step: mount (2), merge (5).
+Deferred and refused with `PACK_MODE_UNAVAILABLE` until its step: merge (5).
 
 ## 6. Risks
 
 - **A person's agreement is per audience.** A file has no named company unless it is encrypted, so an unencrypted pack's audience is "anyone with the file" and owners are asked about exactly that.
 - **A pack cannot be recalled.** The export says so.
 - **`/exports` holds packs.** They are kept until deleted, count against that volume, and are listed with their size.
+
+## 7. Step 2 as built
+
+**Series.** `pack_series` holds one row per published knowledge base and `pack_releases` one per version. A manifest names its series, version and previous digest. An update file (format 2) carries the new manifest, the changed documents and passages, and only the vectors the base lacks; applying it must reproduce the digests the manifest states per section.
+
+**Latest record.** `latest.json` is signed: version, digest, updates, redactions, handovers, issued and expires (7 days). A subscriber refuses a lower version. The feed is the region itself, a static https folder, or files opened by hand. Downloads go to public addresses only, follow no redirect and resume.
+
+**Switch.** Download, verification, model check and kept questions all happen first. The switch then runs as the pack source's own sync, under its lease and the commit mutex, in one transaction: rows, passages, graph, manifest, version. Vectors for the new version are written before it and the old ones removed after it.
+
+**Redaction.** The publisher rewrites its kept versions and issues the next. A subscriber applies the list from the latest record before anything else. A subscriber who published onward repeats it for its own series.
+
+**Own index.** `search/pack_index.py` reads the vectors in the opened pack's folder with that model's query embedding. Its hits join the vector arm by position. `VectorIndexer` writes none of those passages to the region's store.
+
+**Not in this step.** The region's own model change still rebuilds in place (EMB-9).

@@ -1,33 +1,33 @@
 # Knowledge packs: acceptance criteria
 
-The test list for `docs/plans/knowledge-packs.md`, after step 1 (the setting on each source, export, open and copy). `[x]` passes in the named test, `[~]` is partly met with the gap stated, `[ ]` is not met.
+The test list for `docs/plans/knowledge-packs.md`, after step 2 (export, open, copy, mount, subscribe, update, roll back and redaction). `[x]` passes in the named test, `[~]` is partly met with the gap stated, `[ ]` is not met.
 
 ## API
 
 - [x] **API-1** The export starts a job, and the list gives size, digest and signer. `test_packs::test_a_pack_opens_as_an_equal_knowledge_base`, `test_composed_packs::test_a_composition_leaves_as_its_files_with_a_section_for_each_part`.
 - [~] **API-2** Inspect reads an upload or a pack already here. There is no registry reference yet. `test_pack_surfaces::test_both_surfaces_preview_inspect_and_open_alike`.
-- [~] **API-3** `copy` works and fails closed on damage at three places in the file. `mount` and `merge` answer `PACK_MODE_UNAVAILABLE`. `test_packs::test_a_damaged_pack_writes_nothing`.
-- [ ] **API-4** Step 2.
+- [~] **API-3** `copy` and `mount` work and fail closed on damage. `merge` answers `PACK_MODE_UNAVAILABLE` until step 5. `test_packs::test_a_damaged_pack_writes_nothing`, `test_pack_updates::test_a_mount_is_read_only_and_shared_once`.
+- [x] **API-4** Publish, update and rollback are jobs with a result. `test_pack_updates::test_an_update_sends_what_changed_and_switches_in_one_step`.
 
 ## MCP
 
-- [~] **MCP-1** The three tools are on the full and workspace addresses. Update and rollback are step 2. `test_pack_surfaces::test_the_pack_tools_are_on_the_full_url_and_not_in_the_agent_profile`.
+- [x] **MCP-1** The three tools are on the full and workspace addresses, and `manage_knowledge_base` updates and rolls back. `test_pack_surfaces::test_the_pack_tools_are_on_the_full_url_and_not_in_the_agent_profile`, `test_pack_updates::test_the_agent_action_does_what_the_route_does`.
 - [x] **MCP-2** An agent bound to one knowledge base exports only that one. `test_pack_surfaces::test_an_agent_bound_to_one_knowledge_base_exports_only_that_one`.
 - [x] **MCP-3** The catalog stays under its byte ceiling and the agent profile gains no tool. Five existing descriptions were shortened to make room. `test_mcp_catalog_budget`.
 
 ## UI
 
-- [~] **UI-1** Workspace has Open a pack and Export pack, and the Builder has Share. The subscribed badge is step 2. Walked in a browser, except the Builder's Share button.
-- [~] **UI-2** The preview shows signer, model fit and what stays behind. Only one mode exists to choose. Walked in a browser.
-- [~] **UI-3** Export and open are Activity rows. Progress counts documents, not bytes. Walked in a browser.
-- [~] **UI-4** Open a pack and the source setting fit 375 px with no sideways scroll. The export dialog was seen only at desktop width. Light was checked on Sources only. Walked in a browser.
+- [~] **UI-1** Workspace has Open a pack, Export pack, Versions and the subscribed badge, and the Builder has Share. Walked in a browser, except the Builder's Share button.
+- [x] **UI-2** The preview shows signer, terms, model fit and the three modes that exist. Walked in a browser.
+- [~] **UI-3** Export, open, publish, update and rollback are Activity rows. Downloads count bytes; the other phases count documents. Walked in a browser.
+- [~] **UI-4** Every pack dialog fits 375 px with no sideways scroll. Light was checked on Sources only. Walked in a browser.
 
 ## Performance
 
 - [ ] **PERF-1** Not measured.
 - [ ] **PERF-2** Not measured. The export reads committed rows and takes no writer lock.
 - [ ] **PERF-3** Not measured. The test compares search results on two small documents only.
-- [ ] **PERF-4** Step 2.
+- [~] **PERF-4** An update holds only changed documents and is smaller than the pack. Not measured against the 5% limit; the file has a fixed cost of tens of KB, so a very small change will exceed it. `test_pack_updates::test_an_update_sends_what_changed_and_switches_in_one_step`.
 
 ## Extensions
 
@@ -39,7 +39,7 @@ The test list for `docs/plans/knowledge-packs.md`, after step 1 (the setting on 
 
 - [~] **REUSE-1** Opening goes through knowledge base creation, source registration and the ordinary sync. Layers are Parquet written by the pack code, and there is no graph layer: the graph is rebuilt where the pack is opened. `test_packs::test_a_pack_opens_as_an_equal_knowledge_base`.
 - [~] **REUSE-2** The guard reads every document that leaves, also when it is off for that knowledge base. No test puts a connection name or key beside a pack and looks for it. `test_packs::test_the_guard_reads_every_document_that_leaves`, `test_nothing_that_should_stay_is_in_the_file`.
-- [ ] **REUSE-3** Step 2.
+- [~] **REUSE-3** Each workspace has its own stored copy and its own rows. The row rules themselves are tested for knowledge bases, not again for a mount. `test_pack_updates::test_two_companies_never_share_a_stored_pack`.
 - [x] **REUSE-4** Keyword search answers at once and the vectors catch up. `test_packs::test_another_model_opens_text_first_and_catches_up`.
 
 ## Serving and security
@@ -52,15 +52,17 @@ The test list for `docs/plans/knowledge-packs.md`, after step 1 (the setting on 
 - [~] **CMP-1** Export works over HTTP and MCP, and the opened copy is an ordinary knowledge base. Publishing and serving are later. `test_composed_packs`, `test_pack_surfaces::test_a_composition_is_exported_by_name_over_mcp`.
 - [~] **CMP-2** Selected, allowed and agreed files are tested for folder, shared, own and duplicate parts, not for every mix. `test_composed_packs`.
 - [~] **CMP-3** It answers, lists and exports as partial with a part missing. MCP is not tested for this. `test_composed_packs::test_an_unavailable_part_is_reported_and_never_a_deletion`.
-- [ ] **CMP-4** Steps 2 and 3.
+- [~] **CMP-4** A withdrawn part leaves with the next version and the others are untouched. Served answers are step 3. `test_composed_pack_updates::test_a_withdrawn_part_goes_with_the_next_version`.
 - [x] **CMP-5** A part with a named owner waits for that person, also when the shared key asks. `test_composed_packs::test_someone_elses_part_waits_for_its_owner`, `test_the_shared_key_cannot_ask_for_a_yes`.
 - [ ] **CMP-6** Step 3.
 - [~] **CMP-7** A missing part's name is not in the pack. Served answers are step 3. `test_composed_packs::test_an_unavailable_part_is_reported_and_never_a_deletion`.
-- [ ] **CMP-8, CMP-9** Step 2 onward.
+- [x] **CMP-8** The text leaves every kept version, the rows, guides and update files. `test_composed_pack_updates::test_a_redaction_in_one_part_leaves_every_version`, `test_pack_updates::test_a_redaction_reaches_every_kept_version`.
+- [ ] **CMP-9** The generated test over every kind of part waits for serve and merge.
 - [~] **CMP-10** Search, tables, entity cards and graph use the same files. The list is not yet compared with the pack in one test. `test_composed_reads_everywhere`.
 - [~] **CMP-11** An excluded folder's name and text do not leave. Topic searches and group names are not tested. `test_composed_packs::test_nothing_about_an_unselected_file_leaves`.
 - [x] **CMP-12** None of these is written to a pack. They are rebuilt from its documents. `test_packs::test_nothing_that_should_stay_is_in_the_file`.
-- [ ] **CMP-13, CMP-14** Step 2.
+- [x] **CMP-13** An unavailable part keeps its section, and files no longer picked wait for a yes. `test_composed_pack_updates::test_an_unavailable_part_keeps_its_last_section`, `test_files_a_selection_stops_picking_wait_for_a_yes`.
+- [~] **CMP-14** The licence and a redaction pass through three holders, tested with an ordinary pack in one region rather than a composed one across three companies. `test_pack_updates::test_a_redaction_passes_on_with_the_pack_through_each_holder`.
 - [ ] **CMP-15** Not tested.
 
 ## Embedding models
@@ -73,23 +75,28 @@ The test list for `docs/plans/knowledge-packs.md`, after step 1 (the setting on 
 - [~] **EMB-6** Passages are shown first, and a refused embedding pauses and resumes. The price is not tested. `test_packs::test_another_model_opens_text_first_and_catches_up`.
 - [~] **EMB-7** A part without vectors is not ranked down, tested on the ranking step alone. `test_pack_copies::test_a_part_without_vectors_is_not_ranked_down_for_it`.
 - [x] **EMB-8** The exporter leaves out vectors that do not belong to their text. The opener checks 64 random passages of another company's pack too, and makes wrong vectors again. `test_packs::test_vectors_that_belong_to_other_text_are_made_again`.
-- [ ] **EMB-9** Step 2.
+- [~] **EMB-9** A subscriber keeping the pack's model answers from the old index until the switch. When the region changes its own model, its index is still rebuilt in place, as before, so meaning search is thin until it finishes. `test_pack_updates::test_a_pack_can_keep_its_own_model`.
 - [~] **EMB-10** Coverage is on search and answers and shown in the UI. The no-names rule is step 3. `test_pack_copies::test_partial_meaning_search_is_said_with_the_results`.
 
 ## Edge cases
 
-- [ ] **EDGE-1** Only the codes named above are tested on both surfaces.
-- [~] **EDGE-2** An interrupted open stays hidden and resumes. Updates and merges are later. `test_packs::test_an_unfinished_open_is_hidden_and_resumes`.
-- [ ] **EDGE-3, EDGE-5** Step 2.
+- [~] **EDGE-1** Every update status and code has a route test, and one test compares MCP with HTTP. Not every row is run on both.
+- [~] **EDGE-2** An interrupted open stays hidden and resumes; an update that fails in the switch leaves rows, graph and search as they were and completes later. Not killed at every step. `test_packs::test_an_unfinished_open_is_hidden_and_resumes`, `test_pack_updates::test_a_failed_switch_leaves_the_old_version_answering`.
+- [x] **EDGE-3** `test_pack_updates::test_a_redaction_reaches_every_kept_version`. There are no companion files.
+- [x] **EDGE-5** `test_composed_pack_updates::test_an_update_to_one_part_sends_that_part_only`.
 - [x] **EDGE-4** The first sync after attaching a source removes nothing without a yes. `test_pack_copies::test_an_attached_source_removes_nothing_without_a_yes`.
-- [ ] **EDGE-6** Not tested with the network off.
+- [~] **EDGE-6** With the feed unreachable a subscription keeps answering and says so. Not run with the whole network off. `test_pack_updates::test_a_static_folder_is_enough_and_offline_keeps_answering`.
 - [~] **EDGE-7** Saved artifacts are tested. GTM collections and captured pages are not. `test_packs::test_a_saved_report_leaves_only_with_what_it_cites`.
 
 ## Where the code differs from the page
 
 - A pack holds no graph layer. The graph is rebuilt from the documents when it is opened.
-- `mount` and `merge` are refused with `PACK_MODE_UNAVAILABLE`, a code the page does not list.
+- `merge` is refused with `PACK_MODE_UNAVAILABLE`, a code the page does not list.
 - `COMPOSITION_NOT_SAVED` is defined but nothing raises it: the server never sees an unsaved composition.
 - The shared key can export a composition of parts nobody owns. It is refused with `COMPOSITION_NEEDS_OWNER` when a part has a named owner, because only a person can ask another person.
 - Over MCP the export takes the knowledge base, preview, recipients and whether it may be passed on. The other options are HTTP only.
 - Your own pack of an ordinary knowledge base may be packed again after opening it here. A pack from someone else, or of a composition, follows its terms.
+- `PACK_NEEDS_REVIEW`, `PACK_NOT_FOLLOWED` and `PACK_FEED_UNREACHABLE` are new codes the page does not list.
+- "Make an editable copy" is opening the same pack again as a copy, not a button on the mount.
+- Updates come from a static https folder or as files. There is no registry.
+- Mounting the same pack twice in a workspace returns the one already there.

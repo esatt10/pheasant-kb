@@ -39,13 +39,13 @@ from pheasant.ingestion.walk import (
     aggregate_depth_counts,
     walk_source,
 )
-from pheasant.persistence import commit_fence, workspace_scope
+from pheasant.persistence import commit_fence, pack_tables, workspace_scope
 from pheasant.persistence.graph_store import GraphStore
 from pheasant.persistence.manifest import ManifestStore
 from pheasant.persistence.paths import StatePaths
 from pheasant.persistence.state_store import StateStore
 from pheasant.registry.source_registry import SourceRegistry
-from pheasant.search import embedding_selection
+from pheasant.search import embedding_selection, pack_index
 from pheasant.search.node_index import NodeIndex
 from pheasant.search.vector_store import (
     VectorSearcher,
@@ -61,6 +61,7 @@ from pheasant.sync import (
     graph_flush,
     history_pass,
     limits,
+    pack_switch,
     permissions,
     post_sync,
     reconcile,
@@ -71,7 +72,6 @@ from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
 from pheasant.sync.cancellation import (
     SyncCancelled,
-    SyncRun,
     admit_index_task,
     bound_request,
     cancellable,
@@ -232,6 +232,7 @@ class SyncEngine:
                 self.graph_builder.graph = existing
             self._graph_loaded = True
             self._note_loaded_generation()
+        pack_index.place(self.state, config.pheasant.exports_path)
         embedding_selection.apply_active(config, self.state)
         self.vectors = (
             vector_indexer_from_config(config, background=True, state=self.state)
@@ -518,7 +519,10 @@ class SyncEngine:
         if drop_existing:
             self.vectors.reset()
         embedded = 0
+        apart = pack_tables.own_index_sources(self.state)
         for artifact in self.state.rows("SELECT id, source_id FROM artifacts ORDER BY id"):
+            if artifact["source_id"] in apart:
+                continue
             chunks = self.state.rows(
                 "SELECT id, text, text_hash FROM chunks WHERE artifact_id=? ORDER BY chunk_index",
                 (artifact["id"],),
@@ -1594,6 +1598,10 @@ class SyncEngine:
         from pheasant.persistence import workspace_scope
 
         with workspace_scope.system():
+            mode = args[0] if args else "incremental"
+            switched = pack_switch.run(self, source_name, mode, kwargs)
+            if switched is not None:
+                return switched
             return self._sync_source_as_system(source_name, *args, **kwargs)
 
     def _sync_source_as_system(
@@ -1625,7 +1633,7 @@ class SyncEngine:
         with (
             self.commit_meter.busy(),
             self._source_write_lock(source.name) as lease_owner,
-            SyncRun(self.state, source.name, owner=lease_owner) as run,
+            pack_switch.running(self, source.name, lease_owner) as run,
         ):
             if needs_rebuild(self.state, source.name, fingerprint, mode, _resume_interrupted_full):
                 logger.info("Source %s needs a rebuild, escalating %s to full", source.name, mode)
@@ -2063,6 +2071,10 @@ class SyncEngine:
 
     @contextmanager
     def _source_write_lock(self, source_name: str) -> Iterator[str]:
+        if (held := pack_switch.held(source_name)) is not None:
+            with writing(source_name):
+                yield held.owner
+            return
         timeout = float(self.config.sync.concurrency.lock_timeout_seconds or 0)
         lease = SourceLease(self.state, source_name)
         lease.acquire(wait_timeout_s=timeout)

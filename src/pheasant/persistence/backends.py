@@ -4,6 +4,7 @@ import logging
 import threading
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -42,6 +43,9 @@ class StateBackend(ABC):
     def executescript(self, script: str) -> None: ...
     @abstractmethod
     def commit(self) -> None: ...
+
+    def after_commit(self, callback: Callable[[], Any]) -> bool:
+        return False
 
     @abstractmethod
     def close(self) -> None: ...
@@ -110,6 +114,19 @@ class _PgConnection:
         else:
             self.rollback()
         return False
+
+
+class TransactionBroken(RuntimeError): ...
+
+
+class _Atomic:
+    def __init__(self) -> None:
+        self.broken = False
+        self.after: list[Callable[[], Any]] = []
+
+    def require_whole(self) -> None:
+        if self.broken:
+            raise TransactionBroken("a statement failed, so none of this transaction is kept")
 
 
 class PostgresBackend(StateBackend):
@@ -190,7 +207,42 @@ class PostgresBackend(StateBackend):
         if not self._pending:
             self.release()
 
+    @property
+    def _atomic(self) -> _Atomic | None:
+        return getattr(self._local, "atomic", None)
+
+    @contextmanager
+    def atomic(self) -> Iterator[_Atomic]:
+        if self._pending:
+            raise RuntimeError("a transaction is already open on this thread")
+        held = _Atomic()
+        self._local.atomic = held
+        self.enter_transaction()
+        try:
+            yield held
+            held.require_whole()
+            self._conn().commit()
+        except BaseException:
+            self._local.atomic = None
+            self._abort()
+            raise
+        self._local.atomic = None
+        self.exit_transaction()
+        self._local.dirty = False
+        self._finish()
+        for callback in held.after:
+            callback()
+
+    def after_commit(self, callback: Callable[[], Any]) -> bool:
+        if self._atomic is None:
+            return False
+        self._atomic.after.append(callback)
+        return True
+
     def _abort(self) -> None:
+        if self._atomic is not None:
+            self._atomic.broken = True
+            return
         conn = getattr(self._local, "conn", None)
         if conn is not None:
             try:
@@ -363,15 +415,20 @@ class PostgresBackend(StateBackend):
         conn = self._conn()
         try:
             conn.execute_script(script)
-            conn.commit()
+            if self._atomic is None:
+                conn.commit()
         except Exception:
             self._abort()
             raise
+        if self._atomic is not None:
+            return
         self._local.dirty = False
         self._finish()
 
     @instrument("postgresql.commit", attributes={"db.system": "postgresql"}, require_parent=True)
     def commit(self) -> None:
+        if self._atomic is not None:
+            return
         try:
             self._conn().commit()
         except Exception:

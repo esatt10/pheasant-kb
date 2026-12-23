@@ -44,9 +44,90 @@ export interface InspectedPack {
   code?: string;
   already_open?: string | null;
   model?: { usable: boolean; match: boolean; passages: number; to_embed: number; cost_usd?: number | null };
-  terms: { licence?: string; onward?: boolean };
+  terms: { licence?: string; onward?: boolean; ends_at?: string; at_end?: string };
+  version?: number | null;
+  update_for?: string[];
+  changed?: number;
+  removed?: number;
   next: NextStep;
 }
+
+export type OpenMode = "copy" | "mount" | "subscribe";
+
+export interface OpenChoice {
+  pack: string;
+  name?: string;
+  again?: boolean;
+  mode: OpenMode;
+  index?: "region" | "pack";
+  feed?: string;
+  updates?: "auto" | "manual";
+}
+
+export interface NoteFlag {
+  kind: string;
+  item: string;
+  reason: string;
+  path: string | null;
+  version: number | null;
+}
+
+export interface HeldVersion {
+  version: number;
+  digest: string;
+  held_at: string;
+  current: boolean;
+}
+
+export interface OpenedPack {
+  status: string;
+  mode: OpenMode;
+  publisher: string | null;
+  version?: number | null;
+  latest_version?: number | null;
+  updates?: "auto" | "manual" | null;
+  feed?: string | null;
+  checked_at?: string | null;
+  index?: string;
+  ends_at?: string | null;
+  at_end?: string | null;
+  redaction?: { version?: number; documents?: number; at: string } | null;
+  problem?: string | null;
+  needs_review?: NoteFlag[];
+  versions?: HeldVersion[];
+  next: NextStep | null;
+}
+
+export interface PublishedVersion {
+  version: number;
+  digest: string;
+  bytes: number;
+  update_bytes: number | null;
+  created_at: string;
+  available: boolean;
+}
+
+export interface PublishedPack {
+  version: number;
+  ends_at: string | null;
+  at_end: string | null;
+  redactions: number;
+  channel: string;
+  versions: PublishedVersion[];
+}
+
+export interface PackVersions {
+  published: PublishedPack | null;
+  opened: OpenedPack | null;
+}
+
+export interface PublishChoice extends ExportOptions {
+  ends_at?: string;
+  at_end?: "lock" | "frozen";
+  confirm?: boolean;
+}
+
+export type VersionAction = { action: "check" } | { action: "update"; pack?: string; accept_worse?: boolean } | { action: "rollback"; version?: number } | { action: "keep_note"; item: string };
 
 export interface PackRequest {
   source: string;
@@ -130,8 +211,16 @@ export const packs = {
   },
   trust: (pack: string, fingerprint: string) =>
     request<unknown>("/knowledge-bases/packs/signers", post({ pack, fingerprint })),
-  open: (pack: string, name?: string, again = false) =>
-    request<{ job_id: string; knowledge_base: string }>("/knowledge-bases/packs/open", post({ pack, name: name || null, again })),
+  open: (choice: OpenChoice) => request<{ job_id?: string; knowledge_base: string }>("/knowledge-bases/packs/open", post(choice)),
+  held: (kb: string) => request<PackVersions>(`/knowledge-bases/${encodeURIComponent(kb)}/versions`, unbound),
+  act: (kb: string, action: VersionAction) =>
+    request<{ job_id?: string }>(`/knowledge-bases/${encodeURIComponent(kb)}/versions`, post(action)),
+  follow: (kb: string, changes: { updates?: "auto" | "manual"; feed?: string }) =>
+    request<OpenedPack>(`/knowledge-bases/${encodeURIComponent(kb)}/versions`, { method: "PATCH", ...unbound, body: JSON.stringify(changes) }),
+  publish: (kb: string, choice: PublishChoice) =>
+    request<{ job_id: string }>(`/knowledge-bases/${encodeURIComponent(kb)}/publish`, post(choice)),
+  redact: (kb: string, source: string, documents: string[]) =>
+    request<{ same_text: { source: string; path: string }[]; next: NextStep | null }>(`/knowledge-bases/${encodeURIComponent(kb)}/redact`, post({ source, documents })),
   download: async (version: PackVersion): Promise<void> => {
     const response = await fetch(`${import.meta.env.VITE_PHEASANT_API_BASE ?? "/api"}${version.download}`, {
       headers: requestHeaders({ "x-pheasant-knowledge-base": "" }, false),

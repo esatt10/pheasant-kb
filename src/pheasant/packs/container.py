@@ -9,7 +9,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from pheasant.packs import FORMAT
+from pheasant.packs import NEWEST_FORMAT
 from pheasant.packs.faults import NeedsUpgrade, Refused, Unverified
 
 MANIFEST = "manifest.json"
@@ -23,7 +23,8 @@ MAX_LAYER_BYTES = 64 * 1024**3
 BLOCK = 1024 * 1024
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}(?:\.[a-z0-9]{1,12}){1,2}$")
 _KNOWN = re.compile(
-    r"^(?:documents\.parquet|chunks\.parquet|vectors-\d{1,3}\.f32|vectors-\d{1,3}\.sha)$"
+    r"^(?:documents\.parquet|chunks\.parquet|vectors-\d{1,3}\.f32|vectors-\d{1,3}\.sha|"
+    r"removed\.json|target\.json|target-signature\.json)$"
 )
 
 
@@ -96,7 +97,7 @@ def parse_manifest(data: bytes) -> dict[str, Any]:
     version = manifest.get("format")
     if not isinstance(version, int) or isinstance(version, bool):
         raise Refused("its manifest names no format version")
-    if version > FORMAT:
+    if version > NEWEST_FORMAT:
         raise NeedsUpgrade(str(manifest.get("needs") or f"pack format {version}"))
     return manifest
 

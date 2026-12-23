@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { packs, type ExportOptions } from "../api/packs";
 import { Button, Checkbox, Field, TextInput } from "../components/form";
 import { canAllow, count, leftOutLine, nextLine, size } from "./words";
+import { PublishPanel } from "./PublishPanel";
 import { useJob } from "./useJob";
 import "./packs.css";
 
@@ -82,6 +83,7 @@ export function ExportPackDialog({ knowledgeBase, name, onClose }: { knowledgeBa
             {job.running ? "Packing…" : "Export pack"}
           </Button>
         </footer>
+        <PublishPanel knowledgeBase={knowledgeBase} recipients={recipients} onward={onward} ready={Boolean(report?.documents)} />
         {versions.data?.packs.length ? (
           <section aria-label="Exported packs">
             <h3>Exported</h3>

@@ -176,6 +176,9 @@ def create_mcp_server(
     @mcp.tool(description=TOOLS["remove_source"])
     @anticipated
     def remove_source(knowledge_base: str, source_name: str) -> dict:
+        from pheasant.services import pack_follow
+
+        pack_follow.require_editable_source(tools.services, source_name)
         return tools.remove_source(knowledge_base, source_name)
 
     @mcp.tool(description=TOOLS["promote_runtime_source_to_config"])

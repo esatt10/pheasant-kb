@@ -8,7 +8,7 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -16,12 +16,12 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from pheasant.packs import EXTENSION, SOURCE_TYPE, container, envelope, keys, layers, opening, probe
-from pheasant.packs.connector import model_of, opened_folder
+from pheasant.packs.connector import opened_folder, stored_file
 from pheasant.packs.faults import PackFault, Unverified
-from pheasant.registry.kb_names import qualify
-from pheasant.security.authorization import PermissionDenied, require_permission
-from pheasant.security.identity import current_identity
-from pheasant.services import ServiceContext, audit, pack_approvals
+from pheasant.persistence import pack_tables
+from pheasant.registry.kb_names import local_name, qualify
+from pheasant.security.authorization import require_permission
+from pheasant.services import ServiceContext, audit, pack_approvals, pack_follow, pack_index
 from pheasant.services.errors import (
     InvalidRequest,
     PackAclUnmapped,
@@ -31,7 +31,7 @@ from pheasant.services.errors import (
     PackTooLarge,
     UnknownPack,
 )
-from pheasant.services.pack_errors import from_fault
+from pheasant.services.pack_errors import SubscriptionEnded, from_fault
 from pheasant.services.packs import now, root
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,9 @@ class OpenRequest:
     visibility: str | None = None
     again: bool = False
     workspace: str | None = None
+    index: str = "region"
+    feed: str | None = None
+    updates: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -279,15 +282,42 @@ def _describe(context: ServiceContext, head: Head) -> dict[str, Any]:
             },
         }
     already = _open_already(context, workspace, head.digest)
+    if manifest.get("update"):
+        return {**base, "status": "ready", **_as_update(context, workspace, manifest)}
     check = _model_check(context, manifest)
     return {
         **base,
         "status": "ready",
+        "version": (manifest.get("series") or {}).get("version"),
         "already_open": already,
         "model": check,
         "next": {
             "action": f"use {already}, where it is already open" if already else "open it",
             "who": "anyone who can add sources",
+        },
+    }
+
+
+def _as_update(context: ServiceContext, workspace: str, manifest: dict[str, Any]) -> dict[str, Any]:
+    from pheasant.persistence import pack_tables
+
+    series = manifest.get("series") or {}
+    follows = [
+        kb
+        for kb, row in pack_tables.followed(context.state).items()
+        if row["workspace_id"] == workspace and row["detail"].get("series") == series.get("id")
+    ]
+    changed = manifest["update"]
+    return {
+        "version": series.get("version"),
+        "update_for": follows,
+        "changed": changed.get("changed"),
+        "removed": changed.get("removed"),
+        "next": {
+            "action": f"update {follows[0]} with it"
+            if follows
+            else "ask for the whole pack: this holds only what changed since an earlier version",
+            "who": "anyone who can add sources" if follows else "the publisher",
         },
     }
 
@@ -303,80 +333,40 @@ def _label(manifest: dict[str, Any], source: dict[str, Any]) -> str | None:
     )
 
 
-def signers(context: ServiceContext) -> dict[str, Any]:
-    workspace = _workspace(context)
-    return {
-        "signers": [
-            {key: row[key] for key in ("fingerprint", "publisher", "trusted_by", "trusted_at")}
-            for row in context.state.rows(
-                "SELECT * FROM pack_signers WHERE workspace_id=? ORDER BY trusted_at", (workspace,)
-            )
-        ]
-    }
-
-
-def trust_signer(context: ServiceContext, pack: str, fingerprint: str) -> dict[str, Any]:
-    require_permission("security.manage")
-    identity = current_identity()
-    if identity is not None and not identity.is_person:
-        raise PermissionDenied("security.manage")
-    head = _find(context, pack)
-    if fingerprint.strip() != head.signer.fingerprint:
-        raise InvalidRequest("that fingerprint is not the one this pack is signed with")
-    workspace = _workspace(context)
-    context.state.execute(
-        "INSERT INTO pack_signers(workspace_id, fingerprint, public_key, publisher, trusted_by, "
-        "trusted_at) VALUES(?,?,?,?,?,?) ON CONFLICT(workspace_id, fingerprint) DO NOTHING",
-        (
-            workspace,
-            head.signer.fingerprint,
-            head.signer.public_key,
-            head.signer.publisher,
-            pack_approvals.me(),
-            now(),
-        ),
-    )
-    audit.record(
-        context.state,
-        "pack.signer_trusted",
-        "pack_signer",
-        head.signer.fingerprint,
-        details={"publisher": head.signer.publisher},
-    )
-    return _describe(context, head)
-
-
-def forget_signer(context: ServiceContext, fingerprint: str) -> dict[str, Any]:
-    require_permission("security.manage")
-    context.state.execute(
-        "DELETE FROM pack_signers WHERE workspace_id=? AND fingerprint=?",
-        (_workspace(context), fingerprint),
-    )
-    audit.record(context.state, "pack.signer_removed", "pack_signer", fingerprint)
-    return signers(context)
-
-
 def open_pack(context: ServiceContext, jobs: Any, request: OpenRequest) -> dict[str, Any]:
     require_permission("sources.manage")
-    if request.mode != "copy":
+    followed = request.mode in pack_follow.FOLLOWED
+    if request.mode != "copy" and not followed:
         raise PackModeUnavailable(request.mode)
+    if request.updates not in ("auto", "manual"):
+        raise InvalidRequest("updates is auto or manual")
     head = _find(context, request.pack)
+    if head.manifest.get("update"):
+        raise InvalidRequest(
+            "this holds only what changed since an earlier version: update a knowledge base that "
+            "follows this pack with it, or ask its publisher for the whole pack"
+        )
+    if pack_follow.over({"terms": head.manifest.get("terms") or {}}):
+        raise SubscriptionEnded(
+            str(head.manifest.get("name")), str(head.manifest["terms"]["ends_at"])
+        )
     workspace = _workspace(context, request.workspace)
     if _trusted(context, workspace, head.signer) is None:
         raise PackSignerUnknown(head.signer.publisher, head.signer.fingerprint)
     already = _open_already(context, workspace, head.digest)
-    if already and not request.again:
+    if already and followed and _mode_of(context, already) in pack_follow.FOLLOWED:
+        return {**(state(context, already) or {}), "already_open": already}
+    if already and not request.again and not followed:
         raise PackAlreadyOpen(already)
     lists_apply = _access_lists_apply(context, head.manifest)
     total = container.total_bytes(head.manifest)
     _require_free(2 * total, root(context))
-    folder, skipped = _stage(context, head)
-    check = _model_check(context, head.manifest)
-    if check["match"] and _trusted(context, workspace, head.signer) != "this region":
-        check["match"] = _sample_matches(context, folder, head, check["layer"])
-        if not check["match"]:
-            check.update(layer=None, to_embed=check["passages"])
-    kb_id, names = _create(context, head, request, workspace, check, lists_apply)
+    folder, skipped = _stage(context, head, workspace)
+    mine = _trusted(context, workspace, head.signer) == "this region"
+    chosen, check = pack_index.choice(
+        context, head.manifest, folder, head.digest, request.index if followed else "region", mine
+    )
+    kb_id, names = _create(context, head, request, workspace, chosen, lists_apply, mine)
     job = jobs.create(KIND, f"Opening {head.manifest.get('name')}", [f"pack-open:{kb_id}"])
     for name in names:
         context.indexing.start_sync(name)
@@ -388,6 +378,7 @@ def open_pack(context: ServiceContext, jobs: Any, request: OpenRequest) -> dict[
         "digest": head.digest,
         "status": opening.OPENING,
         "model": check,
+        "index": chosen["index"],
         "skipped": skipped,
         "sources": names,
     }
@@ -405,8 +396,13 @@ def _access_lists_apply(context: ServiceContext, manifest: dict[str, Any]) -> bo
     return True
 
 
-def _stage(context: ServiceContext, head: Head) -> tuple[Path, list[str]]:
-    final = opened_folder(context.config, head.digest)
+def _mode_of(context: ServiceContext, kb_id: str) -> str:
+    rows = context.state.rows("SELECT mode FROM opened_packs WHERE kb_id=?", (kb_id,))
+    return str(rows[0]["mode"]) if rows else ""
+
+
+def _stage(context: ServiceContext, head: Head, workspace: str) -> tuple[Path, list[str]]:
+    final = opened_folder(context.config, stored_file(workspace, head.digest))
     work = final.with_name(f".{head.digest[:16]}-{uuid.uuid4().hex[:8]}")
     work.mkdir(parents=True)
     try:
@@ -441,8 +437,10 @@ def _check_layers(folder: Path, manifest: dict[str, Any]) -> None:
         reader.close()
 
 
-def _sample_matches(context: ServiceContext, folder: Path, head: Head, layer: Any) -> bool:
-    space = next(s for s in head.manifest["spaces"] if s.get("layer") == layer)
+def sample_matches(
+    embedder: Any, folder: Path, manifest: dict[str, Any], digest: str, layer: Any
+) -> bool:
+    space = next(s for s in manifest["spaces"] if s.get("layer") == layer)
     vectors = layers.VectorReader(folder, space)
     reader = layers.LayerReader(folder)
     try:
@@ -453,7 +451,7 @@ def _sample_matches(context: ServiceContext, folder: Path, head: Head, layer: An
                 held.append((text, vector))
     finally:
         reader.close()
-    return bool(held) and probe.sample_matches(_embedder(context), held, head.digest)
+    return bool(held) and probe.sample_matches(embedder, held, digest)
 
 
 def _visibility(head: Head, requested: str | None) -> str:
@@ -471,8 +469,9 @@ def _create(
     head: Head,
     request: OpenRequest,
     workspace: str,
-    check: dict[str, Any],
+    chosen: dict[str, Any],
     lists_apply: bool,
+    mine: bool,
 ) -> tuple[str, list[str]]:
     from pheasant.registry.source_registry import SourceRegistry
     from pheasant.services import knowledge_bases
@@ -504,19 +503,17 @@ def _create(
         raise knowledge_bases.KnowledgeBaseExists(wanted)
     kb_id = str(made["id"])
     registry = SourceRegistry(context.config, context.state)
-    payloads = _source_payloads(context, kb_id, head)
+    file = stored_file(workspace, head.digest)
+    payloads = source_payloads(context, kb_id, manifest, head.digest, file, mine)
     detail = {
         "knowledge_base": kb_id,
         "sources": [payload["name"] for payload in payloads],
         "publisher": manifest.get("publisher"),
         "signer": head.signer.fingerprint,
         "partial": bool(manifest.get("partial")),
-        "model_usable": check["usable"],
-        "vector_layer": check["layer"],
-        "vectors_checked_with": model_of(context.config.search.embeddings)
-        if check["match"]
-        else None,
-        "to_embed": check["to_embed"],
+        "mine": mine,
+        **chosen,
+        **_following(context, head, request),
         "access_lists": lists_apply,
         "needs_connection": [
             {"name": source.get("name"), "type": source.get("type")}
@@ -532,7 +529,7 @@ def _create(
             workspace,
             head.digest,
             request.mode,
-            head.digest,
+            file,
             opening.OPENING,
             json.dumps(detail),
             pack_approvals.me(),
@@ -540,6 +537,12 @@ def _create(
             now(),
         ),
     )
+    if request.mode in pack_follow.FOLLOWED:
+        context.state.execute(
+            "INSERT INTO pack_held(kb_id, digest, version, held_at) VALUES(?,?,?,?)",
+            (kb_id, head.digest, int(detail["version"]), now()),
+        )
+    pack_tables.forget_partial()
     for payload in payloads:
         registry.install(payload)
     audit.record(
@@ -553,25 +556,58 @@ def _create(
     return kb_id, detail["sources"]
 
 
-def _source_payloads(context: ServiceContext, kb_id: str, head: Head) -> list[dict[str, Any]]:
-    terms = dict(head.manifest.get("terms") or {})
-    mine = _trusted(context, _workspace(context), head.signer) == "this region"
-    if mine and not head.manifest.get("sections"):
+def _following(context: ServiceContext, head: Head, request: OpenRequest) -> dict[str, Any]:
+    if request.mode not in pack_follow.FOLLOWED:
+        return {}
+    from pheasant.services import pack_updates
+
+    series = head.manifest.get("series") or {}
+    if request.mode == pack_follow.SUBSCRIBE and not series.get("id"):
+        raise InvalidRequest(
+            "this pack was exported once and is not published, so there is nothing to subscribe "
+            "to. Mount it, or ask its publisher for a published one"
+        )
+    subscribed = request.mode == pack_follow.SUBSCRIBE
+    return {
+        "series": series.get("id"),
+        "version": int(series.get("version") or 0),
+        "terms": head.manifest.get("terms") or {},
+        "recovery_key": head.manifest.get("recovery_key"),
+        "updates": request.updates if subscribed else None,
+        "feed": pack_updates.feed_for(context, str(series.get("id")), request.feed)
+        if subscribed
+        else {"kind": "file"},
+        "checked_at": now(),
+        "redacted": head.manifest.get("redactions") or [],
+    }
+
+
+def source_payloads(
+    context: ServiceContext,
+    kb_id: str,
+    manifest: dict[str, Any],
+    digest: str,
+    file: str,
+    mine: bool,
+    taken: Iterable[str] = (),
+) -> list[dict[str, Any]]:
+    terms = dict(manifest.get("terms") or {})
+    if mine and not manifest.get("sections"):
         terms["onward"] = True
     from pheasant.services.knowledge_bases import slug
 
-    included = [s for s in head.manifest.get("sources") or [] if not s.get("needs_connection")]
+    included = [s for s in manifest.get("sources") or [] if not s.get("needs_connection")]
     plain = [slug(str(source.get("name") or "")) or "documents" for source in included]
-    taken: set[str] = set()
+    used = {local_name(name) for name in taken} | {"artifacts"}
     payloads = []
     for source, base in zip(included, plain, strict=True):
-        label = _label(head.manifest, source)
+        label = _label(manifest, source)
         name = f"{slug(label)}-{base}" if plain.count(base) > 1 and label else base
         unique, number = name, 1
-        while unique in taken:
+        while unique in used:
             number += 1
             unique = f"{name}-{number}"
-        taken.add(unique)
+        used.add(unique)
         payloads.append(
             {
                 "name": qualify(kb_id, unique, context.config.knowledge_base_id),
@@ -580,8 +616,8 @@ def _source_payloads(context: ServiceContext, kb_id: str, head: Head) -> list[di
                 "include": ["**/*"],
                 "sync": {"schedule": "manual", "on_startup": False},
                 "pack": {
-                    "digest": head.digest,
-                    "file": head.digest,
+                    "digest": digest,
+                    "file": file,
                     "key": str(source["key"]),
                     "section": label,
                     "origin": source.get("origin") or {},
@@ -654,8 +690,12 @@ def state(context: ServiceContext, kb_id: str) -> dict[str, Any] | None:
             "action": "add your own connection for the sources that did not travel",
             "who": "anyone who can add sources",
         }
+    shown = pack_follow.status(context, dict(row), detail)
+    if shown is not None and status != opening.OPENING:
+        status, following = shown
     return {
         "knowledge_base": kb_id,
+        **pack_follow.block(context, dict(row), detail),
         "status": status.replace("_", " "),
         "digest": row["digest"],
         "mode": row["mode"],
@@ -707,10 +747,29 @@ def _clear_inbox(context: ServiceContext) -> None:
 
 
 def forget(context: ServiceContext, kb_id: str) -> None:
-    rows = context.state.rows("SELECT digest FROM opened_packs WHERE kb_id=?", (kb_id,))
+    rows = context.state.rows("SELECT * FROM opened_packs WHERE kb_id=?", (kb_id,))
     if not rows:
         return
-    context.state.execute("DELETE FROM opened_packs WHERE kb_id=?", (kb_id,))
-    digest = str(rows[0]["digest"])
-    if not context.state.rows("SELECT 1 FROM opened_packs WHERE digest=?", (digest,)):
-        shutil.rmtree(opened_folder(context.config, digest), ignore_errors=True)
+    row = rows[0]
+    workspace = str(row["workspace_id"])
+    held = {str(row["file"])} | {
+        stored_file(workspace, str(kept["digest"]))
+        for kept in context.state.rows("SELECT digest FROM pack_held WHERE kb_id=?", (kb_id,))
+    }
+    for table in ("opened_packs", "pack_held", "pack_flags"):
+        context.state.execute(f"DELETE FROM {table} WHERE kb_id=?", (kb_id,))
+    pack_tables.forget_partial()
+    for file in held:
+        drop_folder(context, workspace, file)
+
+
+def drop_folder(context: ServiceContext, workspace: str, file: str) -> None:
+    if context.state.rows("SELECT 1 FROM opened_packs WHERE file=?", (file,)):
+        return
+    if context.state.rows(
+        "SELECT 1 FROM pack_held h JOIN opened_packs o ON o.kb_id=h.kb_id "
+        "WHERE o.workspace_id=? AND h.digest=?",
+        (workspace, file.rpartition("/")[2]),
+    ):
+        return
+    shutil.rmtree(opened_folder(context.config, file), ignore_errors=True)

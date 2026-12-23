@@ -19,7 +19,7 @@ from pheasant.federation import audit, client, keep
 from pheasant.federation.arm import LiveQuery, fetch_tool, search_tool
 from pheasant.persistence import cache_key, time_travel
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, pack_follow
 from pheasant.services.errors import (
     InvalidRequest,
     LiveKeyTaken,
@@ -344,6 +344,7 @@ def register(
 
     require_permission("sources.manage")
     kb = context.knowledge_base(kb_id)
+    pack_follow.require_editable(context, kb)
     name = str(name or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,79}", name):
         raise InvalidRequest(

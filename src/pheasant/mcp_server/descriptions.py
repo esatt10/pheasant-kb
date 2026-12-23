@@ -107,10 +107,8 @@ TOOLS: dict[str, str] = {
         'intent is "knowledge" (understand it), "procedural" (do it: needs a\n'
         'real example) or "compose" (build a new artifact: needs every\n'
         "component documented); unset reads it off the question. Only the text\n"
-        "you send is judged. Refused with DECISIONS_NOT_CONFIGURED when this\n"
-        "region has no key for the Decisions API (or assistant.decisions.mode is\n"
-        "off), and with the retryable DECISIONS_UNAVAILABLE when it did not\n"
-        "answer."
+        "you send is judged. DECISIONS_NOT_CONFIGURED: no key for the Decisions API,\n"
+        "or it is off; DECISIONS_UNAVAILABLE: retry."
     ),
     "browse_source": (
         "Browse a source like a file collection: one folder at a time.\n"
@@ -714,23 +712,13 @@ TOOLS: dict[str, str] = {
     "get_telemetry_status": (
         "Where this region's telemetry goes and what it records (Admin only).\n"
         "\n"
-        "``destinations`` lists Prometheus (/metrics), span lines on stdout, the\n"
-        "OpenTelemetry collector (OTLP traces and logs: endpoint, protocol,\n"
-        "whether this process is exporting, the sampling ratio) and Azure\n"
-        "Monitor / Application Insights, which is reached through that collector\n"
-        "-- a connection string on the container, or Container Apps' managed\n"
-        "OpenTelemetry agent (``via``). Each says ``configured`` and why.\n"
-        "``recording`` is what is captured (UI events, the interaction ledger and\n"
-        "its stage-digest rate, usage metering, log export). ``signals`` names\n"
-        "every span, logger and metric prefix the region emits, and ``queries``\n"
-        "gives KQL to find them in Log Analytics. ``extensions`` carries each\n"
-        "installed extension's summary (the harness's runs and traces, GTM's\n"
-        "research steps) and the Admin tab that shows it, with ``cost``: what its model\n"
-        "calls cost over the window, priced exactly as get_usage prices them (the usage\n"
-        "channel named after the extension; money an operator admin's). ``answered_by`` "
-        "names\n"
-        "the process: every tier carries its own settings. Collector addresses\n"
-        "are shown to an operator admin only (``addresses_shown``)."
+        "``destinations``: Prometheus (/metrics), span lines on stdout, the OpenTelemetry\n"
+        "collector (OTLP) and Application Insights (through it, or Container Apps' managed\n"
+        "agent: ``via``), each with ``configured`` and why. ``recording`` is what is\n"
+        "captured; ``signals`` every span, logger and metric prefix; ``queries`` KQL to\n"
+        "find them. ``extensions``: each one's summary, Admin tab and model ``cost`` over\n"
+        "the window, priced as get_usage does. ``answered_by`` names the process: every\n"
+        "tier has its own settings. Addresses are an operator admin's (``addresses_shown``)."
     ),
     "get_tuning_objective": (
         'What "better" means here, and what optimizing it accepts getting worse.'
@@ -974,8 +962,8 @@ TOOLS: dict[str, str] = {
         "(a tenant id from get_usage's by_organization; \"\" for the region's own\n"
         "indexing and shared credentials) or ``model``. ``days`` is the window;\n"
         "``retention`` says how many days the interaction ledger keeps. A\n"
-        "session is a conversation; a call made outside one is keyed\n"
-        "``trace:<id>``. Pass a session to get_usage_session for its calls.\n"
+        "session is a conversation, or ``trace:<id>`` for a call outside one;\n"
+        "get_usage_session lists its calls.\n"
         "``calls`` is ``questions`` (default: what the totals count), ``actions``\n"
         "(writes: sources, syncs, settings, a job a tool started), ``jobs``\n"
         "(every row a job touched) or ``all`` (polls and admin reads included).\n"
@@ -986,9 +974,7 @@ TOOLS: dict[str, str] = {
         "admin_read, internal); ``job`` a job id. While ``truncated`` is true,\n"
         "pass ``next_cursor`` as ``before`` for the next page.\n"
         "``match`` is a wildcard search over each call's question, answer,\n"
-        "operation and session: ``*`` any characters, ``?`` one, case ignored,\n"
-        'matched anywhere ("deploy*worker"); it keeps the sessions with a match,\n'
-        "counting those calls.\n"
+        "operation and session (``*`` any characters, ``?`` one, case ignored).\n"
         "TRACES_NOT_KEPT means the region keeps no interaction ledger."
     ),
     "list_verifications": (
@@ -1032,7 +1018,11 @@ TOOLS: dict[str, str] = {
         "(``member``: name or email); attach_source (a packed ``source`` to ``place``: folder "
         "or addresses), confirm_source;\n"
         "access; set_access (visibility, owner, add_/remove_members at once).\n"
-        "Removal requires ``acknowledge_dependents`` when compositions depend on it."
+        "Removal requires ``acknowledge_dependents`` when compositions depend on it.\n"
+        "Packs, with ``pack`` as an object: versions; check, update_pack {pack, accept_worse},\n"
+        "rollback {version}, keep_note {item}, follow {updates, feed, questions} on a mounted or\n"
+        "subscribed; publish {recipients, ends_at, at_end, confirm} the next version; redact\n"
+        "{documents} of ``source`` from every version, everywhere."
     ),
     "mark_unanswered": (
         "Mark that an answer did not answer its question (give the question or\n"
@@ -1047,7 +1037,9 @@ TOOLS: dict[str, str] = {
     ),
     "open_pack": (
         "Open an inspected pack, by digest, as a new knowledge base. Returns a job; meaning\n"
-        "search may catch up."
+        "search may catch up. ``mode``: copy (yours to edit), mount (read-only) or subscribe\n"
+        "(read-only, kept current from ``feed``, ``updates`` auto or manual). ``index`` pack\n"
+        "keeps the pack's own embedding model."
     ),
     "offboarding": (
         "Withdraw or restore a person's access, and limit sessions (Admin).\n"

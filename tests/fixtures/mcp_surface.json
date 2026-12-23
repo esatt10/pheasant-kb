@@ -5144,7 +5144,7 @@
     "name": "ask_table"
    },
    "assess_evidence": {
-    "description": "Judge whether YOUR evidence answers a question, and whether an answer is supported.\n\nFor an agent doing its own retrieval (search_context) that wants to\nknow whether to stop searching: pass the question and the passages you\nhold, as [{\"text\": ..., \"title\": ...}] (up to 24, each read up to 4,000\ncharacters). Returns probabilities with the thresholds the region's own\nagent loop reads them against:\n\n- sufficient: {verdict, probability, threshold}: enough to answer?\n- missing: {kind, description} when it is not: \"content\" (right\n  place, facts absent), \"location\" (right kind of file, wrong\n  package), \"kind\" (docs where code is needed, or tests instead of the\n  implementation) or \"absent\" (nothing bears on it).\n- passages: [{index, probability, relevant}] unless relevance=false.\n- answer: {accepted, grounded, responsive, threshold} when you pass\n  answer: is it supported by the passages it cites with [n] markers\n  (numbered as you sent them), and does it answer the question?\n\nintent is \"knowledge\" (understand it), \"procedural\" (do it: needs a\nreal example) or \"compose\" (build a new artifact: needs every\ncomponent documented); unset reads it off the question. Only the text\nyou send is judged. Refused with DECISIONS_NOT_CONFIGURED when this\nregion has no key for the Decisions API (or assistant.decisions.mode is\noff), and with the retryable DECISIONS_UNAVAILABLE when it did not\nanswer.",
+    "description": "Judge whether YOUR evidence answers a question, and whether an answer is supported.\n\nFor an agent doing its own retrieval (search_context) that wants to\nknow whether to stop searching: pass the question and the passages you\nhold, as [{\"text\": ..., \"title\": ...}] (up to 24, each read up to 4,000\ncharacters). Returns probabilities with the thresholds the region's own\nagent loop reads them against:\n\n- sufficient: {verdict, probability, threshold}: enough to answer?\n- missing: {kind, description} when it is not: \"content\" (right\n  place, facts absent), \"location\" (right kind of file, wrong\n  package), \"kind\" (docs where code is needed, or tests instead of the\n  implementation) or \"absent\" (nothing bears on it).\n- passages: [{index, probability, relevant}] unless relevance=false.\n- answer: {accepted, grounded, responsive, threshold} when you pass\n  answer: is it supported by the passages it cites with [n] markers\n  (numbered as you sent them), and does it answer the question?\n\nintent is \"knowledge\" (understand it), \"procedural\" (do it: needs a\nreal example) or \"compose\" (build a new artifact: needs every\ncomponent documented); unset reads it off the question. Only the text\nyou send is judged. DECISIONS_NOT_CONFIGURED: no key for the Decisions API,\nor it is off; DECISIONS_UNAVAILABLE: retry.",
     "inputSchema": {
      "properties": {
       "answer": {
@@ -8956,7 +8956,7 @@
     "name": "get_table_receipt"
    },
    "get_telemetry_status": {
-    "description": "Where this region's telemetry goes and what it records (Admin only).\n\n``destinations`` lists Prometheus (/metrics), span lines on stdout, the\nOpenTelemetry collector (OTLP traces and logs: endpoint, protocol,\nwhether this process is exporting, the sampling ratio) and Azure\nMonitor / Application Insights, which is reached through that collector\n-- a connection string on the container, or Container Apps' managed\nOpenTelemetry agent (``via``). Each says ``configured`` and why.\n``recording`` is what is captured (UI events, the interaction ledger and\nits stage-digest rate, usage metering, log export). ``signals`` names\nevery span, logger and metric prefix the region emits, and ``queries``\ngives KQL to find them in Log Analytics. ``extensions`` carries each\ninstalled extension's summary (the harness's runs and traces, GTM's\nresearch steps) and the Admin tab that shows it, with ``cost``: what its model\ncalls cost over the window, priced exactly as get_usage prices them (the usage\nchannel named after the extension; money an operator admin's). ``answered_by`` names\nthe process: every tier carries its own settings. Collector addresses\nare shown to an operator admin only (``addresses_shown``).",
+    "description": "Where this region's telemetry goes and what it records (Admin only).\n\n``destinations``: Prometheus (/metrics), span lines on stdout, the OpenTelemetry\ncollector (OTLP) and Application Insights (through it, or Container Apps' managed\nagent: ``via``), each with ``configured`` and why. ``recording`` is what is\ncaptured; ``signals`` every span, logger and metric prefix; ``queries`` KQL to\nfind them. ``extensions``: each one's summary, Admin tab and model ``cost`` over\nthe window, priced as get_usage does. ``answered_by`` names the process: every\ntier has its own settings. Addresses are an operator admin's (``addresses_shown``).",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -10856,7 +10856,7 @@
     "name": "list_tuning_trials"
    },
    "list_usage_sessions": {
-    "description": "The sessions behind the usage totals (Admin only), newest first.\n\nFilter by ``person`` (as get_usage's people name them), ``organization``\n(a tenant id from get_usage's by_organization; \"\" for the region's own\nindexing and shared credentials) or ``model``. ``days`` is the window;\n``retention`` says how many days the interaction ledger keeps. A\nsession is a conversation; a call made outside one is keyed\n``trace:<id>``. Pass a session to get_usage_session for its calls.\n``calls`` is ``questions`` (default: what the totals count), ``actions``\n(writes: sources, syncs, settings, a job a tool started), ``jobs``\n(every row a job touched) or ``all`` (polls and admin reads included).\n``modality`` is a surface (ui, api, mcp, cli, a2a, internal, harness,\ngtm, indexing); ``operation`` a wildcard over the route or tool;\n``client`` a client id or API key name; ``token`` a token id; ``kind``\nwhat a call counted as (question, search, action, read, poll,\nadmin_read, internal); ``job`` a job id. While ``truncated`` is true,\npass ``next_cursor`` as ``before`` for the next page.\n``match`` is a wildcard search over each call's question, answer,\noperation and session: ``*`` any characters, ``?`` one, case ignored,\nmatched anywhere (\"deploy*worker\"); it keeps the sessions with a match,\ncounting those calls.\nTRACES_NOT_KEPT means the region keeps no interaction ledger.",
+    "description": "The sessions behind the usage totals (Admin only), newest first.\n\nFilter by ``person`` (as get_usage's people name them), ``organization``\n(a tenant id from get_usage's by_organization; \"\" for the region's own\nindexing and shared credentials) or ``model``. ``days`` is the window;\n``retention`` says how many days the interaction ledger keeps. A\nsession is a conversation, or ``trace:<id>`` for a call outside one;\nget_usage_session lists its calls.\n``calls`` is ``questions`` (default: what the totals count), ``actions``\n(writes: sources, syncs, settings, a job a tool started), ``jobs``\n(every row a job touched) or ``all`` (polls and admin reads included).\n``modality`` is a surface (ui, api, mcp, cli, a2a, internal, harness,\ngtm, indexing); ``operation`` a wildcard over the route or tool;\n``client`` a client id or API key name; ``token`` a token id; ``kind``\nwhat a call counted as (question, search, action, read, poll,\nadmin_read, internal); ``job`` a job id. While ``truncated`` is true,\npass ``next_cursor`` as ``before`` for the next page.\n``match`` is a wildcard search over each call's question, answer,\noperation and session (``*`` any characters, ``?`` one, case ignored).\nTRACES_NOT_KEPT means the region keeps no interaction ledger.",
     "inputSchema": {
      "properties": {
       "before": {
@@ -11377,7 +11377,7 @@
     "name": "log_agent_search"
    },
    "manage_knowledge_base": {
-    "description": "Describe or change a knowledge base made on this region.\n\n``action``: describe; removal_impact; archive (read-only); restore; remove (after a\ngrace period; cancel_removal undoes it); remove_now (admin, no grace,\n``confirm`` its id); update (the other fields;\n``visibility`` everyone, owner or members); members, add_member, remove_member\n(``member``: name or email); attach_source (a packed ``source`` to ``place``: folder or addresses), confirm_source;\naccess; set_access (visibility, owner, add_/remove_members at once).\nRemoval requires ``acknowledge_dependents`` when compositions depend on it.",
+    "description": "Describe or change a knowledge base made on this region.\n\n``action``: describe; removal_impact; archive (read-only); restore; remove (after a\ngrace period; cancel_removal undoes it); remove_now (admin, no grace,\n``confirm`` its id); update (the other fields;\n``visibility`` everyone, owner or members); members, add_member, remove_member\n(``member``: name or email); attach_source (a packed ``source`` to ``place``: folder or addresses), confirm_source;\naccess; set_access (visibility, owner, add_/remove_members at once).\nRemoval requires ``acknowledge_dependents`` when compositions depend on it.\nPacks, with ``pack`` as an object: versions; check, update_pack {pack, accept_worse},\nrollback {version}, keep_note {item}, follow {updates, feed, questions} on a mounted or\nsubscribed; publish {recipients, ends_at, at_end, confirm} the next version; redact\n{documents} of ``source`` from every version, everywhere.",
     "inputSchema": {
      "properties": {
       "acknowledge_dependents": {
@@ -11441,6 +11441,18 @@
        "anyOf": [
         {
          "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "pack": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
         },
         {
          "type": "null"
@@ -11672,12 +11684,27 @@
     "name": "offboarding"
    },
    "open_pack": {
-    "description": "Open an inspected pack, by digest, as a new knowledge base. Returns a job; meaning\nsearch may catch up.",
+    "description": "Open an inspected pack, by digest, as a new knowledge base. Returns a job; meaning\nsearch may catch up. ``mode``: copy (yours to edit), mount (read-only) or subscribe\n(read-only, kept current from ``feed``, ``updates`` auto or manual). ``index`` pack\nkeeps the pack's own embedding model.",
     "inputSchema": {
      "properties": {
       "again": {
        "default": false,
        "type": "boolean"
+      },
+      "feed": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "index": {
+       "default": "region",
+       "type": "string"
       },
       "mode": {
        "default": "copy",
@@ -11695,6 +11722,10 @@
        "default": null
       },
       "pack": {
+       "type": "string"
+      },
+      "updates": {
+       "default": "auto",
        "type": "string"
       },
       "visibility": {

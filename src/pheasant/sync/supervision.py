@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from pheasant.persistence import pack_tables
 from pheasant.sync import request_ledger as requests
 from pheasant.sync.cancellation import (
     EXPIRED_HEARTBEAT,
@@ -200,7 +201,7 @@ def record_forced_stop(
 
 
 def heal_vectors(engine: Any, source_name: str) -> int:
-    if engine.vectors is None:
+    if engine.vectors is None or source_name in pack_tables.own_index_sources(engine.state):
         return 0
     embedded = 0
     try:

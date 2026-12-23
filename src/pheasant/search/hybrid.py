@@ -19,7 +19,7 @@ from pheasant.artifacts.policy import (
 from pheasant.federation.hits import dedupe
 from pheasant.graph.simple import SimpleMultiDiGraph
 from pheasant.persistence import time_travel
-from pheasant.search import fusion
+from pheasant.search import fusion, pack_index
 from pheasant.search.criteria import (
     path_scope,
     scope_hits,
@@ -291,8 +291,11 @@ class HybridSearch:
             jobs["graph"] = search_nodes
             if mode == "hybrid" and not explain and not complete:
                 jobs["graph"] = lambda: _within(self.graph_arm_seconds, search_nodes)
-        if mode in {"hybrid", "vector"} and self.vector is not None:
-            jobs["vector"] = lambda: self.vector.search(
+        held = getattr(self.store, "state", None)
+        if mode in {"hybrid", "vector"} and pack_index.answers(self.vector, held):
+            jobs["vector"] = lambda: pack_index.search(
+                self.vector,
+                held,
                 query,
                 source_name=source_name,
                 max_results=fetch_n,

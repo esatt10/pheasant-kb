@@ -68,3 +68,55 @@ export function shareSummary(sharing: { pack: { allowed: boolean }; serve: { all
   if (sharing.serve.allowed) return "Sharing: serving only";
   return "Sharing: stays here";
 }
+
+export interface HeldPack {
+  mode: string;
+  status: string;
+  version?: number | null;
+}
+
+export function badgeLine(pack: HeldPack): string {
+  const version = pack.version ? ` · version ${pack.version}` : "";
+  if (pack.mode === "subscribe") return `Subscribed${version}`;
+  if (pack.mode === "mount") return `Mounted · read-only${version}`;
+  return "Opened from a pack";
+}
+
+const QUIET = ["ready", "redaction applied"];
+
+export function needsAttention(pack: HeldPack): boolean {
+  return !QUIET.includes(pack.status);
+}
+
+export type StatusAction = {
+  label: string;
+  action: { action: "check" } | { action: "update"; accept_worse?: boolean };
+};
+
+export function statusAction(status: string): StatusAction | null {
+  switch (status) {
+    case "update ready":
+    case "catching up":
+      return { label: "Update now", action: { action: "update" } };
+    case "update waiting":
+      return { label: "Try again", action: { action: "update" } };
+    case "update held":
+      return { label: "Take it anyway", action: { action: "update", accept_worse: true } };
+    case "stale":
+    case "can't confirm latest":
+      return { label: "Check again", action: { action: "check" } };
+    default:
+      return null;
+  }
+}
+
+export function endLine(ends: string, atEnd?: string | null): string {
+  const day = new Date(`${ends.slice(0, 10)}T00:00:00`).toLocaleDateString();
+  return atEnd === "lock" ? `Ends ${day}, then it closes.` : `Ends ${day}, then the last version stays without updates.`;
+}
+
+export const OPEN_MODES = [
+  { value: "copy", label: "Copy", says: "Yours to edit. It does not change when the publisher's does." },
+  { value: "mount", label: "Mount", says: "Read-only, exactly as published. Your notes sit beside it." },
+  { value: "subscribe", label: "Subscribe", says: "Read-only and kept up to date. Your notes sit beside it." },
+] as const;
