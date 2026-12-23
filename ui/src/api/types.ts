@@ -221,6 +221,7 @@ export interface SearchResultItem {
 export interface SearchResponse {
   results: SearchResultItem[];
   mode?: SearchMode;
+  coverage?: SearchCoverage;
   counts?: { text?: number; graph?: number; vector?: number; returned?: number };
   [key: string]: unknown;
 }
@@ -918,7 +919,15 @@ export interface ResearchPlan {
   cost?: { usd: number; priced_calls: number; unpriced_models: string[] };
 }
 
+export interface SearchCoverage {
+  meaning: "full" | "partial" | "none";
+  keyword: string;
+  graph: string;
+  parts: { knowledge_base: string; status: string; note: string; passages_waiting?: number }[];
+}
+
 export interface ChatAnswer {
+  coverage?: SearchCoverage;
   as_of?: AsOf;
   termination_reason?: string;
   insufficient_evidence?: boolean;

@@ -303,7 +303,7 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
         if (
             row is None
             or is_storage(row)
-            or row.get("status") == "purged"
+            or row.get("status") in ("purged", "opening")
             or not visible(row, context.state, context.config)
         ):
             raise UnknownKnowledgeBase(name)

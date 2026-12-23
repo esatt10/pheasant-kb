@@ -217,8 +217,9 @@ def heal_vectors(engine: Any, source_name: str) -> int:
             embedded += engine.vectors.index_artifact(
                 source_name, artifact_id, [dict(chunk) for chunk in chunks]
             )
-        if embedded:
+        if lacking:
             engine.vectors.flush()
+        if embedded:
             logger.warning(
                 "%s: embedded %d chunk(s) an interrupted sync committed without vectors",
                 source_name,

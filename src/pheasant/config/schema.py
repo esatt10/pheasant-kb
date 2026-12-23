@@ -46,6 +46,7 @@ from pheasant.config.live_sources import LiveSearchSettings, LiveSourceSettings
 from pheasant.config.model import ModelMixin
 from pheasant.config.models import ModelsSettings
 from pheasant.config.retired import resolve_source_type
+from pheasant.config.sharing import PackSourceSettings, SourceSharingSettings
 from pheasant.config.vector_store import VectorStoreSettings  # noqa: F401 - re-exported
 from pheasant.ingestion.content_types import default_include_globs
 
@@ -670,6 +671,8 @@ class SourceConfig(ModelMixin):
     limits: SyncLimitsSettings | None = None
     live: LiveSourceSettings | None = None
     exa_webset: ExaWebsetSettings | None = None
+    sharing: SourceSharingSettings = field(default_factory=SourceSharingSettings)
+    pack: PackSourceSettings | None = None
 
 
 @dataclass

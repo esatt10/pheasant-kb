@@ -146,6 +146,7 @@ class ResolvedCut:
     origins_named: tuple[str, ...] = ()
     storage: str | None = None
     own_sources: tuple[str, ...] = ()
+    unavailable: tuple[str, ...] = ()
     expression: dict[str, Any] | None = field(default=None, compare=False)
     _by_pair: dict[tuple[str, str], dict[str, Any]] = field(
         default_factory=dict, compare=False, repr=False
@@ -162,7 +163,7 @@ class ResolvedCut:
     def origins(self) -> tuple[str, ...]:
         found = {str(d["origin"]) for d in self.documents} | set(self.origins_named)
         found.discard(self.kb_id)
-        return tuple(sorted(found))
+        return tuple(sorted(found - set(self.unavailable)))
 
     @property
     def allowed_artifacts(self) -> frozenset[str]:
@@ -197,6 +198,11 @@ class ResolvedCut:
             "origins": list(self.origins),
             "digest": self.digest,
             **(
+                {"status": "partial", "unavailable": list(self.unavailable)}
+                if self.unavailable
+                else {}
+            ),
+            **(
                 {
                     "task_id": self.task_id,
                     "task_generation": self.task_generation,
@@ -227,7 +233,7 @@ def _enforce_endpoint(cut: ResolvedCut) -> None:
     if kind == "kb" and len(allowed) == 1 and allowed[0] != cut.kb_id:
         raise KnowledgeBaseNotServedHere(cut.kb_id, list(allowed))
     if kind == "workspace":
-        for origin in cut.origins:
+        for origin in (*cut.origins, *cut.unavailable):
             if origin not in allowed:
                 raise KnowledgeBaseNotServedHere(origin, list(allowed))
 
@@ -282,13 +288,14 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
         raise UnknownKnowledgeBase(name)
     require_capability(name, composition_v1)
     service, actor = builder(context)
+    missing: set[str] = set()
     with _unbound():
         if is_task_name(name):
             cut = _resolve_task(context, service, actor, name)
             _enforce_endpoint(cut)
             return cut
         try:
-            scope = service.explain(actor, name)
+            scope = service.explain(actor, name, missing=missing)
         except ValueError:
             raise UnknownKnowledgeBase(name) from None
     documents = admitted_documents(context, tuple(scope["documents"].get(name) or []))
@@ -301,6 +308,7 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
         documents=(*documents, *own),
         storage=storage,
         own_sources=tuple(own_sources),
+        unavailable=tuple(sorted(missing)),
         revision=scope.get("revision"),
         digest=_digest(documents, [scope.get("revision"), scope.get("revisions")]),
         origins_named=_leaf_origins(service, actor, name),
@@ -471,6 +479,7 @@ def _entry(cut: ResolvedCut, label: str) -> dict[str, Any]:
         "scope_revision": cut.revision,
         "lease_expires_at": cut.lease_expires_at,
         "origins": list(cut.origins),
+        **({"unavailable": list(cut.unavailable)} if cut.unavailable else {}),
         "read_only": True,
     }
 

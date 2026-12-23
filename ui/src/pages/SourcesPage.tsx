@@ -25,6 +25,7 @@ import { TablesPanel } from "../sources/TablesPanel";
 import { pollEvery, pollWhile } from "../api/polling";
 import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
 import { ComposedFrom } from "../sources/ComposedFrom";
+import { SourceSharing } from "../packs/SourceSharing";
 import { isComposed, isReadOnlySource, readOnlyActions } from "../sources/composed";
 
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
@@ -222,12 +223,13 @@ export function SourcesPage() {
                   <div className="muted small">ZIP: {source.uploaded_archives.join(", ")}</div>
                 ) : null}
                 <SourceTeam source={source} />
+                <SourceSharing source={source.name} readOnly={isReadOnlySource(composed, source)} />
               </td>
               <td data-label="Type">
                 <span className="pill">{appearance?.label ?? source.type}</span>
               </td>
               <td className="path-cell" data-label="Path" title={appearance ? undefined : source.path}>
-                {appearance ? <span className="muted">{appearance.pathLabel}</span> : source.path}
+                {appearance ? <span className="muted">{appearance.pathLabel}</span> : source.type === "pack" ? <span className="muted">Not attached</span> : source.path}
               </td>
               <td className="muted small" data-label="Status">
                 {source.syncing ? (

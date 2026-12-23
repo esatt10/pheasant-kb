@@ -44,6 +44,8 @@ LAYERS: dict[str, int] = {
     "deployment": 1,
     "config": 1,
     "persistence": 1,
+    "packs": 1,
+    "packs/connector": 1,
     "decision": 1,
     "analytics": 1,
     "capacity": 1,

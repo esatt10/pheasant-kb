@@ -372,6 +372,14 @@ def _answer(
                 live=live,
                 **({"complete_search": True} if request.complete_search else {}),
             )
+            from pheasant.services import pack_coverage
+
+            pack_coverage.attach(
+                payload,
+                pack_coverage.block(context.state, [kb_id])
+                if union is None
+                else pack_coverage.for_union(context, union),
+            )
             if union is not None:
                 fluid_cut.verify_union(context, union)
                 payload["workspace_scope"] = union.describe()

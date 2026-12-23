@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 372 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 378 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2414,6 +2414,19 @@ operator provisions, the users decide.
   profile adds watches, saved artifacts and quality to its core tools.
   `tests/test_mcp_profiles.py`.
   `tests/test_pooled_knowledge_bases.py`, `docs/how-to/knowledge-bases.md`.
+- **A knowledge base leaves as one signed file and opens through a normal sync**
+  (`packs/`, `services/packs.py`, `pack_open.py`, `pack_scope.py`,
+  `pack_attach.py`, `portability.py`; `docs/how-to/knowledge-packs.md`,
+  `docs/plans/knowledge-packs.md`). A pack holds parsed documents, passages
+  and vectors, never graph rows, so the guard, limits, fence and graph run
+  here on what arrives. `portability.rule_for` is the one answer to "may this
+  source leave" (`sources[].sharing`); a composition is judged part by part
+  and never sends its rules. Vectors are used only when 16 test sentences
+  embed the same here (`packs/probe.py`); until a knowledge base has its own,
+  results carry `coverage` and a passage is not ranked down for lacking one.
+  An attached copy removes nothing on its first sync without a yes
+  (`sync/attached.py`). Mount, serve and merge are not built.
+  `tests/test_packs.py`, `tests/test_composed_packs.py`.
 - **A pooled knowledge base pays for what it holds, and searches only its own
   vectors** (`search/vector_scope.py`, `search/vector_resident.py`,
   `search/embedding_reuse.py`, `search/vector_location.py`,

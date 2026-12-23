@@ -559,6 +559,10 @@ def connector_for_source(source: SourceConfig, state: StateStore) -> SourceConne
         return WebCollectionConnector(source, state)
     if source.type.value == "api":
         return APIConnector(source, state)
+    if source.type.value == "pack":
+        from pheasant.packs.connector import PackConnector
+
+        return PackConnector(source, state)
     from pheasant.sync.connector_registry import get_connector_class, list_connector_types
 
     plugin_class = get_connector_class(source.type.value)

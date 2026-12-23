@@ -785,6 +785,21 @@ config-declared source. Every Websets request is in the Exa call log as
 | `exa_webset.evidence` | bool | `true` | Also write `table/evidence.csv` and `table/references.csv`. |
 | `exa_webset.contact_enrichments` | bool | `false` | Keep email and phone enrichments in documents and the table. |
 
+### Sharing a source (`sources[].sharing`)
+
+Whether a source's documents may leave in a [knowledge pack](how-to/knowledge-packs.md)
+or be served to another company. Changed on the Sources page or with
+`PUT /sources/{name}/sharing`, by the source's owner or an Admin.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `sharing.pack` | string | `auto` | `auto`, `yes` or `no`. `auto` is no for a source read through a sign-in, key or connection, otherwise yes. A live source can never be `yes`. |
+| `sharing.serve` | string | `auto` | The same choices; `auto` is yes except for a live source. Takes effect with serving, which is not built yet. |
+
+`sources[].pack` (`digest`, `file`, `key`, `section`, `origin`, `terms`,
+`attached`) is written when a pack is opened and says which pack the source
+came from. Do not set it by hand.
+
 ### Fleet-wide source processing (`sync.source_processing`)
 
 These optional overrides apply to **every source at indexing time**, including

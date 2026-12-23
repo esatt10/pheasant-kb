@@ -30,7 +30,9 @@ def card(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    kb_id = context.knowledge_base(knowledge_base)
+    from pheasant.services import fluid_cut_views
+
+    kb_id, cut = fluid_cut_views.scope_of(context, knowledge_base)
     wanted = str(entity_id or "").strip()
     asked = str(name or "").strip()
     if not wanted and not asked:
@@ -65,7 +67,11 @@ def card(
     readable = {
         doc: row
         for doc, row in readable.items()
-        if kb_scope.owner_of(str(row["source_id"]), configured) == kb_id
+        if (
+            cut.document_for(str(row["source_id"]), str(row["relative_path"]))
+            if cut is not None
+            else kb_scope.owner_of(str(row["source_id"]), configured) == kb_id
+        )
     }
     visible = {mention for mention, docs in named_by.items() if docs & readable.keys()}
     if not visible or (wanted in mentions and wanted not in visible):
@@ -85,7 +91,7 @@ def card(
     settled = [doc for doc in documents if readable[doc]["source_id"] not in pending]
     aliases = sorted(labels, key=lambda label: (-labels[label], entity_registry.label_rank(label)))
     overlay_count = 0
-    if context.state is not None:
+    if context.state is not None and cut is None:
         try:
             ov_rows = context.state.rows(
                 "SELECT mention_id FROM pilot_entity_assignments WHERE kb_id=? AND target_id=?",

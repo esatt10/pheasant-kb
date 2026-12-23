@@ -16,7 +16,13 @@ from typing import Any
 
 from pheasant.security import content_guard as guard
 from pheasant.security.authorization import effective_identity, permissions
-from pheasant.services import content_guard, inventory, kb_scope, source_browser
+from pheasant.services import (
+    content_guard,
+    fluid_cut_views,
+    inventory,
+    kb_scope,
+    source_browser,
+)
 
 MAX_BYTES = 5_000_000
 MAX_ROWS = 10_000
@@ -76,10 +82,10 @@ def _projection(
 ) -> dict:
     _actor()
     kb_scope.invalidate()
-    context.knowledge_base(kb)
+    _, cut = fluid_cut_views.scope_of(context, kb)
     request = source_browser.ReadRequest(path=path, source_name=source, knowledge_base=kb)
     row = source_browser._resolve(context, path, source, request)
-    kb_scope.require_source(context, kb, str(row["source_id"]))
+    fluid_cut_views.require_source(context, kb, cut, str(row["source_id"]))
     if row["source_id"] != source or row["relative_path"] != path:
         raise ValueError("table path must match the indexed document exactly")
     content_guard.refuse_masked(context, row, "table")
@@ -101,7 +107,14 @@ def _projection(
             raise ValueError("table must be UTF-8") from exc
         header, rows = _delimited(text, suffix)
         sheet = None
-    scanner = guard.Scanner(content_guard.policy_for(context, kb), salt="table-pilot")
+    policy = (
+        content_guard.policy_for(context, kb)
+        if cut is None
+        else content_guard.policy_of_part(
+            context, kb_scope.owner_of(source, context.config.knowledge_base_id)
+        )
+    )
+    scanner = guard.Scanner(policy, salt="table-pilot")
     _, masked, actions = scanner._scan_text(text, None, {})
     if masked or actions.intersection({"hold", "block", "mask"}):
         raise ValueError("table contains sensitive values and is unavailable for calculation")
@@ -249,7 +262,7 @@ def describe(
     context: Any, knowledge_base: str | None, source: str, path: str, sheet: str | None = None
 ) -> dict:
     _actor()
-    kb = context.knowledge_base(knowledge_base)
+    kb, _ = fluid_cut_views.scope_of(context, knowledge_base)
     table = _projection(context, kb, source, path, sheet)
     return {k: v for k, v in table.items() if k != "rows"} | {
         "row_count": len(table["rows"]),
@@ -365,7 +378,7 @@ def query(
     from pheasant.services import table_answers
 
     owner = _actor()
-    kb = context.knowledge_base(knowledge_base)
+    kb, _ = fluid_cut_views.scope_of(context, knowledge_base)
     table = _projection(context, kb, source, path, sheet)
     operation = None
     parse_error: ValueError | None = None
@@ -509,7 +522,11 @@ def receipt(context: Any, receipt_id: str) -> dict:
         raise ValueError("table receipt unavailable")
     saved = json.loads(rows[0]["payload"])
     table = _projection(
-        context, context.knowledge_base(saved["kb"]), saved["source"], saved["path"], saved["sheet"]
+        context,
+        fluid_cut_views.scope_of(context, saved["kb"])[0],
+        saved["source"],
+        saved["path"],
+        saved["sheet"],
     )
     if (
         table["id"] != saved["id"]

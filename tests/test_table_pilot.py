@@ -214,7 +214,8 @@ def test_missing_worker_value_is_refused(monkeypatch):
     monkeypatch.setattr(table_pilot, "_actor", lambda: "owner")
     monkeypatch.setattr(table_pilot, "_projection", lambda *args: table)
     monkeypatch.setattr(table_pilot, "_worker", lambda payload: {"operation": "sum", "rows": [2]})
-    context = SimpleNamespace(knowledge_base=lambda kb: "kb")
+    config = SimpleNamespace(knowledge_base_id="kb", knowledge_base_alias="kb")
+    context = SimpleNamespace(knowledge_base=lambda kb: "kb", config=config)
     with pytest.raises(ValueError, match="invalid table worker result"):
         table_pilot.query(context, "kb", "source", "facts.csv", question="sum amount")
 

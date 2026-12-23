@@ -40,6 +40,7 @@ from pheasant.api.knowledge_base_routes import (
 )
 from pheasant.api.live_source_routes import register_live_source_routes
 from pheasant.api.model_routes import register_model_routes
+from pheasant.api.pack_routes import register_pack_routes
 from pheasant.api.readiness_routes import register_readiness_routes
 from pheasant.api.region_routes import register_region_routes
 from pheasant.api.search_models import BatchSearchRequest, SearchRequest
@@ -3526,10 +3527,18 @@ def create_app(
 
     @app.get("/graph/export/node-link-json")
     def graph_node_link() -> dict:
+        scope = _graph_scope()
+        if scope.artifact_ids is not None:
+            return graph_views.export(state, config.knowledge_base_id, scope)
         return node_link(serving_graph)
 
     @app.get("/graph/export/cytoscape-json")
     def graph_cyto() -> dict:
+        scope = _graph_scope()
+        if scope.artifact_ids is not None:
+            return graph_views.as_cytoscape(
+                graph_views.export(state, config.knowledge_base_id, scope)
+            )
         return cytoscape(serving_graph)
 
     @app.get("/graph/neighbors")
@@ -4617,6 +4626,7 @@ def create_app(
         start_sync=lambda name: _start_sync_receipt(name),
     )
     register_knowledge_base_routes(app, services=services, remove_source=remove_source)
+    register_pack_routes(app, services=services)
 
     if mcp_asgi_app is not None:
 

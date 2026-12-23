@@ -22,6 +22,7 @@ from pheasant.persistence.lexical_index import (
     validate_lexical_index,
 )
 from pheasant.persistence.live_schema import REQUIRED_COLUMNS as LIVE_REQUIRED_COLUMNS
+from pheasant.persistence.pack_tables import REQUIRED_COLUMNS as PACK_REQUIRED_COLUMNS
 from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
 from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_COLUMNS
@@ -216,6 +217,7 @@ class StateStore:
                 **commit_fence.REQUIRED_COLUMNS,
                 **ANSWER_REQUIRED_COLUMNS,
                 **GUARD_REQUIRED_COLUMNS,
+                **PACK_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
                 **EXA_REQUIRED_COLUMNS,
                 **document_history.REQUIRED_COLUMNS,

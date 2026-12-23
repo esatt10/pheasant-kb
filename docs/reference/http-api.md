@@ -52,6 +52,16 @@ grants anything:
 | GET · PATCH · DELETE | `/knowledge-bases/{id}` | Describe; change `description`, `ttl_days`, `visibility`, `pinned`; schedule removal after the grace period. |
 | POST | `/knowledge-bases/{id}/archive` · `/restore` · `/cancel-removal` | Make it read-only, active again, or keep it from removal. Same operations as MCP `manage_knowledge_base`. |
 | POST | `/knowledge-bases/{id}/remove-now` | Remove it now, skipping the grace period (`security.manage`): `{"confirm": "<id>"}`, else `422 REMOVAL_CONFIRMATION_REQUIRED`. MCP `manage_knowledge_base` `remove_now`. |
+| GET · POST | `/knowledge-bases/{id}/packs` | The [packs](../how-to/knowledge-packs.md) exported from it (size, digest, signer), or start an export job; `preview: true` only reports what would leave. Options: `recipients`, `vectors`, `onward`, `licence`, `publisher`, `description`, `keep_access_lists`. MCP `export_knowledge_base_pack`. |
+| GET · DELETE | `/knowledge-bases/{id}/packs/{digest}/download` · `/packs/{digest}` | Fetch an exported file, or remove it here. |
+| POST | `/knowledge-bases/{id}/packs/requests` | Ask the owners of the parts that were left out. |
+| GET · POST | `/knowledge-bases/packs/requests` | Requests waiting for you, and your answer (`source`, `audience`, `agree`; a signed-in person). |
+| POST | `/knowledge-bases/packs/inspect` | Read a pack (`file`, or `?pack=` its digest) without opening it. MCP `inspect_pack`. |
+| POST | `/knowledge-bases/packs/open` | Open an inspected pack as a new knowledge base (`pack`, `name`, `visibility`, `again`): a job. MCP `open_pack`. |
+| GET · POST · DELETE | `/knowledge-bases/packs/signers` | Trusted signers; trust one (`pack`, `fingerprint`) or stop trusting it (`/signers/{fingerprint}`). |
+| GET | `/knowledge-bases/packs/address` | This region's pack address and signing fingerprint. |
+| PUT | `/sources/{name}/sharing` | Whether a source may leave in a pack or be served (`pack`, `serve`: `auto`, `yes`, `no`). |
+| POST | `/sources/{name}/attach` · `/attach/confirm` | Give a packed source its place here (`path`, `urls` or `connection`); remove what its first sync did not find. MCP `manage_knowledge_base` `attach_source`, `confirm_source`. |
 | GET | `/settings/scopes` | Which runtime settings are workspace-wide and which a knowledge base overrides, with the values in force for `knowledge_base`. HTTP only. |
 | GET | `/knowledge-base/overview` | What the knowledge base holds, without searching: every source with its document count, totals and file types (`principal` scopes it under ACL enforcement). Same operation as MCP `describe_knowledge_base`. |
 | GET | `/documents` | The indexed documents, listed: `source_name`, `extension` (repeatable), `path_contains`, `path_prefix`, `exclude_document` (repeatable), `order` (`path` \| `recent`), `limit` (≤ 500), `offset`, `principal`, `as_of` (what was held on a past date). Returns `total` and `pagination.has_more`. Same operation as MCP `list_documents`. |

@@ -1,11 +1,17 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "../components/form";
 import { useNavigate } from "react-router-dom";
 import { api, getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
+import { ExportPackDialog } from "../packs/ExportPackDialog";
+import { OpenPackDialog } from "../packs/OpenPackDialog";
+import { PackRequests } from "../packs/PackRequests";
 
 export function WorkspacePage() {
   const navigate = useNavigate();
+  const [exporting, setExporting] = useState<KnowledgeBaseEntry | null>(null);
+  const [opening, setOpening] = useState(false);
   const list = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, retry: false });
   const scopes = useQuery({
     queryKey: ["setting-scopes", null],
@@ -41,6 +47,10 @@ export function WorkspacePage() {
           {totals.documents.toLocaleString()} documents
         </p>
       ) : null}
+      <div className="workspace__actions">
+        <Button data-permission="sources.manage" onClick={() => setOpening(true)}>Open a pack</Button>
+      </div>
+      <PackRequests />
       <ul className="workspace__grid" aria-label="Knowledge bases">
         {entries.map((entry) => (
           <li key={entry.id} className={`workspace__card${entry.id === active ? " workspace__card--active" : ""}`}>
@@ -72,15 +82,33 @@ export function WorkspacePage() {
               <dt>Last indexed</dt>
               <dd>{entry.last_indexed_at ? new Date(entry.last_indexed_at).toLocaleString() : "Never"}</dd>
             </dl>
-            <Button size="small"
-              disabled={entry.id === active}
-              onClick={() => open(entry, configured)}
-            >
-              {entry.id === active ? "Open now" : "Open"}
-            </Button>
+            <div className="workspace__actions">
+              <Button size="small"
+                disabled={entry.id === active}
+                onClick={() => open(entry, configured)}
+              >
+                {entry.id === active ? "Open now" : "Open"}
+              </Button>
+              {entry.lifecycle === "active" ? (
+                <Button size="small" aria-label={`Export ${entry.name} as a pack`} onClick={() => setExporting(entry)}>
+                  Export pack
+                </Button>
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>
+      {exporting ? <ExportPackDialog knowledgeBase={exporting.id} name={exporting.name} onClose={() => setExporting(null)} /> : null}
+      {opening ? (
+        <OpenPackDialog
+          onClose={() => setOpening(false)}
+          onOpened={(id) => {
+            setOpening(false);
+            setActiveKnowledgeBase(id);
+            navigate("/");
+          }}
+        />
+      ) : null}
       {sections.length ? (
         <section className="section workspace__scopes" aria-labelledby="workspace-scopes">
           <h2 className="section__title" id="workspace-scopes">

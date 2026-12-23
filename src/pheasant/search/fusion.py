@@ -13,6 +13,7 @@ class Candidate:
     key: str
     node_id: str = ""
     kind: str = ""
+    unmeant: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,10 @@ def fuse(
     best_rank: dict[str, int] = {}
     contributors: dict[str, list[str]] = {}
     representative: dict[str, tuple[str, int, Candidate]] = {}
+    meant = {c.key for c in candidates.get("vector") or ()}
+    usual = sum(ranking.arm_weight(arm) for arm in arms if candidates.get(arm))
+    reachable = usual - (ranking.arm_weight("vector") if meant else 0.0)
+    even = usual / reachable if meant and reachable > 0 else 1.0
 
     for arm in arms:
         arm_weight = ranking.arm_weight(arm)
@@ -56,7 +61,8 @@ def fuse(
             if not key:
                 continue
             rank = position + 1
-            scores[key] = scores.get(key, 0.0) + arm_weight / (ranking.rrf_k + rank)
+            share = even if candidate.unmeant and key not in meant else 1.0
+            scores[key] = scores.get(key, 0.0) + share * arm_weight / (ranking.rrf_k + rank)
             best_rank[key] = min(best_rank.get(key, rank), rank)
             if arm not in contributors.setdefault(key, []):
                 contributors[key].append(arm)

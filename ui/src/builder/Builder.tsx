@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ExportPackDialog } from "../packs/ExportPackDialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { onApiAuthChanged, setActiveKnowledgeBase } from "../api/client";
@@ -84,6 +85,7 @@ function Session() {
   const [notice, setNotice] = useState("");
   const [stuck, setStuck] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [sharing, setSharing] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -465,6 +467,7 @@ function Session() {
           ) : null}
           {links && dirty(id) ? <Button disabled={Boolean(busy)} onClick={() => discard(id)}>{fresh ? "Clear" : "Undo changes"}</Button> : null}
           {fresh ? null : <Button disabled={Boolean(busy)} onClick={() => ask(id)}>Ask it</Button>}
+          {fresh ? null : <Button disabled={Boolean(busy) || dirty(id)} title={dirty(id) ? "Save your changes first" : undefined} onClick={() => setSharing(id)}>Share</Button>}
           {fresh ? null : <Button variant="danger" disabled={Boolean(busy)} onClick={() => remove(id)}>Delete</Button>}
         </div>
         {shared && fresh ? <p className="muted small">You are using a shared token, so anyone with it can open and change what you build.</p> : null}
@@ -480,6 +483,7 @@ function Session() {
           The canvas stopped saving: {stuck} <Button size="small" onClick={() => window.location.reload()}>Reload</Button>
         </p>
       ) : null}
+      {sharing ? <ExportPackDialog knowledgeBase={sharing} name={baseName(sharing)} onClose={() => setSharing(null)} /> : null}
     </>
   );
 

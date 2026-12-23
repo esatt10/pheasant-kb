@@ -769,7 +769,7 @@
     "name": "capture_page"
    },
    "compose_artifact": {
-    "description": "Offload building a NEW artifact to the region: a configuration, a\nscript, a module or a set of files assembled from parts the sources\ndocument, when no single passage contains the finished thing.\n\nUse it instead of searching and assembling yourself when the artifact\nhas many components spread across many documents (an infrastructure\nconfiguration of two dozen resources, a pipeline spanning several\ntools). The region plans one search per component, reads each\ncomponent's own reference page, writes the artifact in one pass, then\nchecks it: every argument against its component's page, required\narguments, undeclared references, invented types, components the\nrequest asks for and the artifact omits, and components that would not\ndo what the request says they are for. What it finds it corrects in an\nedit of the draft before returning. Values the sources do not give\nbecome placeholder variables. For a question with an answer in the\nsources, use ask_knowledge_base; for passages to judge yourself,\nsearch_context.\n\nrequest says what to build and how it must behave. Best results come\nfrom naming the output files, listing each component as a numbered\nrequirement with what it is for (\"failover: two backends ... so that\nwhen one is unavailable the other serves the same requests\"), and\nstating conventions (one resource per sub-component, every\nenvironment-specific value a variable). source_names keeps every\nsearch inside the sources that document the parts (list_sources shows\nthem).\n\nBy default it returns a job at once: call get_job(job_id) until status\nis \"succeeded\" or \"failed\" (several minutes). The job's result is\n{summary, files: [{name, language, content}], not_covered (what the\nsources do not document and the reader must fill in), citations\n[{index, source, path, section}] for the [n] comments in the files,\ntrace (the plan, review and edits), route, error}. wait=true blocks\nand returns that result directly, for clients without a short tool\ntimeout.\n\nThe region cannot run the artifact's own tool (a compiler, terraform\nvalidate, a linter). Run it yourself, and review what it cannot judge.\nTo revise, call again with previous_job=<that job_id> and a request\nnaming exactly what to change (the validator's errors, a design fix):\nthe region edits the earlier artifact from its own job, keeping what\nthe request does not change, so you send only the changes. The\nresult's dropped_from_previous lists component types the revision no\nlonger declares. (Without the job -- another region, or after a\nrestart -- pass history=[{\"question\": request, \"answer\": <the files>}];\nan artifact in the last turn is used as the draft to edit, whole.)\nWhile a job runs, get_job's progress.phase names the last workflow step\nit finished (plan, retrieve, decide, synthesize, review, revise) and its\nlog lists every step so far.\n\nsave=true keeps the result as an artifact (the job's result then names\nartifact_id); unset follows the region's auto_save. session files it\nunder that conversation.",
+    "description": "Offload building a NEW artifact to the region: a configuration, script,\nmodule or set of files assembled from parts the sources document, when\nno single passage holds the finished thing.\n\nUse it instead of assembling yourself when the parts are spread across\nmany documents. The region plans one search per component, reads each\none's reference page, writes the artifact in one pass, then checks and\ncorrects it: arguments against that page, required arguments,\nundeclared references, invented types, components left out or that\nwould not do what they are for. Values the sources do not give become\nplaceholder variables. For a question the sources answer use\nask_knowledge_base; for passages to judge yourself, search_context.\n\nrequest says what to build and how it must behave: name the output\nfiles, list each component as a numbered requirement with what it is\nfor, and state conventions (one resource per sub-component, every\nenvironment-specific value a variable). source_names keeps every\nsearch inside the sources that document the parts (see list_sources).\n\nBy default it returns a job at once: call get_job(job_id) until status\nis \"succeeded\" or \"failed\" (several minutes). The job's result is\n{summary, files: [{name, language, content}], not_covered (what the\nsources do not document and the reader must fill in), citations\n[{index, source, path, section}] for the [n] comments in the files,\ntrace, route, error}. wait=true blocks and returns that result, for\nclients without a short tool timeout. While a job runs, get_job's\nprogress.phase names the last step it finished and its log every step.\n\nThe region cannot run the artifact's own tool (a compiler, terraform\nvalidate, a linter): run it yourself. To revise, call again with\nprevious_job=<that job_id> and a request naming exactly what to change\n(the validator's errors, a design fix); the rest is kept. The result's\ndropped_from_previous lists component types the revision no longer\ndeclares. Without the job (another region, or after a restart) pass\nhistory=[{\"question\": request, \"answer\": <the files>}]: an artifact in\nthe last turn is the draft to edit.\n\nsave=true keeps the result as an artifact (the job's result names\nartifact_id); unset follows the region's auto_save. session files it\nunder that conversation.",
     "inputSchema": {
      "properties": {
       "history": {
@@ -2760,7 +2760,7 @@
     "name": "remove_from_trail"
    },
    "research_knowledge_base": {
-    "description": "Deep research: a thorough, sectioned answer the region researches first.\n\nThe same answer as ask_knowledge_base(depth=\"long\") or a question\nstarting with @detailed / @deep: the region works out the aspects a\ncomplete answer must cover and searches each, follows up on what the\nevidence names, reads more of each document, and writes the answer\nsection by section with [n] citations. It stops searching as soon as\nthe evidence is sufficient, when a follow-up finds nothing new, or when\nthe knowledge base holds nothing on the question, and says which.\n\nEach deep answer has a spend limit an operator sets (default 5 in the\ncatalog's currency): research wraps up at 95% of it counting what\nwriting will cost, and get_region_controls shows it. A region runs a\nfew deep answers at once per server (default 2); past that this call\nis refused with DEEP_RESEARCH_BUSY, which is retryable.\n\nBy default it returns a job at once: call wait_for_job(job_id) (or\nget_job) until status is \"succeeded\" or \"failed\" (a few minutes). The\nresult is {answer, answer_mode, citations [{index, source, path,\nsection}], steps (the research trail), research {mode, spend {limit,\nspent, enforced}}, route, models, error}. wait=true blocks and returns\nthat result directly, for clients without a short tool timeout.\nsource_names keeps every search inside those sources; history and\nsession are as for ask_knowledge_base.",
+    "description": "Deep research: a thorough, sectioned answer the region researches first.\n\nThe same answer as ask_knowledge_base(depth=\"long\") or a question\nstarting with @detailed / @deep: the region searches each aspect a\ncomplete answer must cover, follows up on what the evidence names, and\nwrites section by section with [n] citations. It stops when the evidence\nis sufficient or a follow-up finds nothing new, and says which.\n\nEach deep answer has a spend limit an operator sets (default 5 in the\ncatalog's currency; get_region_controls shows it): research wraps up at\n95% of it. A server runs a few at once (default 2); past that this call\nis refused with DEEP_RESEARCH_BUSY, which is retryable.\n\nBy default it returns a job at once: call wait_for_job(job_id) (or\nget_job) until status is \"succeeded\" or \"failed\" (a few minutes). The\nresult is {answer, answer_mode, citations [{index, source, path,\nsection}], steps (the research trail), research {mode, spend {limit,\nspent, enforced}}, route, models, error}. wait=true blocks and returns\nthat result, for clients without a short tool timeout. source_names\nkeeps every search inside those sources; history and session are as for\nask_knowledge_base.",
     "inputSchema": {
      "properties": {
       "history": {
@@ -5144,7 +5144,7 @@
     "name": "ask_table"
    },
    "assess_evidence": {
-    "description": "Judge whether YOUR evidence answers a question, and whether an answer is supported.\n\nFor an agent doing its own retrieval (search_context) that wants to\nknow whether to stop searching: pass the question and the passages you\nhold, as [{\"text\": ..., \"title\": ...}] (up to 24, each read up to 4,000\ncharacters). The region asks the same typed questions its own agent\nloop asks, through the OpenAI Decisions API, and returns probabilities\nwith the thresholds it reads them against:\n\n- sufficient: {verdict, probability, threshold} \u2014 enough to answer?\n- missing: {kind, description} when it is not \u2014 \"content\" (right\n  place, facts absent), \"location\" (right kind of file, wrong\n  package), \"kind\" (docs where code is needed, or tests instead of the\n  implementation) or \"absent\" (nothing bears on it).\n- passages: [{index, probability, relevant}] unless relevance=false.\n- answer: {accepted, grounded, responsive, threshold} when you pass\n  answer \u2014 is it supported by the passages it cites with [n] markers\n  (numbered as you sent them), and does it answer the question?\n\nintent is \"knowledge\" (understand it), \"procedural\" (do it: needs a\nreal example) or \"compose\" (build a new artifact: needs every\ncomponent documented); unset reads it off the question. Nothing is read from\nthe index \u2014 the text you send is what is judged. Refused with\nDECISIONS_NOT_CONFIGURED when this region has no OpenAI key for the\nDecisions API (or assistant.decisions.mode is off), and with the\nretryable DECISIONS_UNAVAILABLE when the endpoint did not answer.",
+    "description": "Judge whether YOUR evidence answers a question, and whether an answer is supported.\n\nFor an agent doing its own retrieval (search_context) that wants to\nknow whether to stop searching: pass the question and the passages you\nhold, as [{\"text\": ..., \"title\": ...}] (up to 24, each read up to 4,000\ncharacters). Returns probabilities with the thresholds the region's own\nagent loop reads them against:\n\n- sufficient: {verdict, probability, threshold}: enough to answer?\n- missing: {kind, description} when it is not: \"content\" (right\n  place, facts absent), \"location\" (right kind of file, wrong\n  package), \"kind\" (docs where code is needed, or tests instead of the\n  implementation) or \"absent\" (nothing bears on it).\n- passages: [{index, probability, relevant}] unless relevance=false.\n- answer: {accepted, grounded, responsive, threshold} when you pass\n  answer: is it supported by the passages it cites with [n] markers\n  (numbered as you sent them), and does it answer the question?\n\nintent is \"knowledge\" (understand it), \"procedural\" (do it: needs a\nreal example) or \"compose\" (build a new artifact: needs every\ncomponent documented); unset reads it off the question. Only the text\nyou send is judged. Refused with DECISIONS_NOT_CONFIGURED when this\nregion has no key for the Decisions API (or assistant.decisions.mode is\noff), and with the retryable DECISIONS_UNAVAILABLE when it did not\nanswer.",
     "inputSchema": {
      "properties": {
       "answer": {
@@ -5515,7 +5515,7 @@
     "name": "compare_pilot_task_history"
    },
    "compose_artifact": {
-    "description": "Offload building a NEW artifact to the region: a configuration, a\nscript, a module or a set of files assembled from parts the sources\ndocument, when no single passage contains the finished thing.\n\nUse it instead of searching and assembling yourself when the artifact\nhas many components spread across many documents (an infrastructure\nconfiguration of two dozen resources, a pipeline spanning several\ntools). The region plans one search per component, reads each\ncomponent's own reference page, writes the artifact in one pass, then\nchecks it: every argument against its component's page, required\narguments, undeclared references, invented types, components the\nrequest asks for and the artifact omits, and components that would not\ndo what the request says they are for. What it finds it corrects in an\nedit of the draft before returning. Values the sources do not give\nbecome placeholder variables. For a question with an answer in the\nsources, use ask_knowledge_base; for passages to judge yourself,\nsearch_context.\n\nrequest says what to build and how it must behave. Best results come\nfrom naming the output files, listing each component as a numbered\nrequirement with what it is for (\"failover: two backends ... so that\nwhen one is unavailable the other serves the same requests\"), and\nstating conventions (one resource per sub-component, every\nenvironment-specific value a variable). source_names keeps every\nsearch inside the sources that document the parts (list_sources shows\nthem).\n\nBy default it returns a job at once: call get_job(job_id) until status\nis \"succeeded\" or \"failed\" (several minutes). The job's result is\n{summary, files: [{name, language, content}], not_covered (what the\nsources do not document and the reader must fill in), citations\n[{index, source, path, section}] for the [n] comments in the files,\ntrace (the plan, review and edits), route, error}. wait=true blocks\nand returns that result directly, for clients without a short tool\ntimeout.\n\nThe region cannot run the artifact's own tool (a compiler, terraform\nvalidate, a linter). Run it yourself, and review what it cannot judge.\nTo revise, call again with previous_job=<that job_id> and a request\nnaming exactly what to change (the validator's errors, a design fix):\nthe region edits the earlier artifact from its own job, keeping what\nthe request does not change, so you send only the changes. The\nresult's dropped_from_previous lists component types the revision no\nlonger declares. (Without the job -- another region, or after a\nrestart -- pass history=[{\"question\": request, \"answer\": <the files>}];\nan artifact in the last turn is used as the draft to edit, whole.)\nWhile a job runs, get_job's progress.phase names the last workflow step\nit finished (plan, retrieve, decide, synthesize, review, revise) and its\nlog lists every step so far.\n\nsave=true keeps the result as an artifact (the job's result then names\nartifact_id); unset follows the region's auto_save. session files it\nunder that conversation.",
+    "description": "Offload building a NEW artifact to the region: a configuration, script,\nmodule or set of files assembled from parts the sources document, when\nno single passage holds the finished thing.\n\nUse it instead of assembling yourself when the parts are spread across\nmany documents. The region plans one search per component, reads each\none's reference page, writes the artifact in one pass, then checks and\ncorrects it: arguments against that page, required arguments,\nundeclared references, invented types, components left out or that\nwould not do what they are for. Values the sources do not give become\nplaceholder variables. For a question the sources answer use\nask_knowledge_base; for passages to judge yourself, search_context.\n\nrequest says what to build and how it must behave: name the output\nfiles, list each component as a numbered requirement with what it is\nfor, and state conventions (one resource per sub-component, every\nenvironment-specific value a variable). source_names keeps every\nsearch inside the sources that document the parts (see list_sources).\n\nBy default it returns a job at once: call get_job(job_id) until status\nis \"succeeded\" or \"failed\" (several minutes). The job's result is\n{summary, files: [{name, language, content}], not_covered (what the\nsources do not document and the reader must fill in), citations\n[{index, source, path, section}] for the [n] comments in the files,\ntrace, route, error}. wait=true blocks and returns that result, for\nclients without a short tool timeout. While a job runs, get_job's\nprogress.phase names the last step it finished and its log every step.\n\nThe region cannot run the artifact's own tool (a compiler, terraform\nvalidate, a linter): run it yourself. To revise, call again with\nprevious_job=<that job_id> and a request naming exactly what to change\n(the validator's errors, a design fix); the rest is kept. The result's\ndropped_from_previous lists component types the revision no longer\ndeclares. Without the job (another region, or after a restart) pass\nhistory=[{\"question\": request, \"answer\": <the files>}]: an artifact in\nthe last turn is the draft to edit.\n\nsave=true keeps the result as an artifact (the job's result names\nartifact_id); unset follows the region's auto_save. session files it\nunder that conversation.",
     "inputSchema": {
      "properties": {
       "history": {
@@ -6618,7 +6618,7 @@
      },
      "ui/resourceUri": "ui://pheasant/knowledge-view.html"
     },
-    "description": "Draw a visual grounded in the knowledge base, in any shape, or show its images.\n\nrequest says what to draw and from what viewpoint (\"the release\nprocess for a new engineer\", \"compare the three rollout options\").\nnode_ids (up to 12 chunk or file ids, e.g. from a search_context hit\nor an answer's citations) draws from exactly those passages \u2014\n\"visualize this passage\", or redraw the same evidence in another\nshape; without them the region searches for the request.\n\nkind picks the shape: \"flow\", \"sequence\", \"hierarchy\" (tree / org\nchart), \"mindmap\", \"concept\" (network), \"cycle\", \"timeline\",\n\"swimlane\", \"layers\" (stack), \"groups\" (categories), \"table\"\n(comparison), \"quadrant\" (2x2), \"chart\" (bar or line, from numbers the\npassages state), \"canvas\" (free layout, any node shapes), the UML\ndiagrams \"class\", \"activity\", \"state\" (state machine, the behavior\ndiagram) and \"usecase\", or \"image\" to show the images those passages\nhold. Common names work too (\"org chart\", \"venn\", \"2x2\", \"bar chart\",\n\"class diagram\", \"state machine\"). Unset, the request decides.\n\nEvery node, edge, lane and table cell in visual.diagram lists the\npassage numbers (\"cites\") that support it; an element nothing\nsupports is marked \"inferred\", a chart value no cited passage states\nis marked unverified, and a visual that is mostly inference is\ndeclined with a reason rather than drawn. visual.mermaid is the same\nvisual as Mermaid text where Mermaid has the shape (visual.markdown\nfor a table); visual.redraw carries the node_ids to redraw it as\nanother kind. With no model connected the visual is built from the\ngraph edges the index recorded between those passages.",
+    "description": "Draw a visual grounded in the knowledge base, in any shape, or show its images.\n\nrequest says what to draw and from what viewpoint (\"the release\nprocess for a new engineer\", \"compare the three rollout options\").\nnode_ids (up to 12 chunk or file ids, from a search_context hit or an\nanswer's citations) draws from exactly those passages, or redraws them\nin another shape; without them the region searches for the request.\n\nkind picks the shape: \"flow\", \"sequence\", \"hierarchy\" (tree / org\nchart), \"mindmap\", \"concept\" (network), \"cycle\", \"timeline\",\n\"swimlane\", \"layers\" (stack), \"groups\" (categories), \"table\"\n(comparison), \"quadrant\" (2x2), \"chart\" (bar or line, from numbers the\npassages state), \"canvas\" (free layout), the UML diagrams \"class\",\n\"activity\", \"state\" and \"usecase\", or \"image\" to show the images those\npassages hold. Common names work too (\"venn\", \"2x2\", \"bar chart\").\nUnset, the request decides.\n\nEvery node, edge, lane and table cell in visual.diagram lists the\npassage numbers (\"cites\") that support it; an element nothing supports\nis marked \"inferred\", a chart value no passage states is marked\nunverified, and a mostly inferred visual is declined with a reason.\nvisual.mermaid (visual.markdown for a table) is the same visual as\ntext; visual.redraw carries the node_ids to redraw it as another kind.\nWith no model connected it is built from the graph edges between those\npassages.",
     "inputSchema": {
      "properties": {
       "kind": {
@@ -7387,6 +7387,43 @@
      "type": "object"
     },
     "name": "export_artifact"
+   },
+   "export_knowledge_base_pack": {
+    "description": "Export a knowledge base as one signed file. preview=true (default) only says what would\nleave and what stays; preview=false starts a job (wait_for_job), then GET\nresult.download. recipients (pack addresses) encrypts it. It cannot be recalled.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "type": "string"
+      },
+      "onward": {
+       "default": false,
+       "type": "boolean"
+      },
+      "preview": {
+       "default": true,
+       "type": "boolean"
+      },
+      "recipients": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "export_knowledge_base_pack"
    },
    "export_source": {
     "description": "Export every document of one source as a single file to keep.\n\npath_prefix narrows it to one folder (everything beneath it) or one\nfile, as browse_source names them.\n\nformat is \"zip\" (each document at its path under files/, its original\nbytes while they are still the ones indexed, else the indexed text;\nplus manifest.jsonl and a README), \"jsonl\" (one object per document:\nmetadata, text, outline) or \"parquet\" (the same rows as one table).\ninclude_chunks adds every chunk with its line span and heading path.\nReturns filename, media_type, encoding (\"base64\" for zip and parquet,\n\"utf-8\" for jsonl) and content. Paged by size: when has_more is true,\ncall again with offset=next_offset for the next part. The documents\nare the ones list_documents lists; with security.acl_enforced on,\nonly those the principal may read.",
@@ -9172,6 +9209,37 @@
     },
     "name": "inspect_gtm_persistence"
    },
+   "inspect_pack": {
+    "description": "Read a pack (its digest, or content_base64) without opening it: signer, contents, cost,\nstatus and next step. An unknown signer is trusted by a signed-in Admin only.",
+    "inputSchema": {
+     "properties": {
+      "content_base64": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "pack": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "inspect_pack"
+   },
    "knowledge_builder_canvas": {
     "description": "Read a kb or built canvas. Supply layout and expected revision together to save.",
     "inputSchema": {
@@ -10788,7 +10856,7 @@
     "name": "list_tuning_trials"
    },
    "list_usage_sessions": {
-    "description": "The sessions behind the usage totals (Admin only), newest first.\n\nFilter by ``person`` (a person as get_usage's people name them),\n``organization`` (a tenant id from get_usage's by_organization; \"\" for\nthe region's own indexing and shared credentials) or ``model`` (a model\nid). ``days`` is the window and the depth of the drill-down;\n``retention`` says how many days the interaction ledger keeps. A\nsession is a conversation; a call made outside one is keyed\n``trace:<id>``. Pass a session to get_usage_session for its calls.\n``calls`` is ``questions`` (default: the questions and searches the\ntotals count), ``actions`` (writes: sources, syncs, settings, a job a\ntool started), ``jobs`` (every row a job touched) or ``all`` (every\nrequest, polls and admin reads included). ``modality`` is a surface\n(ui, api, mcp, cli, a2a, internal, harness, gtm, indexing);\n``operation`` a wildcard over the route or tool; ``client`` a client\nid or API key name; ``token`` a token id; ``kind`` what a call counted\nas (question, search, action, read, poll, admin_read, internal);\n``job`` a job id. While ``truncated`` is true, pass ``next_cursor`` as\n``before`` for the next page.\n``match`` is a wildcard search over each call's question, answer,\noperation and session: ``*`` any characters, ``?`` one, case ignored,\nmatched anywhere (\"deploy*worker\"); it keeps the sessions with a call it\nfinds, counting those calls.\nTRACES_NOT_KEPT means the region keeps no interaction ledger.",
+    "description": "The sessions behind the usage totals (Admin only), newest first.\n\nFilter by ``person`` (as get_usage's people name them), ``organization``\n(a tenant id from get_usage's by_organization; \"\" for the region's own\nindexing and shared credentials) or ``model``. ``days`` is the window;\n``retention`` says how many days the interaction ledger keeps. A\nsession is a conversation; a call made outside one is keyed\n``trace:<id>``. Pass a session to get_usage_session for its calls.\n``calls`` is ``questions`` (default: what the totals count), ``actions``\n(writes: sources, syncs, settings, a job a tool started), ``jobs``\n(every row a job touched) or ``all`` (polls and admin reads included).\n``modality`` is a surface (ui, api, mcp, cli, a2a, internal, harness,\ngtm, indexing); ``operation`` a wildcard over the route or tool;\n``client`` a client id or API key name; ``token`` a token id; ``kind``\nwhat a call counted as (question, search, action, read, poll,\nadmin_read, internal); ``job`` a job id. While ``truncated`` is true,\npass ``next_cursor`` as ``before`` for the next page.\n``match`` is a wildcard search over each call's question, answer,\noperation and session: ``*`` any characters, ``?`` one, case ignored,\nmatched anywhere (\"deploy*worker\"); it keeps the sessions with a match,\ncounting those calls.\nTRACES_NOT_KEPT means the region keeps no interaction ledger.",
     "inputSchema": {
      "properties": {
       "before": {
@@ -11309,7 +11377,7 @@
     "name": "log_agent_search"
    },
    "manage_knowledge_base": {
-    "description": "Describe or change a knowledge base made on this region.\n\n``action``: describe; removal_impact; archive (read-only); restore; remove (after a\ngrace period; cancel_removal undoes it); remove_now (admin, no grace,\n``confirm`` its id); update (the other fields;\n``visibility`` everyone, owner or members); members, add_member and\nremove_member (``member``: a sign-in name or email) for a team space;\naccess; set_access (visibility, owner, add_/remove_members at once).\nRemoval requires ``acknowledge_dependents`` when compositions depend on it.",
+    "description": "Describe or change a knowledge base made on this region.\n\n``action``: describe; removal_impact; archive (read-only); restore; remove (after a\ngrace period; cancel_removal undoes it); remove_now (admin, no grace,\n``confirm`` its id); update (the other fields;\n``visibility`` everyone, owner or members); members, add_member, remove_member\n(``member``: name or email); attach_source (a packed ``source`` to ``place``: folder or addresses), confirm_source;\naccess; set_access (visibility, owner, add_/remove_members at once).\nRemoval requires ``acknowledge_dependents`` when compositions depend on it.",
     "inputSchema": {
      "properties": {
       "acknowledge_dependents": {
@@ -11391,6 +11459,17 @@
        ],
        "default": null
       },
+      "place": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "remove_members": {
        "anyOf": [
         {
@@ -11398,6 +11477,17 @@
           "type": "string"
          },
          "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source": {
+       "anyOf": [
+        {
+         "type": "string"
         },
         {
          "type": "null"
@@ -11580,6 +11670,51 @@
      "type": "object"
     },
     "name": "offboarding"
+   },
+   "open_pack": {
+    "description": "Open an inspected pack, by digest, as a new knowledge base. Returns a job; meaning\nsearch may catch up.",
+    "inputSchema": {
+     "properties": {
+      "again": {
+       "default": false,
+       "type": "boolean"
+      },
+      "mode": {
+       "default": "copy",
+       "type": "string"
+      },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "pack": {
+       "type": "string"
+      },
+      "visibility": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "pack"
+     ],
+     "type": "object"
+    },
+    "name": "open_pack"
    },
    "operate_pilot_board": {
     "description": "Apply or replay an actor-owned board operation.",
@@ -13341,7 +13476,7 @@
     "name": "request_capacity"
    },
    "research_knowledge_base": {
-    "description": "Deep research: a thorough, sectioned answer the region researches first.\n\nThe same answer as ask_knowledge_base(depth=\"long\") or a question\nstarting with @detailed / @deep: the region works out the aspects a\ncomplete answer must cover and searches each, follows up on what the\nevidence names, reads more of each document, and writes the answer\nsection by section with [n] citations. It stops searching as soon as\nthe evidence is sufficient, when a follow-up finds nothing new, or when\nthe knowledge base holds nothing on the question, and says which.\n\nEach deep answer has a spend limit an operator sets (default 5 in the\ncatalog's currency): research wraps up at 95% of it counting what\nwriting will cost, and get_region_controls shows it. A region runs a\nfew deep answers at once per server (default 2); past that this call\nis refused with DEEP_RESEARCH_BUSY, which is retryable.\n\nBy default it returns a job at once: call wait_for_job(job_id) (or\nget_job) until status is \"succeeded\" or \"failed\" (a few minutes). The\nresult is {answer, answer_mode, citations [{index, source, path,\nsection}], steps (the research trail), research {mode, spend {limit,\nspent, enforced}}, route, models, error}. wait=true blocks and returns\nthat result directly, for clients without a short tool timeout.\nsource_names keeps every search inside those sources; history and\nsession are as for ask_knowledge_base.",
+    "description": "Deep research: a thorough, sectioned answer the region researches first.\n\nThe same answer as ask_knowledge_base(depth=\"long\") or a question\nstarting with @detailed / @deep: the region searches each aspect a\ncomplete answer must cover, follows up on what the evidence names, and\nwrites section by section with [n] citations. It stops when the evidence\nis sufficient or a follow-up finds nothing new, and says which.\n\nEach deep answer has a spend limit an operator sets (default 5 in the\ncatalog's currency; get_region_controls shows it): research wraps up at\n95% of it. A server runs a few at once (default 2); past that this call\nis refused with DEEP_RESEARCH_BUSY, which is retryable.\n\nBy default it returns a job at once: call wait_for_job(job_id) (or\nget_job) until status is \"succeeded\" or \"failed\" (a few minutes). The\nresult is {answer, answer_mode, citations [{index, source, path,\nsection}], steps (the research trail), research {mode, spend {limit,\nspent, enforced}}, route, models, error}. wait=true blocks and returns\nthat result, for clients without a short tool timeout. source_names\nkeeps every search inside those sources; history and session are as for\nask_knowledge_base.",
     "inputSchema": {
      "properties": {
       "history": {

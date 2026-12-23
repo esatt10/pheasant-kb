@@ -54,6 +54,7 @@ from pheasant.search.vector_store import (
 from pheasant.security import corpus_policy
 from pheasant.sync import (
     archived,
+    attached,
     commit_mutex,
     enrich_passes,
     follow_up,
@@ -826,14 +827,19 @@ class SyncEngine:
             )
         if payload.sha256 != content_hash:
             payload = replace(payload, sha256=content_hash)
-        parsed = parse_connector_payload(
-            source,
-            item,
-            payload,
-            git_metadata,
-            captioner=self.captioner,
-            transcriber=self.transcriber,
-            extractor=self.extractor,
+        ready = getattr(connector, "parsed_item", None)
+        parsed = (
+            ready(item)
+            if callable(ready)
+            else parse_connector_payload(
+                source,
+                item,
+                payload,
+                git_metadata,
+                captioner=self.captioner,
+                transcriber=self.transcriber,
+                extractor=self.extractor,
+            )
         )
         if parsed is None:
             return _PreparedItem(position, item, previous, fetched=True)
@@ -867,7 +873,7 @@ class SyncEngine:
             previous,
             parsed=parsed,
             fetched=True,
-            media=_media_bytes(parsed, payload.content),
+            media=_media_bytes(parsed, payload.content) if payload.content else None,
         )
 
     def _remote_precheck(
@@ -1645,6 +1651,8 @@ class SyncEngine:
             connector.region_config = self.config
             connector.region_searcher = self.region_searcher
             connector.following_up = _follow_up
+            if callable(attach := getattr(connector, "attach_engine", None)):
+                attach(self)
             if mode == "validate_only":
                 health = connector.validate()
                 status = "validated" if health.ok else health.status
@@ -1704,6 +1712,7 @@ class SyncEngine:
                 raise
             if (early := run.poll(force=True)) is not None:
                 return self._cancelled_before_reading(source.name, early, mode, "listing")
+            mode = attached.gentle(self, source.name, mode)
             cleared = mode == "full"
             if cleared:
                 graph_flush.clear_source(

@@ -83,7 +83,7 @@ class Fluid:
         ).fetchall()
         return {r[0]: (int(r[1]), json.loads(r[2])) for r in rows}
 
-    def _resolve(self, actor, heads, changes, bounds, *, committing=False):
+    def _resolve(self, actor, heads, changes, bounds, *, committing=False, missing=None):
         if bounds is not None:
             bounds = {tuple(v) for v in bounds}
         origins, sources, revisions = set(), set(), {}
@@ -98,8 +98,13 @@ class Fluid:
                 return {}
             if kind == "leaf":
                 kb = expr.get("kb")
-                if not isinstance(kb, str) or not kb or not self.authorize_kb(actor, kb):
+                if not isinstance(kb, str) or not kb:
                     raise ValueError("origin unavailable")
+                if not self.authorize_kb(actor, kb):
+                    if missing is None:
+                        raise ValueError("origin unavailable")
+                    missing.add(kb)
+                    return {}
                 if committing and kb not in origins and hasattr(self, "context"):
                     state = self.state.rows(
                         "SELECT status FROM knowledge_base_lifecycle WHERE kb_id=?", (kb,)
@@ -356,6 +361,8 @@ class Fluid:
                 first = doc["permitted_paths"][0]
                 doc.update(first)
             result[name] = [grouped[key] for key in sorted(grouped)]
+        if missing and not origins:
+            raise ValueError("origin unavailable")
         return {"documents": result, "revisions": revisions}
 
     def plan(self, actor, changes, expected, key, bounds=None):
@@ -521,13 +528,15 @@ class Fluid:
             conn.execute("UPDATE fluid_operations SET applied=1 WHERE id=?", (plan_id,))
             return {"operation_id": plan_id, "revisions": {n: r + 1 for n, r in expected.items()}}
 
-    def explain(self, actor, composition_id, bounds=None):
+    def explain(self, actor, composition_id, bounds=None, missing=None):
         actor = self._actor(actor)
         with self.state.backend.conn as conn:
             heads = self._heads(conn, actor)
             if composition_id not in heads:
                 raise ValueError("composition unavailable")
-            result = self._resolve(actor, heads, {composition_id: heads[composition_id][1]}, bounds)
+            result = self._resolve(
+                actor, heads, {composition_id: heads[composition_id][1]}, bounds, missing=missing
+            )
             return {"revision": heads[composition_id][0], **result}
 
     def undo(self, actor, operation_id, key, bounds=None):

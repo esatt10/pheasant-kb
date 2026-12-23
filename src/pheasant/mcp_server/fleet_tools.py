@@ -82,8 +82,10 @@ class FleetTools:
         add_members: list[str] | None = None,
         remove_members: list[str] | None = None,
         acknowledge_dependents: bool = False,
+        source: str | None = None,
+        place: str | None = None,
     ) -> dict:
-        from pheasant.services import kb_access, kb_members
+        from pheasant.services import kb_access, kb_members, pack_attach
         from pheasant.services import knowledge_bases as kbs
 
         kb_id = self.services.knowledge_base(knowledge_base)
@@ -111,6 +113,10 @@ class FleetTools:
                     remove_members=list(remove_members or []),
                 ),
             ),
+            "attach_source": lambda: pack_attach.attach(
+                self.services, pack_attach.request_for(source or "", place, kb_id)
+            ),
+            "confirm_source": lambda: pack_attach.confirm(self.services, source or "", kb_id),
             "update": lambda: kbs.update(
                 self.services,
                 kb_id,
@@ -185,6 +191,8 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         add_members: list[str] | None = None,
         remove_members: list[str] | None = None,
         acknowledge_dependents: bool = False,
+        source: str | None = None,
+        place: str | None = None,
     ) -> dict:
         return tools.manage_knowledge_base(
             knowledge_base,
@@ -199,6 +207,8 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             add_members,
             remove_members,
             acknowledge_dependents,
+            source,
+            place,
         )
 
     @mcp.tool(description=TOOLS["request_capacity"])
