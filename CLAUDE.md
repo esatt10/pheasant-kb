@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 364 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 365 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -837,10 +837,19 @@ touch). `ui/tests/answer-chrome.test.mjs`.
 of either empties it, so nothing else resets queries. Every query's request is
 aborted when nobody watches it, except the first load of the lists in
 `FINISH_FIRST_LOAD`. Poll through `pollWhile` / `pollEvery`: they slow with the
-answer's own time and with an idle person. The Graph page has no canvas view;
-boards are a tab of Knowledge Builder, on unless `PHEASANT_FLUID_PILOT=0`, and
-its tables are made at boot (`persistence/fluid_schema.py`) because a request
-runs as a role that may not create one. `tests/test_shell_phone_browser.py`.
+answer's own time and with an idle person. The Graph page has no canvas view.
+
+**Knowledge Builder is one modelling canvas** (`ui/src/builder/`; `model.ts` is
+the pure half: picks per knowledge base where the nearest decision wins, turned
+into the server's ordered rules and back). Workspace view, one view per knowledge
+base, a file explorer with wildcard and vector search, and a folder walk on a
+phone. A built one is edited in place at its revision (`GET /builder/models`) and
+deleted (`services/builder_models.py`, which also refuses a name `KB_ID` would
+hide). `fromExpression` returns null for what it cannot draw exactly; never
+guess. Boards and tasks have no page any more, only their routes and MCP tools.
+On unless `PHEASANT_FLUID_PILOT=0`; its tables are made at boot (`persistence/fluid_schema.py`) because a request
+runs as a role that may not create one. `tests/test_builder_canvas_browser.py`,
+`tests/test_builder_models.py`, `ui/tests/builder-model.test.mjs`.
 
 **A running sync can be stopped from any process** (`sync/cancellation.py`,
 `services/sync_control.py`, table `sync_runs`; MCP `cancel_sync`, `POST

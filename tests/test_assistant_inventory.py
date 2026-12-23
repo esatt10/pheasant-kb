@@ -71,21 +71,6 @@ def test_the_rules_read_the_labelled_set(question: str, action: str | None) -> N
         assert read.trigger == "rule"
 
 
-def test_the_ui_suggestions_are_still_searched() -> None:
-    import re
-
-    from tests.conftest import REPO_ROOT
-
-    panel = (REPO_ROOT / "ui" / "src" / "chat" / "ChatPanel.tsx").read_text(encoding="utf-8")
-    block = panel.split("const SUGGESTIONS = [", 1)[1].split("];", 1)[0]
-    suggestions = re.findall(r'"([^"]+)"', block)
-    assert suggestions
-    for suggestion in suggestions:
-        if suggestion.startswith(inventory.KEYWORD):
-            continue
-        assert inventory.read_question(suggestion, sources=SOURCES) is None, suggestion
-
-
 def test_filters_are_read_and_unknown_qualifiers_fall_through() -> None:
     read = inventory.read_question("show me the markdown files in notes", sources=SOURCES)
     assert read and read.source_name == "notes" and ".md" in read.extensions

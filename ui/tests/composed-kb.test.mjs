@@ -14,8 +14,8 @@ test("only a composition or a read-only knowledge base is treated as composed", 
 });
 
 test("Open in Builder names the knowledge base and encodes it", () => {
-  assert.equal(builderHref("launch"), "/builder?kb=launch");
-  assert.equal(builderHref("launch team/x"), "/builder?kb=launch%20team%2Fx");
+  assert.equal(builderHref("launch"), "/builder?built=launch");
+  assert.equal(builderHref("launch team/x"), "/builder?built=launch%20team%2Fx");
 });
 
 test("the composition summary counts files and names the revision", () => {

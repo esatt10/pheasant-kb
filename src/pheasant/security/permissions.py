@@ -1,6 +1,8 @@
 HTTP_PERMISSIONS = {
     ("POST", "/builder/canvas"): "knowledge.use",
     ("POST", "/builder/summary"): "knowledge.use",
+    ("GET", "/builder/models"): "knowledge.use",
+    ("DELETE", "/builder/models/{model_id}"): "knowledge.use",
     ("POST", "/builder/concepts"): "knowledge.use",
     ("GET", "/composition-history"): "knowledge.use",
     ("GET", "/composition-history/{run_id}"): "knowledge.use",

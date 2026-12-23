@@ -76,7 +76,7 @@ def _check_sources(page: Any, url: str, name: str, sync_api: Any) -> None:
     sync_api.expect(panel).to_contain_text("engineering")
     sync_api.expect(panel).to_contain_text("delivery")
     sync_api.expect(panel.get_by_role("link", name="Open in Builder")).to_have_attribute(
-        "href", f"/builder?kb={name}"
+        "href", f"/builder?built={name}"
     )
     sync_api.expect(page.get_by_role("button", name="Advanced…")).to_have_count(0)
     sync_api.expect(page.locator(".quick-add-inline")).to_have_count(0)
@@ -229,25 +229,17 @@ def test_a_union_link_fills_an_empty_draft_and_never_overwrites_one(
                 _sign_in(context, "shared", region, url, "")
                 page = context.new_page()
                 expect = sync_api.expect
+                draft = page.locator("[data-model='~new']")
                 page.goto(f"{url}/builder?union=engineering,not-mine")
-                expect(page.get_by_text("2 files from 1 KB")).to_be_visible(timeout=WAIT)
-                page.wait_for_url(f"{url}/builder")
+                expect(draft).to_contain_text("2 files", timeout=WAIT)
+                expect(page.get_by_text("so they were left out")).to_be_visible()
                 expect(page.get_by_text("not-mine")).to_have_count(0)
-                page.get_by_role("button", name="Save now").click()
-                expect(page.locator(".builder-header [role=status]")).to_contain_text("Saved")
+                page.wait_for_url(f"{url}/builder?new=1")
+                page.wait_for_timeout(1500)
 
-                page.goto(f"{url}/builder?union=engineering,delivery")
-                offer = page.locator(".builder-union")
-                expect(offer).to_contain_text("delivery", timeout=WAIT)
-                expect(offer).not_to_contain_text("engineering")
-                expect(page.get_by_text("2 files from 1 KB")).to_be_visible()
-                offer.get_by_role("button", name="Leave the draft as it is").click()
-                expect(offer).to_have_count(0)
-                expect(page.get_by_text("2 files from 1 KB")).to_be_visible()
-
-                page.goto(f"{url}/builder?union=engineering,delivery")
-                offer.get_by_role("button", name="Add to this draft").click(timeout=WAIT)
-                expect(page.get_by_text("4 files from 2 KBs")).to_be_visible(timeout=WAIT)
+                page.goto(f"{url}/builder?union=delivery")
+                expect(draft.locator(".kb-card__row")).to_have_count(2, timeout=WAIT)
+                expect(draft).to_contain_text("4 files")
             finally:
                 browser.close()
     finally:

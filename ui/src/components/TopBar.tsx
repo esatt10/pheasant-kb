@@ -26,7 +26,7 @@ import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function TopBar() {
-  const central = ["/builder", "/boards"].includes(useLocation().pathname);
+  const central = useLocation().pathname === "/builder";
   const [theme, toggleTheme] = useTheme();
   const [showMcp, setShowMcp] = useState(false);
   const [showApiAuth, setShowApiAuth] = useState(false);

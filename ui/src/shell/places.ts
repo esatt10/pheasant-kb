@@ -53,8 +53,7 @@ export const CORE_PLACES: readonly Place[] = [
     group: "more",
     section: "Workspace",
     order: 10,
-    matches: ["/boards"],
-    keywords: ["build", "documents", "knowledge builder", "boards", "private boards", "canvas"],
+    keywords: ["build", "documents", "knowledge builder", "canvas", "model", "combine"],
   },
   {
     id: "watches",

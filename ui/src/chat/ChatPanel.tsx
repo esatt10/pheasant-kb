@@ -748,10 +748,7 @@ export function ChatPanel({
                 </div>
                 {unionKbs.length ? (
                   <div className="answer-settings__row">
-                    <Link to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>Save union in Builder</Link>
-                    <Link to={`/boards?union=${encodeURIComponent(unionKbs.join(","))}&q=${encodeURIComponent(draft.trim())}&from=ask`}>
-                      Open on a board
-                    </Link>
+                    <Link to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>Build one from these</Link>
                   </div>
                 ) : null}
               </details>

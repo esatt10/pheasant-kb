@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { api } from "../../api/client";
+import { useViewerKnowledgeBase } from "../viewerScope";
 import { matchPassage, normalizeForMatch, usePassageHighlight } from "../passage";
 import { ViewerLoading, useObjectUrl } from "./MediaViews";
 import type { PDFDocumentProxy } from "./pdfjs";
@@ -62,8 +63,9 @@ function NativePdf({
   citedPage: number | null;
   onHighlights: () => void;
 }) {
+  const knowledgeBase = useViewerKnowledgeBase();
   const { url, error } = useObjectUrl(
-    () => api.documentRawObjectUrl({ source, path, mimeType: "application/pdf" }),
+    () => api.documentRawObjectUrl({ source, path, mimeType: "application/pdf", knowledgeBase }),
     `${source}/${path}`,
   );
   if (error) return <p className="error small viewer-pad">The PDF could not be loaded: {error}</p>;
@@ -119,6 +121,7 @@ function PdfPages({
   const [zoom, setZoom] = useState<number | "fit">("fit");
   const [target, setTarget] = useState<number | null>(null);
   const [locating, setLocating] = useState(Boolean(passage));
+  const knowledgeBase = useViewerKnowledgeBase();
   const stageRef = useRef<HTMLDivElement>(null);
   const key = `${source}/${path}`;
 
@@ -128,7 +131,7 @@ function PdfPages({
     (async () => {
       try {
         const { loadPdf } = await import("./pdfjs");
-        loaded = await loadPdf(api.documentRawSource({ source, path }));
+        loaded = await loadPdf(api.documentRawSource({ source, path, knowledgeBase }));
         if (cancelled) {
           void loaded.destroy();
           return;

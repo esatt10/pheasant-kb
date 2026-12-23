@@ -16,7 +16,7 @@ export function isComposed(entry: CompositionEntry | null | undefined): boolean 
 }
 
 export function builderHref(id: string): string {
-  return `/builder?kb=${encodeURIComponent(id)}`;
+  return `/builder?built=${encodeURIComponent(id)}`;
 }
 
 export function originsLine(origins: string[] | undefined): string {

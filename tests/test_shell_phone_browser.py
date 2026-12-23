@@ -306,7 +306,7 @@ def test_only_real_queued_syncs_are_called_queued(chromium, region):
         page.close()
 
 
-def test_returning_to_a_page_shows_it_at_once_and_boards_live_in_the_builder(chromium, region):
+def test_returning_to_a_page_shows_it_at_once_and_the_builder_opens_its_workspace(chromium, region):
     browser, expect = chromium
     page = _signed_in(browser.new_page(viewport={"width": 1280, "height": 800}))
     errors: list[str] = []
@@ -334,18 +334,15 @@ def test_returning_to_a_page_shows_it_at_once_and_boards_live_in_the_builder(chr
 
         assert main.get_by_role("link", name="Private boards").count() == 0
         main.get_by_role("link", name="Knowledge Builder").click()
-        tabs = page.get_by_role("navigation", name="Knowledge Builder")
-        expect(tabs.get_by_role("link", name="Compose")).to_have_attribute("aria-current", "page")
+        expect(page.get_by_role("heading", name="Workspace")).to_be_visible(timeout=20000)
         expect(page.get_by_text("verified person required")).to_have_count(0)
         page.wait_for_timeout(800)
         _shot(page, "builder-1280")
-        tabs.get_by_role("link", name="Boards").click()
-        assert page.url.endswith("/boards")
+        page.goto(f"{region}/boards")
+        page.wait_for_url(f"{region}/builder")
         expect(main.get_by_role("link", name="Knowledge Builder")).to_have_attribute(
             "aria-current", "page"
         )
-        page.wait_for_timeout(500)
-        _shot(page, "boards-1280")
         assert errors == []
     finally:
         page.close()

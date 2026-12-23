@@ -261,7 +261,7 @@ ordinary knowledge bases by negotiating `composition_v1` (on unless the region s
 - In the web UI, the switcher and Workspace page mark composed KBs with `◇` and
   leased tasks with `⏱` plus expiry. Ask's answer settings offer **Ask several
   knowledge bases together**, show an explicit union scope pill, and link to
-  **Save union in Builder** and **Open on a board** (`/boards?union=...&q=...`).
-- Boards are a tab of **Knowledge Builder** (`/boards`). The Graph page has no
+  **Build one from these**, which opens them in Knowledge Builder.
+- `/boards` now opens **Knowledge Builder**. The Graph page has no
   canvas view; an old `?mode=canvas` link opens the graph, with a **Back to
   Ask** button when it came from Ask.

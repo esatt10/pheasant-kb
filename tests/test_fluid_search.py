@@ -76,6 +76,7 @@ def test_workspace_mcp_composition_bounds_and_revocation(monkeypatch):
         lambda actor, kb: docs,
     )
     monkeypatch.setattr(fluid, "from_context", lambda context: (service, "alice"))
+    monkeypatch.setattr(fluid_tools.builder_models, "check_names", lambda *_: None)
 
     class MCP:
         def __init__(self):

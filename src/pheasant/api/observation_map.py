@@ -92,6 +92,7 @@ _BUILDER_POST_READS = (
     "/pilot/tasks/{task_id}/history-compare",
 )
 _BUILDER_READS = (
+    "/builder/models",
     "/composition-evidence-by-document",
     "/composition-evidence/{run_id}",
     "/composition-history",
@@ -139,6 +140,7 @@ RULES: tuple[Rule, ...] = (
     *(_r(_POST, path, "read") for path in _BUILDER_POST_READS),
     *(_r(READS, path, "read") for path in _BUILDER_READS),
     *(_r(_POST, path, "action", summary) for path in _BUILDER_WRITES),
+    _r(frozenset({"DELETE"}), "/builder/models/*", "action", summary),
     _r(WRITES, "/assistant/chat", "question"),
     _r(WRITES, "/assistant/chat/stream", "question"),
     _r(WRITES, "/assistant/assess", "question"),
