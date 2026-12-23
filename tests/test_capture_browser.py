@@ -177,11 +177,9 @@ def _launch(sync_api: Any, playwright: Any, profile: Path, extension: Path) -> A
 
 
 def _worker(context: Any) -> Any:
-    deadline = time.monotonic() + 30
-    while not context.service_workers and time.monotonic() < deadline:
-        time.sleep(0.2)
-    assert context.service_workers, "the extension's service worker did not start"
-    return context.service_workers[0]
+    if context.service_workers:
+        return context.service_workers[0]
+    return context.wait_for_event("serviceworker", timeout=30_000)
 
 
 def _seed(worker: Any, region: Region) -> None:
