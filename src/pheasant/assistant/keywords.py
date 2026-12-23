@@ -133,6 +133,16 @@ KEYWORDS: tuple[Keyword, ...] = (
         group="Where to look",
     ),
     Keyword(
+        "asof",
+        "as_of",
+        "",
+        "Answer from the knowledge base as it stood then: a date or a UTC time. Anywhere in "
+        "the message. Without it, always the latest.",
+        "@asof 2026-11-01 what did the plan cost",
+        ("timetravel",),
+        group="Where to look",
+    ),
+    Keyword(
         "remove",
         "remove",
         "",
@@ -334,6 +344,17 @@ _SCOPE_EXCLUDE = re.compile(
 )
 
 
+_AS_OF = re.compile(r"(?<![\w@.])@(?:asof|timetravel)\b[:,]?(?:\s+(?P<when>[^\s,;]+))?[,;]?", re.I)
+
+
+def take_as_of(question: str) -> tuple[str, str | None]:
+    matched = _AS_OF.search(question or "")
+    if matched is None:
+        return question, None
+    text = f"{question[: matched.start()]} {question[matched.end() :]}"
+    return " ".join(text.split()), matched.group("when") or "?"
+
+
 @dataclass(frozen=True)
 class Directives:
     text: str
@@ -410,6 +431,9 @@ def read(question: str) -> Directives:
         if keyword.kind == "watch":
             found["watch"] = keyword.value
             break
+        if keyword.kind == "as_of":
+            text = text.partition(" ")[2]
+            continue
         if keyword.kind == "web":
             switch = text.strip().lower().rstrip(".!")
             if keyword.value == "always" and switch in WEB_SWITCHES:
@@ -557,7 +581,7 @@ def catalog() -> list[dict[str, object]]:
             "group": keyword.group,
             "summary": keyword.summary,
             "example": keyword.example,
-            "anywhere": keyword.name == INVENTORY_KEYWORD or keyword.kind == "scope",
+            "anywhere": keyword.name == INVENTORY_KEYWORD or keyword.kind in {"scope", "as_of"},
         }
         for keyword in (*KEYWORDS, *extension_keywords())
     ]

@@ -187,7 +187,7 @@ guarantee is a refusal, not time travel:**
 > a search pinned to a snapshot is answered from that snapshot's state, or it
 > is not answered.
 
-This region holds one version of its corpus. It therefore cannot serve a sealed
+A snapshot is not a copy of its corpus. The region therefore cannot serve a sealed
 snapshot's results after the corpus behind it moves, and it refuses with
 `SNAPSHOT_DRIFTED` (naming the manifest sections that changed) rather than
 answering from a different corpus while the caller attributes the result to the
@@ -197,10 +197,11 @@ needs** — that two runs claiming one snapshot cannot silently have seen
 different corpora. It is stated rather than smoothed over, because a reader who
 assumes time travel will ingest during a run and call the result reproducible.
 
-`as_of` has the same shape. Memory genuinely replays at an earlier instant — a
-correction supersedes rather than overwrites — and corpus *content* does not.
-So `temporal.memory_as_of` is a probed capability and `temporal.corpus_as_of` is
-declared `unsupported`, with the sealed snapshot standing in for it.
+`as_of` is a different promise. It replays the versions of documents, passages and
+records the region has kept since history began there ([time travel](how-to/time-travel.md)),
+which `temporal.corpus_as_of` and `temporal.memory_as_of` probe. It does not replay
+the graph, the vectors or the ranking configuration, so a scored experiment still
+pins a snapshot.
 
 ### 3.5 Retrieval response contract — PHE-RET
 
@@ -312,7 +313,7 @@ rather than by an implementation, and both are marked as such.
 | `G-PHE-007` | Provenance | proven | `ingest_roundtrip`, `resolve_result` |
 | `G-PHE-008` | Index barrier | proven | `index_barrier`: `accepted` and `indexed` are distinguishable, lag bounded |
 | `G-PHE-009` | Immutable snapshots | proven | `snapshot_seal`, `snapshot_drift_refused` |
-| `G-PHE-010` | Temporal replay | **partial, declared** | memory `as_of` probed; corpus `as_of` `unsupported` — see [§3.4](#34-sealed-snapshots-and-temporal-semantics--phe-snap) |
+| `G-PHE-010` | Temporal replay | proven, with declared limits | `corpus_as_of` and `memory_as_of`; the graph is not replayed — see [§3.4](#34-sealed-snapshots-and-temporal-semantics--phe-snap) |
 | `G-PHE-011` | Retrieval lineage | proven | `retrieval_lineage` |
 | `G-PHE-012` | Evidence semantics | **partial, declared** | record- and proof-level typed; claim-to-claim stance `unsupported` — see [§3.3](#33-knowledge-and-provenance--phe-know) |
 | `G-PHE-013` | Read/resolve | proven | `resolve_result` |

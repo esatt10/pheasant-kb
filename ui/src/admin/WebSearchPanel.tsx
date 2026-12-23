@@ -6,7 +6,7 @@ import type { ExaCall, WebSearchWorkspace } from "../api/types";
 import { Button, Checkbox, Select, TextInput } from "../components/form";
 import { callOutcome, dollars } from "./exaUsage";
 
-const FEATURES = ["answer", "agentic", "search", "gtm", "similar", "webset_preview", "webset_sync", "connection_check"];
+const FEATURES = ["answer", "agentic", "search", "gtm", "similar", "page_history", "webset_preview", "webset_sync", "connection_check"];
 const DAYS = [1, 7, 30, 90];
 
 export function RowsTable({ head, rows, empty }: { head: string[]; rows: React.ReactNode[][]; empty: string }) {

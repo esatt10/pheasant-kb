@@ -311,7 +311,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         ...state,
         ...(opened ?? {}),
         ...(chunkId && viewing
-          ? { browser: { ...(opened?.browser ?? state.browser), file: { ...viewing, chunkId, anchor: null } } }
+          ? { browser: { ...(opened?.browser ?? state.browser), file: { ...viewing, chunkId, anchor: null, asOf: action.answer.as_of?.instant ?? null } } }
           : open && !viewing
             ? { browser: { ...(opened?.browser ?? state.browser), file: null } }
             : {}),

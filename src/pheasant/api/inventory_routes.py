@@ -6,17 +6,26 @@ from typing import Any
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from pheasant.services import (
     entities,
+    history,
     inventory,
     inventory_detail,
     quality,
     source_browser,
     source_export,
+    web_history,
     web_pages,
 )
+
+
+class PastPagesBody(BaseModel):
+    as_of: str
+    documents: list[str] | None = None
+    dry_run: bool = False
 
 
 def ranged_bytes(
@@ -83,6 +92,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
         principal_groups: list[str] | None = Query(default=None),
         path_prefix: str | None = None,
         exclude_document: list[str] | None = Query(default=None),
+        as_of: str | None = None,
     ) -> dict:
         return inventory.documents(
             services,
@@ -97,6 +107,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
                 principal_groups=principal_groups,
                 path_prefix=path_prefix,
                 exclude_documents=list(exclude_document or []),
+                as_of=as_of,
             ),
         )
 
@@ -287,6 +298,48 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             ),
         )
 
+    @app.get(
+        "/documents/versions",
+        description=(
+            "One document's versions, newest first: the one indexed now and each past one\n"
+            "held, with when it was current and why it ended. A document gone from its\n"
+            "origin still answers. Read one with ``as_of`` on ``/documents/content``."
+        ),
+    )
+    def list_document_versions(
+        path: str,
+        source_name: str | None = None,
+        principal: str | None = None,
+        principal_groups: list[str] | None = Query(default=None),
+    ) -> dict:
+        return history.document_versions(
+            services,
+            history.VersionsRequest(
+                path=path,
+                source_name=source_name,
+                principal=principal,
+                principal_groups=principal_groups,
+            ),
+        )
+
+    @app.post(
+        "/sources/{source_name}/past-pages",
+        description=(
+            "Read a web source's pages as they were on ``as_of`` from Exa and keep them as\n"
+            "past versions (at most 25 a call; ``dry_run`` prices it and reads nothing)."
+        ),
+    )
+    def add_past_pages(source_name: str, body: PastPagesBody) -> dict:
+        return web_history.add_past_pages(
+            services,
+            web_history.PastPagesRequest(
+                source_name=source_name,
+                as_of=body.as_of,
+                documents=body.documents,
+                dry_run=body.dry_run,
+            ),
+        )
+
     @app.get("/documents/content", description="One document's content, classified for a viewer.")
     def read_document(
         path: str,
@@ -294,6 +347,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
         chunk_id: str | None = None,
         principal: str | None = None,
         principal_groups: list[str] | None = Query(default=None),
+        as_of: str | None = None,
     ) -> dict:
         return source_browser.read_document(
             services,
@@ -303,6 +357,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
                 chunk_id=chunk_id,
                 principal=principal,
                 principal_groups=principal_groups,
+                as_of=as_of,
             ),
         )
 
@@ -324,6 +379,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
         source_name: str | None = None,
         principal: str | None = None,
         principal_groups: list[str] | None = Query(default=None),
+        as_of: str | None = None,
     ) -> Response:
         found = source_browser.raw_document(
             services,
@@ -332,6 +388,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
                 source_name=source_name,
                 principal=principal,
                 principal_groups=principal_groups,
+                as_of=as_of,
             ),
         )
         headers = {
@@ -369,6 +426,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
         source_name: str | None = None,
         principal: str | None = None,
         principal_groups: list[str] | None = Query(default=None),
+        as_of: str | None = None,
     ) -> Response:
         found = web_pages.page_snapshot(
             services,
@@ -377,6 +435,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
                 source_name=source_name,
                 principal=principal,
                 principal_groups=principal_groups,
+                as_of=as_of,
             ),
         )
         headers = {

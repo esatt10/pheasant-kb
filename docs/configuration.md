@@ -461,6 +461,8 @@ writes a snapshot inline after each sync instead.
 | `lexical_index` | `pg_textsearch` \| `tsvector` | `pg_textsearch` | What the lexical arm ranks with on Postgres: BM25 from the pg_textsearch extension (Postgres 17+, preloaded), or the stock `tsvector`/`ts_rank_cd` arm. See [below](#bm25-on-postgres-storagelexical_index). |
 | `keep_tsvector_index` | bool | `true` | Under `pg_textsearch` only: `false` drops the GIN index on `chunks_fts.search_vector` at the next start, because BM25 ranks every search with terms and the GIN serves only fallbacks, which then scan. Measured at 46% of `chunks_fts`'s bytes on the repository's own docs. `true` (or `lexical_index: tsvector`) builds it again. |
 | `row_security` | bool | `false` (pheasant-kb: `true`) | Company workspaces enforced by the database. On, every content, sync and settings table carries `workspace_id`, Postgres `FORCE ROW LEVEL SECURITY` admits only the rows of the workspace a transaction names, and a request with no workspace reads nothing. The migration is idempotent and runs at every start. Off, the columns still exist and nothing is filtered. See [Company workspaces](how-to/workspaces.md). |
+| `history.enabled` | bool | `true` | Keep a version of each document and passage when it is replaced or its origin deletes it, so `as_of` can read the past. `false` keeps none and refuses a dated request with `HISTORY_OFF`. See [Time travel](how-to/time-travel.md). |
+| `history.keep_days` | integer or null | `365` | Days a version is kept after it was replaced. `null` keeps every version. |
 
 The driver is a core dependency (pg8000 and SQLAlchemy's connection pool,
 both permissively licensed). The server must be able to load the pg_textsearch

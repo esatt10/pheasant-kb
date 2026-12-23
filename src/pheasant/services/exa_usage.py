@@ -14,6 +14,7 @@ FEATURES = (
     "search",
     "gtm",
     "similar",
+    "page_history",
     "webset_preview",
     "webset_sync",
     "connection_check",

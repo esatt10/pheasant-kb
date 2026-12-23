@@ -520,6 +520,7 @@ def test_a_state_written_before_pages_gains_the_columns(tmp_path: Path, backend:
     engine = _engine(tmp_path, "pg", tmp_path, backend)
     state = engine.state
     try:
+        state.conn.execute("DROP SCHEMA pheasant_asof CASCADE")
         state.conn.execute("ALTER TABLE chunks DROP COLUMN page_end")
         state.conn.execute("ALTER TABLE chunks DROP COLUMN page_start")
         state.conn.commit()

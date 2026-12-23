@@ -151,6 +151,7 @@ class WebArm:
         self.effort = effort if effort in EFFORTS else "medium"
         self.provider = provider
         self.reader = reader
+        self.as_of = getattr(provider, "as_of", None)
         self.question = question
         self.recency = recency
         self.domains = [d.lower().lstrip(".") for d in domains or [] if d]
@@ -302,6 +303,9 @@ class WebArm:
         page = page_of(hit)
         if page is not None:
             return self._kept(page, hit, "exa")
+        if self.as_of:
+            self._refuse(hit.url, "Exa holds no copy of this page from then")
+            return None
 
         def fetch(seconds: float) -> Any:
             reader = self.reader
@@ -336,6 +340,8 @@ class WebArm:
             record = {"url": page.url, "title": page.title, "site": page.site, "read_at": read_at}
             if via:
                 record["via"] = via
+            if self.as_of:
+                record["as_of"] = self.as_of
             self.read.append(record)
             self.allowed |= egress.terms_from([page.title])
         return {"page": page, "passage": passage, "read_at": read_at, "searched": hit}
@@ -392,6 +398,7 @@ class WebArm:
                 "held_back": dict(self.held),
                 "degraded": list(self.degraded),
                 "budget": self.budget.as_dict(),
+                **({"as_of": self.as_of} if self.as_of else {}),
                 "steps": list(self.steps),
             }
 
@@ -408,6 +415,7 @@ def _answered_by(provider: Any, searcher: Any) -> None:
 
 def _as_hit(read: dict[str, Any], rank: int) -> dict[str, Any]:
     page = read["page"]
+    as_of = getattr(read.get("searched"), "as_of", "")
     node_id = f"web:{page.url}"
     return {
         "rank": rank,
@@ -420,6 +428,7 @@ def _as_hit(read: dict[str, Any], rank: int) -> dict[str, Any]:
         "url": page.url,
         "site": page.site,
         "read_at": read["read_at"],
+        **({"as_of": as_of} if as_of else {}),
         "relative_path": page.url,
         "path": page.url,
         "source_id": None,

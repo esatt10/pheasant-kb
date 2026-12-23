@@ -67,6 +67,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         reuse: str | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        as_of: str | None = None,
     ) -> dict:
         if not knowledge_bases and not composition_v1:
             self._require_knowledge_base(knowledge_base)
@@ -107,6 +108,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 live=live,
                 web=web,
                 reuse=reuse,
+                as_of=as_of,
                 knowledge_bases=knowledge_bases,
                 composition_v1=composition_v1,
             ),
@@ -253,6 +255,7 @@ def register_assistant_tools(
         reuse: str | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        as_of: str | None = None,
     ) -> dict:
         return tools.ask_knowledge_base(
             knowledge_base,
@@ -288,6 +291,7 @@ def register_assistant_tools(
             reuse=reuse,
             knowledge_bases=knowledge_bases,
             composition_v1=composition_v1,
+            as_of=as_of,
         )
 
     @mcp.tool(meta=app_meta(), description=TOOLS["create_visual"])

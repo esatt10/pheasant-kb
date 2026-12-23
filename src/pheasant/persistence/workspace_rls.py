@@ -28,6 +28,8 @@ SOURCE_SCOPED: dict[str, tuple[str, bool]] = {
     "sources": ("name", False),
     "artifacts": ("source_id", True),
     "chunks": ("source_id", True),
+    "document_versions": ("source_id", True),
+    "chunk_versions": ("source_id", True),
     "symbols": ("source_id", True),
     "artifact_terms": ("source_id", True),
     "memory_records": ("source_id", True),

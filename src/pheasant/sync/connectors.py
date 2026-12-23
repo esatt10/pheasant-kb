@@ -96,6 +96,10 @@ class SourceConnector(ABC):
             self._previous_cursor = checkpoint.get("cursor") or {}
             self._previous_watermark = checkpoint.get("high_watermark") or {}
 
+    @classmethod
+    def is_public_page(cls, relative_path: str) -> bool:
+        return False
+
     @abstractmethod
     def list_items(self) -> list[ConnectorItem]: ...
     @abstractmethod

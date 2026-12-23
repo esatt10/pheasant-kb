@@ -68,6 +68,15 @@ research, live sources and answer reuse are each knowledge base's own, so the
 same question can be answered differently in two of them. Over HTTP the
 workspace search is `POST /search` with `knowledge_bases: ["*"]` (or names).
 
+## The past
+
+Every call reads the latest version. For "what did we hold on 1 October", pass
+`as_of="2026-10-01"` to `search_context`, `search_context_batch`,
+`ask_knowledge_base`, `list_documents` or `read_document`. Read the `as_of`
+block before you conclude that something did not exist: `complete: false`
+means history starts later than your date. Hits carry `version`; the graph is
+left out. `list_document_versions` lists one document's versions.
+
 ## Keep an eye on a question
 
 `watch_question(knowledge_base, question)` keeps a question per knowledge

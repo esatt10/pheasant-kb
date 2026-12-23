@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import commit_fence
+from pheasant.persistence import commit_fence, document_history
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
@@ -53,7 +53,9 @@ class StateStore:
         lexical_index: str | None = None,
         lexical_weights: tuple[float, ...] = (8.0, 3.0, 2.0, 1.0),
         keep_tsvector_index: bool = True,
+        keep_history: bool = True,
     ):
+        self.keep_history = keep_history
         if backend is None:
             backend = PostgresBackend(resolve_dsn(None))
         self.backend = backend
@@ -93,6 +95,7 @@ class StateStore:
             lexical_index=lexical_index,
             lexical_weights=weights,
             keep_tsvector_index=bool(getattr(storage, "keep_tsvector_index", True)),
+            keep_history=bool(getattr(getattr(storage, "history", None), "enabled", True)),
         )
 
     @property
@@ -219,6 +222,7 @@ class StateStore:
                 **GUARD_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
                 **EXA_REQUIRED_COLUMNS,
+                **document_history.REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(
@@ -245,6 +249,7 @@ class StateStore:
             self._migrate_tuning_control()
             self._migrate_saved_artifacts()
             self._migrate_chunk_pages()
+            document_history.migrate_columns(self)
             commit_fence.migrate(self)
             migrate_derived_indexes(self)
             migrate_lexical_index(self)
@@ -406,16 +411,21 @@ class StateStore:
     ) -> None:
         with self.conn:
             commit_fence.check(self)
+            kept = {} if fresh else document_history.replace_chunks(self, artifact, chunks)
             self.conn.execute(
                 """INSERT INTO artifacts(
                     id,source_id,type,path,relative_path,mime_type,size_bytes,
-                    sha256,mtime,git_branch,git_commit,last_indexed_at,status,acl
+                    sha256,mtime,git_branch,git_commit,last_indexed_at,status,acl,version_from
                 )
                 VALUES(
                     :id,:source_id,:type,:path,:relative_path,:mime_type,:size_bytes,
-                    :sha256,:mtime,:git_branch,:git_commit,:last_indexed_at,:status,:acl
+                    :sha256,:mtime,:git_branch,:git_commit,:last_indexed_at,:status,:acl,
+                    :last_indexed_at
                 )
                 ON CONFLICT(id) DO UPDATE SET
+                    version_from=CASE WHEN artifacts.sha256 IS DISTINCT FROM excluded.sha256
+                        THEN excluded.last_indexed_at
+                        ELSE coalesce(artifacts.version_from, artifacts.last_indexed_at) END,
                     type=excluded.type,
                     path=excluded.path,
                     relative_path=excluded.relative_path,
@@ -431,7 +441,6 @@ class StateStore:
                 {"acl": None, **artifact},
             )
             if not fresh:
-                self.conn.execute("DELETE FROM chunks WHERE artifact_id=?", (artifact["id"],))
                 self.conn.execute("DELETE FROM chunks_fts WHERE artifact_id=?", (artifact["id"],))
                 self.conn.execute("DELETE FROM symbols WHERE artifact_id=?", (artifact["id"],))
                 self.conn.execute(
@@ -444,14 +453,22 @@ class StateStore:
             self.conn.executemany(
                 """INSERT INTO chunks(
                     id,artifact_id,source_id,chunk_index,heading_path,start_line,
-                    end_line,text,text_hash,summary,token_estimate,page_start,page_end
+                    end_line,text,text_hash,summary,token_estimate,page_start,page_end,version_from
                 )
                 VALUES(
                     :id,:artifact_id,:source_id,:chunk_index,:heading_path,
                     :start_line,:end_line,:text,:text_hash,:summary,:token_estimate,
-                    :page_start,:page_end
+                    :page_start,:page_end,:version_from
                 )""",
-                [{"page_start": None, "page_end": None, **chunk} for chunk in chunks],
+                [
+                    {
+                        "page_start": None,
+                        "page_end": None,
+                        **chunk,
+                        "version_from": kept.get(str(chunk["id"])),
+                    }
+                    for chunk in chunks
+                ],
             )
             self.conn.executemany(
                 """INSERT INTO chunks_fts(
@@ -1001,14 +1018,12 @@ class StateStore:
         rows = self.rows("SELECT COUNT(*) AS c FROM artifacts WHERE source_id=?", (source_id,))
         count = int(rows[0]["c"]) if rows else 0
         with self.conn:
-            self.conn.execute("DELETE FROM chunks_fts WHERE source_id=?", (source_id,))
-            self.conn.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
-            self.conn.execute("DELETE FROM symbols WHERE source_id=?", (source_id,))
-            self.conn.execute("DELETE FROM artifact_terms WHERE source_id=?", (source_id,))
-            self.conn.execute("DELETE FROM artifacts WHERE source_id=?", (source_id,))
+            document_history.stage_source(self, source_id)
+            for table in ("chunks_fts", "chunks", "symbols", "artifact_terms", "artifacts"):
+                self.conn.execute(f"DELETE FROM {table} WHERE source_id=?", (source_id,))
         return count
 
-    def delete_artifacts(self, artifact_ids: list[str]) -> int:
+    def delete_artifacts(self, artifact_ids: list[str], *, keep_history: bool = False) -> int:
         ids = [str(i) for i in artifact_ids if i]
         if not ids:
             return 0
@@ -1018,6 +1033,10 @@ class StateStore:
             from pheasant.persistence.question_companions import retract_in_transaction
 
             retract_in_transaction(self, ids)
+            if keep_history:
+                document_history.capture_removed(self, ids)
+            else:
+                document_history.purge_artifacts(self, ids)
             self.conn.execute(
                 f"DELETE FROM chunks_fts WHERE artifact_id IN ({placeholders})", params
             )
@@ -1049,6 +1068,7 @@ class StateStore:
             self.conn.execute("DELETE FROM symbols WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM artifact_terms WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM memory_records WHERE source_id=?", (source_id,))
+            document_history.purge_source(self, source_id)
             self.conn.execute("DELETE FROM artifacts WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM source_checkpoints WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM archived_documents WHERE source_id=?", (source_id,))

@@ -4,6 +4,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from dataclasses import replace
 from functools import wraps
 from typing import Any
 
@@ -17,6 +18,7 @@ from pheasant.artifacts.policy import (
 )
 from pheasant.federation.hits import dedupe
 from pheasant.graph.simple import SimpleMultiDiGraph
+from pheasant.persistence import time_travel
 from pheasant.search import fusion
 from pheasant.search.criteria import (
     path_scope,
@@ -63,6 +65,15 @@ def _within(seconds: float, search: Any) -> list[dict[str, Any]]:
             if (remaining_seconds() or 0.0) <= seconds * 0.2:
                 raise ArmSkipped from exc
             raise
+
+
+def held_then(state: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ids = [str(hit["chunk_id"]) for hit in hits if hit.get("chunk_id")]
+    if not ids:
+        return []
+    clause, params = state.dialect.in_clause("id", ids)
+    held = {str(r["id"]) for r in state.rows(f"SELECT id FROM chunks WHERE {clause}", params)}
+    return [hit for hit in hits if str(hit.get("chunk_id") or "") in held]
 
 
 def _clocked(name: str, search: Any, arm_ms: dict[str, float]) -> Any:
@@ -164,6 +175,11 @@ class HybridSearch:
 
         enforced = bool(security is not None and getattr(security, "acl_enforced", False))
         policy = MemoryPolicy.parse(memory if memory is not None else self.default_memory_policy)
+        past = time_travel.bound()
+        if past is not None:
+            graph = None
+            if not policy.as_of:
+                policy = replace(policy, as_of=past)
         memory_index = load_memory_index(getattr(self.store, "state", None))
         memory_now = utc_now_iso() if memory_index else None
         memory_filtered = may_filter(policy, memory_index, now=memory_now or "")
@@ -188,6 +204,7 @@ class HybridSearch:
         scoped = bool(path_scope(path_prefix)) or bool(exclude)
         ranking = self.ranking_parameters()
         narrowed = enforced or sectioned or scoped or memory_filtered or bool(exclude_sources)
+        narrowed = narrowed or past is not None
         fetch_n = ranking.overfetch(max_results, filtering=narrowed)
         stages: dict[str, Any] | None = None
         sampled = not explain and self._sampled()
@@ -328,6 +345,8 @@ class HybridSearch:
         live_results, live_report = collected.get("live") or ([], [])
         from pheasant.persistence.visibility import admit
 
+        if past is not None:
+            vector_results = held_then(self.store.state, vector_results)
         counts = (len(text_results), len(graph_results))
         all_hits = text_results + graph_results + vector_results
         state = getattr(self.store, "state", None)

@@ -16,8 +16,22 @@ from pheasant.web.search import SearchHit, SearchUnavailable, _dedupe, _text
 ENDPOINT = "https://api.exa.ai"
 WEBSETS_PATH = "/websets/v0/websets"
 SEARCH_DESTINATION = "exa.search"
+CONTENTS_DESTINATION = "exa.contents"
 WEBSETS_DESTINATION = "exa.websets"
 TYPES = ("lite", "auto", "deep-lite", "deep")
+SNAPSHOT_TYPES = ("lite", "auto")
+CONTENTS = "contents"
+CONTENTS_PAGE_MICROS = 1000
+MAX_CONTENTS_PAGES = 25
+MAX_CONTENTS_CHARS = 200_000
+MAX_ERROR_BYTES = 64 * 1024
+SNAPSHOT_REFUSALS = {
+    "SNAPSHOT_NOT_ON_PLAN": "this Exa plan does not include Snapshot for that date; "
+    "self-serve plans reach back about 8 months",
+    "SNAPSHOT_NOT_IN_CONTRACT": "this Exa contract does not include Snapshot",
+    "SNAPSHOT_TRIAL_EXHAUSTED": "the Exa Snapshot trial is used up",
+    "SNAPSHOT_TRIAL_CAP_EXCEEDED": "the request is over what the Exa Snapshot trial allows",
+}
 CATEGORIES = (
     "company",
     "research paper",
@@ -62,7 +76,14 @@ def urllib_transport(
                 raise ValueError("Exa answer is too large")
             return response.status, dict(response.headers), data
     except urllib.error.HTTPError as exc:
-        return exc.code, dict(exc.headers or {}), b""
+        return exc.code, dict(exc.headers or {}), _error_body(exc)
+
+
+def _error_body(exc: Any) -> bytes:
+    try:
+        return exc.read(MAX_ERROR_BYTES) or b""
+    except Exception:  # noqa: BLE001 - the status alone still says what happened
+        return b""
 
 
 DEFAULT_TRANSPORT: Transport = urllib_transport
@@ -77,6 +98,9 @@ class ExaError(SearchUnavailable):
 class ExaRejected(ExaError):
     outcome = "rejected"
     final = True
+
+
+class ExaSnapshotRefused(ExaRejected): ...
 
 
 class ExaOutOfBudget(ExaError):
@@ -125,7 +149,25 @@ class ExaResult:
     resolved_type: str
 
 
+@dataclass(frozen=True)
+class ExaPage:
+    url: str
+    title: str
+    text: str
+    published: str
+
+
+@dataclass(frozen=True)
+class ExaContents:
+    pages: list[ExaPage]
+    missing: dict[str, str]
+    cost_micros: int | None
+    request_id: str
+
+
 def estimate_micros(search_type: str, count: int) -> int:
+    if search_type == CONTENTS:
+        return int(count) * CONTENTS_PAGE_MICROS
     base = PRICE_MICROS.get(search_type, PRICE_MICROS["auto"])
     return base + max(0, int(count) - INCLUDED_RESULTS) * EXTRA_RESULT_MICROS
 
@@ -147,11 +189,27 @@ def _retry_after(headers: dict[str, str]) -> float | None:
     return None
 
 
-def _raise_for(status: int, headers: dict[str, str]) -> None:
+def _tag(body: bytes) -> str:
+    try:
+        payload = json.loads(body.decode("utf-8", "replace")) if body else {}
+    except (ValueError, RecursionError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    nested = payload.get("error")
+    held = [payload.get("tag"), payload.get("code")]
+    if isinstance(nested, dict):
+        held += [nested.get("tag"), nested.get("code")]
+    return next((str(tag) for tag in held if str(tag) in SNAPSHOT_REFUSALS), "")
+
+
+def _raise_for(status: int, headers: dict[str, str], body: bytes = b"") -> None:
     if status == 200:
         return
-    if status in (401, 403):
-        error: ExaError = ExaRejected(f"Exa refused the key (HTTP {status})")
+    if status == 403 and (tag := _tag(body)):
+        error: ExaError = ExaSnapshotRefused(SNAPSHOT_REFUSALS[tag])
+    elif status in (401, 403):
+        error = ExaRejected(f"Exa refused the key (HTTP {status})")
     elif status == 402:
         error = ExaOutOfBudget("Exa reports the account is out of credit (HTTP 402)")
     elif status == 429 or status >= 500:
@@ -244,6 +302,41 @@ def parse_results(payload: dict[str, Any], count: int) -> list[SearchHit]:
     return _dedupe(found, count)
 
 
+def parse_contents(
+    payload: dict[str, Any], wanted: list[str]
+) -> tuple[list[ExaPage], dict[str, str]]:
+    results = payload.get("results")
+    if not isinstance(results, list):
+        raise ExaError("Exa returned no results list")
+    pages: dict[str, ExaPage] = {}
+    for item in results:
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            continue
+        asked = next((u for u in (item.get("id"), item.get("url")) if u in wanted), None)
+        if asked is None or not item["text"].strip():
+            continue
+        published = item.get("publishedDate")
+        pages[asked] = ExaPage(
+            asked,
+            _text(item.get("title")),
+            item["text"][:MAX_CONTENTS_CHARS],
+            published if isinstance(published, str) else "",
+        )
+    reasons: dict[str, str] = {}
+    for status in payload.get("statuses") or []:
+        error = status.get("error") if isinstance(status, dict) else None
+        if isinstance(error, dict) and isinstance(status.get("id"), str):
+            reasons[status["id"]] = str(error.get("tag") or "")
+    missing = {
+        url: "Exa holds no copy of this page from then"
+        if reasons.get(url, "CONTENT_NOT_CACHED") == "CONTENT_NOT_CACHED"
+        else "Exa could not return this page"
+        for url in wanted
+        if url not in pages
+    }
+    return [pages[url] for url in wanted if url in pages], missing
+
+
 class ExaClient:
     def __init__(
         self,
@@ -315,7 +408,7 @@ class ExaClient:
 
         def attempt(seconds: float) -> dict[str, Any]:
             status, headers, raw = self._send(method, url, body, seconds)
-            _raise_for(status, headers)
+            _raise_for(status, headers, raw)
             return _json(raw)
 
         try:
@@ -329,8 +422,8 @@ class ExaClient:
                 )
             value, results, cost, request_id, resolved = shape(payload)
             source = "exa" if cost is not None else "none"
-            if cost is None and endpoint == "search":
-                cost, source = estimate_micros(search_type, requested), "estimate"
+            if cost is None and endpoint in {"search", CONTENTS}:
+                cost, source = estimate_micros(search_type or endpoint, requested), "estimate"
             outcome = "ok"
             return value
         except outbound.OutboundRefused as exc:
@@ -371,7 +464,12 @@ class ExaClient:
         until: date | None = None,
         passages: bool = True,
         timeout: float | None = None,
+        as_of: str | None = None,
     ) -> ExaResult:
+        if as_of:
+            category = None
+            passages = True
+            search_type = search_type if search_type in SNAPSHOT_TYPES else "auto"
         if search_type not in TYPES:
             raise ValueError(f"unknown Exa search type {search_type!r}")
         decision = egress.check(query, destination=SEARCH_DESTINATION, public=True)
@@ -403,6 +501,8 @@ class ExaClient:
         }
         if passages:
             body["contents"] = {"highlights": {"maxCharacters": 2000}}
+        if as_of:
+            body["contents"]["snapshotAsOf"] = as_of
         if domains:
             body["includeDomains"] = list(domains)
         if since is not None:
@@ -416,6 +516,8 @@ class ExaClient:
 
         def shape(payload: dict[str, Any]) -> tuple[Any, int, int | None, str, str]:
             hits = parse_results(payload, count)
+            if as_of:
+                hits = [replace(hit, as_of=as_of) for hit in hits if hit.passage]
             cost = _micros(payload)
             request_id = str(payload.get("requestId") or "")
             resolved = str(payload.get("resolvedSearchType") or "")
@@ -437,6 +539,46 @@ class ExaClient:
             search_type=search_type,
             category=category or "",
             requested=int(count),
+            shape=shape,
+        )
+
+    def contents(
+        self, urls: list[str], *, as_of: str | None = None, timeout: float | None = None
+    ) -> ExaContents:
+        wanted = list(dict.fromkeys(urls))
+        if not 1 <= len(wanted) <= MAX_CONTENTS_PAGES:
+            raise ValueError(f"ask Exa for 1 to {MAX_CONTENTS_PAGES} pages at once")
+        body: dict[str, Any] = {
+            "urls": wanted,
+            "text": {"maxCharacters": MAX_CONTENTS_CHARS},
+        }
+        if as_of:
+            body["snapshotAsOf"] = as_of
+        if self._user:
+            body["userIdentifier"] = self._user
+
+        def shape(payload: dict[str, Any]) -> tuple[Any, int, int | None, str, str]:
+            pages, missing = parse_contents(payload, wanted)
+            cost = _micros(payload)
+            request_id = str(payload.get("requestId") or "")
+            charged = estimate_micros(CONTENTS, len(wanted)) if cost is None else cost
+            return (
+                ExaContents(pages, missing, charged, request_id),
+                len(pages),
+                cost,
+                request_id,
+                "",
+            )
+
+        return self._run(
+            destination=CONTENTS_DESTINATION,
+            endpoint=CONTENTS,
+            subject=f"{len(wanted)} page(s)" if len(wanted) > 1 else wanted[0],
+            method="POST",
+            url=f"{self._endpoint}/contents",
+            body=body,
+            timeout=timeout,
+            requested=len(wanted),
             shape=shape,
         )
 
@@ -509,7 +651,9 @@ class ExaSearch:
         guard: Callable[[str, int], str | None] | None = None,
         over_cap_final: bool = False,
         timeout: float = 15.0,
+        as_of: str | None = None,
     ) -> None:
+        self.as_of = as_of
         self._client = client
         self._type = search_type
         self._passages = passages
@@ -517,6 +661,9 @@ class ExaSearch:
         self._final = over_cap_final
         self._timeout = float(timeout)
         self.last_cost_micros: int | None = None
+
+    def _today(self) -> date | None:
+        return date.fromisoformat(self.as_of[:10]) if self.as_of else None
 
     def search(
         self,
@@ -557,12 +704,13 @@ class ExaSearch:
             search_type=self._type,
             category=category,
             domains=domains,
-            since=since or since_for(time_range),
+            since=since or since_for(time_range, self._today()),
             until=until,
             passages=self._passages,
             timeout=self._timeout,
+            as_of=self.as_of,
         )
         self.last_cost_micros = result.cost_micros
-        if self._passages:
+        if self._passages or self.as_of:
             return result.hits
         return [replace(hit, passage="") for hit in result.hits]

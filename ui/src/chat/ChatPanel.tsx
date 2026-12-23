@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { Button, Checkbox, Select, TextArea } from "../components/form";
+import { Button, Checkbox, Select, TextArea, TextInput } from "../components/form";
 import { trackWrite } from "../state/receipts";
 import { recordUI } from "../telemetry";
 import { sourceLabel } from "../util/sourceLabel";
@@ -54,7 +54,7 @@ import type { OpenFile } from "../state/browserNavigation";
 import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
-import { settingsLabel, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
+import { dayLabel, settingsLabel, today, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
 import { useCaptureAttach } from "./captureAttach";
 import { useLiveSources } from "../sources/LiveSources";
 
@@ -210,6 +210,7 @@ export function ChatPanel({
   const liveSources = useLiveSources();
   const hasLive = Boolean(liveSources.data?.enabled && liveSources.data.sources.length);
   const [webMode, setWebMode] = useState<WebMode>("default");
+  const [asOf, setAsOf] = useState("");
   const [optionsOpen, setOptionsOpen] = useState(false);
   const settingsAnchor = useRef<HTMLSpanElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -250,6 +251,7 @@ export function ChatPanel({
     sources: (scopedSources ?? (sourceFilter ? [sourceFilter] : [])).map((name) => sourceLabel(name)),
     path: pathScope?.path ?? null,
     web: webMode,
+    asOf: asOf || null,
   });
   const refreshArchive = useArchiveRefresh();
 
@@ -358,6 +360,7 @@ export function ChatPanel({
           artifacts: useArtifacts ? null : "exclude",
           live: hasLive && !useLive ? "exclude" : null,
           web: webRequest(webMode),
+          as_of: asOf || null,
           history,
           depth: answerDepth,
           model_routing: state.modelRouting,
@@ -449,6 +452,7 @@ export function ChatPanel({
   const changed =
     Boolean(answerDepth || workflow || unionKbs.length || state.modelRouting || decisionModel) ||
     webMode !== "default" ||
+    asOf !== "" ||
     !useArtifacts ||
     (hasLive && !useLive);
   const leaveSettings = (then: () => void) => {
@@ -703,6 +707,26 @@ export function ChatPanel({
               </Select>
             </label>
             <span className="composer__note">{webHint(webMode)}</span>
+            <label className="composer__memory" title="Answer from what was held on a past date">
+              as of
+              <TextInput
+                type="date"
+                aria-label="Answer as of a past date"
+                value={asOf}
+                max={today()}
+                onChange={(event) => setAsOf(event.target.value)}
+              />
+            </label>
+            {asOf ? (
+              <Button size="small" onClick={() => setAsOf("")} title="Go back to the latest version of everything">
+                Back to latest
+              </Button>
+            ) : null}
+            <span className="composer__note">
+              {asOf
+                ? `Every question is answered as things stood on ${dayLabel(asOf)}, until you go back to latest.`
+                : "Questions are answered from the latest version of everything."}
+            </span>
             {extractive ? (
               <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
             ) : status?.credential_source === "session" ? (

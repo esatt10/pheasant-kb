@@ -27,13 +27,14 @@ class SearchHit:
     published: str = ""
     provider: str = ""
     cost_micros: int | None = None
+    as_of: str = ""
 
     def as_dict(self) -> dict[str, str]:
         return {"url": self.url, "title": self.title, "snippet": self.snippet}
 
     def public(self) -> dict[str, Any]:
         out: dict[str, Any] = dict(self.as_dict())
-        for name in ("passage", "published", "provider"):
+        for name in ("passage", "published", "provider", "as_of"):
             value = getattr(self, name)
             if value:
                 out[name] = value
@@ -250,6 +251,7 @@ class ProviderChain:
         self._timeout = min(timeouts) if timeouts else 10.0
         self.last_provider = ""
         self.last_cost_micros: int | None = None
+        self.as_of = next((p.as_of for p in self.providers if getattr(p, "as_of", None)), None)
         self.fallbacks: list[dict[str, str]] = []
 
     def search(self, query: str, count: int = 6, **kwargs: Any) -> list[SearchHit]:

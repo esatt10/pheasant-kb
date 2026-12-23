@@ -140,6 +140,7 @@ One row per indexed file. Primary key `id`.
 | `last_indexed_at` | VARCHAR | ISO-8601 UTC. |
 | `status` | VARCHAR | Indexing outcome for this artifact. |
 | `acl` | VARCHAR | Access-control expression, or NULL for "the source expressed no ACL". **Data, not enforcement** — see the warning above. Added by migration, so it is present in a live export and absent from the declared schema. |
+| `version_from` | VARCHAR | When this version became the current one (ISO-8601 UTC); NULL means `last_indexed_at`. Past versions are not exported; see [time travel](../how-to/time-travel.md). |
 | `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
 | `private_owner` | VARCHAR | The sign-in that owns the row when its knowledge base, folder or document is private, else NULL. Stamped on insert from `private_scopes` and the knowledge base's visibility; reads are limited to that owner by forced row security (`storage.row_security`). The same column is on `sources`, `chunks`, `symbols`, `memory_records`, `sync_events` and `artifact_terms`. |
 
@@ -163,6 +164,7 @@ true corpus extract rather than a metadata dump. Primary key `id`.
 | `token_estimate` | BIGINT | Rough token count, for budgeting a context window. |
 | `page_start` | BIGINT | The page the chunk's first line is on, for a document read with its pages (a PDF); NULL otherwise, and for a chunk indexed before pages were kept. |
 | `page_end` | BIGINT | The page its last line is on; NULL as for `page_start`. |
+| `version_from` | VARCHAR | When this passage first appeared in its document as it stands; NULL means with its artifact's version. |
 | `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
 
 ### `symbols.parquet`

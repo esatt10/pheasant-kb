@@ -30,6 +30,9 @@ def migrate_derived_indexes(store: Any) -> None:
     from pheasant.persistence import private_scope
 
     private_scope.migrate(store)
+    from pheasant.persistence import document_history
+
+    document_history.migrate(store)
 
 
 def _present(store: Any, relations: tuple[str, ...]) -> bool:

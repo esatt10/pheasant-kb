@@ -230,6 +230,16 @@ class ServerSettings(ModelMixin):
 
 
 @dataclass
+class HistorySettings(ModelMixin):
+    enabled: bool = True
+    keep_days: int | None = 365
+
+    def __post_init__(self) -> None:
+        if self.keep_days is not None and self.keep_days < 1:
+            raise ValueError("storage.history.keep_days must be 1 or more, or null to keep all")
+
+
+@dataclass
 class StorageSettings(ModelMixin):
     graph_format: str = "rows"
     graph_snapshots: bool = True
@@ -249,6 +259,7 @@ class StorageSettings(ModelMixin):
     lexical_index: str = "pg_textsearch"
     keep_tsvector_index: bool = True
     row_security: bool = False
+    history: HistorySettings = field(default_factory=HistorySettings)
 
 
 @dataclass

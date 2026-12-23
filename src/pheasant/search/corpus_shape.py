@@ -7,7 +7,7 @@ import weakref
 from collections.abc import Callable
 from typing import Any
 
-from pheasant.persistence import cache_key
+from pheasant.persistence import cache_key, time_travel
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,8 @@ def _database_key(state: Any) -> tuple:
 def vocabulary(state: Any, limit: int) -> list[tuple[str, int]]:
     from pheasant.search.text_store import corpus_vocabulary
 
+    if time_travel.bound() is not None:
+        return []
     key = (_database_key(state), int(limit))
     with _lock:
         held = _vocabulary.get(key)

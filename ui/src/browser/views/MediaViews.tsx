@@ -80,16 +80,18 @@ export function AudioView({
   mimeType,
   available,
   transcript,
+  asOf,
 }: {
   source: string;
   path: string;
+  asOf?: string | null;
   mimeType: string | null;
   available: boolean;
   transcript: string | null;
 }) {
   const { url, error } = useObjectUrl(
-    available && mimeType ? () => api.documentRawObjectUrl({ source, path, mimeType }) : null,
-    `${source}/${path}`,
+    available && mimeType ? () => api.documentRawObjectUrl({ source, path, mimeType, asOf }) : null,
+    `${source}/${path}/${asOf ?? ""}`,
   );
   return (
     <div className="audio-view">
@@ -126,7 +128,17 @@ export function HtmlView({ html, scripts = false }: { html: string; scripts?: bo
   );
 }
 
-export function PageView({ source, path, url }: { source: string; path: string; url: string }) {
+export function PageView({
+  source,
+  path,
+  url,
+  asOf,
+}: {
+  source: string;
+  path: string;
+  url: string;
+  asOf?: string | null;
+}) {
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [assets, setAssets] = useState(true);
@@ -135,7 +147,7 @@ export function PageView({ source, path, url }: { source: string; path: string; 
     setHtml(null);
     setError(null);
     api
-      .documentPageHtml({ source, path })
+      .documentPageHtml({ source, path, asOf })
       .then((text) => {
         if (!cancelled) setHtml(text);
       })
@@ -145,7 +157,7 @@ export function PageView({ source, path, url }: { source: string; path: string; 
     return () => {
       cancelled = true;
     };
-  }, [source, path]);
+  }, [source, path, asOf]);
   const srcDoc = useMemo(() => (html === null ? null : guardPage(html, url, assets)), [html, url, assets]);
   if (error) return <p className="error small viewer-pad">The page snapshot could not be loaded: {error}</p>;
   if (srcDoc === null) return <ViewerLoading label="Loading the page…" />;

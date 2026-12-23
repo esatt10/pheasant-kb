@@ -101,6 +101,10 @@ class WebCollectionConnector(SourceConnector):
     experimental = True
     complete_listing = True
 
+    @classmethod
+    def is_public_page(cls, relative_path: str) -> bool:
+        return True
+
     def __init__(self, source: SourceConfig, state: StateStore):
         super().__init__(source, state)
         self._seen_validators: dict[str, dict[str, Any]] = {}

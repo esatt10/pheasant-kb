@@ -358,7 +358,7 @@ export interface VoiceSession {
 export interface AnswerKeyword {
   keyword: string;
   aliases: string[];
-  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch" | "command" | "live" | "live_source" | "web";
+  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch" | "command" | "live" | "live_source" | "web" | "as_of";
   group: string;
   summary: string;
   example: string;
@@ -422,6 +422,53 @@ export interface Citation {
   url?: string;
   site?: string;
   read_at?: string;
+  as_of?: string;
+  version?: PastVersionMark;
+}
+
+export interface PastVersionMark {
+  from: string | null;
+  current: boolean;
+  removed_since: boolean;
+}
+
+export interface AsOf {
+  instant: string;
+  complete_from: string | null;
+  complete: boolean;
+  notes: string[];
+}
+
+export interface DocumentVersion {
+  as_of: string | null;
+  from: string | null;
+  to: string | null;
+  current: boolean;
+  sha256: string | null;
+  size_bytes: number | null;
+  ended_because: string | null;
+  origin: "indexed" | "exa_snapshot";
+}
+
+export interface DocumentVersions {
+  document: { id: string; source: string; path: string; url: string | null; indexed_now: boolean; past_pages: boolean };
+  versions: DocumentVersion[];
+  total: number;
+  history: { enabled: boolean; complete_from: string | null; keep_days: number | null };
+}
+
+export interface PastPages {
+  source: string;
+  as_of: string;
+  dry_run: boolean;
+  asked: number;
+  remaining: number;
+  already_held: number;
+  stored: { path: string; url: string; from: string; to: string }[];
+  missing: { url: string; reason: string }[];
+  refused: { path: string; url: string; reason: string }[];
+  estimate_dollars: number;
+  cost_dollars: number;
 }
 
 export interface LiveSourceRow {
@@ -875,6 +922,7 @@ export interface ResearchPlan {
 }
 
 export interface ChatAnswer {
+  as_of?: AsOf;
   termination_reason?: string;
   insufficient_evidence?: boolean;
   research_plan?: ResearchPlan;
@@ -2112,7 +2160,9 @@ export interface DocumentContent {
     last_indexed_at?: string | null;
     sha256?: string | null;
     mime_type?: string | null;
+    version?: PastVersionMark;
   };
+  as_of?: AsOf;
   breadcrumbs: BrowseCrumb[];
   viewer: DocumentViewer;
   language: string | null;
