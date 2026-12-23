@@ -161,8 +161,43 @@ def test_the_graph_page_asks_the_store_only_for_the_selection(
         ("delivery-1", "delivery-2", "references")
     ]
     assert found["matched_nodes"] == 2 and not found["truncated"]
+    folders = [
+        (name, {"id": name, "type": kind, "label": name, "source_id": source})
+        for name, kind, source in (
+            ("source:plans", "source", "delivery~plans"),
+            ("dir:notes", "directory", "delivery~plans"),
+            ("dir:other", "directory", "archive~old"),
+        )
+    ]
+    holds = [
+        ("source:plans", "dir:notes", 0, {"type": "contains"}),
+        ("dir:notes", "delivery-2", 0, {"type": "contains"}),
+        ("source:plans", "delivery-2", 0, {"type": "indexes"}),
+        ("dir:other", "archive-1", 0, {"type": "contains"}),
+    ]
+    alone = [("aaa-1", {"id": "aaa-1", "type": "file", "source_id": "delivery~plans"})]
+    GraphRowStore(region.state).apply_delta(kb, node_upserts=folders + alone, edge_upserts=holds)
+    asked = {
+        "link_limit": 10,
+        "artifact_ids": ["aaa-1", "delivery-1", "delivery-2"],
+        "source_ids": ["delivery~plans"],
+    }
+    drawn = graph_subset.node_link(region.state, kb, node_limit=3, **asked)
+    assert {n["id"] for n in drawn["nodes"]} == {"aaa-1", "delivery-1", "delivery-2", "dir:notes"}
+    tight = graph_subset.node_link(region.state, kb, node_limit=2, **asked)
+    assert {"delivery-1", "delivery-2"} <= {n["id"] for n in tight["nodes"]}
+    full = graph_subset.node_link(region.state, kb, node_limit=40, **asked)
+    assert {(e["source"], e["target"], e["type"]) for e in full["links"]} == {
+        ("delivery-1", "delivery-2", "references"),
+        ("dir:notes", "delivery-2", "contains"),
+        ("source:plans", "dir:notes", "contains"),
+    }
+    bare = graph_subset.node_link(
+        region.state, kb, node_limit=40, exclude_node_types={"directory"}, **asked
+    )
+    assert "dir:notes" not in {n["id"] for n in bare["nodes"]}
     cut = graph_subset.node_link(region.state, kb, node_limit=1, link_limit=10)
-    assert cut["truncated"] and cut["matched_nodes"] == 4 and len(cut["nodes"]) == 1
+    assert cut["truncated"] and cut["matched_nodes"] == 8 and len(cut["nodes"]) == 1
 
 
 @pytest.mark.parametrize("holder", ["another person", "an entity edit"])

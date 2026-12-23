@@ -389,6 +389,8 @@ def page(
         artifact_ids=sorted(ids) if ids is not None else None,
         **scope.wire(),
     )
+    if ids is not None:
+        return {**payload, "scope": scope.describe()}
     return scope_node_link(payload, scope)
 
 
