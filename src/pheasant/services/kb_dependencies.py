@@ -5,6 +5,15 @@ from typing import Any
 from pheasant.security.identity import current_identity
 
 
+def name_taken(context: Any, kb_id: str) -> bool:
+    from pheasant.services import fluid_cut
+
+    if kb_id in (context.config.knowledge_base_id, context.config.knowledge_base_alias):
+        return True
+    held = context.state.rows("SELECT 1 FROM knowledge_bases WHERE id=?", (kb_id,))
+    return bool(held) or fluid_cut.known_virtual_kb(context.state, kb_id)
+
+
 def _impact(conn, kb_id, shared_owner=None):
     import json
 

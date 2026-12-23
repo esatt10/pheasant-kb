@@ -411,7 +411,9 @@ def _origin(part: pack_scope.Part) -> dict[str, Any]:
     return found
 
 
-def _sections(scope: pack_scope.Scope, counts: dict[str, int]) -> tuple[list, list, dict[str, str]]:
+def _sections(
+    scope: pack_scope.Scope, counts: dict[str, int], kept: dict[str, str]
+) -> tuple[list, list, dict[str, str]]:
     from pheasant.registry.kb_names import local_name
 
     named: dict[str, str] = {}
@@ -420,7 +422,7 @@ def _sections(scope: pack_scope.Scope, counts: dict[str, int]) -> tuple[list, li
     for part in sorted(scope.parts.values(), key=lambda p: (p.label or "", p.source)):
         if not counts.get(part.source):
             continue
-        key = f"s{len(named) + 1}"
+        key = kept.get(part.source) or _next_key({*kept.values(), *named.values()})
         named[part.source] = key
         if part.label and part.label not in [s["label"] for s in sections]:
             sections.append({"key": f"p{len(sections) + 1}", "label": part.label})
@@ -443,7 +445,7 @@ def _sections(scope: pack_scope.Scope, counts: dict[str, int]) -> tuple[list, li
                 continue
             sources.append(
                 {
-                    "key": f"s{len(sources) + 1}n",
+                    "key": f"n{len(sources) + 1}",
                     "name": local_name(part.source),
                     "type": part.type,
                     "documents": 0,
@@ -451,6 +453,11 @@ def _sections(scope: pack_scope.Scope, counts: dict[str, int]) -> tuple[list, li
                 }
             )
     return sections, sources, named
+
+
+def _next_key(taken: set[str]) -> str:
+    numbers = [int(key[1:]) for key in taken if key[1:].isdigit()]
+    return f"s{max(numbers, default=0) + 1}"
 
 
 def _vector_space(context: ServiceContext, request: ExportRequest) -> tuple[Any, list | None]:
@@ -492,6 +499,7 @@ def build(
     pair: keys.KeyPair,
     folder: Path,
     progress: Callable[..., None],
+    release: Any = None,
 ) -> dict[str, Any]:
     vector, measured = _vector_space(context, request)
     from pheasant.persistence import guard_tables
@@ -518,14 +526,19 @@ def build(
                             sample.append((passage["text"], stored[chunk_id]))
             if writer.documents % 20 == 0:
                 progress("reading", writer.documents, total, document["path"])
+    if release is not None:
+        release.carry(scope, writer, vectors, counts)
     if not writer.documents:
         raise NothingToShare(
             scope.left_out[0]["reason"] if scope.left_out else "it holds no documents"
         )
     progress("packing", writer.documents, total, "writing layers")
     paths = writer.close()
-    sections, sources, named = _sections(scope, counts)
+    sections, sources, named = _sections(scope, counts, release.keys if release else {})
     _rename_sources(folder / container.DOCUMENTS, named)
+    added = release.settle(folder, scope, sources, named) if release is not None else {}
+    if added is None:
+        return {**_report(scope), "unchanged": True}
     spaces = []
     if vectors is not None:
         made = vectors.close()
@@ -556,7 +569,11 @@ def build(
             "created": now(),
             "private": scope.private,
             "partial": _status(scope) == "partial",
-            "terms": {"onward": bool(request.onward), "licence": request.licence},
+            "terms": {
+                "onward": bool(request.onward),
+                "licence": request.licence,
+                **(release.terms if release is not None else {}),
+            },
             "directory": _directory(context) if request.keep_access_lists else None,
             "sections": sections,
             "sources": sources,
@@ -567,23 +584,13 @@ def build(
                 "characters": writer.characters,
             },
             "layers": [container.layer_entry(path) for path in paths],
+            **added,
         }
     )
-    digest = container.digest_of(manifest)
-    final = root(context) / f"{digest}{EXTENSION}"
-    partial = folder / "pack.partial"
     progress("packing", writer.documents, total, "signing")
-    with partial.open("wb") as handle:
-        if recipients:
-            sealed = envelope.SealedWriter(handle, recipients)
-            container.write(sealed, manifest, keys.sign(pair, manifest, publisher), paths)
-            sealed.close()
-        else:
-            container.write(handle, manifest, keys.sign(pair, manifest, publisher), paths)
-        handle.flush()
-        os.fsync(handle.fileno())
-    size = partial.stat().st_size
-    os.replace(partial, final)
+    sealed_to = release.recipients(recipients) if release is not None else recipients
+    digest, final = seal(context, folder, manifest, pair, publisher, paths, sealed_to)
+    size = final.stat().st_size
     report = _report(scope)
     report["documents"] = writer.documents
     _record(context, scope, digest, final.name, size, pair, bool(recipients), writer, report)
@@ -596,6 +603,34 @@ def build(
         "signer": pair.fingerprint,
         "download": f"/knowledge-bases/{scope.kb_id}/packs/{digest}/download",
     }
+
+
+def seal(
+    context: ServiceContext,
+    folder: Path,
+    manifest: bytes,
+    pair: keys.KeyPair,
+    publisher: str,
+    paths: list[Path],
+    recipients: list[tuple[str | None, bytes]],
+) -> tuple[str, Path]:
+    digest = container.digest_of(manifest)
+    signature = keys.sign(pair, manifest, publisher)
+    (folder / container.MANIFEST).write_bytes(manifest)
+    (folder / container.SIGNATURE).write_bytes(signature)
+    partial = folder / "pack.partial"
+    with partial.open("wb") as handle:
+        if recipients:
+            sealed = envelope.SealedWriter(handle, recipients)
+            container.write(sealed, manifest, signature, paths)
+            sealed.close()
+        else:
+            container.write(handle, manifest, signature, paths)
+        handle.flush()
+        os.fsync(handle.fileno())
+    final = root(context) / f"{digest}{EXTENSION}"
+    os.replace(partial, final)
+    return digest, final
 
 
 def _directory(context: ServiceContext) -> str | None:

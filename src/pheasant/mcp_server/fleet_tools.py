@@ -84,8 +84,9 @@ class FleetTools:
         acknowledge_dependents: bool = False,
         source: str | None = None,
         place: str | None = None,
+        pack: dict[str, Any] | None = None,
     ) -> dict:
-        from pheasant.services import kb_access, kb_members, pack_attach
+        from pheasant.services import kb_access, kb_members, pack_attach, pack_versions
         from pheasant.services import knowledge_bases as kbs
 
         kb_id = self.services.knowledge_base(knowledge_base)
@@ -128,8 +129,12 @@ class FleetTools:
                 ),
             ),
         }
+        if action in pack_versions.MANAGED:
+            return pack_versions.manage(
+                self.services, self.jobs, kb_id, action, source, dict(pack or {})
+            )
         if action not in actions:
-            raise ValueError(f"action is one of {', '.join(actions)}")
+            raise ValueError(f"action is one of {', '.join([*actions, *pack_versions.MANAGED])}")
         return {"knowledge_base": actions[action]()}
 
     def request_capacity(self, quantity: int = 1, reason: str = "", kind: str = "slots") -> dict:
@@ -193,6 +198,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         acknowledge_dependents: bool = False,
         source: str | None = None,
         place: str | None = None,
+        pack: dict[str, Any] | None = None,
     ) -> dict:
         return tools.manage_knowledge_base(
             knowledge_base,
@@ -209,6 +215,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             acknowledge_dependents,
             source,
             place,
+            pack,
         )
 
     @mcp.tool(description=TOOLS["request_capacity"])

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { canAllow, leftOutLine, modelLine, nextLine, placeBody, shareSummary, size } = await load("packs/words.ts");
+const { badgeLine, canAllow, endLine, leftOutLine, modelLine, needsAttention, nextLine, placeBody, shareSummary, size, statusAction } = await load("packs/words.ts");
 const { trustChips } = await load("chat/trustModel.ts");
 
 test("a held source offers Allow only when nobody else owns it", () => {
@@ -55,4 +55,24 @@ test("an answer says when a part was not searched by meaning, and stays quiet ot
   ).find((entry) => entry.key === "coverage");
   assert.equal(chip.label, "Keyword search only");
   assert.equal(chip.title, "kiln: keyword only");
+});
+
+test("an opened pack says how it is held and which version answers", () => {
+  assert.equal(badgeLine({ mode: "subscribe", status: "ready", version: 3 }), "Subscribed · version 3");
+  assert.equal(badgeLine({ mode: "mount", status: "ready" }), "Mounted · read-only");
+  assert.equal(badgeLine({ mode: "copy", status: "ready" }), "Opened from a pack");
+  assert.equal(needsAttention({ mode: "subscribe", status: "ready" }), false);
+  assert.equal(needsAttention({ mode: "subscribe", status: "update ready" }), true);
+});
+
+test("a status offers the one button that moves it on", () => {
+  assert.deepEqual(statusAction("update ready").action, { action: "update" });
+  assert.deepEqual(statusAction("update held").action, { action: "update", accept_worse: true });
+  assert.deepEqual(statusAction("stale").action, { action: "check" });
+  for (const status of ["ready", "ended", "updating", "key withdrawn"]) assert.equal(statusAction(status), null);
+});
+
+test("the end of a subscription is said before it is opened", () => {
+  assert.match(endLine("2027-06-30", "lock"), /2027.*then it closes/);
+  assert.match(endLine("2027-06-30", "frozen"), /stays without updates/);
 });

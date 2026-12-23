@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext, kb_scope
+from pheasant.services import ServiceContext, kb_scope, pack_follow
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 
 URL_SOURCE_TYPES = frozenset({"web_collection", "api", "sharepoint"})
@@ -29,6 +29,7 @@ def edit_urls(context: ServiceContext, request: UrlEditRequest) -> dict[str, Any
     kb_id = context.knowledge_base(request.knowledge_base)
     source = _source(context, request.source_name)
     kb_scope.require_source(context, kb_id, source.name)
+    pack_follow.require_editable(context, kb_id, source.name)
     kind = getattr(source.type, "value", source.type)
     if kind not in URL_SOURCE_TYPES:
         raise InvalidRequest(

@@ -4,11 +4,16 @@ from collections.abc import Iterable
 from typing import Any
 
 from pheasant.persistence import pack_tables
+from pheasant.search import pack_index
 
 NOTES = {
     "catching_up": "meaning search is still being prepared for this part",
     "text_only": "this part is searched by keyword and graph only",
 }
+
+
+ENDED = "its subscription ended, so only your own notes in it were searched"
+MODELS = "searched by keyword and graph only: a question asks at most three meaning-search models"
 
 
 def block(
@@ -18,7 +23,10 @@ def block(
     gone = sorted(set(unavailable))
     partial = pack_tables.partial(state)
     behind = [kb for kb in named if kb in partial]
-    if not behind and not gone:
+    followed = pack_tables.followed(state)
+    ended = [kb for kb in named if (followed.get(kb) or {}).get("detail", {}).get("closed")]
+    skipped = pack_index.unasked(state, named)
+    if not behind and not gone and not ended and not skipped:
         return None
     parts = [
         {
@@ -33,11 +41,14 @@ def block(
         {"knowledge_base": kb, "status": "unreachable", "note": "this part was not searched"}
         for kb in gone
     ]
-    rest = [kb for kb in named if kb not in partial and kb not in gone]
+    parts += [{"knowledge_base": kb, "status": "ended", "note": ENDED} for kb in ended]
+    parts += [{"knowledge_base": kb, "status": "text only", "note": MODELS} for kb in skipped]
+    away = {*gone, *ended, *skipped}
+    rest = [kb for kb in named if kb not in partial and kb not in away]
     meaning = "partial" if rest or not behind else "none"
     if behind and any(partial[kb]["status"] == "catching_up" for kb in behind):
         meaning = "partial"
-    other = "partial" if gone else "full"
+    other = "partial" if gone or ended else "full"
     return {"meaning": meaning, "keyword": other, "graph": other, "parts": parts}
 
 

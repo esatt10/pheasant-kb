@@ -5,17 +5,23 @@ from pheasant.services.errors import ServiceError
 __all__ = [
     "CompositionNeedsOwner",
     "CompositionNotSaved",
+    "NotSubscribed",
     "NothingToShare",
     "PackAclUnmapped",
     "PackAlreadyOpen",
+    "PackFeedUnreachable",
     "PackKeyUnavailable",
+    "PackKeyWithdrawn",
     "PackModeUnavailable",
+    "PackNeedsReview",
     "PackNeedsUpgrade",
     "PackPrivate",
     "PackRefused",
     "PackSignerUnknown",
     "PackTooLarge",
     "PackUnverified",
+    "ReadOnlyPack",
+    "SubscriptionEnded",
     "TaskNotShareable",
     "UnknownPack",
 ]
@@ -139,9 +145,67 @@ class UnknownPack(ServiceError):
         super().__init__(f"No pack {reference!r} here; it may have been deleted")
 
 
+class PackNeedsReview(ServiceError):
+    status = 409
+    code = "PACK_NEEDS_REVIEW"
+
+    def __init__(self, documents: list[str]) -> None:
+        shown = ", ".join(documents[:5]) + ("..." if len(documents) > 5 else "")
+        super().__init__(
+            f"{len(documents)} documents are still in their source but this selection no longer "
+            f"picks them ({shown}). Check the selection, then send confirm=true to remove them "
+            "from the next version"
+        )
+        self.documents = documents
+
+
+class PackKeyWithdrawn(ServiceError):
+    status = 409
+    code = "PACK_KEY_WITHDRAWN"
+
+
+class ReadOnlyPack(ServiceError):
+    status = 409
+    code = "READ_ONLY_PACK"
+
+    def __init__(self, kb_id: str) -> None:
+        super().__init__(
+            f"{kb_id} is a pack kept as its publisher made it, so its documents cannot be changed "
+            "here. Make an editable copy (action make_copy), or keep notes and saved answers "
+            "beside it"
+        )
+
+
+class SubscriptionEnded(ServiceError):
+    status = 403
+    code = "GRANT_ENDED"
+
+    def __init__(self, kb_id: str, ended: str) -> None:
+        super().__init__(
+            f"The subscription to {kb_id} ended on {ended}, and its terms close it then. Your own "
+            "notes are kept. Ask its publisher for a new one"
+        )
+
+
+class NotSubscribed(ServiceError):
+    status = 409
+    code = "PACK_NOT_FOLLOWED"
+
+    def __init__(self, kb_id: str, why: str = "it is not a mounted or subscribed pack") -> None:
+        super().__init__(f"{kb_id} cannot be updated or rolled back: {why}")
+
+
+class PackFeedUnreachable(ServiceError):
+    status = 503
+    code = "PACK_FEED_UNREACHABLE"
+    retryable = True
+
+
 def from_fault(fault: Exception) -> ServiceError:
     by_code = {
         found.code: found for found in (PackUnverified, PackNeedsUpgrade, PackPrivate, PackRefused)
     }
     by_code[PackKeyUnavailable.code] = PackKeyUnavailable
+    by_code[PackKeyWithdrawn.code] = PackKeyWithdrawn
+    by_code[PackFeedUnreachable.code] = PackFeedUnreachable
     return by_code.get(str(getattr(fault, "code", "")), PackRefused)(str(fault))

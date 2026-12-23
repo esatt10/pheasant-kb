@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { packs, type InspectedPack } from "../api/packs";
-import { Button, Field, TextInput } from "../components/form";
-import { count, modelLine, nextLine, size } from "./words";
+import { packs, type InspectedPack, type OpenMode } from "../api/packs";
+import { Button, Checkbox, Field, SegmentedControl, TextInput } from "../components/form";
+import { OPEN_MODES, count, endLine, modelLine, nextLine, size } from "./words";
 import { useJob } from "./useJob";
 import "./packs.css";
 
@@ -10,7 +10,11 @@ export function OpenPackDialog({ onClose, onOpened }: { onClose: () => void; onO
   const queryClient = useQueryClient();
   const [pack, setPack] = useState<InspectedPack | null>(null);
   const [name, setName] = useState("");
-  const [opening, setOpening] = useState<{ job_id: string; knowledge_base: string } | null>(null);
+  const [mode, setMode] = useState<OpenMode>("copy");
+  const [feed, setFeed] = useState("");
+  const [manual, setManual] = useState(false);
+  const [ownModel, setOwnModel] = useState(false);
+  const [opening, setOpening] = useState<{ job_id?: string; knowledge_base: string } | null>(null);
   const job = useJob(opening?.job_id ?? null);
   const address = useQuery({ queryKey: ["pack-address"], queryFn: packs.address, retry: false, staleTime: Infinity });
   const inspect = useMutation({ mutationFn: packs.inspect, onSuccess: setPack });
@@ -22,8 +26,22 @@ export function OpenPackDialog({ onClose, onOpened }: { onClose: () => void; onO
     onSuccess: setPack,
   });
   const open = useMutation({
-    mutationFn: (held: InspectedPack) => packs.open(held.digest, name.trim() || undefined, Boolean(held.already_open)),
-    onSuccess: setOpening,
+    mutationFn: async (held: InspectedPack) => {
+      const target = held.update_for?.[0];
+      if (target) return { ...(await packs.act(target, { action: "update", pack: held.digest })), knowledge_base: target };
+      return packs.open({
+        pack: held.digest,
+        name: name.trim() || undefined,
+        again: Boolean(held.already_open),
+        mode,
+        ...(mode !== "copy" && ownModel ? { index: "pack" as const } : {}),
+        ...(mode === "subscribe" ? { feed: feed.trim() || undefined, updates: manual ? ("manual" as const) : ("auto" as const) } : {}),
+      });
+    },
+    onSuccess: (made) => {
+      setOpening(made);
+      if (!made.job_id) onOpened(made.knowledge_base);
+    },
   });
   useEffect(() => {
     if (!job.done || !opening) return;
@@ -32,6 +50,8 @@ export function OpenPackDialog({ onClose, onOpened }: { onClose: () => void; onO
   }, [job.done, opening, onOpened, queryClient]);
   const failure = [inspect, trust, open].find((step) => step.isError)?.error as Error | undefined;
   const unknown = pack?.code === "PACK_SIGNER_UNKNOWN";
+  const update = Boolean(pack?.update_for);
+  const updates = pack?.update_for?.[0];
   return (
     <div className="modal-scrim" onClick={onClose}>
       <div className="modal packs" role="dialog" aria-modal="true" aria-label="Open a pack" onClick={(event) => event.stopPropagation()}>
@@ -74,12 +94,30 @@ export function OpenPackDialog({ onClose, onOpened }: { onClose: () => void; onO
             </ul>
             {pack.partial ? <p className="small muted">Its publisher left some documents out.</p> : null}
             {pack.model ? <p className="small">{modelLine(pack.model)}</p> : null}
-            {unknown ? <p className="small">{nextLine(pack.next)}</p> : null}
+            {pack.terms.ends_at ? <p className="small"><strong>{endLine(pack.terms.ends_at, pack.terms.at_end)}</strong></p> : null}
+            {unknown || update ? <p className="small">{nextLine(pack.next)}</p> : null}
+            {update ? <p className="small">Version {pack.version}: {count(pack.changed, "document")} changed, {pack.removed ?? 0} removed.</p> : null}
             {pack.already_open ? <p className="small">This pack is already open as {pack.already_open}. Opening it again makes a second copy.</p> : null}
-            {unknown ? null : (
-              <Field label="Name here">
-                <TextInput value={name} placeholder={pack.name} onChange={(event) => setName(event.target.value)} />
-              </Field>
+            {unknown || update ? null : (
+              <>
+                <Field label="How to open it" hint={OPEN_MODES.find((entry) => entry.value === mode)?.says}>
+                  <SegmentedControl value={mode} onChange={setMode} options={OPEN_MODES} />
+                </Field>
+                <Field label="Name here">
+                  <TextInput value={name} placeholder={pack.name} onChange={(event) => setName(event.target.value)} />
+                </Field>
+                {mode === "subscribe" ? (
+                  <>
+                    <Field label="Update address (optional)" hint="The web address its publisher gave you. Without one, open each update file here.">
+                      <TextInput value={feed} placeholder="https://" autoComplete="off" onChange={(event) => setFeed(event.target.value)} />
+                    </Field>
+                    <Checkbox checked={manual} onChange={(event) => setManual(event.target.checked)} label="Let me choose when to update" />
+                  </>
+                ) : null}
+                {mode !== "copy" && pack.model && !pack.model.match ? (
+                  <Checkbox checked={ownModel} onChange={(event) => setOwnModel(event.target.checked)} label="Keep the pack's own search model instead of preparing it for yours" />
+                ) : null}
+              </>
             )}
           </section>
         ) : null}
@@ -92,8 +130,8 @@ export function OpenPackDialog({ onClose, onOpened }: { onClose: () => void; onO
               I checked it: trust this signer
             </Button>
           ) : (
-            <Button variant="primary" data-permission="sources.manage" disabled={!pack} pending={open.isPending || job.running} onClick={() => pack && open.mutate(pack)}>
-              {job.running ? "Opening…" : "Open"}
+            <Button variant="primary" data-permission="sources.manage" disabled={!pack || (update && !updates)} pending={open.isPending || job.running} onClick={() => pack && open.mutate(pack)}>
+              {job.running ? (update ? "Updating…" : "Opening…") : update ? "Update" : mode === "subscribe" ? "Subscribe" : "Open"}
             </Button>
           )}
         </footer>

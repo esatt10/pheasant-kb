@@ -21,7 +21,7 @@ from pheasant.services.errors import (
     RemovalConfirmationRequired,
     UnknownKnowledgeBase,
 )
-from pheasant.services.kb_dependencies import _impact
+from pheasant.services.kb_dependencies import _impact, name_taken
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ def _require_manager(row: dict[str, Any]) -> None:
         raise PermissionDenied("security.manage")
 
 
-def require_writable(context: ServiceContext, kb_id: str) -> None:
+def require_writable(context: ServiceContext, kb_id: str, source: str | None = None) -> None:
     if kb_id == context.config.knowledge_base_id:
         return
     from pheasant.services import kb_scope
@@ -135,6 +135,9 @@ def require_writable(context: ServiceContext, kb_id: str) -> None:
     row = kb_scope.lifecycle_row(context.state, kb_id)
     if row is not None and row["status"] != "active":
         raise KnowledgeBaseArchived(kb_id, str(row["status"]))
+    from pheasant.services import pack_follow
+
+    pack_follow.require_editable(context, kb_id, source)
 
 
 def _set(context: ServiceContext, kb_id: str, **values: Any) -> None:
@@ -206,10 +209,7 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
         private_visibility.require_owner_for_private({}, _actor())
     if request.template not in TEMPLATES:
         raise InvalidRequest(f"template is one of {', '.join(TEMPLATES)}")
-    configured = (context.config.knowledge_base_id, context.config.knowledge_base_alias)
-    if kb_id in configured or context.state.rows(
-        "SELECT 1 FROM knowledge_bases WHERE id=?", (kb_id,)
-    ):
+    if name_taken(context, kb_id):
         raise KnowledgeBaseExists(kb_id)
     held = context.state.rows(
         "SELECT COUNT(*) AS n FROM knowledge_base_lifecycle "
@@ -377,7 +377,7 @@ def _aggregate_counts(context: ServiceContext) -> dict[str, dict[str, Any]]:
 
 
 def _shape(row: dict[str, Any], counts: dict[str, Any], configured: bool) -> dict[str, Any]:
-    entry = {
+    return {
         "id": row["id"],
         "name": row.get("name") or row["id"],
         "description": row.get("description"),
@@ -397,7 +397,6 @@ def _shape(row: dict[str, Any], counts: dict[str, Any], configured: bool) -> dic
         "created_at": row.get("created_at"),
         "copied_from": None if configured else row.get("copied_from"),
     }
-    return entry
 
 
 def list_for_mcp(
@@ -422,9 +421,10 @@ def list_for_mcp(
 def list_all(
     context: ServiceContext, *, include_archived: bool = True, composition_v1: bool = False
 ) -> list[dict[str, Any]]:
-    from pheasant.services import kb_scope
+    from pheasant.services import kb_scope, pack_versions
 
     configured = context.config.knowledge_base_id
+    packed = pack_versions.badges(context)
     counts = _counts(context)
     rows = context.state.rows(
         "SELECT kb.id, kb.name, kb.description, kb.created_at, kb.updated_at, l.kind, "
@@ -445,7 +445,10 @@ def list_all(
                 continue
             if not include_archived and row["lifecycle"] != "active":
                 continue
-        listed.append(_shape(row, counts.get(row["id"], {}), is_configured))
+        shaped = _shape(row, counts.get(row["id"], {}), is_configured)
+        if row["id"] in packed:
+            shaped["pack"] = packed[row["id"]]
+        listed.append(shaped)
     if not any(entry["id"] == configured for entry in listed):
         listed.append(
             _shape(

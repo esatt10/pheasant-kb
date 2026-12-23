@@ -2,12 +2,23 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from pheasant.packs import MEDIA_TYPE
-from pheasant.services import pack_approvals, pack_attach, pack_open, packs, portability
+from pheasant.services import (
+    pack_approvals,
+    pack_attach,
+    pack_keys,
+    pack_open,
+    pack_publish,
+    pack_trust,
+    pack_updates,
+    pack_versions,
+    packs,
+    portability,
+)
 
 
 class SharingBody(BaseModel):
@@ -42,6 +53,9 @@ class OpenBody(BaseModel):
     visibility: str | None = None
     again: bool = False
     workspace: str | None = None
+    index: str = "region"
+    feed: str | None = None
+    updates: str = "auto"
 
 
 class TrustBody(BaseModel):
@@ -55,6 +69,44 @@ class DecisionBody(BaseModel):
     agree: bool
 
 
+class PublishBody(BaseModel):
+    recipients: list[str] | None = None
+    vectors: bool | None = None
+    keep_access_lists: bool | None = None
+    onward: bool | None = None
+    licence: str | None = None
+    publisher: str | None = None
+    description: str | None = None
+    ends_at: str | None = None
+    at_end: str | None = None
+    confirm: bool = False
+
+
+class RedactBody(BaseModel):
+    source: str
+    documents: list[str]
+    reason: str = ""
+
+
+class VersionBody(BaseModel):
+    action: str
+    pack: str | None = None
+    version: int | None = None
+    accept_worse: bool = False
+    item: str | None = None
+
+
+class FollowBody(BaseModel):
+    updates: str | None = None
+    feed: str | None = None
+    questions: list[dict[str, Any]] | None = None
+
+
+class KeyBody(BaseModel):
+    withdraw: bool = False
+    recovery_key: str | None = None
+
+
 def _request(kb_id: str, body: ExportBody) -> packs.ExportRequest:
     return packs.ExportRequest(knowledge_base=kb_id, **body.model_dump(exclude={"preview"}))
 
@@ -63,6 +115,8 @@ def register_pack_routes(app: FastAPI, *, services: Any) -> None:
     app.state.scheduler_upkeep = [
         *getattr(app.state, "scheduler_upkeep", []),
         lambda: pack_open.beat(services),
+        lambda: pack_publish.beat(services),
+        lambda: pack_updates.beat(services, app.state.jobs),
     ]
 
     @app.put(
@@ -147,27 +201,27 @@ def register_pack_routes(app: FastAPI, *, services: Any) -> None:
 
     @app.get(
         "/knowledge-bases/packs/signers",
-        description="Whose signatures this workspace trusts (`services.pack_open.signers`).",
+        description="Whose signatures this workspace trusts (`services.pack_trust.signers`).",
     )
     def pack_signers() -> dict:
-        return pack_open.signers(services)
+        return pack_trust.signers(services)
 
     @app.post(
         "/knowledge-bases/packs/signers",
         description=(
             "Trust the signer of an inspected pack. An Admin, signed in, repeats the fingerprint "
-            "they checked with the publisher. The operation is `services.pack_open.trust_signer`."
+            "they checked with the publisher. The operation is `services.pack_trust.trust_signer`."
         ),
     )
     def trust_pack_signer(body: TrustBody) -> dict:
-        return pack_open.trust_signer(services, body.pack, body.fingerprint)
+        return pack_trust.trust_signer(services, body.pack, body.fingerprint)
 
     @app.delete(
         "/knowledge-bases/packs/signers/{fingerprint}",
-        description="Stop trusting a signer (`services.pack_open.forget_signer`).",
+        description="Stop trusting a signer (`services.pack_trust.forget_signer`).",
     )
     def forget_pack_signer(fingerprint: str) -> dict:
-        return pack_open.forget_signer(services, fingerprint)
+        return pack_trust.forget_signer(services, fingerprint)
 
     @app.get(
         "/knowledge-bases/packs/requests",
@@ -188,6 +242,76 @@ def register_pack_routes(app: FastAPI, *, services: Any) -> None:
     )
     def decide_pack_request(body: DecisionBody) -> dict:
         return pack_approvals.decide(services, body.source, body.audience, body.agree)
+
+    @app.post(
+        "/knowledge-bases/packs/keys/rotate",
+        description=(
+            "Sign with a new key from now on. The old key introduces it to subscribers; with "
+            "`withdraw`, only the recovery key can. The operation is `services.pack_keys.rotate`."
+        ),
+    )
+    def rotate_pack_key(body: KeyBody) -> dict:
+        return pack_keys.rotate(services, body.withdraw, body.recovery_key)
+
+    @app.post(
+        "/knowledge-bases/packs/keys/recovery",
+        description=(
+            "Make the offline recovery key and show it once (`services.pack_keys.make_recovery`)."
+        ),
+    )
+    def make_pack_recovery_key(response: Response) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        return pack_keys.make_recovery(services)
+
+    @app.get(
+        "/knowledge-bases/{kb_id}/versions",
+        description=(
+            "What this knowledge base publishes, and which version of a pack it follows "
+            "(`services.pack_versions.describe`)."
+        ),
+    )
+    def pack_versions_of(kb_id: str) -> dict:
+        return pack_versions.describe(services, kb_id)
+
+    @app.post(
+        "/knowledge-bases/{kb_id}/versions",
+        description=(
+            "Change which version answers: `check`, `update`, `rollback`, or `keep_note` for a "
+            "note whose source changed. The operation is `services.pack_versions.act`."
+        ),
+    )
+    def act_on_version(kb_id: str, body: VersionBody) -> dict:
+        return pack_versions.act(services, app.state.jobs, kb_id, **body.model_dump())
+
+    @app.patch(
+        "/knowledge-bases/{kb_id}/versions",
+        description=(
+            "How a mounted pack is kept current: `updates` auto or manual, its `feed`, and the "
+            "`questions` an update may not answer worse (`services.pack_updates.settings`)."
+        ),
+    )
+    def follow_settings(kb_id: str, body: FollowBody) -> dict:
+        return pack_versions.settings(services, kb_id, **body.model_dump())
+
+    @app.post(
+        "/knowledge-bases/{kb_id}/publish",
+        description=(
+            "Publish the next version for subscribers, as a job. What was chosen last time is "
+            "kept unless given again. The operation is `services.pack_publish.publish`."
+        ),
+    )
+    def publish_pack(kb_id: str, body: PublishBody) -> dict:
+        return pack_versions.publish(services, app.state.jobs, kb_id, **body.model_dump())
+
+    @app.post(
+        "/knowledge-bases/{kb_id}/redact",
+        description=(
+            "Withdraw documents from every version, here and at every subscriber "
+            "(`services.pack_redact.redact`)."
+        ),
+    )
+    def redact_documents(kb_id: str, body: RedactBody) -> dict:
+        return pack_versions.redact(services, kb_id, body.source, body.documents, body.reason)
 
     @app.get(
         "/knowledge-bases/{kb_id}/packs",

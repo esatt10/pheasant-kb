@@ -53,3 +53,21 @@
 .source-sharing p {
   margin: 0;
 }
+
+.packs__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--sp));
+  margin: calc(8px * var(--sp)) 0;
+}
+
+.packs__status > span {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.packs__publish {
+  margin-top: calc(14px * var(--sp));
+}

@@ -37,6 +37,9 @@ class PackTools:
         mode: str = "copy",
         visibility: str | None = None,
         again: bool = False,
+        index: str = "region",
+        feed: str | None = None,
+        updates: str = "auto",
     ) -> dict:
         from pheasant.services import pack_open
 
@@ -44,7 +47,14 @@ class PackTools:
             self.services,
             self.jobs,
             pack_open.OpenRequest(
-                pack=pack, name=name, mode=mode, visibility=visibility, again=again
+                pack=pack,
+                name=name,
+                mode=mode,
+                visibility=visibility,
+                again=again,
+                index=index,
+                feed=feed,
+                updates=updates,
             ),
         )
 
@@ -73,5 +83,8 @@ def register_pack_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         mode: str = "copy",
         visibility: str | None = None,
         again: bool = False,
+        index: str = "region",
+        feed: str | None = None,
+        updates: str = "auto",
     ) -> dict:
-        return tools.open_pack(pack, name, mode, visibility, again)
+        return tools.open_pack(pack, name, mode, visibility, again, index, feed, updates)

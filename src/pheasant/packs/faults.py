@@ -35,3 +35,11 @@ class Private(PackFault):
 
 class KeyUnavailable(PackFault):
     code = "PACK_KEY_UNAVAILABLE"
+
+
+class KeyWithdrawn(PackFault):
+    code = "PACK_KEY_WITHDRAWN"
+
+
+class Unreachable(PackFault):
+    code = "PACK_FEED_UNREACHABLE"

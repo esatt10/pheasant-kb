@@ -57,7 +57,13 @@ grants anything:
 | POST | `/knowledge-bases/{id}/packs/requests` | Ask the owners of the parts that were left out. |
 | GET · POST | `/knowledge-bases/packs/requests` | Requests waiting for you, and your answer (`source`, `audience`, `agree`; a signed-in person). |
 | POST | `/knowledge-bases/packs/inspect` | Read a pack (`file`, or `?pack=` its digest) without opening it. MCP `inspect_pack`. |
-| POST | `/knowledge-bases/packs/open` | Open an inspected pack as a new knowledge base (`pack`, `name`, `visibility`, `again`): a job. MCP `open_pack`. |
+| POST | `/knowledge-bases/packs/open` | Open an inspected pack as a new knowledge base (`pack`, `name`, `mode` copy, mount or subscribe, `index`, `feed`, `updates`, `visibility`, `again`): a job. MCP `open_pack`. |
+| GET | `/knowledge-bases/{id}/versions` | What it publishes, and which version of a pack it follows. MCP `manage_knowledge_base` (`versions`). |
+| POST | `/knowledge-bases/{id}/versions` | `action`: `check`, `update` (`pack`, `accept_worse`), `rollback` (`version`) or `keep_note` (`item`). Update and rollback are jobs. |
+| PATCH | `/knowledge-bases/{id}/versions` | How a pack is followed: `updates`, `feed`, `questions`. |
+| POST | `/knowledge-bases/{id}/publish` | Publish the next version for subscribers (`ends_at`, `at_end`, `recipients`, `confirm`): a job. |
+| POST | `/knowledge-bases/{id}/redact` | Withdraw `documents` of a `source` from every published version. |
+| POST | `/knowledge-bases/packs/keys/rotate` · `/keys/recovery` | Change the signing key; make the recovery key, shown once. A signed-in Admin. |
 | GET · POST · DELETE | `/knowledge-bases/packs/signers` | Trusted signers; trust one (`pack`, `fingerprint`) or stop trusting it (`/signers/{fingerprint}`). |
 | GET | `/knowledge-bases/packs/address` | This region's pack address and signing fingerprint. |
 | PUT | `/sources/{name}/sharing` | Whether a source may leave in a pack or be served (`pack`, `serve`: `auto`, `yes`, `no`). |

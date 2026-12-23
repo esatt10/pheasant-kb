@@ -41,6 +41,9 @@ def after_sync(engine: Any, source_name: str, mode: str, result: Any) -> None:
             "WHERE kb_id=? AND status='opening'",
             (_now(), kb_id),
         )
+    if detail.get("index") == "pack":
+        set_status(state, kb_id, READY, passages_waiting=0)
+        return
     if engine.vectors is None:
         return
     embed_rest(engine, kb_id, names, detail)

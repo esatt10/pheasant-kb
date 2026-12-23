@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext, kb_scope
+from pheasant.services import ServiceContext, kb_scope, pack_follow
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.sync.pipeline import SCHEDULES, state_of
 
@@ -186,6 +186,7 @@ def configure(context: ServiceContext, change: PipelineChange) -> dict[str, Any]
     kb_id = context.knowledge_base(change.knowledge_base)
     source = _registered(context, change.source_name)
     kb_scope.require_source(context, kb_id, str(source["name"]))
+    pack_follow.require_editable(context, kb_id, str(source["name"]))
     payload = json.loads(source.get("config_json") or "{}") or {}
     unknown = sorted(set(change.settings) - set(SYNC_FIELDS) - set(CONNECTOR_FIELDS))
     if unknown:

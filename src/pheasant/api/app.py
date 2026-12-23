@@ -107,6 +107,7 @@ from pheasant.services import (
     graph_views,
     kb_scope,
     live_sources,
+    pack_follow,
     visibility,
 )
 from pheasant.services import assistant as assistant_service
@@ -1917,6 +1918,7 @@ def create_app(
     def remove_source(source_id: str) -> dict:
         if not state.get_source(source_id):
             raise HTTPException(status_code=404, detail=f"Unknown source: {source_id}")
+        pack_follow.require_editable_source(services, source_id)
         queued: list[str] = []
         if not role_policy.is_default and config.sync.queue.enabled:
             state.set_source_enabled(source_id, False, "removal_queued")

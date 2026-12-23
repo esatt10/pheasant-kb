@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip("cryptography")
 
 from pheasant.config.schema import PheasantConfig  # noqa: E402
-from pheasant.packs import FORMAT, container, envelope, keys  # noqa: E402
+from pheasant.packs import FORMAT, NEWEST_FORMAT, container, envelope, keys  # noqa: E402
 from pheasant.packs.faults import (  # noqa: E402
     KeyUnavailable,
     NeedsUpgrade,
@@ -37,7 +37,7 @@ def _pack(folder: Path, *, extra: dict | None = None, layers: dict | None = None
             **(extra or {}),
         }
     )
-    pair = keys._generate(keys.SIGNING)
+    pair = keys.generate(keys.SIGNING)
     target = io.BytesIO()
     container.write(target, manifest, keys.sign(pair, manifest, "Acme"), paths)
     return target.getvalue()
@@ -100,7 +100,7 @@ def test_a_cut_short_file_is_unverified(tmp_path: Path) -> None:
 
 
 def test_a_newer_format_says_what_it_needs(tmp_path: Path) -> None:
-    data = _pack(tmp_path / "in", extra={"format": FORMAT + 1, "needs": "pheasant 3.0"})
+    data = _pack(tmp_path / "in", extra={"format": NEWEST_FORMAT + 1, "needs": "pheasant 3.0"})
     with pytest.raises(NeedsUpgrade, match=r"pheasant 3\.0"):
         container.read_head(io.BytesIO(data))
 
@@ -159,7 +159,7 @@ def _sealed(data: bytes, recipients: list) -> bytes:
 
 @pytest.mark.parametrize("size", [0, 10, envelope.FRAME, envelope.FRAME * 2 + 5])
 def test_an_encrypted_pack_opens_for_its_recipient_only(size: int) -> None:
-    mine, other = keys._generate(keys.OPENING), keys._generate(keys.OPENING)
+    mine, other = keys.generate(keys.OPENING), keys.generate(keys.OPENING)
     data = bytes(i % 251 for i in range(size))
     sealed = _sealed(data, [(None, mine.public)])
     assert envelope.is_sealed(io.BytesIO(sealed))
@@ -171,7 +171,7 @@ def test_an_encrypted_pack_opens_for_its_recipient_only(size: int) -> None:
 
 
 def test_a_named_person_is_the_only_one_who_opens_it() -> None:
-    pair = keys._generate(keys.OPENING)
+    pair = keys.generate(keys.OPENING)
     sealed = _sealed(b"private", [("Dana@Example.com", pair.public)])
     assert envelope.SealedReader(io.BytesIO(sealed), pair, "dana@example.com").read() == b"private"
     for person in (None, "sam@example.com"):
@@ -181,7 +181,7 @@ def test_a_named_person_is_the_only_one_who_opens_it() -> None:
 
 
 def test_an_encrypted_pack_cannot_be_cut_or_changed() -> None:
-    pair = keys._generate(keys.OPENING)
+    pair = keys.generate(keys.OPENING)
     sealed = _sealed(b"z" * (envelope.FRAME * 2 + 9), [(None, pair.public)])
     changed = bytearray(sealed)
     changed[-20] ^= 1
@@ -191,7 +191,7 @@ def test_an_encrypted_pack_cannot_be_cut_or_changed() -> None:
 
 
 def test_a_recipient_is_an_address_with_an_optional_person() -> None:
-    pair = keys._generate(keys.OPENING)
+    pair = keys.generate(keys.OPENING)
     address = keys.address_of(pair.public)
     assert keys.parse_recipient(address) == (None, pair.public)
     assert keys.parse_recipient(f"Dana@x.com/{address}") == ("dana@x.com", pair.public)

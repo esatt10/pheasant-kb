@@ -160,6 +160,17 @@ class VectorReader:
     def __len__(self) -> int:
         return len(self._row)
 
+    def __contains__(self, text_hash: str) -> bool:
+        return text_hash in self._row
+
+    def matrix(self) -> tuple[list[str], Any]:
+        import numpy as np
+
+        order = sorted(self._row, key=lambda found: self._row[found])
+        if self._vectors is None:
+            return [], np.zeros((0, self.width), dtype="<f4")
+        return order, np.array(self._vectors)
+
     def get(self, text_hash: str) -> list[float] | None:
         import numpy as np
 
@@ -232,6 +243,15 @@ class LayerReader:
         else:
             self._held.move_to_end(window)
         return held.get(number, [])
+
+    def every(self) -> Iterator[tuple[dict[str, Any], list[dict[str, Any]]]]:
+        last = self._rows(f"SELECT max(n) AS last FROM {self._table(DOCUMENTS)}", [])[0]["last"]
+        for start in range(0, -1 if last is None else int(last) + 1, WINDOW):
+            for document in self._rows(
+                f"SELECT * FROM {self._table(DOCUMENTS)} WHERE n >= ? AND n < ? ORDER BY n",
+                [start, start + WINDOW],
+            ):
+                yield document, self.chunks(int(document["n"]))
 
     def sample_texts(self, count: int) -> Iterator[str]:
         for row in self._rows(

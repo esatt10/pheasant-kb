@@ -1,5 +1,14 @@
 import { request } from "./client";
 
+export interface PackBadge {
+  mode: string;
+  status: string;
+  publisher: string | null;
+  version: number | null;
+  latest_version: number | null;
+  ends_at: string | null;
+}
+
 export interface KnowledgeBaseEntry {
   id: string;
   name: string;
@@ -24,6 +33,7 @@ export interface KnowledgeBaseEntry {
   lease_expires_at?: string | null;
   origins?: string[];
   read_only?: boolean;
+  pack?: PackBadge;
   activity?: { requests_7d: number; last_request_at: string | null };
   storage?: KnowledgeBaseStorage;
 }

@@ -56,7 +56,7 @@ def archive_documents(context: ServiceContext, request: ArchiveRequest) -> dict[
     kb_id = context.knowledge_base(request.knowledge_base)
     from pheasant.services import knowledge_bases, scope
 
-    knowledge_bases.require_writable(context, kb_id)
+    knowledge_bases.require_writable(context, kb_id, request.source_name)
     names = _requested(request.documents, request.folders)
 
     chosen: dict[str, Any] = {

@@ -5,13 +5,16 @@ import { useNavigate } from "react-router-dom";
 import { api, getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 import { ExportPackDialog } from "../packs/ExportPackDialog";
+import { HeldPackDialog } from "../packs/HeldPackDialog";
 import { OpenPackDialog } from "../packs/OpenPackDialog";
 import { PackRequests } from "../packs/PackRequests";
+import { badgeLine, needsAttention, sentence } from "../packs/words";
 
 export function WorkspacePage() {
   const navigate = useNavigate();
   const [exporting, setExporting] = useState<KnowledgeBaseEntry | null>(null);
   const [opening, setOpening] = useState(false);
+  const [versions, setVersions] = useState<KnowledgeBaseEntry | null>(null);
   const list = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, retry: false });
   const scopes = useQuery({
     queryKey: ["setting-scopes", null],
@@ -66,6 +69,8 @@ export function WorkspacePage() {
                   ⏱ Task{entry.lease_expires_at ? ` · expires ${new Date(entry.lease_expires_at).toLocaleTimeString()}` : ""}
                 </span>
               ) : null}
+              {entry.pack ? <span className="pill">{badgeLine(entry.pack)}</span> : null}
+              {entry.pack && needsAttention(entry.pack) ? <span className="pill pill--warn">{sentence(entry.pack.status)}</span> : null}
               {entry.lifecycle !== "active" ? <span className="pill">{lifecycleLabel(entry)}</span> : null}
             </div>
             {entry.description ? <p className="small">{entry.description}</p> : null}
@@ -89,6 +94,11 @@ export function WorkspacePage() {
               >
                 {entry.id === active ? "Open now" : "Open"}
               </Button>
+              {entry.pack && entry.pack.mode !== "copy" ? (
+                <Button size="small" aria-label={`Versions of ${entry.name}`} onClick={() => setVersions(entry)}>
+                  Versions
+                </Button>
+              ) : null}
               {entry.lifecycle === "active" ? (
                 <Button size="small" aria-label={`Export ${entry.name} as a pack`} onClick={() => setExporting(entry)}>
                   Export pack
@@ -99,6 +109,7 @@ export function WorkspacePage() {
         ))}
       </ul>
       {exporting ? <ExportPackDialog knowledgeBase={exporting.id} name={exporting.name} onClose={() => setExporting(null)} /> : null}
+      {versions ? <HeldPackDialog knowledgeBase={versions.id} name={versions.name} onClose={() => setVersions(null)} /> : null}
       {opening ? (
         <OpenPackDialog
           onClose={() => setOpening(false)}

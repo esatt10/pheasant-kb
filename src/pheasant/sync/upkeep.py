@@ -50,6 +50,8 @@ def prune_vectors(engine: Any, source_name: str, *, changed: bool) -> int:
         str(row["id"])
         for row in engine.state.rows("SELECT id FROM chunks WHERE source_id=?", (source_name,))
     }
-    pruned = engine.vectors.prune_source(source_name, live)
+    from pheasant.sync.pack_switch import later
+
+    pruned = later(engine, lambda: engine.vectors.prune_source(source_name, live))
     verified.add(source_name)
-    return pruned
+    return pruned or 0
