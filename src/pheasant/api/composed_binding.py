@@ -16,6 +16,10 @@ _STORED = re.compile(
     r"|assistant/attachments|visibility/wait"
     r"|ingest/(?:submit|status|acknowledge|reconcile))/?$"
 )
+_CREATES = re.compile(
+    r"^/(?:api/)?(?:sources(?:/(?:quick-add|exa-websets(?:/preview)?))?|sync|captures)/?$"
+)
+_PIPELINES = re.compile(r"^/(?:api/)?sync/pipelines/?$")
 _CONFIRM = re.compile(r"^/(?:api/)?assistant/attachments/confirm/?$")
 _SOURCE = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines|sync)/([^/]+)")
 
@@ -26,8 +30,35 @@ def _own_source(path: str) -> str | None:
     return name if "~" in name else None
 
 
-def may_write(path: str) -> bool:
-    return bool(_STORED.match(path) or _CONFIRM.match(path) or _own_source(path))
+def _extension(path: str) -> bool:
+    from pheasant.extensions import extension_owned_prefixes
+
+    return path.removeprefix("/api").startswith(extension_owned_prefixes())
+
+
+def _stored(path: str, method: str) -> bool:
+    if method == "POST" and _CREATES.match(path):
+        return True
+    if method == "GET" and _PIPELINES.match(path):
+        return True
+    return bool(_STORED.match(path)) or _extension(path)
+
+
+def may_write(path: str, method: str = "POST") -> bool:
+    return bool(_stored(path, method) or _CONFIRM.match(path) or _own_source(path))
+
+
+def sync_own(services: Any, mode: str, start: Any) -> dict[str, Any] | None:
+    names = composed_storage.own_sources(services)
+    if names is None:
+        return None
+    started = [start(name, mode) for name in names]
+    return {
+        "status": started[0]["status"] if started else "nothing_to_sync",
+        "job_id": next((row["job_id"] for row in started if row["job_id"]), None),
+        "queued_tasks": [task for row in started for task in row["queued_tasks"]],
+        "sources": names,
+    }
 
 
 class ComposedStorageBinding:
@@ -35,10 +66,12 @@ class ComposedStorageBinding:
         self.app = app
         self.services = services
 
-    def _place(self, name: str, path: str, writing: bool) -> str | None:
+    def _place(self, name: str, path: str, method: str) -> str | None:
         if not fluid_cut.is_virtual(self.services, name):
             return None
-        if _STORED.match(path):
+        writing = method in WRITES
+        if _stored(path, method):
+            writing = writing and not path.rstrip("/").endswith("/preview")
             return composed_storage.locate(self.services, name, writing=writing)
         held = composed_storage.locate(self.services, name, writing=False)
         source = _own_source(path) or ""
@@ -51,16 +84,16 @@ class ComposedStorageBinding:
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         name = kb_scope.requested()
         path = str(scope.get("path") or "")
+        method = str(scope.get("method") or "GET").upper()
         if (
             scope.get("type") != "http"
             or not name
-            or not (_STORED.match(path) or _own_source(path))
+            or not (_stored(path, method) or _own_source(path))
         ):
             await self.app(scope, receive, send)
             return
-        writing = str(scope.get("method") or "GET").upper() in WRITES
         try:
-            place = await run_in_threadpool(self._place, name, path, writing)
+            place = await run_in_threadpool(self._place, name, path, method)
         except ValueError as error:
             await _refuse(send, error)
             return

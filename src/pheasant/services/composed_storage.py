@@ -8,6 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 from pheasant.persistence import fluid as tables
+from pheasant.registry import kb_names
 from pheasant.services import kb_scope
 
 logger = logging.getLogger(__name__)
@@ -134,6 +135,30 @@ def opened(context: Any, knowledge_base: str | None, *, writing: bool = False) -
         yield
 
 
+def own_sources(context: Any) -> list[str] | None:
+    kb_id = kb_scope.storing()
+    if kb_id is None:
+        return None
+    return kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id)
+
+
+@contextmanager
+def as_owner(context: Any, kb_id: str) -> Iterator[None]:
+    from pheasant.services import fluid_cut
+    from pheasant.services.errors import UnknownKnowledgeBase
+
+    if not kb_scope.is_storage(kb_scope.lifecycle_row(context.state, kb_id)):
+        yield
+        return
+    _, actor = fluid_cut.builder(context)
+    if not context.state.rows(
+        "SELECT 1 FROM composed_storage WHERE owner=? AND kb_id=?", (actor, kb_id)
+    ):
+        raise UnknownKnowledgeBase(kb_id)
+    with kb_scope.bound_storage(kb_id):
+        yield
+
+
 @contextmanager
 def for_answer(context: Any, request: Any, union: Any) -> Iterator[bool]:
     from pheasant.services import artifact_settings
@@ -162,7 +187,7 @@ def contents(context: Any, actor: str, name: str) -> tuple[str | None, list[str]
     kb_id = held(context, actor, name)
     if kb_id is None:
         return None, [], []
-    sources = kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id)
+    sources = kb_names.owned_source_names(context.state, kb_id, context.config.knowledge_base_id)
     rows = context.state.rows(
         "SELECT a.id,a.source_id,a.relative_path,a.sha256,a.acl FROM artifacts a "
         f"WHERE {inventory.ARTIFACT_SCOPE} AND a.source_id = ANY(?::text[])",
@@ -180,25 +205,6 @@ def contents(context: Any, actor: str, name: str) -> tuple[str | None, list[str]
         for row in (admit(rows) if admit is not None else rows)
     ]
     return kb_id, sources, documents
-
-
-def summary(context: Any, name: str) -> dict[str, int]:
-    actor = _built_by(context, name)
-    kb_id = held(context, actor, name)
-    if kb_id is None:
-        return {"artifacts": 0, "uploads": 0}
-    saved = context.state.rows("SELECT COUNT(*) AS n FROM saved_artifacts WHERE kb_id=?", (kb_id,))
-    from pheasant.services.artifact_scope import is_artifacts_source
-
-    sources = [
-        source
-        for source in kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id)
-        if not is_artifacts_source(source)
-    ]
-    files = context.state.rows(
-        "SELECT COUNT(*) AS n FROM artifacts WHERE source_id = ANY(?::text[])", (sources,)
-    )
-    return {"artifacts": int(saved[0]["n"]), "uploads": int(files[0]["n"])}
 
 
 def retire(context: Any, actor: str, name: str) -> str | None:

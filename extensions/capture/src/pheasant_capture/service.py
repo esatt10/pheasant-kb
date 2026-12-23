@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pheasant.security.authorization import allowed, granted, require_permission
 from pheasant.security.identity import current_identity
-from pheasant.services import ServiceContext, ingestion
+from pheasant.services import ServiceContext, composed_storage, ingestion, kb_scope
 from pheasant.services.errors import DocumentNotFound, InvalidRequest, ServiceError
 
 SOURCE = "captures"
@@ -220,8 +220,9 @@ def capture(context: ServiceContext, request: CaptureRequest) -> dict[str, Any]:
     try:
         _check(request)
         url_norm = normalize_url(request.url)
-        kb_id = ingestion.resolve_write_kb(context, request.knowledge_base)
-        result = _capture(context, request, url_norm, kb_id)
+        with composed_storage.opened(context, request.knowledge_base, writing=True):
+            kb_id = ingestion.resolve_write_kb(context, request.knowledge_base)
+            result = _capture(context, request, url_norm, kb_id)
     except ServiceError as exc:
         _record_event(context, kb_id, request.origin, started, exc.code)
         raise
@@ -396,7 +397,7 @@ def _start_sync(context: ServiceContext, kb_id: str, source: str) -> dict[str, A
 
 def _try_sync(context: ServiceContext, kb_id: str, source: str) -> dict[str, Any] | None:
     try:
-        with _owner_acting(context, kb_id):
+        with kb_scope.bound_owner(context.state, kb_id), _owner_acting(context, kb_id):
             return context.indexing.start_sync(source)
     except (ServiceError, ValueError, OSError):
         return None
@@ -414,7 +415,7 @@ def _follow_up(context: ServiceContext, kb_id: str, source: str) -> None:
 def _set_private(
     context: ServiceContext, kb_id: str, source: str, relative: str, private: bool
 ) -> dict[str, Any]:
-    from pheasant.services import kb_scope, private_visibility
+    from pheasant.services import private_visibility
 
     configured = context.config.knowledge_base_id
     bare = (
@@ -430,7 +431,6 @@ def _set_private(
 
 def _is_private(context: ServiceContext, row: dict[str, Any]) -> bool:
     from pheasant.persistence import private_scope
-    from pheasant.services import kb_scope
 
     lifecycle = kb_scope.lifecycle_row(context.state, str(row["kb_id"])) or {}
     if lifecycle.get("visibility") == "private":
@@ -498,7 +498,8 @@ def list_captures(
         params.append(normalize_url(url))
     if knowledge_base:
         clauses.append("kb_id=?")
-        params.append(context.knowledge_base(knowledge_base))
+        with composed_storage.opened(context, knowledge_base):
+            params.append(context.knowledge_base(knowledge_base))
     bounded = max(1, min(int(limit or 50), MAX_LIST))
     rows = context.state.rows(
         f"SELECT * FROM capture_items WHERE {' AND '.join(clauses)}"
@@ -531,9 +532,11 @@ def get_capture(context: ServiceContext, capture_id: str) -> dict[str, Any]:
 def set_capture_private(context: ServiceContext, capture_id: str, private: bool) -> dict[str, Any]:
     require_permission("knowledge.use")
     row = _owned(context, capture_id)
-    _set_private(
-        context, str(row["kb_id"]), str(row["source_id"]), str(row["relative_path"]), bool(private)
-    )
+    kb_id = str(row["kb_id"])
+    with composed_storage.as_owner(context, kb_id):
+        _set_private(
+            context, kb_id, str(row["source_id"]), str(row["relative_path"]), bool(private)
+        )
     return _view(context, row)
 
 
@@ -549,7 +552,7 @@ def delete_capture(context: ServiceContext, capture_id: str) -> dict[str, Any]:
         source_name=str(row["source_id"]),
         actor=_principal(),
     )
-    with _owner_acting(context, kb_id):
+    with composed_storage.as_owner(context, kb_id), _owner_acting(context, kb_id):
         try:
             removed = archive.archive_documents(context, request)
         except DocumentNotFound:

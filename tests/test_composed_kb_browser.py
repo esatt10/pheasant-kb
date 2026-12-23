@@ -78,8 +78,8 @@ def _check_sources(page: Any, url: str, name: str, sync_api: Any) -> None:
     sync_api.expect(panel.get_by_role("link", name="Open in Builder")).to_have_attribute(
         "href", f"/builder?built={name}"
     )
-    sync_api.expect(page.get_by_role("button", name="Advanced…")).to_have_count(0)
-    sync_api.expect(page.locator(".quick-add-inline")).to_have_count(0)
+    sync_api.expect(page.get_by_role("button", name="Advanced…")).to_be_visible()
+    sync_api.expect(page.locator(".quick-add-inline")).to_be_visible()
     sync_api.expect(page.locator(".source-name-cell", has_text="engineering~docs")).to_be_visible()
     sync_api.expect(page.get_by_text("waiting for the knowledge base")).to_have_count(0)
 
@@ -93,6 +93,7 @@ def _ask(page: Any, question: str, expected: str, sync_api: Any) -> None:
 
 
 def _check_kept_here(page: Any, url: str, name: str, sync_api: Any) -> None:
+    _ask(page, "what does engineeringnote1 say about scanner firmware?", "engineering-1", sync_api)
     page.get_by_role("button", name="Save as report").last.click()
     sync_api.expect(page.get_by_text(f"Report saved to {name}~artifacts")).to_be_visible(
         timeout=WAIT

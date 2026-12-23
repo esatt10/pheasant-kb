@@ -230,6 +230,11 @@ def _answer(
     request = replace(request, principal=principal, principal_groups=groups)
     admission_started = server_started
     admit(context, request)
+    attached = (
+        None
+        if direct_search
+        else attachments.reader(context, request.attachments, request.knowledge_base)
+    )
     from pheasant.assistant.chat import answer_question
     from pheasant.assistant.conversation import normalize_history
 
@@ -297,11 +302,6 @@ def _answer(
                 else watch_chat.watch_keyword(context, request)
             )
             history.refuse_with(past.instant, a_watch=watching)
-            attached = (
-                None
-                if direct_search
-                else attachments.reader(context, request.attachments, request.knowledge_base)
-            )
             live = None
             if not direct_search:
                 asked, source_name, source_names, live = live_sources.for_answer(

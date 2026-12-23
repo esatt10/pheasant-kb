@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 371 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 372 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -4318,8 +4318,10 @@ they stay for the lesson, not as a description of the code.
   knowledge base first went to one of its origins, so everyone who could open
   that origin had it and its author could not find it. A built one now has its
   own storage (`services/composed_storage.py`, table `composed_storage`): a
-  `knowledge_base_lifecycle` row of kind `composed`, made on the first save or
-  upload, holding `<name>~artifacts` and `<name>~uploads`. `kb_scope.resolve`
+  `knowledge_base_lifecycle` row of kind `composed`, made on the first save,
+  upload or source, holding `<name>~artifacts`, `<name>~uploads` and every
+  source registered from inside it (quick add, the wizard, web pages, captures,
+  and an extension with `owns_sources`, which GTM sets). `kb_scope.resolve`
   answers it only inside `kb_scope.bound_storage`
   (`api/composed_binding.py` for HTTP, `mcp_server/kb_binding.py` for MCP), so
   no name reaches another person's; every listing of lifecycle rows leaves the

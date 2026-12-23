@@ -95,6 +95,7 @@ def extension() -> Extension:
         ),
         migrations=MIGRATIONS,
         ui_routes=("/gtm",),
+        owns_sources=True,
         telemetry=telemetry_summary,
         mcp_profiles={"agent": ("query_gtm_catalog", "get_gtm_company", "get_gtm_report")},
         skills=(Skill("gtm-research", __package__, "skills/gtm-research/SKILL.md"),),

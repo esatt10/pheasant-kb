@@ -1073,7 +1073,7 @@ def create_app(
             "server.api.cors_allow_all_origins is on: every browser origin may call this "
             "unauthenticated API. Only do this behind an authenticating ingress."
         )
-    from pheasant.api.composed_binding import install_composed_storage_binding
+    from pheasant.api.composed_binding import install_composed_storage_binding, sync_own
     from pheasant.api.workspace_binding import install_workspace_binding
 
     install_composed_storage_binding(app, services=services)
@@ -2162,6 +2162,8 @@ def create_app(
 
     @app.post("/sync")
     def sync_all(req: SyncRequest) -> dict:
+        if (own := sync_own(services, req.mode, _start_sync_receipt)) is not None:
+            return own
         if not req.wait:
             job_id, queued = _start_background_sync(None, req.mode)
             return {

@@ -73,13 +73,15 @@ def test_saves_and_uploads_stay_in_the_built_knowledge_base_and_are_searched_the
         for other in (None, "engineering", "delivery"):
             assert not _search(region, "shared", region.headers("shared", other), word)
 
-    listed = {s["name"]: s for s in client.get("/sources", headers=headers).json()["sources"]}
+    listed = {s["name"]: s for s in client.get("/sources", headers=headers).json()}
     assert listed["launch~uploads"]["owned"] and listed["launch~artifacts"]["owned"]
     assert not listed["engineering~docs"].get("owned")
-    tree = client.get("/documents/tree", headers=headers, params={"source": "launch~uploads"})
+    tree = client.get("/documents/tree", headers=headers, params={"source_name": "launch~uploads"})
     assert [f["path"] for f in tree.json()["files"]] == ["notes.md"]
     read = client.get(
-        "/documents/content", headers=headers, params={"document": "launch~uploads/notes.md"}
+        "/documents/content",
+        headers=headers,
+        params={"source_name": "launch~uploads", "path": "notes.md"},
     )
     assert read.status_code == 200 and "quokka" in read.text
 
@@ -110,7 +112,9 @@ def test_two_people_with_the_same_name_never_see_each_others_things(
     assert client.get(f"/artifacts/{mine['id']}", headers=second).status_code == 404
     reached = client.get("/artifacts", headers=region.headers("entra", mine["knowledge_base"]))
     assert mine["id"] not in reached.text
-    peeked = client.get("/documents/tree", headers=second, params={"source": "launch~artifacts"})
+    peeked = client.get(
+        "/documents/tree", headers=second, params={"source_name": "launch~artifacts"}
+    )
     assert peeked.status_code == 404
     for path in ("/knowledge-bases", "/knowledge-bases/access"):
         named = client.get(path, headers=region.headers("entra")).text
@@ -144,8 +148,9 @@ def test_the_origins_stay_read_only(region: Region) -> None:  # noqa: F811
     for method, path, body in (
         ("DELETE", "/sources/engineering~docs", None),
         ("POST", "/sync/engineering~docs", {}),
-        ("POST", "/sources", {"name": "x", "type": "folder"}),
-        ("POST", "/sources/quick-add", {"target": "https://example.com"}),
+        ("PATCH", "/sync/pipelines/engineering~docs", {"paused": True}),
+        ("POST", "/sources/engineering~docs/urls", {"add": ["https://example.com"]}),
+        ("PUT", "/documents/private", {"source": "engineering~docs", "path": "notes"}),
     ):
         refused = client.request(method, path, headers=headers, json=body)
         assert refused.json().get("code") == "READ_ONLY_COMPOSITION", (path, refused.text)
@@ -257,12 +262,46 @@ def test_a_file_is_asked_about_before_it_is_indexed_and_confirmed_after(
     assert confirmed.json()["status"] == "confirmed"
 
 
+def test_a_file_indexed_while_the_question_starts_is_still_read(
+    region: Region,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pheasant.services import attachments
+
+    headers = _built(region, "shared")
+    client = region.as_("shared")
+    text = "# Trip\n\nThe quokka budget is nine dollars."
+    added = client.post(
+        "/assistant/attachments",
+        headers=headers,
+        json={"documents": [{"relative_path": "trip.md", "text": text}]},
+    )
+    assert added.status_code == 200, added.text
+    inner = attachments.reader
+
+    def late(*args: Any, **kwargs: Any) -> Any:
+        _index(region, added.json()["source_name"])
+        return inner(*args, **kwargs)
+
+    monkeypatch.setattr(attachments, "reader", late)
+    body = {"question": "what is the quokka budget?", "attachments": added.json()["attachments"]}
+    answer = client.post("/assistant/chat", headers=headers, json=body)
+    assert answer.status_code == 200, answer.text
+    assert "trip.md" in {c.get("relative_path") for c in answer.json()["citations"]}
+
+
 def test_agents_save_and_submit_into_the_built_knowledge_base(
     region: Region,  # noqa: F811
 ) -> None:
     from pheasant.mcp_server.kb_binding import bound_to
     from pheasant.mcp_server.tools import PheasantTools
-    from pheasant.security.identity import Identity, bind_identity, reset_identity
+    from pheasant.security.identity import (
+        API_TOKEN,
+        SHARED_TOKEN_PRINCIPAL,
+        Identity,
+        bind_identity,
+        reset_identity,
+    )
 
     region.compose("shared", "launch")
     tools = PheasantTools(region.app.state.config)
@@ -273,7 +312,7 @@ def test_agents_save_and_submit_into_the_built_knowledge_base(
         with bound_to(operation, named, context):
             return getattr(tools, operation)(*args, **named)
 
-    identity = bind_identity(Identity("shared-token", "shared_token", roles=("Admin",)))
+    identity = bind_identity(Identity(SHARED_TOKEN_PRINCIPAL, API_TOKEN, roles=("Admin",)))
     caps = kb_scope.bind_capabilities({"composition_v1"})
     try:
         saved = call("save_artifact", markdown="# Agent", title="Agent")
@@ -295,7 +334,9 @@ def test_retention_reaches_what_a_built_knowledge_base_keeps(
     _save(region, "shared", headers, "# Old")
     seen: list[str] = []
     monkeypatch.setattr(
-        artifact_lifecycle, "_retain", lambda context, **_: seen.append(context.knowledge_base())
+        artifact_lifecycle,
+        "_retain",
+        lambda context, **_: seen.append(context.knowledge_base()) or {},
     )
     config, state = region.app.state.config, region.state
     artifact_lifecycle.run_retention(ServiceContext(config=config, state=state, searcher=None))

@@ -353,7 +353,7 @@ class KnowledgeBaseBinding:
                     if method in {"POST", "PUT", "PATCH", "DELETE"} and not (
                         (method == "POST" and _VIRTUAL_POST_READ_PATHS.match(path))
                         or _HOME_WRITES.match(path)
-                        or composed_binding.may_write(path)
+                        or composed_binding.may_write(path, method)
                     ):
                         return _refusal(ReadOnlyComposition(kb_id))
                 else:

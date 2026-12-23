@@ -144,9 +144,9 @@ class ReadOnlyComposition(ServiceError):
 
     def __init__(self, kb_id: str) -> None:
         super().__init__(
-            f"{kb_id!r} is a composed knowledge base: it is read-only here and owns no "
-            "sources. Search, ask, list documents or open the graph; change what it "
-            "selects in Knowledge Builder"
+            f"{kb_id!r} is a composed knowledge base: what it draws on is read-only here. "
+            "Add sources and files of its own, search, ask or open the graph; change what "
+            "it selects in Knowledge Builder"
         )
 
 

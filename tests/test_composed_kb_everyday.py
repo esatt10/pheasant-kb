@@ -95,11 +95,11 @@ def test_a_diagram_is_drawn_from_inside_the_selection_only(
     }
 
 
-def test_sources_stay_read_only_and_watching_says_what_to_do(
+def test_the_origins_sources_stay_read_only_and_watching_says_what_to_do(
     region: Region,  # noqa: F811
 ) -> None:
     client, headers = _launch(region)
-    refused = client.post("/sources", headers=headers, json={"name": "x", "type": "folder"})
+    refused = client.delete("/sources/engineering~docs", headers=headers)
     assert refused.json()["code"] == "READ_ONLY_COMPOSITION"
     watched = client.post("/watches", headers=headers, json={"question": "what changed?"})
     assert watched.status_code == 422 and "Open the one" in watched.text
