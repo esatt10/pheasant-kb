@@ -214,6 +214,11 @@ def test_nothing_that_should_stay_is_in_the_file(region: Region) -> None:
         manifest = json.load(archive.extractfile("manifest.json"))
         names = archive.getnames()
     assert names[:2] == ["manifest.json", "signature.json"]
+    assert {name.partition("/")[0].partition("-")[0] for name in names[2:]} == {
+        "documents.parquet",
+        "chunks.parquet",
+        "vectors",
+    }, names
     assert str(region.tmp) not in json.dumps(manifest) and "~" not in json.dumps(manifest)
     assert manifest["sources"][0]["origin"]["type"] == "document_folder"
 
@@ -358,3 +363,139 @@ def test_a_pack_for_one_workspace_opens_only_there(region: Region) -> None:
     region.state.execute("DELETE FROM pack_keys WHERE kind='opening'")
     refused = region.inspect(data, 403)
     assert "PACK_PRIVATE" in json.dumps(refused)
+
+
+def _everything(data: bytes, tmp: Path) -> str:
+    import duckdb
+
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        text = [json.dumps(json.load(archive.extractfile("manifest.json")))]
+        for name in ("documents.parquet", "chunks.parquet"):
+            (tmp / name).write_bytes(archive.extractfile(name).read())
+    with duckdb.connect() as db:
+        for name in ("documents.parquet", "chunks.parquet"):
+            held = db.execute("SELECT * FROM read_parquet(?)", [str(tmp / name)]).fetchall()
+            text += [repr(row) for row in held]
+    return "\n".join(text)
+
+
+def test_the_guard_reads_every_document_that_leaves(region: Region) -> None:
+    kb = region.kb("ceramics")
+    token = "gh" + "p_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+    region.folder(kb, "docs", {**FILES, "deploy.md": f"# Deploy\n\ntoken = {token}\n"})
+    told = region.call("POST", f"/knowledge-bases/{kb}/packs", json={"preview": True})
+    assert told["guard"] == {"checked": True, "held": 1}
+    assert [e["code"] for e in told["left_out"]] == ["HELD_FOR_REVIEW"]
+    result, data = region.export(kb)
+    held = _everything(data, region.tmp)
+    assert result["documents"] == 2 and "zirconia" in held
+    assert token not in held and "deploy.md" not in held
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_a_saved_report_leaves_only_with_what_it_cites(region: Region, shared: bool) -> None:
+    kb = region.kb("ceramics")
+    docs = region.folder(kb, "docs", FILES)
+    region.folder(kb, "secret", {"plan.md": "# Plan\n\nThe walrus moves in May.\n"})
+    cited = (docs, "guide.md") if shared else (f"{kb}~secret", "plan.md")
+    artifact = "0123456789abcdef01234567"
+    payload = {"citations": [{"index": 1, "source": cited[0], "path": cited[1]}]}
+    region.state.execute(
+        "INSERT INTO saved_artifacts(id, kb_id, owner, kind, title, payload_json, created_at, "
+        "updated_at) VALUES(?,?,?,?,?,?,?,?)",
+        (artifact, kb, "me", "report", "Findings", json.dumps(payload), "2026-01-01", "2026-01-01"),
+    )
+    region.folder(
+        kb, "artifacts", {f"findings--{artifact}/README.md": "# Findings\n\nAn otter report.\n"}
+    )
+    region.call(
+        "PUT",
+        f"/sources/{kb}~secret/sharing",
+        headers={"x-pheasant-knowledge-base": kb},
+        json={"pack": "no"},
+    )
+    _result, data = region.export(kb)
+    held = _everything(data, region.tmp)
+    assert ("otter" in held) is shared and "walrus" not in held
+
+
+def test_a_workspace_without_a_model_opens_it_as_text(region: Region) -> None:
+    kb = region.kb("ceramics")
+    region.folder(kb, "docs", FILES)
+    _result, data = region.export(kb)
+    settings = region.config.search.embeddings
+    settings.enabled = False
+    vectors, region.engine.vectors = region.engine.vectors, None
+    try:
+        seen = region.inspect(data)
+        assert not seen["model"]["usable"] and seen["status"] == "ready"
+        copy = region.open(seen["digest"])["knowledge_base"]
+        told = region.call("GET", f"/knowledge-bases/{copy}")["portability"]
+        assert told["status"] == "text only"
+        assert region.search(copy, "zirconia")
+    finally:
+        settings.enabled = True
+        region.engine.vectors = vectors
+    region.state.execute("UPDATE opened_packs SET updated_at='2020-01-01T00:00:00+00:00'")
+    from pheasant.services import pack_open
+
+    assert pack_open.beat(region.services) == [f"{copy}~docs"]
+    told = region.call("GET", f"/knowledge-bases/{copy}")["portability"]
+    assert told["status"] == "ready", "choosing a model later completes it"
+
+
+def test_vectors_that_belong_to_other_text_are_made_again(
+    region: Region, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kb = region.kb("ceramics")
+    region.folder(kb, "docs", FILES)
+    store = region.engine.vectors.store
+    ids = [r["id"] for r in region.state.rows("SELECT id FROM chunks ORDER BY id")]
+    held = store.vectors_for(ids)
+    artifacts = {
+        r["id"]: r for r in region.state.rows("SELECT id, artifact_id, text_hash FROM chunks")
+    }
+    store.upsert(
+        ids,
+        [held[other] for other in reversed(ids)],
+        [
+            {
+                "source_id": f"{kb}~docs",
+                "artifact_id": artifacts[i]["artifact_id"],
+                "text_hash": artifacts[i]["text_hash"],
+            }
+            for i in ids
+        ],
+    )
+    store.flush()
+    from pheasant.packs import probe
+
+    _result, honest = region.export(kb)
+    with tarfile.open(fileobj=io.BytesIO(honest)) as archive:
+        assert not json.load(archive.extractfile("manifest.json"))["spaces"]
+    with monkeypatch.context() as dishonest:
+        dishonest.setattr(probe, "sample_matches", lambda *_: True)
+        _result, data = region.export(kb)
+    region.another_company()
+    seen = region.inspect(data)
+    told = region.call(
+        "POST",
+        "/knowledge-bases/packs/signers",
+        json={"pack": seen["digest"], "fingerprint": seen["signer"]["fingerprint"]},
+    )
+    assert told["model"]["match"], "the test sentences alone cannot tell"
+    region.state.execute("DELETE FROM chunks WHERE source_id=?", (f"{kb}~docs",))
+    opened = region.open(seen["digest"])
+    assert not opened["model"]["match"] and opened["model"]["to_embed"] == len(ids)
+    copy = opened["knowledge_base"]
+    assert region.call("GET", f"/knowledge-bases/{copy}")["portability"]["status"] == "ready"
+    texts = {
+        r["id"]: r["text"]
+        for r in region.state.rows(
+            "SELECT id, text FROM chunks WHERE source_id=?", (f"{copy}~docs",)
+        )
+    }
+    made = store.vectors_for(list(texts))
+    fresh = region.engine.vectors.embedder.embed(list(texts.values()))
+    for one, vector in zip(texts, fresh, strict=True):
+        assert made[one] == pytest.approx(vector, abs=1e-3)

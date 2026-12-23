@@ -10,6 +10,7 @@ import pytest
 
 from pheasant.services import kb_scope
 from tests.test_composed_kb_reads import Region, region  # noqa: F401
+from tests.test_packs import _everything
 
 pytest.importorskip("duckdb")
 
@@ -46,6 +47,15 @@ def _inspect(region: Region, who: str, data: bytes) -> dict[str, Any]:  # noqa: 
         "/knowledge-bases/packs/inspect",
         files={"file": ("x.pkpack", io.BytesIO(data))},
     )
+
+
+def _folder(at: dict[str, str]) -> dict[str, Any]:
+    return {
+        "type": "folder",
+        "input": {"type": "leaf", "kb": at["kb"]},
+        "source": at["source"],
+        "folder": at["folder"],
+    }
 
 
 def _own(region: Region, source: str, owner: str) -> None:  # noqa: F811
@@ -170,3 +180,34 @@ def test_the_same_document_in_two_parts_leaves_by_the_one_that_allows_it(
     assert told["documents"] == 2
     told = _call(region, "shared", "POST", "/knowledge-bases/launch/packs", json={"preview": True})
     assert {p["source"]: p["documents"] for p in told["parts"]}["engineering~docs"] == 2
+
+
+def test_nothing_about_an_unselected_file_leaves(region: Region, tmp_path: Path) -> None:  # noqa: F811
+    region.state.execute(
+        "UPDATE artifacts SET relative_path='walrus/engineering-2.md' WHERE id='engineering-2'"
+    )
+    region.state.execute("UPDATE chunks SET text='walrus' WHERE artifact_id='engineering-2'")
+    folder = {"kb": "engineering", "source": "engineering~docs", "folder": "walrus"}
+    body = {
+        "changes": {
+            "narrow": {
+                "type": "rules",
+                "rules": [
+                    {"include": True, "selector": {"type": "leaf", "kb": "engineering"}},
+                    {"include": True, "selector": {"type": "leaf", "kb": "delivery"}},
+                    {"include": False, "selector": _folder(folder)},
+                ],
+            }
+        },
+        "expected": {"narrow": 0},
+        "idempotency_key": "narrow",
+    }
+    draft = _call(region, "shared", "POST", "/scope-plans", json=body)
+    path = f"/scope-plans/{draft['plan_id']}/apply"
+    _call(region, "shared", "POST", path, json={**body, "preview_token": draft["token"]})
+    kb_scope.invalidate()
+    told = _call(region, "shared", "POST", "/knowledge-bases/narrow/packs", json={"preview": True})
+    assert told["documents"] == 3 and "walrus" not in json.dumps(told)
+    _result, data = _export(region, "shared", "narrow")
+    held = _everything(data, tmp_path)
+    assert "engineeringnote1" in held and "walrus" not in held
