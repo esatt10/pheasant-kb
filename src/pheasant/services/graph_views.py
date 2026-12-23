@@ -106,6 +106,7 @@ def scope_for(state: Any, configured: str, kb_id: str | None, *, context: Any = 
 _CACHE_SIZE = 32
 _cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
 _cache_lock = threading.Lock()
+LINKS_PER_NODE = 3
 SLOW_SECONDS = 1.0
 SERVE_STALE_MULTIPLE = 20.0
 SERVE_STALE_SECONDS = 300.0
@@ -381,7 +382,7 @@ def page(
         state,
         kb_id,
         node_limit=limit,
-        link_limit=limit * 3 if link_limit is None else link_limit,
+        link_limit=limit * LINKS_PER_NODE if link_limit is None else link_limit,
         node_types=types,
         exclude_node_types=exclude_types,
         source_id=source,
