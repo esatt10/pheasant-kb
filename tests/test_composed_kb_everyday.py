@@ -51,7 +51,15 @@ def test_a_report_saved_from_a_built_knowledge_base_is_kept_and_listed(
     assert saved.json()["knowledge_base"] == "delivery"
     listed = client.get("/artifacts", headers=headers).json()["artifacts"]
     assert [row["id"] for row in listed] == [saved.json()["id"]]
-    assert client.get("/documents", headers=headers).json()["total"] == 4
+    held = client.get("/documents", headers=headers).json()["documents"]
+    assert {row["path"] for row in held if row["path"].startswith("notes/")} == {
+        "notes/delivery-1.md",
+        "notes/delivery-2.md",
+        "notes/engineering-1.md",
+        "notes/engineering-2.md",
+    }
+    joined = {row["source"] for row in held if not row["path"].startswith("notes/")}
+    assert joined <= {"delivery~artifacts"}
 
 
 def test_nothing_is_saved_where_the_wrong_people_could_read_it(
