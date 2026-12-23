@@ -50,7 +50,7 @@ def _check(browser, url, sync_api, width, height):
             page.get_by_role("button", name="Back to chat").tap()
             page.get_by_role("button", name="Answer settings").tap()
         else:
-            page.locator(".settings-chip").click()
+            page.locator(".settings-anchor > .settings-chip").click()
         settings = page.get_by_role("dialog", name="Answer settings")
         settings.get_by_label("Answer as of a past date").fill(BETWEEN[:10])
         expect(settings).to_contain_text("as things stood on Apr 1, 2026")
