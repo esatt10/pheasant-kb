@@ -472,6 +472,17 @@ def list_all(
 
 
 def describe(context: ServiceContext, kb_id: str) -> dict[str, Any]:
+    from pheasant.services import fluid_cut
+
+    cut = fluid_cut.cut_for(context, kb_id)
+    if cut is not None:
+        from pheasant.services import portability
+
+        return {
+            **fluid_cut._entry(cut, cut.kb_id),
+            "sources": sorted(cut.allowed_sources),
+            "portability": portability.describe_cut(context, cut),
+        }
     kb_id = context.knowledge_base(kb_id)
     for entry in list_all(context):
         if entry["id"] == kb_id:

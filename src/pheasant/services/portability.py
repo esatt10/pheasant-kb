@@ -182,6 +182,36 @@ def source_rows(context: ServiceContext, kb_id: str) -> list[dict[str, Any]]:
     ]
 
 
+def describe_cut(context: ServiceContext, cut: Any) -> dict[str, Any]:
+    from pheasant.registry.kb_names import owner_of
+
+    names = sorted(cut.allowed_sources)
+    clause, params = context.state.dialect.in_clause("name", names or [""])
+    rows = context.state.rows(
+        f"SELECT name, type, config_json FROM sources WHERE {clause} ORDER BY name", tuple(params)
+    )
+    gone = list(cut.unavailable)
+    return {
+        "status": "partial" if gone else "ready",
+        "parts": [
+            {
+                "source": str(row["name"]),
+                "knowledge_base": owner_of(str(row["name"]), context.config.knowledge_base_id),
+                "type": row["type"],
+                "sharing": source_sharing(dict(row)),
+            }
+            for row in rows
+        ],
+        **({"unavailable": gone} if gone else {}),
+        "next": {
+            "action": f"bring back {', '.join(gone)}, or remove it from this selection",
+            "who": "whoever manages those knowledge bases",
+        }
+        if gone
+        else None,
+    }
+
+
 def describe(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     parts = [
         {

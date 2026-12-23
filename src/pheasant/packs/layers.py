@@ -253,7 +253,8 @@ def rename_sources(path: Path, named: dict[str, str]) -> None:
         connection.executemany("INSERT INTO names VALUES (?, ?)", list(named.items()))
         connection.execute(
             "COPY (SELECT d.* REPLACE (names.given AS source) FROM "
-            f"read_parquet({_literal(path)}) d JOIN names ON names.held = d.source ORDER BY d.n) TO {_literal(made)} "
+            f"read_parquet({_literal(path)}) d "
+            f"JOIN names ON names.held = d.source ORDER BY d.n) TO {_literal(made)} "
             "(FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 20480)"
         )
     finally:

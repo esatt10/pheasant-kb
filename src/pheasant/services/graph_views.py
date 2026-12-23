@@ -394,6 +394,22 @@ def page(
     return scope_node_link(payload, scope)
 
 
+EXPORT_NODES = 1_000_000
+
+
+def export(state: Any, kb_id: str, scope: GraphScope) -> dict[str, Any]:
+    return page(state, kb_id, scope, EXPORT_NODES, None, None, None, None)
+
+
+def as_cytoscape(payload: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "elements": {
+            "nodes": [{"data": node} for node in payload["nodes"]],
+            "edges": [{"data": link} for link in payload["links"]],
+        }
+    }
+
+
 def scope_node_link(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any]:
     if scope.whole:
         return payload

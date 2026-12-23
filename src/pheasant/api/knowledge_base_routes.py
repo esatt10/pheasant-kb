@@ -22,7 +22,8 @@ from pheasant.services.errors import (
 HEADER = "x-pheasant-knowledge-base"
 CAPABILITIES_HEADER = "x-pheasant-capabilities"
 _VIRTUAL_POST_READ_PATHS = re.compile(
-    r"^/(?:api/)?(?:search(?:/batch)?|assistant/chat(?:/stream)?|mcp(?:/.*)?)/?$"
+    r"^/(?:api/)?(?:search(?:/batch)?|tables/(?:describe|query|ask)"
+    r"|sources/[^/]+/exports|knowledge-bases(?:/.*)?|assistant/chat(?:/stream)?|mcp(?:/.*)?)/?$"
 )
 _HOME_PATHS = re.compile(
     r"^/(?:api/)?(?:watches|gaps|activity|entities|conflicts|jobs"
@@ -359,7 +360,9 @@ class KnowledgeBaseBinding:
                 else:
                     return _refusal(UnknownKnowledgeBase(kb_id))
         if kb_id != configured and not (is_virtual and _TAXONOMY.match(path)):
-            if _UNSCOPED.match(path) or (_TAXONOMY.match(path) and not parsed.get("source")):
+            if (_UNSCOPED.match(path) and not is_virtual) or (
+                _TAXONOMY.match(path) and not parsed.get("source")
+            ):
                 return _refusal(KnowledgeBaseScopeUnsupported(kb_id))
         if is_virtual:
             return None

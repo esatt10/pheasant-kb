@@ -52,7 +52,9 @@ def region_key(config: Any, state: Any, kind: str) -> KeyPair:
     from pheasant.connections import vault
 
     try:
-        key = vault.resolve_key(config.security.connections, config.pheasant.state_path, create=True)
+        key = vault.resolve_key(
+            config.security.connections, config.pheasant.state_path, create=True
+        )
         rows = state.rows("SELECT public_key, sealed FROM pack_keys WHERE kind=?", (kind,))
         if not rows:
             made = _generate(kind)

@@ -50,7 +50,7 @@ def _inspect(region: Region, who: str, data: bytes) -> dict[str, Any]:  # noqa: 
 
 def _own(region: Region, source: str, owner: str) -> None:  # noqa: F811
     region.state.execute(
-        "INSERT INTO source_owners(source_name, owner, set_by, set_at) VALUES(?,?,?,?) "
+        "INSERT INTO source_owners(source_name, owner, assigned_by, assigned_at) VALUES(?,?,?,?) "
         "ON CONFLICT(source_name) DO UPDATE SET owner=excluded.owner",
         (source, owner, owner, "2026-01-01"),
     )
@@ -60,9 +60,7 @@ def test_a_composition_leaves_as_its_files_with_a_section_for_each_part(
     region: Region,  # noqa: F811
 ) -> None:
     assert region.compose("shared", "launch").status_code == 200
-    told = _call(
-        region, "shared", "POST", "/knowledge-bases/launch/packs", json={"preview": True}
-    )
+    told = _call(region, "shared", "POST", "/knowledge-bases/launch/packs", json={"preview": True})
     assert told["status"] == "ready", told
     result, data = _export(region, "shared", "launch")
     seen = _inspect(region, "shared", data)
@@ -81,9 +79,7 @@ def test_an_unavailable_part_is_reported_and_never_a_deletion(region: Region) ->
         "UPDATE knowledge_base_lifecycle SET status='purged' WHERE kb_id='delivery'"
     )
     kb_scope.invalidate()
-    told = _call(
-        region, "shared", "POST", "/knowledge-bases/launch/packs", json={"preview": True}
-    )
+    told = _call(region, "shared", "POST", "/knowledge-bases/launch/packs", json={"preview": True})
     assert told["unavailable"] == ["delivery"] and told["code"] == "PACK_PARTIAL"
     after = _call(region, "shared", "GET", "/knowledge-bases/launch")
     assert before["id"] == after["id"] == "launch"
@@ -94,14 +90,14 @@ def test_an_unavailable_part_is_reported_and_never_a_deletion(region: Region) ->
 
 def test_someone_elses_part_waits_for_its_owner(region: Region) -> None:  # noqa: F811
     assert region.compose("local", "launch").status_code == 200
-    source = "delivery~docs"
+    source = "delivery~plans"
     _own(region, source, "dana@example.com")
     told = _call(region, "local", "POST", "/knowledge-bases/launch/packs", json={"preview": True})
     held = [e for e in told["left_out"] if e.get("source") == source]
     assert held and held[0]["code"] == "ORIGIN_NEEDS_APPROVAL"
-    assert told["next"]["who"] == ["dana@example.com"]
+    assert told["next"]["who"] == ["an Admin", "dana@example.com"]
     asked = _call(region, "local", "POST", "/knowledge-bases/launch/packs/requests", json={})
-    assert asked["asked"] == 1
+    assert asked["asked"] == 2
     again = _call(region, "local", "POST", "/knowledge-bases/launch/packs/requests", json={})
     assert again["asked"] == 0
     region.state.execute("UPDATE pack_approvals SET status='agreed'")
@@ -132,18 +128,17 @@ def test_what_was_added_to_the_composition_leaves_encrypted_only(region: Region)
 
 
 def test_a_task_is_saved_before_it_is_shared(region: Region) -> None:  # noqa: F811
-    from pheasant.services import pack_scope
-    from pheasant.services.errors import TaskNotShareable
+    from pheasant.services.fluid_cut import TASK_PREFIX
 
-    with pytest.raises(TaskNotShareable):
-        pack_scope.resolve(
-            region.app.state.services_for_tests
-            if hasattr(region.app.state, "services_for_tests")
-            else None,
-            "task-0123456789abcdef",
-            audience=[],
-            sealed=False,
-        )
+    refused = _call(
+        region,
+        "shared",
+        "POST",
+        f"/knowledge-bases/{TASK_PREFIX}0123456789abcdef/packs",
+        409,
+        json={"preview": True},
+    )
+    assert refused["code"] == "TASK_NOT_SHAREABLE"
 
 
 def test_the_same_document_in_two_parts_leaves_by_the_one_that_allows_it(
@@ -151,13 +146,18 @@ def test_the_same_document_in_two_parts_leaves_by_the_one_that_allows_it(
     tmp_path: Path,
 ) -> None:
     sources = region.state.rows("SELECT name FROM sources ORDER BY name")
-    assert {"engineering~docs", "delivery~docs"} <= {str(r["name"]) for r in sources}
-    region.state.execute("UPDATE artifacts SET sha256='same', relative_path='same.md'")
+    assert {"engineering~docs", "delivery~plans"} <= {str(r["name"]) for r in sources}
+    region.state.execute(
+        "UPDATE artifacts SET sha256='same', relative_path='notes/same.md' "
+        "WHERE id IN ('engineering-1', 'delivery-1')"
+    )
     assert region.compose("shared", "launch").status_code == 200
-    held = region.state.rows("SELECT config_json FROM sources WHERE name='delivery~docs'")[0]
+    held = region.state.rows("SELECT config_json FROM sources WHERE name='delivery~plans'")[0]
     config = {**json.loads(held["config_json"] or "{}"), "sharing": {"pack": "no"}}
     region.state.execute(
-        "UPDATE sources SET config_json=? WHERE name='delivery~docs'", (json.dumps(config),)
+        "UPDATE sources SET config_json=? WHERE name='delivery~plans'", (json.dumps(config),)
     )
     told = _call(region, "shared", "POST", "/knowledge-bases/launch/packs", json={"preview": True})
-    assert told["documents"] == 1
+    assert told["documents"] == 2
+    told = _call(region, "shared", "POST", "/knowledge-bases/launch/packs", json={"preview": True})
+    assert {p["source"]: p["documents"] for p in told["parts"]}["engineering~docs"] == 2

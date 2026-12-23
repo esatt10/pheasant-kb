@@ -31,6 +31,11 @@ def policy_for(context: ServiceContext, knowledge_base: str | None = None) -> co
     )
 
 
+def policy_of_part(context: ServiceContext, kb_id: str) -> content_guard.Policy:
+    base = content_guard.config_policy(context.config)
+    return content_guard.resolve(context.state, setting_scopes.workspace_key(context), kb_id, base)
+
+
 def _status_counts(context: ServiceContext, kb_id: str) -> dict[str, int]:
     try:
         rows = context.state.rows(

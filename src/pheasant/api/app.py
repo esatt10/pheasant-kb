@@ -3527,10 +3527,18 @@ def create_app(
 
     @app.get("/graph/export/node-link-json")
     def graph_node_link() -> dict:
+        scope = _graph_scope()
+        if scope.artifact_ids is not None:
+            return graph_views.export(state, config.knowledge_base_id, scope)
         return node_link(serving_graph)
 
     @app.get("/graph/export/cytoscape-json")
     def graph_cyto() -> dict:
+        scope = _graph_scope()
+        if scope.artifact_ids is not None:
+            return graph_views.as_cytoscape(
+                graph_views.export(state, config.knowledge_base_id, scope)
+            )
         return cytoscape(serving_graph)
 
     @app.get("/graph/neighbors")

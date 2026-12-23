@@ -224,7 +224,7 @@ def _scanner(context: ServiceContext, part: pack_scope.Part) -> Any:
     from pheasant.security import content_guard as guard
     from pheasant.services import content_guard
 
-    policy = content_guard.policy_for(context, part.knowledge_base)
+    policy = content_guard.policy_of_part(context, part.knowledge_base)
     if not policy.enabled:
         policy = guard.Policy(enabled=True)
     return guard.Scanner(

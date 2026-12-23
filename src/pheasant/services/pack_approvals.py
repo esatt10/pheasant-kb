@@ -5,7 +5,7 @@ from typing import Any
 from pheasant.packs import keys
 from pheasant.registry import source_owners
 from pheasant.security.authorization import PermissionDenied, allowed
-from pheasant.security.identity import current_identity
+from pheasant.security.identity import SHARED_TOKEN_PRINCIPAL, current_identity
 from pheasant.services import ServiceContext, audit, kb_scope
 from pheasant.services.errors import InvalidRequest
 
@@ -26,16 +26,19 @@ def part_owner(context: ServiceContext, source: str, kb_id: str) -> str | None:
     if held:
         return str(held["owner"]).lower()
     row = kb_scope.lifecycle_row(context.state, kb_id) or {}
-    return str(row["owner"]).lower() if row.get("owner") else None
+    owner = str(row.get("owner") or "").lower()
+    return owner if owner and owner != SHARED_TOKEN_PRINCIPAL else None
+
+
+def is_owner(owner: str | None) -> bool:
+    return current_identity() is None or owner is None or owner == me()
 
 
 def owns_part(owner: str | None) -> bool:
     identity = current_identity()
-    if identity is None:
+    if identity is None or (owner and owner == me()):
         return True
-    if owner and identity.is_person:
-        return owner == me()
-    return owner is None and allowed("security.manage")
+    return (owner is None or not identity.is_person) and allowed("security.manage")
 
 
 def decided(context: ServiceContext, kb_id: str, source: str, audience: list[str]) -> str:

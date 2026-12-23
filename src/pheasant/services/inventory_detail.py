@@ -115,7 +115,13 @@ def source(
         "by_directory": by_directory,
         "recent": [document_row(r) for r in recent],
         "links": links,
-        "guide": source_guides.guide(context, source_name, home, principal, principal_groups),
+        "guide": source_guides.guide(
+            context,
+            source_name,
+            cut.kb_id if cut is not None else home,
+            principal,
+            principal_groups,
+        ),
     }
     answer["source"].update(team.source_block(context, source_name, str(row.get("type") or "")))
     if row.get("type") == "live":

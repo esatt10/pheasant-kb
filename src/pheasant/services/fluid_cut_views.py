@@ -348,11 +348,12 @@ def overview(context: Any, cut: Any) -> dict[str, Any]:
             latest[source] = str(indexed)
         extensions[inventory.extension_of(row["relative_path"])] += 1
     common = sorted(extensions.items(), key=lambda item: (-item[1], item[0]))
-    from pheasant.services import fluid_cut
+    from pheasant.services import fluid_cut, portability
 
     return {
         "knowledge_base": cut.kb_id,
         "name": cut.kb_id,
+        "portability": portability.describe_cut(context, cut),
         "kind": "composed" if cut.kind == "composition" else cut.kind,
         "origins": list(cut.origins),
         "selectors": fluid_cut.selectors(cut),

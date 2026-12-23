@@ -463,6 +463,42 @@ def _available(
     return found, building
 
 
+def _for_cut(
+    context: ServiceContext,
+    cut: Any,
+    source_name: str,
+    principal: str | None,
+    groups: list[str] | None,
+) -> dict[str, Any]:
+    chosen = {
+        str(doc["id"])
+        for doc in cut.documents
+        if any(str(p["source"]) == source_name for p in doc.get("permitted_paths") or [doc])
+    }
+    readable = _admitted(context, source_name, principal, groups)
+    if readable is not None:
+        chosen &= readable
+    generation = _generation(context, source_name)
+    material = "|".join([cut.kb_id, generation, *sorted(chosen)])
+    key = _caller_key(
+        context,
+        cut.kb_id,
+        source_name,
+        hashlib.sha256(material.encode()).hexdigest(),
+        principal,
+        groups,
+    )
+    held = _held(key)
+    if held is not None:
+        return held
+    built = _build(context, source_name, generation, chosen)
+    with _LOCK:
+        _CALLER_GUIDES[key] = (time.monotonic() + CALLER_GUIDE_SECONDS, built)
+        while len(_CALLER_GUIDES) > MAX_CALLER_GUIDES:
+            _CALLER_GUIDES.popitem(last=False)
+    return built
+
+
 def guide(
     context: ServiceContext,
     source_name: str,
@@ -470,7 +506,11 @@ def guide(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    kb_id = context.knowledge_base(knowledge_base)
+    from pheasant.services import fluid_cut_views
+
+    kb_id, cut = fluid_cut_views.scope_of(context, knowledge_base)
+    if cut is not None:
+        return _for_cut(context, cut, source_name, principal, principal_groups)
     names = _visible(context, [source_name]) or {source_name: (_generation_of(0, None), "")}
     found, building = _available(context, kb_id, names, principal, principal_groups)
     fresh = _waited(building.get(source_name), BUILD_WAIT_SECONDS)

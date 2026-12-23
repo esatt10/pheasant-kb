@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.services import ServiceContext, kb_scope
+from pheasant.services import ServiceContext
 from pheasant.services.errors import CapabilityUnsupported, InvalidRequest
 from pheasant.services.inventory import ARTIFACT_SCOPE, extension_of, reader
 
@@ -55,17 +55,20 @@ class _Selection:
 
 
 def _select(context: ServiceContext, request: ExportRequest) -> _Selection:
+    from pheasant.services import fluid_cut_views
     from pheasant.services.inventory_detail import _registered
 
-    kb_id = context.knowledge_base(request.knowledge_base)
+    kb_id, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
     fmt = str(request.format or "").strip().lower()
     if fmt not in FORMATS:
         raise InvalidRequest(f"format must be one of {', '.join(FORMATS)}; got {request.format!r}")
     offset = max(0, int(request.offset))
     source = str(_registered(context, request.source_name)["name"])
-    kb_scope.require_source(context, kb_id, source)
+    fluid_cut_views.require_source(context, kb_id, cut, source)
     prefix = str(request.path_prefix or "").strip().strip("/")
-    rows = _rows(context, source, request.principal, request.principal_groups, prefix)
+    rows = fluid_cut_views.keep(
+        cut, _rows(context, source, request.principal, request.principal_groups, prefix)
+    )
     if prefix and not rows:
         raise InvalidRequest(f"No document under {prefix!r} in {source!r}")
     if offset > len(rows):

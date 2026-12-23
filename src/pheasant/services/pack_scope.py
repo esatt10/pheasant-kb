@@ -73,7 +73,7 @@ def _ordinary(context: ServiceContext, kb_id: str, sealed: bool) -> Scope:
     scope = Scope(kb_id, _kb_name(context, kb_id), composed=False)
     row = kb_scope.lifecycle_row(context.state, kb_id)
     if row is not None and row.get("visibility") in _LIMITED:
-        if not pack_approvals.owns_part(str(row.get("owner") or "").lower() or None):
+        if not pack_approvals.is_owner(str(row.get("owner") or "").lower() or None):
             raise PackPrivate("Only its owner can export a private knowledge base")
         if not sealed:
             raise PackPrivate(
@@ -128,7 +128,7 @@ def _composed(context: ServiceContext, cut: Any, sealed: bool) -> tuple[Scope, l
             continue
         held = kb_scope.lifecycle_row(context.state, origin) or {}
         if not own and held.get("visibility") in _LIMITED:
-            mine = pack_approvals.owns_part(str(held.get("owner") or "").lower() or None)
+            mine = pack_approvals.is_owner(str(held.get("owner") or "").lower() or None)
             if not mine or not sealed:
                 part.allowed = False
                 scope.leave_out(

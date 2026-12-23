@@ -68,9 +68,9 @@ def register_table_pilot_routes(app, *, services):
     @app.get("/tables/sheets")
     def sheets(source: str, path: str, knowledge_base: str | None = None):
         def _run():
-            from pheasant.services import source_browser, table_answers
+            from pheasant.services import fluid_cut_views, source_browser, table_answers
 
-            kb = services.knowledge_base(knowledge_base)
+            kb, _ = fluid_cut_views.scope_of(services, knowledge_base)
             row = source_browser._resolve(
                 services,
                 path,
