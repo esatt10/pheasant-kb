@@ -32,7 +32,8 @@ def test_chunk_text_is_compressed_with_lz4_where_the_server_has_it(loaded_config
         rows = state.rows(
             "SELECT c.relname AS tbl, a.attcompression AS method FROM pg_attribute a "
             "JOIN pg_class c ON c.oid = a.attrelid "
-            "WHERE c.relname IN ('chunks', 'chunks_fts') AND a.attname = 'text'"
+            "WHERE c.relname IN ('chunks', 'chunks_fts') AND a.attname = 'text' "
+            "AND c.relnamespace = to_regnamespace(current_schema())"
         )
         methods = {str(row["tbl"]): str(row["method"] or "") for row in rows}
         assert set(methods) == {"chunks", "chunks_fts"}

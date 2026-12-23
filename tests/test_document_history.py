@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from pheasant.persistence import document_history, time_travel
+from pheasant.persistence import document_history, time_travel, workspace_rls
 from pheasant.persistence.backends import PostgresBackend
 from pheasant.persistence.state_store import StateStore
 from tests.conftest import seed_source
@@ -300,6 +300,17 @@ def test_the_views_have_the_columns_of_the_tables_they_stand_in_for(store: State
         layouts = {str(r["schema"]): str(r["columns"]) for r in rows}
         assert set(layouts) == {"public", time_travel.SCHEMA_NAME}
         assert layouts["public"] == layouts[time_travel.SCHEMA_NAME]
+
+
+def test_a_tables_compression_is_not_read_from_a_namesake_in_another_schema(
+    store: StateStore,
+) -> None:
+    store.conn.execute(f"CREATE TABLE {time_travel.SCHEMA_NAME}.elsewhere (text TEXT)")
+    store.conn.execute(
+        f"ALTER TABLE {time_travel.SCHEMA_NAME}.elsewhere ALTER COLUMN text SET COMPRESSION pglz"
+    )
+    store.conn.commit()
+    assert workspace_rls._compression(store, "elsewhere") == ""
 
 
 def test_one_prepared_statement_serves_the_latest_and_the_past(

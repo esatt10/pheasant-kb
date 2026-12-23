@@ -381,7 +381,8 @@ def _partition(store: Any) -> None:
 def _compression(store: Any, table: str) -> str:
     found = store.rows(
         "SELECT a.attcompression AS method FROM pg_attribute a JOIN pg_class c "
-        "ON c.oid = a.attrelid WHERE c.relname = ? AND a.attname = 'text'",
+        "ON c.oid = a.attrelid WHERE c.relname = ? AND a.attname = 'text' "
+        "AND c.relnamespace = to_regnamespace(current_schema())",
         (table,),
     )
     return str(found[0]["method"] or "") if found else ""
