@@ -307,3 +307,24 @@ def test_an_entity_reads_its_own_documents_not_the_whole_region(
     assert [c["id"] for m in found["mentions"] for c in m["citations"]] == ["d1", "d2"]
     assert [r["id"] for r in found["related"]] == ["c1"]
     assert asked <= {"d1", "d2", "m1", "m2"}
+
+
+def test_the_checks_behind_an_answer_run_in_a_built_knowledge_base(
+    region: Region,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pheasant.services import conflicts
+
+    client, headers = _launch(region)
+    judged: list[str] = []
+
+    def judge(payload: Any, *, kb_id: str, **_rest: Any) -> dict[str, Any]:
+        judged.append(kb_id)
+        return {"pairs": [], "checked": 0, "reused": 0}
+
+    monkeypatch.setattr(conflicts, "enabled", lambda _config, _request: True)
+    monkeypatch.setattr(conflicts.judge, "check", judge)
+    monkeypatch.setattr(conflicts, "_model", lambda *_: None)
+    answer = client.post("/assistant/chat", headers=headers, json={"question": "deliveryplan1"})
+    assert answer.status_code == 200, answer.text
+    assert judged == ["delivery"]

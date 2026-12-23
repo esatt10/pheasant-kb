@@ -263,6 +263,13 @@ def home(context: Any, name: str, *, writing: bool = False) -> str:
     return configured if configured in origins else origins[0]
 
 
+def owner_of_settings(context: Any, knowledge_base: str | None) -> str:
+    from pheasant.services import kb_scope
+
+    name = (knowledge_base or "").strip() or kb_scope.requested() or ""
+    return home(context, name) if is_virtual(context, name) else context.knowledge_base(name)
+
+
 def resolve(context: Any, name: str, *, composition_v1: bool = False) -> ResolvedCut:
     from pheasant.services.errors import UnknownKnowledgeBase
 
