@@ -54,6 +54,7 @@ from pheasant.search.vector_store import (
 from pheasant.security import corpus_policy
 from pheasant.sync import (
     archived,
+    attached,
     commit_mutex,
     enrich_passes,
     follow_up,
@@ -1711,6 +1712,7 @@ class SyncEngine:
                 raise
             if (early := run.poll(force=True)) is not None:
                 return self._cancelled_before_reading(source.name, early, mode, "listing")
+            mode = attached.gentle(self, source.name, mode)
             cleared = mode == "full"
             if cleared:
                 graph_flush.clear_source(

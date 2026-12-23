@@ -328,6 +328,8 @@ HTTP_PERMISSIONS = {
     ("POST", "/sources/{source_id}/scan"): "sources.manage",
     ("POST", "/sources/{source_name}/cancel"): "sources.manage",
     ("POST", "/sources/{source_name}/urls"): "sources.manage",
+    ("POST", "/sources/{name}/attach"): "sources.manage",
+    ("POST", "/sources/{name}/attach/confirm"): "sources.manage",
     ("POST", "/sync"): "sources.manage",
     ("POST", "/sync/pipelines/{source_name}/documents/recheck"): "sources.manage",
     ("POST", "/sync/pipelines/{source_name}/restore"): "sources.manage",

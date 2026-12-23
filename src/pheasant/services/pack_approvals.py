@@ -38,7 +38,7 @@ def owns_part(owner: str | None) -> bool:
     identity = current_identity()
     if identity is None or (owner and owner == me()):
         return True
-    return (owner is None or not identity.is_person) and allowed("security.manage")
+    return owner is None and allowed("security.manage")
 
 
 def decided(context: ServiceContext, kb_id: str, source: str, audience: list[str]) -> str:

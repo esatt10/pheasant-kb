@@ -9,29 +9,17 @@ class PackTools:
     services: Any
     jobs: Any
 
-    def export_knowledge_base_pack(  # noqa: PLR0913 - one argument per option
+    def export_knowledge_base_pack(
         self,
         knowledge_base: str,
         preview: bool = True,
         recipients: list[str] | None = None,
-        vectors: bool = True,
         onward: bool = False,
-        licence: str | None = None,
-        description: str | None = None,
-        principal: str | None = None,
-        principal_groups: list[str] | None = None,
     ) -> dict:
         from pheasant.services import packs
 
         request = packs.ExportRequest(
-            knowledge_base=knowledge_base,
-            recipients=recipients or [],
-            vectors=vectors,
-            onward=onward,
-            licence=licence,
-            description=description,
-            principal=principal,
-            principal_groups=principal_groups,
+            knowledge_base=knowledge_base, recipients=recipients or [], onward=onward
         )
         if preview:
             return packs.preview(self.services, request)
@@ -64,28 +52,13 @@ class PackTools:
 def register_pack_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=TOOLS["export_knowledge_base_pack"])
     @anticipated
-    def export_knowledge_base_pack(  # noqa: PLR0913 - one argument per option
+    def export_knowledge_base_pack(
         knowledge_base: str,
         preview: bool = True,
         recipients: list[str] | None = None,
-        vectors: bool = True,
         onward: bool = False,
-        licence: str | None = None,
-        description: str | None = None,
-        principal: str | None = None,
-        principal_groups: list[str] | None = None,
     ) -> dict:
-        return tools.export_knowledge_base_pack(
-            knowledge_base,
-            preview,
-            recipients,
-            vectors,
-            onward,
-            licence,
-            description,
-            principal,
-            principal_groups,
-        )
+        return tools.export_knowledge_base_pack(knowledge_base, preview, recipients, onward)
 
     @mcp.tool(description=TOOLS["inspect_pack"])
     @anticipated

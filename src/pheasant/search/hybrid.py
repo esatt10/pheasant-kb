@@ -343,6 +343,7 @@ class HybridSearch:
         graph_results = collected.get("graph", [])
         vector_results = collected.get("vector", [])
         live_results, live_report = collected.get("live") or ([], [])
+        from pheasant.persistence.pack_tables import partial_sources
         from pheasant.persistence.visibility import admit
 
         if past is not None:
@@ -463,6 +464,7 @@ class HybridSearch:
             ranking,
             collect=stages,
             live=dedupe(live_results, text_results + vector_results) if live_results else None,
+            unmeant=partial_sources(state) if state is not None else frozenset(),
         )
         if memory_index:
             annotate_memory(results, memory_index, policy)
@@ -583,7 +585,10 @@ def _merge_rrf(
     ranking: RankingParameters = DEFAULT_RANKING,
     collect: dict[str, Any] | None = None,
     live: list[dict[str, Any]] | None = None,
+    unmeant: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
+    from pheasant.search.criteria import source_of
+
     def key_of(item: dict[str, Any]) -> str:
         if item.get("kind") == "relationship" and item.get("source") and item.get("target"):
             return f"{item['source']}|{item.get('edge_type') or ''}|{item['target']}"
@@ -600,6 +605,7 @@ def _merge_rrf(
                 key=key_of(item),
                 node_id=str(item.get("node_id") or ""),
                 kind=str(item.get("kind") or ""),
+                unmeant=bool(unmeant) and str(source_of(item) or "") in unmeant,
             )
             for item in results
         ]

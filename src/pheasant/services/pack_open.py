@@ -554,6 +554,10 @@ def _create(
 
 
 def _source_payloads(context: ServiceContext, kb_id: str, head: Head) -> list[dict[str, Any]]:
+    terms = dict(head.manifest.get("terms") or {})
+    mine = _trusted(context, _workspace(context), head.signer) == "this region"
+    if mine and not head.manifest.get("sections"):
+        terms["onward"] = True
     from pheasant.services.knowledge_bases import slug
 
     included = [s for s in head.manifest.get("sources") or [] if not s.get("needs_connection")]
@@ -581,7 +585,7 @@ def _source_payloads(context: ServiceContext, kb_id: str, head: Head) -> list[di
                     "key": str(source["key"]),
                     "section": label,
                     "origin": source.get("origin") or {},
-                    "terms": source.get("terms") or head.manifest.get("terms") or {},
+                    "terms": source.get("terms") or terms,
                 },
             }
         )

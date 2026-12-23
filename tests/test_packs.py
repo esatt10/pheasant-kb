@@ -302,6 +302,32 @@ def test_an_unfinished_open_is_hidden_and_resumes(region: Region) -> None:
     assert region.search(copy, "zirconia")
 
 
+def test_only_your_own_pack_may_be_passed_on_without_its_terms_saying_so(region: Region) -> None:
+    kb = region.kb("ceramics")
+    region.folder(kb, "docs", FILES)
+    _result, data = region.export(kb)
+    seen = region.inspect(data)
+
+    def passed_on(copy: str) -> bool:
+        part = region.call("GET", f"/knowledge-bases/{copy}")["portability"]["parts"][0]
+        return part["sharing"]["pack"]["allowed"]
+
+    assert passed_on(region.open(seen["digest"], name="Mine")["knowledge_base"])
+    region.another_company()
+    region.inspect(data)
+    region.call(
+        "POST",
+        "/knowledge-bases/packs/signers",
+        json={"pack": seen["digest"], "fingerprint": seen["signer"]["fingerprint"]},
+    )
+    theirs = region.open(seen["digest"], name="Theirs", again=True, visibility="everyone")[
+        "knowledge_base"
+    ]
+    assert not passed_on(theirs)
+    refused = region.call("POST", f"/knowledge-bases/{theirs}/packs", 409, json={})
+    assert refused["code"] == "NOTHING_TO_SHARE"
+
+
 def test_what_a_source_holds_back_is_named_to_the_exporter(region: Region) -> None:
     kb = region.kb("ceramics")
     region.folder(kb, "docs", FILES)

@@ -105,7 +105,11 @@ shows in the configured view only. The summary on the Graph page is kept per
 published graph and knowledge base, so an unchanged graph is summarized once.
 The whole-graph exports (`/graph/export/*`) and a `/taxonomy` that names no
 source are still refused inside a pooled knowledge base with
-`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED` (409); name one of its sources.
+`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED` (409); name one of its sources. A composed
+knowledge base can be exported: it gives the nodes of its selected files.
+
+To send a knowledge base to someone else as one file, see
+[Knowledge packs](knowledge-packs.md).
 
 ### An MCP URL per knowledge base
 

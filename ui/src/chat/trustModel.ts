@@ -3,7 +3,7 @@ import type { AnswerReceipt, ChatAnswer, Citation } from "../api/types";
 export type TrustTone = "plain" | "ok" | "warn" | "gap";
 
 export interface TrustChip {
-  key: "evidence" | "freshness" | "as_of" | "verified" | "disagreements" | "gap" | "index";
+  key: "evidence" | "freshness" | "as_of" | "verified" | "disagreements" | "gap" | "index" | "coverage";
   label: string;
   title: string;
   tone: TrustTone;
@@ -103,6 +103,15 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       label: "Insufficient evidence",
       title: "The available evidence does not fully answer this question",
       tone: "gap",
+    });
+  }
+  const behind = answer.coverage?.parts ?? [];
+  if (behind.length) {
+    chips.push({
+      key: "coverage",
+      label: answer.coverage?.meaning === "none" ? "Keyword search only" : "Partly searched",
+      title: behind.map((part) => `${part.knowledge_base}: ${part.note}`).join(". "),
+      tone: "warn",
     });
   }
   const fresh = answer.freshness;

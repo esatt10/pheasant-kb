@@ -7,7 +7,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from pheasant.config.sharing import SHARING_CHOICES
-from pheasant.packs import SOURCE_TYPE
 from pheasant.security.authorization import PermissionDenied, allowed, require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext, audit, kb_scope
@@ -87,8 +86,8 @@ def rule_for(row: dict[str, Any], way: str) -> Rule:
     config = _config(row)
     if source_type in _ALWAYS:
         return Rule(False, _ALWAYS[source_type], "pheasant", changeable=False)
-    if source_type == SOURCE_TYPE:
-        terms = (config.get("pack") or {}).get("terms") or {}
+    if (config.get("pack") or {}).get("digest"):
+        terms = config["pack"].get("terms") or {}
         if not terms.get("onward"):
             return Rule(
                 False,
@@ -213,15 +212,21 @@ def describe_cut(context: ServiceContext, cut: Any) -> dict[str, Any]:
 
 
 def describe(context: ServiceContext, kb_id: str) -> dict[str, Any]:
+    from pheasant.services import pack_attach, pack_open
+
     parts = [
         {
             "source": str(row["name"]),
             "type": row["type"],
             "sharing": source_sharing(row),
+            **(
+                {"copy": pack_attach.describe(context, str(row["name"]))}
+                if (_config(row).get("pack") or {}).get("digest")
+                else {}
+            ),
         }
         for row in source_rows(context, kb_id)
     ]
-    from pheasant.services import pack_open
 
     opened = pack_open.state(context, kb_id)
     return {

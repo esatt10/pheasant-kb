@@ -125,7 +125,7 @@ def share(results: list[dict[str, Any]], limit: int, per_kb: int) -> list[dict[s
 def search(context: ServiceContext, request: Any, names: list[str]) -> dict[str, Any]:
     from pheasant.search.criteria import source_of
     from pheasant.search.vector_resident import reading_at_least
-    from pheasant.services import retrieval, visibility
+    from pheasant.services import pack_coverage, retrieval, visibility
     from pheasant.services.errors import SourceNotFound
 
     configured = context.config.knowledge_base_id
@@ -166,6 +166,7 @@ def search(context: ServiceContext, request: Any, names: list[str]) -> dict[str,
     if asked.expand is not None:
         results, payload["expansion"] = retrieval._expand(context, asked, results)
     payload["results"] = results
+    pack_coverage.attach(payload, pack_coverage.block(context.state, names))
     payload["knowledge_base"] = None
     payload["workspace"] = {
         "knowledge_bases": names,
@@ -215,6 +216,8 @@ def run_batch(context: ServiceContext, request: Any, queries: tuple[str, ...]) -
     if expansion is not None:
         asked = replace(criteria, expand=expansion)
         payload["results"], payload["expansion"] = retrieval._expand(context, asked, merged)
+    if searches and searches[0].get("coverage"):
+        payload["coverage"] = searches[0]["coverage"]
     if request.per_query:
         payload["searches"] = [{"query": q, **searches[i]} for i, q in enumerate(queries)]
     return payload

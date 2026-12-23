@@ -5,6 +5,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import pack_tables
 from pheasant.registry.kb_names import owner_of
 
 logger = logging.getLogger(__name__)
@@ -83,3 +84,4 @@ def set_status(state: Any, kb_id: str, status: str, **detail: Any) -> None:
         "UPDATE opened_packs SET status=?, detail_json=?, updated_at=? WHERE kb_id=?",
         (status, json.dumps({**held, **detail}), _now(), kb_id),
     )
+    pack_tables.forget_partial()

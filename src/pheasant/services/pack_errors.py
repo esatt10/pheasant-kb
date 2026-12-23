@@ -3,6 +3,7 @@ from __future__ import annotations
 from pheasant.services.errors import ServiceError
 
 __all__ = [
+    "CompositionNeedsOwner",
     "CompositionNotSaved",
     "NothingToShare",
     "PackAclUnmapped",
@@ -100,6 +101,17 @@ class TaskNotShareable(ServiceError):
     def __init__(self, name: str) -> None:
         super().__init__(
             f"{name} is a temporary task and expires. Save it as a composition, then share that"
+        )
+
+
+class CompositionNeedsOwner(ServiceError):
+    status = 409
+    code = "COMPOSITION_NEEDS_OWNER"
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"{name} was made with this region's shared key, so nobody is behind it to ask the "
+            "owners of its parts. Build it again signed in, then share that one"
         )
 
 

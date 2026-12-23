@@ -16,6 +16,7 @@ from typing import Any
 from pheasant.packs import EXTENSION, FORMAT, container, envelope, keys, layers, probe
 from pheasant.packs.documents import heading_dict, to_parsed
 from pheasant.packs.faults import PackFault
+from pheasant.security.identity import current_identity
 from pheasant.services import (
     ServiceContext,
     audit,
@@ -30,7 +31,7 @@ from pheasant.services.errors import (
     PackTooLarge,
     UnknownPack,
 )
-from pheasant.services.pack_errors import from_fault
+from pheasant.services.pack_errors import CompositionNeedsOwner, from_fault
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +163,9 @@ def ask_owners(context: ServiceContext, request: ExportRequest) -> dict[str, Any
         if entry["code"] == pack_scope.NEEDS_APPROVAL and entry.get("owner")
     ]
     audience = pack_approvals.audiences(_recipients(request))
+    identity = current_identity()
+    if scope.composed and parts and identity is not None and not identity.is_person:
+        raise CompositionNeedsOwner(scope.name)
     asked = pack_approvals.request(context, scope.kb_id, parts, audience)
     return {"asked": asked, "waiting": parts, "audience": audience}
 

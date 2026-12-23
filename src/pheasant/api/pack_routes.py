@@ -7,13 +7,19 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from pheasant.packs import MEDIA_TYPE
-from pheasant.services import pack_approvals, pack_open, packs, portability
+from pheasant.services import pack_approvals, pack_attach, pack_open, packs, portability
 
 
 class SharingBody(BaseModel):
     pack: str | None = None
     serve: str | None = None
     knowledge_base: str | None = None
+
+
+class AttachBody(BaseModel):
+    path: str | None = None
+    urls: list[str] = Field(default_factory=list)
+    connection: str | None = None
 
 
 class ExportBody(BaseModel):
@@ -75,6 +81,32 @@ def register_pack_routes(app: FastAPI, *, services: Any) -> None:
             serve=body.serve,
             knowledge_base=body.knowledge_base,
         )
+
+    @app.post(
+        "/sources/{name}/attach",
+        description=(
+            "Point a source opened from a pack at its place here (`path`, `urls` or "
+            "`connection`). Its first sync removes nothing without a yes. The operation is "
+            "`services.pack_attach.attach`."
+        ),
+    )
+    def attach_source(name: str, body: AttachBody) -> dict:
+        return pack_attach.attach(
+            services,
+            pack_attach.AttachRequest(
+                source=name, path=body.path, urls=tuple(body.urls), connection=body.connection
+            ),
+        )
+
+    @app.post(
+        "/sources/{name}/attach/confirm",
+        description=(
+            "Remove the documents an attached source no longer has "
+            "(`services.pack_attach.confirm`)."
+        ),
+    )
+    def confirm_attached_source(name: str) -> dict:
+        return pack_attach.confirm(services, name)
 
     @app.get(
         "/knowledge-bases/packs/address",

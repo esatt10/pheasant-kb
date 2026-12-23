@@ -86,33 +86,31 @@ TOOLS: dict[str, str] = {
     ),
     "ask_pilot_task": "Return extractive evidence from the task's frozen eligible revisions.",
     "assess_evidence": (
-        "Judge whether YOUR evidence answers a question, and whether an answer is "
-        "supported.\n"
+        "Judge whether YOUR evidence answers a question, and whether an answer is supported.\n"
         "\n"
         "For an agent doing its own retrieval (search_context) that wants to\n"
         "know whether to stop searching: pass the question and the passages you\n"
         'hold, as [{"text": ..., "title": ...}] (up to 24, each read up to 4,000\n'
-        "characters). The region asks the same typed questions its own agent\n"
-        "loop asks, through the OpenAI Decisions API, and returns probabilities\n"
-        "with the thresholds it reads them against:\n"
+        "characters). Returns probabilities with the thresholds the region's own\n"
+        "agent loop reads them against:\n"
         "\n"
-        "- sufficient: {verdict, probability, threshold} — enough to answer?\n"
-        '- missing: {kind, description} when it is not — "content" (right\n'
+        "- sufficient: {verdict, probability, threshold}: enough to answer?\n"
+        '- missing: {kind, description} when it is not: "content" (right\n'
         '  place, facts absent), "location" (right kind of file, wrong\n'
         '  package), "kind" (docs where code is needed, or tests instead of the\n'
         '  implementation) or "absent" (nothing bears on it).\n'
         "- passages: [{index, probability, relevant}] unless relevance=false.\n"
         "- answer: {accepted, grounded, responsive, threshold} when you pass\n"
-        "  answer — is it supported by the passages it cites with [n] markers\n"
+        "  answer: is it supported by the passages it cites with [n] markers\n"
         "  (numbered as you sent them), and does it answer the question?\n"
         "\n"
         'intent is "knowledge" (understand it), "procedural" (do it: needs a\n'
         'real example) or "compose" (build a new artifact: needs every\n'
-        "component documented); unset reads it off the question. Nothing is read from\n"
-        "the index — the text you send is what is judged. Refused with\n"
-        "DECISIONS_NOT_CONFIGURED when this region has no OpenAI key for the\n"
-        "Decisions API (or assistant.decisions.mode is off), and with the\n"
-        "retryable DECISIONS_UNAVAILABLE when the endpoint did not answer."
+        "component documented); unset reads it off the question. Only the text\n"
+        "you send is judged. Refused with DECISIONS_NOT_CONFIGURED when this\n"
+        "region has no key for the Decisions API (or assistant.decisions.mode is\n"
+        "off), and with the retryable DECISIONS_UNAVAILABLE when it did not\n"
+        "answer."
     ),
     "browse_source": (
         "Browse a source like a file collection: one folder at a time.\n"
@@ -153,57 +151,44 @@ TOOLS: dict[str, str] = {
     "compare_composition_history": "Compare two retained, currently authorized evidence runs.",
     "compare_pilot_task_history": "Compare retained runs in the same live task generation.",
     "compose_artifact": (
-        "Offload building a NEW artifact to the region: a configuration, a\n"
-        "script, a module or a set of files assembled from parts the sources\n"
-        "document, when no single passage contains the finished thing.\n"
+        "Offload building a NEW artifact to the region: a configuration, script,\n"
+        "module or set of files assembled from parts the sources document, when\n"
+        "no single passage holds the finished thing.\n"
         "\n"
-        "Use it instead of searching and assembling yourself when the artifact\n"
-        "has many components spread across many documents (an infrastructure\n"
-        "configuration of two dozen resources, a pipeline spanning several\n"
-        "tools). The region plans one search per component, reads each\n"
-        "component's own reference page, writes the artifact in one pass, then\n"
-        "checks it: every argument against its component's page, required\n"
-        "arguments, undeclared references, invented types, components the\n"
-        "request asks for and the artifact omits, and components that would not\n"
-        "do what the request says they are for. What it finds it corrects in an\n"
-        "edit of the draft before returning. Values the sources do not give\n"
-        "become placeholder variables. For a question with an answer in the\n"
-        "sources, use ask_knowledge_base; for passages to judge yourself,\n"
-        "search_context.\n"
+        "Use it instead of assembling yourself when the parts are spread across\n"
+        "many documents. The region plans one search per component, reads each\n"
+        "one's reference page, writes the artifact in one pass, then checks and\n"
+        "corrects it: arguments against that page, required arguments,\n"
+        "undeclared references, invented types, components left out or that\n"
+        "would not do what they are for. Values the sources do not give become\n"
+        "placeholder variables. For a question the sources answer use\n"
+        "ask_knowledge_base; for passages to judge yourself, search_context.\n"
         "\n"
-        "request says what to build and how it must behave. Best results come\n"
-        "from naming the output files, listing each component as a numbered\n"
-        'requirement with what it is for ("failover: two backends ... so that\n'
-        'when one is unavailable the other serves the same requests"), and\n'
-        "stating conventions (one resource per sub-component, every\n"
+        "request says what to build and how it must behave: name the output\n"
+        "files, list each component as a numbered requirement with what it is\n"
+        "for, and state conventions (one resource per sub-component, every\n"
         "environment-specific value a variable). source_names keeps every\n"
-        "search inside the sources that document the parts (list_sources shows\n"
-        "them).\n"
+        "search inside the sources that document the parts (see list_sources).\n"
         "\n"
         "By default it returns a job at once: call get_job(job_id) until status\n"
         'is "succeeded" or "failed" (several minutes). The job\'s result is\n'
         "{summary, files: [{name, language, content}], not_covered (what the\n"
         "sources do not document and the reader must fill in), citations\n"
         "[{index, source, path, section}] for the [n] comments in the files,\n"
-        "trace (the plan, review and edits), route, error}. wait=true blocks\n"
-        "and returns that result directly, for clients without a short tool\n"
-        "timeout.\n"
+        "trace, route, error}. wait=true blocks and returns that result, for\n"
+        "clients without a short tool timeout. While a job runs, get_job's\n"
+        "progress.phase names the last step it finished and its log every step.\n"
         "\n"
         "The region cannot run the artifact's own tool (a compiler, terraform\n"
-        "validate, a linter). Run it yourself, and review what it cannot judge.\n"
-        "To revise, call again with previous_job=<that job_id> and a request\n"
-        "naming exactly what to change (the validator's errors, a design fix):\n"
-        "the region edits the earlier artifact from its own job, keeping what\n"
-        "the request does not change, so you send only the changes. The\n"
-        "result's dropped_from_previous lists component types the revision no\n"
-        "longer declares. (Without the job -- another region, or after a\n"
-        'restart -- pass history=[{"question": request, "answer": <the files>}];\n'
-        "an artifact in the last turn is used as the draft to edit, whole.)\n"
-        "While a job runs, get_job's progress.phase names the last workflow step\n"
-        "it finished (plan, retrieve, decide, synthesize, review, revise) and its\n"
-        "log lists every step so far.\n"
+        "validate, a linter): run it yourself. To revise, call again with\n"
+        "previous_job=<that job_id> and a request naming exactly what to change\n"
+        "(the validator's errors, a design fix); the rest is kept. The result's\n"
+        "dropped_from_previous lists component types the revision no longer\n"
+        "declares. Without the job (another region, or after a restart) pass\n"
+        'history=[{"question": request, "answer": <the files>}]: an artifact in\n'
+        "the last turn is the draft to edit.\n"
         "\n"
-        "save=true keeps the result as an artifact (the job's result then names\n"
+        "save=true keeps the result as an artifact (the job's result names\n"
         "artifact_id); unset follows the region's auto_save. session files it\n"
         "under that conversation."
     ),
@@ -345,30 +330,27 @@ TOOLS: dict[str, str] = {
         "\n"
         'request says what to draw and from what viewpoint ("the release\n'
         'process for a new engineer", "compare the three rollout options").\n'
-        "node_ids (up to 12 chunk or file ids, e.g. from a search_context hit\n"
-        "or an answer's citations) draws from exactly those passages —\n"
-        '"visualize this passage", or redraw the same evidence in another\n'
-        "shape; without them the region searches for the request.\n"
+        "node_ids (up to 12 chunk or file ids, from a search_context hit or an\n"
+        "answer's citations) draws from exactly those passages, or redraws them\n"
+        "in another shape; without them the region searches for the request.\n"
         "\n"
         'kind picks the shape: "flow", "sequence", "hierarchy" (tree / org\n'
         'chart), "mindmap", "concept" (network), "cycle", "timeline",\n'
         '"swimlane", "layers" (stack), "groups" (categories), "table"\n'
         '(comparison), "quadrant" (2x2), "chart" (bar or line, from numbers the\n'
-        'passages state), "canvas" (free layout, any node shapes), the UML\n'
-        'diagrams "class", "activity", "state" (state machine, the behavior\n'
-        'diagram) and "usecase", or "image" to show the images those passages\n'
-        'hold. Common names work too ("org chart", "venn", "2x2", "bar chart",\n'
-        '"class diagram", "state machine"). Unset, the request decides.\n'
+        'passages state), "canvas" (free layout), the UML diagrams "class",\n'
+        '"activity", "state" and "usecase", or "image" to show the images those\n'
+        'passages hold. Common names work too ("venn", "2x2", "bar chart").\n'
+        "Unset, the request decides.\n"
         "\n"
         "Every node, edge, lane and table cell in visual.diagram lists the\n"
-        'passage numbers ("cites") that support it; an element nothing\n'
-        'supports is marked "inferred", a chart value no cited passage states\n'
-        "is marked unverified, and a visual that is mostly inference is\n"
-        "declined with a reason rather than drawn. visual.mermaid is the same\n"
-        "visual as Mermaid text where Mermaid has the shape (visual.markdown\n"
-        "for a table); visual.redraw carries the node_ids to redraw it as\n"
-        "another kind. With no model connected the visual is built from the\n"
-        "graph edges the index recorded between those passages."
+        'passage numbers ("cites") that support it; an element nothing supports\n'
+        'is marked "inferred", a chart value no passage states is marked\n'
+        "unverified, and a mostly inferred visual is declined with a reason.\n"
+        "visual.mermaid (visual.markdown for a table) is the same visual as\n"
+        "text; visual.redraw carries the node_ids to redraw it as another kind.\n"
+        "With no model connected it is built from the graph edges between those\n"
+        "passages."
     ),
     "delete_artifact": "Retire an artifact from search; immutable published versions remain.",
     "delete_artifacts": (
@@ -489,8 +471,8 @@ TOOLS: dict[str, str] = {
     ),
     "export_knowledge_base_pack": (
         "Export a knowledge base as one signed file. preview=true (default) only says what would\n"
-        "leave and what stays; preview=false starts a job: follow it with wait_for_job, then GET\n"
-        "result.download. recipients (pack addresses) encrypts it. Cannot be recalled once sent."
+        "leave and what stays; preview=false starts a job (wait_for_job), then GET\n"
+        "result.download. recipients (pack addresses) encrypts it. It cannot be recalled."
     ),
     "export_source": (
         "Export every document of one source as a single file to keep.\n"
@@ -988,27 +970,25 @@ TOOLS: dict[str, str] = {
     "list_usage_sessions": (
         "The sessions behind the usage totals (Admin only), newest first.\n"
         "\n"
-        "Filter by ``person`` (a person as get_usage's people name them),\n"
-        '``organization`` (a tenant id from get_usage\'s by_organization; "" for\n'
-        "the region's own indexing and shared credentials) or ``model`` (a model\n"
-        "id). ``days`` is the window and the depth of the drill-down;\n"
+        "Filter by ``person`` (as get_usage's people name them), ``organization``\n"
+        "(a tenant id from get_usage's by_organization; \"\" for the region's own\n"
+        "indexing and shared credentials) or ``model``. ``days`` is the window;\n"
         "``retention`` says how many days the interaction ledger keeps. A\n"
         "session is a conversation; a call made outside one is keyed\n"
         "``trace:<id>``. Pass a session to get_usage_session for its calls.\n"
-        "``calls`` is ``questions`` (default: the questions and searches the\n"
-        "totals count), ``actions`` (writes: sources, syncs, settings, a job a\n"
-        "tool started), ``jobs`` (every row a job touched) or ``all`` (every\n"
-        "request, polls and admin reads included). ``modality`` is a surface\n"
-        "(ui, api, mcp, cli, a2a, internal, harness, gtm, indexing);\n"
-        "``operation`` a wildcard over the route or tool; ``client`` a client\n"
-        "id or API key name; ``token`` a token id; ``kind`` what a call counted\n"
-        "as (question, search, action, read, poll, admin_read, internal);\n"
-        "``job`` a job id. While ``truncated`` is true, pass ``next_cursor`` as\n"
-        "``before`` for the next page.\n"
+        "``calls`` is ``questions`` (default: what the totals count), ``actions``\n"
+        "(writes: sources, syncs, settings, a job a tool started), ``jobs``\n"
+        "(every row a job touched) or ``all`` (polls and admin reads included).\n"
+        "``modality`` is a surface (ui, api, mcp, cli, a2a, internal, harness,\n"
+        "gtm, indexing); ``operation`` a wildcard over the route or tool;\n"
+        "``client`` a client id or API key name; ``token`` a token id; ``kind``\n"
+        "what a call counted as (question, search, action, read, poll,\n"
+        "admin_read, internal); ``job`` a job id. While ``truncated`` is true,\n"
+        "pass ``next_cursor`` as ``before`` for the next page.\n"
         "``match`` is a wildcard search over each call's question, answer,\n"
         "operation and session: ``*`` any characters, ``?`` one, case ignored,\n"
-        'matched anywhere ("deploy*worker"); it keeps the sessions with a call it\n'
-        "finds, counting those calls.\n"
+        'matched anywhere ("deploy*worker"); it keeps the sessions with a match,\n'
+        "counting those calls.\n"
         "TRACES_NOT_KEPT means the region keeps no interaction ledger."
     ),
     "list_verifications": (
@@ -1048,8 +1028,9 @@ TOOLS: dict[str, str] = {
         "(after a\n"
         "grace period; cancel_removal undoes it); remove_now (admin, no grace,\n"
         "``confirm`` its id); update (the other fields;\n"
-        "``visibility`` everyone, owner or members); members, add_member and\n"
-        "remove_member (``member``: a sign-in name or email) for a team space;\n"
+        "``visibility`` everyone, owner or members); members, add_member, remove_member\n"
+        "(``member``: name or email); attach_source (a packed ``source`` to ``place``: folder "
+        "or addresses), confirm_source;\n"
         "access; set_access (visibility, owner, add_/remove_members at once).\n"
         "Removal requires ``acknowledge_dependents`` when compositions depend on it."
     ),
@@ -1062,11 +1043,11 @@ TOOLS: dict[str, str] = {
     ),
     "inspect_pack": (
         "Read a pack (its digest, or content_base64) without opening it: signer, contents, cost,\n"
-        "status and the one next step. An unknown signer is trusted by a signed-in Admin only."
+        "status and next step. An unknown signer is trusted by a signed-in Admin only."
     ),
     "open_pack": (
-        "Open an inspected pack, by digest, as a new knowledge base. Returns a job; it appears\n"
-        "once every document is in, text first, meaning search catching up after."
+        "Open an inspected pack, by digest, as a new knowledge base. Returns a job; meaning\n"
+        "search may catch up."
     ),
     "offboarding": (
         "Withdraw or restore a person's access, and limit sessions (Admin).\n"
@@ -1222,17 +1203,14 @@ TOOLS: dict[str, str] = {
         "Deep research: a thorough, sectioned answer the region researches first.\n"
         "\n"
         'The same answer as ask_knowledge_base(depth="long") or a question\n'
-        "starting with @detailed / @deep: the region works out the aspects a\n"
-        "complete answer must cover and searches each, follows up on what the\n"
-        "evidence names, reads more of each document, and writes the answer\n"
-        "section by section with [n] citations. It stops searching as soon as\n"
-        "the evidence is sufficient, when a follow-up finds nothing new, or when\n"
-        "the knowledge base holds nothing on the question, and says which.\n"
+        "starting with @detailed / @deep: the region searches each aspect a\n"
+        "complete answer must cover, follows up on what the evidence names, and\n"
+        "writes section by section with [n] citations. It stops when the evidence\n"
+        "is sufficient or a follow-up finds nothing new, and says which.\n"
         "\n"
         "Each deep answer has a spend limit an operator sets (default 5 in the\n"
-        "catalog's currency): research wraps up at 95% of it counting what\n"
-        "writing will cost, and get_region_controls shows it. A region runs a\n"
-        "few deep answers at once per server (default 2); past that this call\n"
+        "catalog's currency; get_region_controls shows it): research wraps up at\n"
+        "95% of it. A server runs a few at once (default 2); past that this call\n"
         "is refused with DEEP_RESEARCH_BUSY, which is retryable.\n"
         "\n"
         "By default it returns a job at once: call wait_for_job(job_id) (or\n"
@@ -1240,9 +1218,9 @@ TOOLS: dict[str, str] = {
         "result is {answer, answer_mode, citations [{index, source, path,\n"
         "section}], steps (the research trail), research {mode, spend {limit,\n"
         "spent, enforced}}, route, models, error}. wait=true blocks and returns\n"
-        "that result directly, for clients without a short tool timeout.\n"
-        "source_names keeps every search inside those sources; history and\n"
-        "session are as for ask_knowledge_base."
+        "that result, for clients without a short tool timeout. source_names\n"
+        "keeps every search inside those sources; history and session are as for\n"
+        "ask_knowledge_base."
     ),
     "resolve_capacity_request": (
         "Record the operator's answer to a capacity request: ``status`` is\n"

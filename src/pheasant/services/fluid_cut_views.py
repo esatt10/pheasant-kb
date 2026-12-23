@@ -199,7 +199,7 @@ def _row_hit(cut: Any, row: dict[str, Any]) -> dict[str, Any]:
 
 
 def search(context: Any, request: Any) -> dict[str, Any]:
-    from pheasant.services import fluid_cut, retrieval
+    from pheasant.services import fluid_cut, pack_coverage, retrieval
 
     union = fluid_cut.union_for(
         context,
@@ -240,6 +240,7 @@ def search(context: Any, request: Any) -> dict[str, Any]:
     fluid_cut.verify_union(context, union)
     single = union.names[0] if len(union.names) == 1 else None
     payload["knowledge_base"] = single
+    pack_coverage.attach(payload, pack_coverage.for_union(context, union))
     payload["workspace"] = {
         **union.describe(),
         "counts": {
@@ -273,6 +274,8 @@ def search_batch(context: Any, request: Any, queries: tuple[str, ...]) -> dict[s
         "workspace": searches[0].get("workspace") if searches else None,
         "elapsed_ms": (time.perf_counter() - started) * 1000.0,
     }
+    if searches and searches[0].get("coverage"):
+        payload["coverage"] = searches[0]["coverage"]
     if request.per_query:
         payload["searches"] = [{"query": q, **searches[i]} for i, q in enumerate(queries)]
     return payload

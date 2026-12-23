@@ -105,6 +105,15 @@ def test_someone_elses_part_waits_for_its_owner(region: Region) -> None:  # noqa
     assert not [e for e in told["left_out"] if e.get("source") == source]
 
 
+def test_the_shared_key_cannot_ask_for_a_yes(region: Region) -> None:  # noqa: F811
+    assert region.compose("shared", "launch").status_code == 200
+    _own(region, "delivery~plans", "dana@example.com")
+    path = "/knowledge-bases/launch/packs/requests"
+    refused = _call(region, "shared", "POST", path, 409, json={})
+    assert refused["code"] == "COMPOSITION_NEEDS_OWNER"
+    assert not region.state.rows("SELECT 1 FROM pack_approvals")
+
+
 def test_what_was_added_to_the_composition_leaves_encrypted_only(region: Region) -> None:  # noqa: F811
     assert region.compose("shared", "launch").status_code == 200
     client = region.as_("shared")

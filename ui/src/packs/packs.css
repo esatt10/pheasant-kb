@@ -1,0 +1,55 @@
+.packs h3 {
+  font-size: calc(14px * var(--fs));
+  margin: calc(14px * var(--sp)) 0 calc(6px * var(--sp));
+  overflow-wrap: anywhere;
+}
+
+.packs__list {
+  list-style: none;
+  margin: 0 0 calc(10px * var(--sp));
+  padding: 0;
+  display: grid;
+  gap: calc(8px * var(--sp));
+}
+
+.packs__list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--sp));
+  min-width: 0;
+}
+
+.packs__list li > span:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.packs__print {
+  overflow-wrap: anywhere;
+}
+
+.packs__choice,
+.workspace__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--sp));
+}
+
+.source-sharing {
+  display: grid;
+  gap: calc(8px * var(--sp));
+  margin-top: calc(6px * var(--sp));
+  font-weight: 400;
+}
+
+.source-sharing details[open] {
+  display: grid;
+  gap: calc(8px * var(--sp));
+}
+
+.source-sharing p {
+  margin: 0;
+}
