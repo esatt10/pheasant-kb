@@ -6,6 +6,7 @@ import re
 import time
 from typing import Any
 
+from pheasant.persistence import time_travel
 from pheasant.persistence.state_store import StateStore
 from pheasant.search.criteria import (
     arm_scope,
@@ -247,9 +248,12 @@ class SearchStore:
         joined_where = filter_where[len(source_where) :]
         joined_params = filter_params[len(source_params) :]
         rows: list[Any] | None = None
-        bm25_counts = bm25_counts_for(self.state, ranking)
+        past = time_travel.bound() is not None
+        bm25_counts = None if past else bm25_counts_for(self.state, ranking)
         configured = getattr(self.state, "lexical_index", None) == "pg_textsearch"
         lexical: tuple[str, str] = ("tsvector", "weights_differ" if configured else "configured")
+        if past:
+            lexical = ("tsvector", "as_of")
         bm25_text = bm25_query_text(tokens) if bm25_counts else ""
         if bm25_counts and bm25_text:
             started = time.perf_counter()

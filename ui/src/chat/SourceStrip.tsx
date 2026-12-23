@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Citation } from "../api/types";
 import type { OpenFile } from "../state/browserNavigation";
-import { captureLabel } from "./trustModel";
+import { captureLabel, dayLabel } from "./trustModel";
 
 const SOURCE_PREVIEW_COUNT = 3;
 
@@ -25,7 +25,8 @@ export function citedFile(citation: Citation): OpenFile {
     path: citation.relative_path as string,
     chunkId: citation.chunk_id ?? null,
     passage: citation.chunk_id ? null : citation.snippet || null,
-    awaitIndex: web,
+    awaitIndex: web && !citation.as_of,
+    asOf: citation.as_of ?? null,
   };
 }
 
@@ -111,7 +112,15 @@ export function SourceStrip({
             ) : null}
             {citation.type === "web_page" ? (
               <span className="source-chip__memory" title={`read ${citation.read_at ?? "just now"}`}>
-                web
+                {citation.as_of ? `web, ${dayLabel(citation.as_of)}` : "web"}
+              </span>
+            ) : null}
+            {citation.version && !citation.version.current ? (
+              <span
+                className="source-chip__memory"
+                title={`This version was current from ${dayLabel(citation.version.from)}`}
+              >
+                {citation.version.removed_since ? "since removed" : "since changed"}
               </span>
             ) : null}
             {section ? <span className="source-chip__section">{section}</span> : null}

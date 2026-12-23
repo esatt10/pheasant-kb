@@ -80,6 +80,25 @@ def _reused(context: ServiceContext, key: Any) -> dict[str, int]:
     return out
 
 
+def _history(context: ServiceContext, key: Any) -> dict[str, dict[str, int]]:
+    from pheasant.persistence import document_history
+
+    out: dict[str, dict[str, int]] = {}
+    try:
+        held = document_history.usage(context.state)
+        owners = context.state.rows("SELECT id, knowledge_base_id AS kb FROM sources")
+    except Exception:  # noqa: BLE001 - a figure, never a failure
+        logger.debug("history sizes unavailable", exc_info=True)
+        return out
+    for row in owners:
+        used = held.get(str(row["id"]))
+        if used is not None:
+            total = out.setdefault(key(row["kb"]), {"versions": 0, "bytes": 0})
+            total["versions"] += used["versions"]
+            total["bytes"] += used["bytes"]
+    return out
+
+
 def per_knowledge_base(context: ServiceContext, key: Any) -> dict[str, dict[str, Any]]:
     config = context.config
     try:
@@ -121,6 +140,9 @@ def per_knowledge_base(context: ServiceContext, key: Any) -> dict[str, dict[str,
                 "reused_embeddings_30d": reused[kb],
             },
         )
+    for kb, used in _history(context, key).items():
+        if kb in out:
+            out[kb]["history"] = used
     if pooled_limit is not None:
         for entry in out.values():
             entry["limit_gb"] = pooled_limit

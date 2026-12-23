@@ -189,6 +189,7 @@ FEATURE_GROUPS = {
     "agentic": "answers",
     "search": "answers",
     "similar": "answers",
+    "page_history": "answers",
     "gtm": "gtm",
     "webset_preview": "websets",
     "webset_sync": "websets",
@@ -285,6 +286,7 @@ def _exa(
     settings: AssistantWebSettings,
     feature: str,
     caller: str | None,
+    as_of: str | None = None,
 ) -> Any:
     from pheasant.telemetry.usage import workspace_token
     from pheasant.web import exa
@@ -299,6 +301,7 @@ def _exa(
         guard=_guard(context, kb_id, workspace_token(workspace), settings),
         over_cap_final=settings.exa_over_cap == "refuse",
         timeout=settings.exa_timeout_seconds,
+        as_of=as_of,
     )
 
 
@@ -318,6 +321,7 @@ def provider_chain(
     feature: str,
     *,
     caller: str | None = None,
+    as_of: str | None = None,
 ) -> Any | None:
     from pheasant.services.workspaces import workspace_of_kb
     from pheasant.web import search
@@ -328,10 +332,12 @@ def provider_chain(
         settings = workspace_settings(context, kb_id)
     built: list[Any] = []
     for name in settings.provider_order():
-        if name == "searxng":
+        if name == "searxng" and as_of:
+            provider = None
+        elif name == "searxng":
             provider = search.provider_for(replace(settings, provider="searxng"))
         elif name == "exa":
-            provider = _exa(context, kb_id, workspace, settings, feature, caller)
+            provider = _exa(context, kb_id, workspace, settings, feature, caller, as_of)
         else:
             provider = None
         if provider is not None:

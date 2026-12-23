@@ -58,6 +58,7 @@ from pheasant.sync import (
     enrich_passes,
     follow_up,
     graph_flush,
+    history_pass,
     limits,
     permissions,
     post_sync,
@@ -1962,6 +1963,7 @@ class SyncEngine:
             removed += guard.finish(artifacts, details_extra)
             if removed := removed + prune_vanished(self, source.name, connector, items, artifacts):
                 details_extra["removed_artifacts"] = removed
+            history_pass.finish(self, source.name, mode, guard)
             pruned_vectors = self._finalize_index_state(
                 source=source,
                 connector=connector,

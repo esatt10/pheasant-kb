@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.ingestion.landing import owned_upload_directory
-from pheasant.persistence import archive
+from pheasant.persistence import archive, document_history
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +88,7 @@ def prune(
                 engine.state.delete_artifacts(ids[start : start + DELETE_BATCH])
             if not targeted:
                 engine.graph_builder.remove_vanished_artifacts(source_name, gone)
+        document_history.purge_paths(engine.state, source_name, paths)
         for path in paths:
             artifacts.pop(path, None)
         _delete_uploads(engine, source_name, [r for r in held if r["kind"] == "removed"])

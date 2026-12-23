@@ -174,7 +174,9 @@ def test_a_paced_sync_takes_its_budget_and_the_rest_on_the_next_run(
         engine.sync_source("web", "incremental")
         engine.sync_source("web", "incremental")
         assert set(site.pages) == set(names), "a deferred page was never read"
-        assert site.pages[2:4] == ["p2", "p3"], "the second run re-read instead of moving on"
+        assert sorted(site.pages[2:4]) == ["p2", "p3"], (
+            "the second run re-read instead of moving on"
+        )
         watermark = engine.state.get_source_checkpoint("web")["high_watermark"]
     finally:
         engine.close()

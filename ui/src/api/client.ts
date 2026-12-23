@@ -58,6 +58,8 @@ import type {
   InventoryListingPage,
   BrowseResponse,
   DocumentContent,
+  DocumentVersions,
+  PastPages,
   ArchiveResult,
   ArchivedListing,
   LedgerDetail,
@@ -998,6 +1000,7 @@ export const api = {
       model?: string | null;
       decision_model?: string | null;
       model_routing?: Partial<ModelRoutingPolicy> | null;
+      as_of?: string | null;
     },
     onStep: (step: WorkflowStep) => void,
     signal?: AbortSignal,
@@ -1445,21 +1448,30 @@ export const api = {
         path_prefix: options.pathPrefix || undefined,
       })}`,
     ),
-  documentContent: (options: { source?: string | null; path: string; chunkId?: string | null }) =>
+  documentContent: (options: { source?: string | null; path: string; chunkId?: string | null; asOf?: string | null }) =>
     request<DocumentContent>(
       `/documents/content${qs({
         path: options.path,
         source_name: options.source ?? undefined,
         chunk_id: options.chunkId ?? undefined,
+        as_of: options.asOf ?? undefined,
       })}`,
     ),
+  documentVersions: (options: { source: string; path: string }) =>
+    request<DocumentVersions>(`/documents/versions${qs({ path: options.path, source_name: options.source })}`),
+  addPastPages: (source: string, body: { as_of: string; documents?: string[]; dry_run?: boolean }) =>
+    request<PastPages>(`/sources/${encodeURIComponent(source)}/past-pages`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   documentRawObjectUrl: async (options: {
     source?: string | null;
     path: string;
     mimeType: string;
+    asOf?: string | null;
   }): Promise<string> => {
     const response = await fetch(
-      `${API_BASE}/documents/raw${qs({ path: options.path, source_name: options.source ?? undefined })}`,
+      `${API_BASE}/documents/raw${qs({ path: options.path, source_name: options.source ?? undefined, as_of: options.asOf ?? undefined })}`,
       { headers: requestHeaders() },
     );
     if (response.status === 401) signalApiAuthRequired();
@@ -1467,16 +1479,16 @@ export const api = {
     const bytes = await response.arrayBuffer();
     return URL.createObjectURL(new Blob([bytes], { type: options.mimeType }));
   },
-  documentRawSource: (options: { source?: string | null; path: string }) => ({
+  documentRawSource: (options: { source?: string | null; path: string; asOf?: string | null }) => ({
     url: new URL(
-      `${API_BASE}/documents/raw${qs({ path: options.path, source_name: options.source ?? undefined })}`,
+      `${API_BASE}/documents/raw${qs({ path: options.path, source_name: options.source ?? undefined, as_of: options.asOf ?? undefined })}`,
       window.location.href,
     ).href,
     headers: Object.fromEntries(requestHeaders(undefined, false).entries()),
   }),
-  documentPageHtml: async (options: { source?: string | null; path: string }): Promise<string> => {
+  documentPageHtml: async (options: { source?: string | null; path: string; asOf?: string | null }): Promise<string> => {
     const response = await fetch(
-      `${API_BASE}/documents/page${qs({ path: options.path, source_name: options.source ?? undefined })}`,
+      `${API_BASE}/documents/page${qs({ path: options.path, source_name: options.source ?? undefined, as_of: options.asOf ?? undefined })}`,
       { headers: requestHeaders() },
     );
     if (response.status === 401) signalApiAuthRequired();

@@ -24,6 +24,7 @@ from pheasant.assistant.providers import note_model_used
 from pheasant.graph.traversal import neighbors as _graph_neighbors
 from pheasant.graph.traversal import slice_ as _graph_slice
 from pheasant.ingestion.content_types import ARTIFACT_TYPES
+from pheasant.persistence import time_travel
 from pheasant.search import corpus_shape
 from pheasant.search.criteria import path_scope, path_within
 from pheasant.search.hybrid import GRAPH_ARM_SECONDS
@@ -1250,7 +1251,7 @@ class PheasantRetriever:
     ) -> RetrievalStructure:
         if self.state is None:
             return RetrievalStructure(node_types=dict(node_counts or {}))
-        signature = (self.knowledge_base, artifact_count, chunk_count)
+        signature = (self.knowledge_base, artifact_count, chunk_count, time_travel.bound())
         cached = _STRUCTURE_CACHE.get(signature)
         if cached is not None:
             cached.node_types = dict(node_counts or {})

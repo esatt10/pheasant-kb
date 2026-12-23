@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from pheasant.persistence import guard_tables
+from pheasant.persistence import guard_tables, time_travel
 from pheasant.registry.kb_names import local_name, owner_of
 from pheasant.security import content_guard
 from pheasant.security.authorization import require_permission
@@ -11,6 +11,8 @@ from pheasant.services import ServiceContext, audit, setting_scopes
 from pheasant.services.errors import DocumentNotFound, InvalidRequest, SourceNotFound
 
 logger = logging.getLogger(__name__)
+
+MASK_OPENING = "[masked:"
 
 SECTION = content_guard.SECTION
 RESOLVE_ACTIONS = ("release", "dismiss", "erase")
@@ -581,6 +583,11 @@ def masked_artifacts(context: ServiceContext, artifact_ids: Any) -> set[str]:
 
 def guard_masked(context: ServiceContext, artifact_id: str) -> bool:
     try:
+        if time_travel.bound() is not None and context.state.rows(
+            "SELECT 1 FROM chunks WHERE artifact_id=? AND strpos(text, ?) > 0 LIMIT 1",
+            (artifact_id, MASK_OPENING),
+        ):
+            return True
         return artifact_id in guard_tables.masked_artifacts(context.state, [artifact_id])
     except Exception:  # noqa: BLE001 - a store without the guard's tables masked nothing
         return False

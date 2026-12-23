@@ -168,7 +168,9 @@ pheasant-kb/
 │   │                            question path), keep_warm
 │   ├── artifacts/             ← typed records, policy, projection, formation,
 │   │                            reinforcement, synthesis, versions/publications
-│   ├── persistence/           ← state_store, backends (PostgreSQL only),
+│   ├── persistence/           ← time_travel + document_history (past
+│   │                            versions, and the views `as_of` reads),
+│   │                            state_store, backends (PostgreSQL only),
 │   │                            pg_driver (pg8000 + the pool: DSNs, TLS,
 │   │                            round trips, errors), pg_liveness,
 │   │                            schema, lexical_index (the pg_textsearch
@@ -275,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 366 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 370 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -929,6 +931,28 @@ match one document (`AMBIGUOUS_DOCUMENT`). An api replica writes the row and
 publishes a targeted `prune_documents` task; the indexer removes only the
 affected rows and incident edges, without loading or enriching the corpus
 (`ServiceContext.indexing` says which).
+
+**Every read can be dated; the latest is the default** (`as_of`;
+`persistence/time_travel.py`, `persistence/document_history.py`,
+`services/history.py`, `services/web_history.py`, `sync/history_pass.py`;
+`docs/how-to/time-travel.md`). `time_travel.bind(instant)` is a ContextVar;
+while it is set `pg_driver` opens each transaction with
+`search_path = pheasant_asof, public`, where views of the same names and
+column layouts as `artifacts`, `chunks`, `chunks_fts`, `symbols` and
+`artifact_terms` show the rows that covered that instant, so no reader knows
+it is reading the past. **Anything that reads those tables in a dated request
+is dated already; anything cached, resident or outside Postgres is not**, and
+has to say what it does (`graph` is left out, vectors are kept only where the
+passage still holds, the structure and corpus-shape caches key on the
+instant). A view must keep its table's exact column order: `migrate` rebuilds
+them after every boot's DDL. An edit copies the rows it replaces in the same
+transaction; a full sync stages the source and `settle` drops what came back
+unchanged. Only an edit and `vanished.py` keep a past; every deliberate
+removal purges it, and the present ACL governs the past. A dated web question
+goes to Exa alone (`snapshotAsOf`), and past pages from Exa are
+`document_versions` rows with reason `exa_snapshot`.
+`tests/test_document_history.py` compares random edit histories with an
+oracle; `tests/test_time_travel_queries.py`, `tests/test_exa_snapshot.py`.
 
 **A pasted target never replaces a different source**
 (`registry/placement.py`). Quick add names a source after
@@ -4318,6 +4342,12 @@ they stay for the lesson, not as a description of the code.
   a lease, cancelling itself when a process is starting or anyone waits on it.
   A migration never builds one concurrently, and a repeat start waits for no
   writer (`tests/test_concurrent_starts.py`).
+- **A catalog query by name alone finds the view of that name too.** The
+  dated views (schema pheasant_asof) are called `chunks` and `chunks_fts` like the tables
+  they stand in for, so `pg_class.relname = 'chunks_fts'` returns two rows in
+  no promised order. A new workspace's partition would then sometimes lose lz4
+  (`workspace_rls._compression`). Name the schema, or use `to_regclass`. It
+  passed locally and failed on CI, because the order depends on the plan.
 
 ---
 

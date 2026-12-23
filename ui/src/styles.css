@@ -4911,6 +4911,9 @@ select.text-input {
   max-height: min(70vh, 480px);
   overflow-y: auto;
 }
+.viewer__meta .export-control__panel { left: 0; right: auto; }
+.version-picker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: calc(6px * var(--sp)); }
+.composer__memory input[type="date"] { width: auto; }
 .export-control__title { margin: 0; font-size: calc(13px * var(--fs)); }
 .job__actions { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(6px * var(--sp)); }
 .export-control__body { display: grid; gap: calc(8px * var(--sp)); }

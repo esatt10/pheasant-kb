@@ -3,7 +3,7 @@ import type { AnswerReceipt, ChatAnswer, Citation } from "../api/types";
 export type TrustTone = "plain" | "ok" | "warn" | "gap";
 
 export interface TrustChip {
-  key: "evidence" | "freshness" | "verified" | "disagreements" | "gap" | "index";
+  key: "evidence" | "freshness" | "as_of" | "verified" | "disagreements" | "gap" | "index";
   label: string;
   title: string;
   tone: TrustTone;
@@ -38,6 +38,17 @@ export function ago(iso: string | null | undefined, now: number): string | null 
   const hours = Math.round(minutes / 60);
   if (hours < 48) return `${hours} h ago`;
   return `${Math.round(hours / 24)} d ago`;
+}
+
+export function dayLabel(instant: string | null | undefined): string {
+  if (!instant) return "";
+  const day = new Date(/^\d{4}-\d{2}-\d{2}$/.test(instant) ? `${instant}T00:00:00Z` : instant);
+  if (Number.isNaN(day.getTime())) return instant;
+  return day.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+export function today(now: number = Date.now()): string {
+  return new Date(now).toISOString().slice(0, 10);
 }
 
 function plural(n: number, word: string): string {
@@ -96,7 +107,14 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
   }
   const fresh = answer.freshness;
   const when = ago(fresh?.newest_visible_at, now);
-  if (fresh && when) {
+  if (answer.as_of) {
+    chips.push({
+      key: "as_of",
+      label: `As of ${dayLabel(answer.as_of.instant)}`,
+      title: `Answered from what was held then, not from today's versions. ${answer.as_of.notes.join(". ")}.`,
+      tone: answer.as_of.complete ? "plain" : "warn",
+    });
+  } else if (fresh && when) {
     chips.push({
       key: "freshness",
       label: `Indexed ${when}`,
@@ -149,6 +167,7 @@ export interface SettingsState {
   sources: string[];
   path?: string | null;
   web: string;
+  asOf?: string | null;
 }
 
 const DEPTH_LABELS: Record<string, string> = {
@@ -205,7 +224,9 @@ export function settingsLabel(state: SettingsState): string {
         ? state.sources[0]
         : `${state.sources.length} sources`;
   const web = WEB_LABELS[state.web] ?? `web: ${state.web}`;
-  return [depth, scope, web].join(" · ");
+  const labels = [depth, scope, web];
+  if (state.asOf) labels.unshift(`as of ${dayLabel(state.asOf)}`);
+  return labels.join(" · ");
 }
 
 export function howSummary(answer: ChatAnswer): string {

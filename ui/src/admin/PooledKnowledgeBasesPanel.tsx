@@ -236,6 +236,11 @@ function Storage({ storage }: { storage?: KnowledgeBaseEntry["storage"] }) {
       {storage.reused_embeddings_30d ? (
         <div className="muted small">{compact(storage.reused_embeddings_30d)} embeddings reused (30 d)</div>
       ) : null}
+      {storage.history?.versions ? (
+        <div className="muted small">
+          {compact(storage.history.versions)} past versions, {bytes(storage.history.bytes)} of text
+        </div>
+      ) : null}
       {storage.limit_used != null ? (
         <div className="muted small">{Math.round(storage.limit_used * 100)}% of its {storage.limit_gb} GB limit</div>
       ) : null}

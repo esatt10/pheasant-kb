@@ -229,7 +229,7 @@
      },
      "ui/resourceUri": "ui://pheasant/knowledge-view.html"
     },
-    "description": "Answer a question from the knowledge base with citations and facts.\n\nUse for synthesized cited answers; search_context returns raw passages.\nInventory questions (\"list sources\", \"sync status\", or @pheasant \u2026)\nanswer from the index (route.intent=\"inventory\").\n\nhistory: oldest-first [{\"question\": ..., \"answer\": ...}] (last 6 used).\n\ndepth: \"short\" (default), \"medium\", or \"long\"/\"deep\" (deep research;\nresearch_knowledge_base runs it as a job). visual: \"diagram\", \"image\",\n\"none\", or a shape (e.g. \"timeline\", \"table\", \"mindmap\"); figures appear\nas [fig:n] in \"figures\" (fetch via get_image).\n\nartifact_policy: same as search_context. path_prefix limits to one\nfile/folder under source_name. exclude_documents omits by name/path/id;\n@current, @dir and @exclude combine in question text.\n\nintent: \"knowledge\", \"procedural\", or \"compose\" (new artifact verified\nagainst sources; @compose in question). source_names limits to multiple\nsources. artifacts: \"include\" (default), \"exclude\", \"only\", or bool.\nsave keeps a composed answer (bool).\n\nmodel / decision_model pick catalog ids from list_models. model_routing\noverrides selection (mode: openai|anthropic|custom|off, models, criteria,\nreasoning_levels); send model or model_routing, not both.\n\nweb: off|fallback|always. session: opaque conversation key.\nattachments: submit_documents receipt ids. live: same as search_context.\nreuse: \"off\" skips cache. \"receipt\": time, calls, tokens.",
+    "description": "Answer a question from the knowledge base with citations and facts.\n\nUse for synthesized cited answers; search_context returns raw passages.\nInventory questions (\"list sources\", \"sync status\", or @pheasant \u2026)\nanswer from the index (route.intent=\"inventory\").\n\nhistory: oldest-first [{\"question\": ..., \"answer\": ...}] (last 6 used).\n\ndepth: \"short\" (default), \"medium\", or \"long\"/\"deep\" (deep research;\nresearch_knowledge_base runs it as a job). visual: \"diagram\", \"image\",\n\"none\", or a shape (e.g. \"timeline\", \"table\", \"mindmap\"); figures appear\nas [fig:n] in \"figures\" (fetch via get_image).\n\nartifact_policy: same as search_context. path_prefix limits to one\nfile/folder under source_name. exclude_documents omits by name/path/id;\n@current, @dir and @exclude combine in question text.\n\nintent: \"knowledge\", \"procedural\", or \"compose\" (new artifact verified\nagainst sources; @compose in question). source_names limits to multiple\nsources. artifacts: \"include\" (default), \"exclude\", \"only\", or bool.\nsave keeps a composed answer (bool).\n\nmodel / decision_model pick catalog ids from list_models. model_routing\noverrides selection (mode: openai|anthropic|custom|off, models, criteria,\nreasoning_levels); send model or model_routing, not both.\n\nweb: off|fallback|always. session: opaque conversation key.\nattachments: submit_documents receipt ids. live: same as search_context.\nreuse: \"off\" skips cache. \"receipt\": time, calls, tokens.\nas_of: answer as things stood on that date (see search_context).",
     "inputSchema": {
      "properties": {
       "artifact_policy": {
@@ -254,6 +254,17 @@
         },
         {
          "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "string"
         },
         {
          "type": "null"
@@ -1731,9 +1742,20 @@
     "name": "list_captures"
    },
    "list_documents": {
-    "description": "List the indexed documents, not search them.\n\nFilters: source_name (one source), extensions ([\"pdf\", \".md\"]),\npath_contains (a case-insensitive substring of the relative path),\npath_prefix (one folder or file of source_name, exact, as\nbrowse_source lists it) and exclude_documents (names, paths or ids to\nleave out; a name matching nothing in scope is refused).\norder is \"path\" (by source, then path) or \"recent\" (last indexed\nfirst). Pages with limit (at most 500) and offset, and returns the\ntotal with has_more. Each document's id is its graph node id, so\nget_graph_neighbors, explain_node and get_file_summary (with its path)\nfollow on. Artifact records are not listed (use list_artifact_records). With\nsecurity.acl_enforced on, only documents the principal may read.",
+    "description": "List the indexed documents, not search them.\n\nFilters: source_name (one source), extensions ([\"pdf\", \".md\"]),\npath_contains (a case-insensitive substring of the relative path),\npath_prefix (one folder or file of source_name, exact, as\nbrowse_source lists it) and exclude_documents (names, paths or ids to\nleave out; a name matching nothing in scope is refused). as_of lists\nwhat was held on that date.\norder is \"path\" (by source, then path) or \"recent\" (last indexed\nfirst). Pages with limit (at most 500) and offset, and returns the\ntotal with has_more. Each document's id is its graph node id, so\nget_graph_neighbors, explain_node and get_file_summary (with its path)\nfollow on. Artifact records are not listed (use list_artifact_records). With\nsecurity.acl_enforced on, only documents the principal may read.",
     "inputSchema": {
      "properties": {
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "exclude_documents": {
        "anyOf": [
         {
@@ -2557,9 +2579,20 @@
     "name": "query_gtm_catalog"
    },
    "read_document": {
-    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus).",
+    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions).",
     "inputSchema": {
      "properties": {
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "chunk_id": {
        "anyOf": [
         {
@@ -2995,7 +3028,7 @@
     "name": "save_artifact"
    },
    "search_context": {
-    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of is the instant memory validity is evaluated at, accepted here as\nwell as inside artifact_policy so it reaches the lineage block even\nwhere the region holds no records at all.",
+    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of (a date, or an ISO time) searches the past: documents, records\nand, with Exa, the web as they stood then, never later text. Leave it\nout for the latest. The \"as_of\" block says from when history is\ncomplete; graph and live sources have no past and are left out.",
     "inputSchema": {
      "properties": {
       "artifact_policy": {
@@ -4088,6 +4121,47 @@
     },
     "name": "add_page"
    },
+   "add_past_pages": {
+    "description": "Fill in a web source's past from Exa: its pages as they were on as_of,\nkept as past versions. At most 25 a call (repeat for remaining); billed\nper page, so dry_run first for the count and price.",
+    "inputSchema": {
+     "properties": {
+      "as_of": {
+       "type": "string"
+      },
+      "documents": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "dry_run": {
+       "default": false,
+       "type": "boolean"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "source_name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "source_name",
+      "as_of"
+     ],
+     "type": "object"
+    },
+    "name": "add_past_pages"
+   },
    "add_source": {
     "description": "Add a source from one string, the way the web UI's Add box does.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
     "inputSchema": {
@@ -4614,7 +4688,7 @@
      },
      "ui/resourceUri": "ui://pheasant/knowledge-view.html"
     },
-    "description": "Answer a question from the knowledge base with citations and facts.\n\nUse for synthesized cited answers; search_context returns raw passages.\nInventory questions (\"list sources\", \"sync status\", or @pheasant \u2026)\nanswer from the index (route.intent=\"inventory\").\n\nhistory: oldest-first [{\"question\": ..., \"answer\": ...}] (last 6 used).\n\ndepth: \"short\" (default), \"medium\", or \"long\"/\"deep\" (deep research;\nresearch_knowledge_base runs it as a job). visual: \"diagram\", \"image\",\n\"none\", or a shape (e.g. \"timeline\", \"table\", \"mindmap\"); figures appear\nas [fig:n] in \"figures\" (fetch via get_image).\n\nartifact_policy: same as search_context. path_prefix limits to one\nfile/folder under source_name. exclude_documents omits by name/path/id;\n@current, @dir and @exclude combine in question text.\n\nintent: \"knowledge\", \"procedural\", or \"compose\" (new artifact verified\nagainst sources; @compose in question). source_names limits to multiple\nsources. artifacts: \"include\" (default), \"exclude\", \"only\", or bool.\nsave keeps a composed answer (bool).\n\nmodel / decision_model pick catalog ids from list_models. model_routing\noverrides selection (mode: openai|anthropic|custom|off, models, criteria,\nreasoning_levels); send model or model_routing, not both.\n\nweb: off|fallback|always. session: opaque conversation key.\nattachments: submit_documents receipt ids. live: same as search_context.\nreuse: \"off\" skips cache. \"receipt\": time, calls, tokens.",
+    "description": "Answer a question from the knowledge base with citations and facts.\n\nUse for synthesized cited answers; search_context returns raw passages.\nInventory questions (\"list sources\", \"sync status\", or @pheasant \u2026)\nanswer from the index (route.intent=\"inventory\").\n\nhistory: oldest-first [{\"question\": ..., \"answer\": ...}] (last 6 used).\n\ndepth: \"short\" (default), \"medium\", or \"long\"/\"deep\" (deep research;\nresearch_knowledge_base runs it as a job). visual: \"diagram\", \"image\",\n\"none\", or a shape (e.g. \"timeline\", \"table\", \"mindmap\"); figures appear\nas [fig:n] in \"figures\" (fetch via get_image).\n\nartifact_policy: same as search_context. path_prefix limits to one\nfile/folder under source_name. exclude_documents omits by name/path/id;\n@current, @dir and @exclude combine in question text.\n\nintent: \"knowledge\", \"procedural\", or \"compose\" (new artifact verified\nagainst sources; @compose in question). source_names limits to multiple\nsources. artifacts: \"include\" (default), \"exclude\", \"only\", or bool.\nsave keeps a composed answer (bool).\n\nmodel / decision_model pick catalog ids from list_models. model_routing\noverrides selection (mode: openai|anthropic|custom|off, models, criteria,\nreasoning_levels); send model or model_routing, not both.\n\nweb: off|fallback|always. session: opaque conversation key.\nattachments: submit_documents receipt ids. live: same as search_context.\nreuse: \"off\" skips cache. \"receipt\": time, calls, tokens.\nas_of: answer as things stood on that date (see search_context).",
     "inputSchema": {
      "properties": {
       "artifact_policy": {
@@ -4639,6 +4713,17 @@
         },
         {
          "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "string"
         },
         {
          "type": "null"
@@ -9962,10 +10047,76 @@
     },
     "name": "list_document_links"
    },
-   "list_documents": {
-    "description": "List the indexed documents, not search them.\n\nFilters: source_name (one source), extensions ([\"pdf\", \".md\"]),\npath_contains (a case-insensitive substring of the relative path),\npath_prefix (one folder or file of source_name, exact, as\nbrowse_source lists it) and exclude_documents (names, paths or ids to\nleave out; a name matching nothing in scope is refused).\norder is \"path\" (by source, then path) or \"recent\" (last indexed\nfirst). Pages with limit (at most 500) and offset, and returns the\ntotal with has_more. Each document's id is its graph node id, so\nget_graph_neighbors, explain_node and get_file_summary (with its path)\nfollow on. Artifact records are not listed (use list_artifact_records). With\nsecurity.acl_enforced on, only documents the principal may read.",
+   "list_document_versions": {
+    "description": "One document's versions, newest first, with when each was current and\nwhy it ended. Pass a version's as_of to read_document. Works for a\ndocument its origin has since deleted.",
     "inputSchema": {
      "properties": {
+      "knowledge_base": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal_groups": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source_name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "path"
+     ],
+     "type": "object"
+    },
+    "name": "list_document_versions"
+   },
+   "list_documents": {
+    "description": "List the indexed documents, not search them.\n\nFilters: source_name (one source), extensions ([\"pdf\", \".md\"]),\npath_contains (a case-insensitive substring of the relative path),\npath_prefix (one folder or file of source_name, exact, as\nbrowse_source lists it) and exclude_documents (names, paths or ids to\nleave out; a name matching nothing in scope is refused). as_of lists\nwhat was held on that date.\norder is \"path\" (by source, then path) or \"recent\" (last indexed\nfirst). Pages with limit (at most 500) and offset, and returns the\ntotal with has_more. Each document's id is its graph node id, so\nget_graph_neighbors, explain_node and get_file_summary (with its path)\nfollow on. Artifact records are not listed (use list_artifact_records). With\nsecurity.acl_enforced on, only documents the principal may read.",
+    "inputSchema": {
+     "properties": {
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "exclude_documents": {
        "anyOf": [
         {
@@ -12351,9 +12502,20 @@
     "name": "query_table"
    },
    "read_document": {
-    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus).",
+    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions).",
     "inputSchema": {
      "properties": {
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "chunk_id": {
        "anyOf": [
         {
@@ -14071,7 +14233,7 @@
     "name": "search_composition"
    },
    "search_context": {
-    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of is the instant memory validity is evaluated at, accepted here as\nwell as inside artifact_policy so it reaches the lineage block even\nwhere the region holds no records at all.",
+    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of (a date, or an ISO time) searches the past: documents, records\nand, with Exa, the web as they stood then, never later text. Leave it\nout for the latest. The \"as_of\" block says from when history is\ncomplete; graph and live sources have no past and are left out.",
     "inputSchema": {
      "properties": {
       "artifact_policy": {
