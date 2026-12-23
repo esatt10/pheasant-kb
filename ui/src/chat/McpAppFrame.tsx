@@ -30,7 +30,7 @@ export function McpAppFrame({
   result: Record<string, unknown>;
   onAsk?: (text: string) => void;
   onRedrawn?: (drawn: VisualResponse) => void;
-  onSaved?: (id: string) => void;
+  onSaved?: (id: string, source: string | null) => void;
   title?: string;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -141,7 +141,7 @@ export function McpAppFrame({
                 citations: Array.isArray(args.citations) ? args.citations : undefined,
               });
               reply(message.id, { content: [], structuredContent: saved });
-              latest.current.onSaved?.(saved.id);
+              latest.current.onSaved?.(saved.id, saved.source);
               return;
             }
           } catch (error) {

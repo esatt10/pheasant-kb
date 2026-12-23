@@ -53,7 +53,7 @@ from pheasant.search.ranking import resolver_for
 from pheasant.search.text_store import SearchStore
 from pheasant.security.authorization import background_target, require_permission
 from pheasant.security.path_policy import resolve_config_write_target, resolve_under
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, composed_storage
 from pheasant.services import graph as graph_service
 from pheasant.services import retrieval as retrieval_service
 from pheasant.services.archive import Indexing
@@ -553,24 +553,23 @@ class PheasantTools(
     ) -> dict:
         require_permission("sources.manage")
         self._require_knowledge_base(knowledge_base)
+        if (own := composed_storage.own_sources(self.services)) is not None:
+            synced = [self.sync_source(knowledge_base, n, mode, max_depth, full_scan) for n in own]
+            return {"results": synced}
         if self._remote_graph:
             results = [
                 self._publish_sync(source.name, mode, max_depth, full_scan)
                 for source in self.engine.enabled_sources()
             ]
-            for result in results:
-                self._audit(
-                    result["source_id"], "sync_source", "mcp", "mcp", None, utc_now(), result
+        else:
+            results = [
+                r.__dict__
+                for r in self.engine.sync_all(
+                    mode,  # type: ignore[arg-type]
+                    max_depth=max_depth,
+                    full_scan=full_scan,
                 )
-            return {"results": results}
-        results = [
-            r.__dict__
-            for r in self.engine.sync_all(
-                mode,  # type: ignore[arg-type]
-                max_depth=max_depth,
-                full_scan=full_scan,
-            )
-        ]
+            ]
         for result in results:
             self._audit(result["source_id"], "sync_source", "mcp", "mcp", None, utc_now(), result)
         return {"results": results}

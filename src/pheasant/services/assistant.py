@@ -15,7 +15,6 @@ from pheasant.services import (
     attachments,
     kb_scope,
     live_sources,
-    source_guides,
     usage_traces,
     verification,
     watch_chat,
@@ -124,7 +123,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         union = fluid_cut.union_for(
             context, request.knowledge_base, request.knowledge_bases, request.composition_v1
         )
-        if request.save is True and not union.native:
+        if request.save is True and not union.native and len(union.cuts) != 1:
             from pheasant.services.errors import ReadOnlyComposition
 
             raise ReadOnlyComposition(union.names[0] if union.names else "composition")
@@ -231,6 +230,11 @@ def _answer(
     request = replace(request, principal=principal, principal_groups=groups)
     admission_started = server_started
     admit(context, request)
+    attached = (
+        None
+        if direct_search
+        else attachments.reader(context, request.attachments, request.knowledge_base)
+    )
     from pheasant.assistant.chat import answer_question
     from pheasant.assistant.conversation import normalize_history
 
@@ -240,7 +244,13 @@ def _answer(
     from pheasant.request_budget import activate
 
     budget = request_budget or create_request_budget(context, request)
-    from pheasant.services import answer_extras, artifacts, chat_commands, fluid_cut
+    from pheasant.services import (
+        answer_extras,
+        artifacts,
+        chat_commands,
+        composed_storage,
+        fluid_cut,
+    )
 
     union, kb_id, source_name, source_names, exclude_sources = fluid_cut.prepare_answer(
         context, request
@@ -292,11 +302,6 @@ def _answer(
                 else watch_chat.watch_keyword(context, request)
             )
             history.refuse_with(past.instant, a_watch=watching)
-            attached = (
-                None
-                if direct_search
-                else attachments.reader(context, request.attachments, request.knowledge_base)
-            )
             live = None
             if not direct_search:
                 asked, source_name, source_names, live = live_sources.for_answer(
@@ -397,16 +402,6 @@ def _answer(
                 history.cite(context, payload.get("citations") or [], past.instant)
                 past.close()
                 payload["as_of"] = history.describe(context, past.instant)
-            payload["suggestions"] = (
-                []
-                if direct_search or union is not None or past.instant is not None
-                else source_guides.next_questions(
-                    context,
-                    answer_kb,
-                    asked,
-                    payload.get("citations") or [],
-                )
-            )
             payload["query_embedding"] = embedding_metrics.as_dict()
             payload["models"] = (
                 {"chat": None, "decision": None}
@@ -421,19 +416,20 @@ def _answer(
                 and (vouched := verification.for_question(context, asked)) is not None
             ):
                 payload["verification"] = vouched
-            kept = (
-                None
-                if union is not None
-                else artifacts.keep_composed(
-                    context,
-                    request.question,
-                    request.principal,
-                    payload,
-                    save=request.save,
-                    conversation_id=request.conversation_id,
-                    channel=request.channel,
+            with composed_storage.for_answer(context, request, union) as somewhere:
+                kept = (
+                    artifacts.keep_composed(
+                        context,
+                        request.question,
+                        request.principal,
+                        payload,
+                        save=request.save,
+                        conversation_id=request.conversation_id,
+                        channel=request.channel,
+                    )
+                    if somewhere
+                    else None
                 )
-            )
             if kept is not None:
                 payload["artifact"] = kept
             if watching is not None:
@@ -485,7 +481,12 @@ def visualize(
     credential: Any = None,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    kb_id = context.knowledge_base(request.knowledge_base)
+    from pheasant.services import fluid_cut
+
+    cut = fluid_cut.cut_for(context, request.knowledge_base)
+    kb_id = (
+        context.config.knowledge_base_id if cut else context.knowledge_base(request.knowledge_base)
+    )
     settings = getattr(context.config, "assistant", None)
     if settings is not None and not getattr(settings, "enabled", True):
         raise AssistantDisabled()
@@ -503,7 +504,7 @@ def visualize(
     from pheasant.graph.query_service import GraphQueryError
 
     if request.node_ids:
-        citations = _named_citations(context, request)
+        citations = _named_citations(context, request, cut)
     else:
         from pheasant.services import retrieval as retrieval_service
 
@@ -511,7 +512,7 @@ def visualize(
             context,
             retrieval_service.SearchRequest(
                 query=text,
-                knowledge_base=kb_id,
+                knowledge_base=cut.kb_id if cut else kb_id,
                 max_results=max(1, min(int(request.max_passages), MAX_VISUAL_PASSAGES)),
                 source_name=request.source_name,
                 principal=request.principal,

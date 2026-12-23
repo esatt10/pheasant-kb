@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
+import { useViewerKnowledgeBase } from "../viewerScope";
 import { Button } from "../../components/form";
 
 export function useObjectUrl(load: (() => Promise<string>) | null, key: string) {
@@ -29,7 +30,8 @@ export function useObjectUrl(load: (() => Promise<string>) | null, key: string) 
 }
 
 export function ImageView({ documentId, name, caption }: { documentId: string; name: string; caption?: string | null }) {
-  const { url, error } = useObjectUrl(() => api.mediaObjectUrl(documentId), documentId);
+  const knowledgeBase = useViewerKnowledgeBase();
+  const { url, error } = useObjectUrl(() => api.mediaObjectUrl(documentId, knowledgeBase), documentId);
   const [zoom, setZoom] = useState<number | "fit">("fit");
   if (error) return <p className="error small viewer-pad">The image could not be loaded: {error}</p>;
   if (!url) return <ViewerLoading label="Loading the image…" />;
@@ -89,8 +91,9 @@ export function AudioView({
   available: boolean;
   transcript: string | null;
 }) {
+  const knowledgeBase = useViewerKnowledgeBase();
   const { url, error } = useObjectUrl(
-    available && mimeType ? () => api.documentRawObjectUrl({ source, path, mimeType, asOf }) : null,
+    available && mimeType ? () => api.documentRawObjectUrl({ source, path, mimeType, asOf, knowledgeBase }) : null,
     `${source}/${path}/${asOf ?? ""}`,
   );
   return (
@@ -142,12 +145,13 @@ export function PageView({
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [assets, setAssets] = useState(true);
+  const knowledgeBase = useViewerKnowledgeBase();
   useEffect(() => {
     let cancelled = false;
     setHtml(null);
     setError(null);
     api
-      .documentPageHtml({ source, path, asOf })
+      .documentPageHtml({ source, path, asOf, knowledgeBase })
       .then((text) => {
         if (!cancelled) setHtml(text);
       })
@@ -157,7 +161,7 @@ export function PageView({
     return () => {
       cancelled = true;
     };
-  }, [source, path, asOf]);
+  }, [source, path, asOf, knowledgeBase]);
   const srcDoc = useMemo(() => (html === null ? null : guardPage(html, url, assets)), [html, url, assets]);
   if (error) return <p className="error small viewer-pad">The page snapshot could not be loaded: {error}</p>;
   if (srcDoc === null) return <ViewerLoading label="Loading the page…" />;

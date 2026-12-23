@@ -20,7 +20,7 @@ from tests.test_entra_identity import _config
 
 ADMIN = {"Authorization": "Bearer admin-test-token"}
 READER = {"Authorization": "Bearer reader-test-token"}
-BUILDER = ("/builder/", "/pilot/", "/scope", "/composition", "/question-companion", "/evidence/")
+BUILDER = ("/builder/", "/pilot/", "/scope", "/composition", "/evidence/")
 
 
 def _app(tmp_path, monkeypatch, pilot: str | None):
@@ -83,11 +83,7 @@ def test_every_builder_route_has_a_permission_and_a_reader_changes_no_entity(
     tmp_path, monkeypatch
 ) -> None:
     on, _ = _app(tmp_path, monkeypatch, None)
-    exposed = {
-        route
-        for route in _routes(on)
-        if route[1].startswith(BUILDER) or "question-companions" in route[1]
-    }
+    exposed = {route for route in _routes(on) if route[1].startswith(BUILDER)}
     assert len(exposed) > 45
     assert {route for route in exposed if route not in HTTP_PERMISSIONS} == set()
     plan = {
@@ -108,8 +104,6 @@ def test_every_builder_route_has_a_permission_and_a_reader_changes_no_entity(
                 refused = client.post(prefix + tail, headers=READER, json=body)
                 assert refused.status_code == 403, prefix + tail
                 assert refused.json()["permission"] == "sources.manage"
-        export = client.post("/builder/question-exports", headers=READER, json={})
-        assert export.status_code == 403
     for legacy, name in (
         ("/pilot/entity-plans", "/entities/plans"),
         ("/pilot/entity-plans/{operation_id}/apply", "/entities/plans/{operation_id}/apply"),
@@ -241,11 +235,9 @@ def test_builder_routes_are_observed_as_what_they_do() -> None:
     for method, path, kind in (
         ("POST", "/compositions/ask", "question"),
         ("POST", "/compositions/search", "search"),
-        ("POST", "/builder/questions", "read"),
         ("POST", "/evidence/compare", "read"),
         ("GET", "/pilot/boards", "read"),
         ("POST", "/pilot/boards", "action"),
-        ("GET", "/question-companion-jobs/{job_id}", "poll"),
         ("POST", "/scope-plans/{plan_id}/apply", "action"),
     ):
         assert rule_for(method, path).kind == kind, path

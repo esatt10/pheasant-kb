@@ -120,6 +120,7 @@ class Extension:
     entity_seeds: Callable[[Any, str], Iterable[Mapping[str, Any]]] | None = None
     page_renderer: Callable[[], Callable[[str], tuple[str, str, str]] | None] | None = None
     public_paths: tuple[str, ...] = ()
+    owns_sources: bool = False
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None
     search_arms: Mapping[str, Callable[[Any, str, int], list[dict[str, Any]]]] = field(
@@ -263,6 +264,23 @@ def extension_public_paths() -> frozenset[str]:
     return frozenset(
         path for extension in installed_extensions() for path in extension.public_paths
     )
+
+
+@cache
+def extension_owned_prefixes() -> tuple[str, ...]:
+    return tuple(
+        f"/{extension.id}/" for extension in installed_extensions() if extension.owns_sources
+    )
+
+
+@cache
+def extension_owned_tools() -> dict[str, str]:
+    return {
+        tool: permission
+        for extension in installed_extensions()
+        if extension.owns_sources
+        for tool, permission in extension.mcp_permissions.items()
+    }
 
 
 @cache

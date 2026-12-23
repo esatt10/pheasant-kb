@@ -51,12 +51,14 @@ METADATA_ONLY: dict[str, str] = {
 ARTIFACT_TABLES: tuple[str, ...] = (
     "answer_verifications",
     "artifact_versions",
+    "watch_changes",
+)
+RETIRED_ARTIFACT_TABLES: tuple[str, ...] = (
     "question_companion_conflicts",
     "question_companion_history",
     "question_companion_lineages",
     "question_companion_progress",
     "question_companions",
-    "watch_changes",
 )
 ARTIFACT_SOURCE = (
     "CASE WHEN left({row}artifact_id, 5) = 'file:' THEN split_part({row}artifact_id, ':', 2) END"
@@ -84,7 +86,10 @@ def scoped_tables(store: Any) -> dict[str, tuple[str, str | None]]:
     out.update({table: (column, None) for table, column in EXTRA_TABLES.items()})
     out.update({table: (column, None) for table, column in extension_tables().items()})
     out.update(
-        {table: (ARTIFACT_SOURCE.format(row=""), "artifact_id") for table in ARTIFACT_TABLES}
+        {
+            table: (ARTIFACT_SOURCE.format(row=""), "artifact_id")
+            for table in (*ARTIFACT_TABLES, *RETIRED_ARTIFACT_TABLES)
+        }
     )
     for table, (column, _art) in list(out.items()):
         existing = _columns(store, table)
@@ -153,7 +158,12 @@ def extension_tables() -> dict[str, str]:
 
 
 def _needs_base(table: str) -> bool:
-    return table in EXTRA_TABLES or table in ARTIFACT_TABLES or table in extension_tables()
+    return (
+        table in EXTRA_TABLES
+        or table in ARTIFACT_TABLES
+        or table in RETIRED_ARTIFACT_TABLES
+        or table in extension_tables()
+    )
 
 
 def _fill_name(source_column: str, artifact_column: str | None) -> str:

@@ -11,6 +11,7 @@ from hashlib import sha256
 from typing import Any
 
 from pheasant.registry.kb_names import owner_of
+from pheasant.services import kb_scope
 from pheasant_gtm import enrichment
 from pheasant_gtm.catalog import Enrichment, FieldSpec
 from pheasant_gtm.guard import suspicious
@@ -312,7 +313,8 @@ def _ask(context, request) -> dict | None:
 
     try:
         with _ANSWER_SLOTS:
-            payload = answer(context, request)
+            with kb_scope.bound_owner(context.state, str(request.knowledge_base)):
+                payload = answer(context, request)
     except ServiceError as exc:
         logger.warning("GTM description not answered: %s", exc)
         return None

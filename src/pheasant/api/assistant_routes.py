@@ -261,20 +261,6 @@ def register_assistant_routes(
         ]
         return attachments.add(services, items, req.knowledge_base)
 
-    @app.get(
-        "/assistant/suggestions",
-        description=(
-            "Starter questions from each source's guide (`services.source_guides.starters`).\n"
-            "\n"
-            "Every one was checked against a search scoped to its source, so the chat\n"
-            "never opens on a question the region cannot answer."
-        ),
-    )
-    def assistant_suggestions(request: Request, knowledge_base: str | None = None) -> dict:
-        from pheasant.services import source_guides
-
-        return source_guides.starters(services, knowledge_base, _principal(request))
-
     @app.post(
         "/assistant/attachments/confirm",
         description=(

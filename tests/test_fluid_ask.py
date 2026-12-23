@@ -144,11 +144,8 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config,
         assert revoked.json()["citations"] == []
 
 
-def test_http_ask_and_search_support_draft_expressions_and_companion_matches(
-    loaded_config, monkeypatch
-):
+def test_http_ask_and_search_support_draft_expressions(loaded_config, monkeypatch):
     from pheasant.api.fluid_search_routes import register_fluid_search_routes
-    from pheasant.persistence import question_companions
 
     monkeypatch.delenv("PHEASANT_FLUID_HISTORY_SOURCES", raising=False)
     loaded_config.security.content_guard.enabled = True
@@ -184,7 +181,6 @@ def test_http_ask_and_search_support_draft_expressions_and_companion_matches(
             "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
             (f"c-{name}", "demo", name, text),
         )
-    question_companions.reconcile(state)
 
     identity = Identity(principal="alice@example.com", method="entra_token", roles=("Reader",))
     app = FastAPI()
@@ -230,16 +226,15 @@ def test_http_ask_and_search_support_draft_expressions_and_companion_matches(
             json={
                 "composition_v1": True,
                 "expression": expr,
-                "question": "What is the default value of Queue timeout?",
+                "question": "timeout",
             },
         )
         assert asked.status_code == 200, asked.text
         payload = asked.json()
         assert payload["run_id"] is None
         assert payload["composition_id"] is None
-        assert len(payload["companion_matches"]) == 1
-        assert payload["companion_matches"][0]["artifact_id"] == "allowed"
-        assert payload["companion_matches"][0]["minimal_answer"] == "10 minutes"
+        assert [c["artifact_id"] for c in payload["citations"]] == ["allowed"]
+        assert "companion_matches" not in payload
         assert "10 minutes" in payload["answer"]
         assert "99 minutes" not in payload["answer"]
         narrowed = client.post(
@@ -253,4 +248,3 @@ def test_http_ask_and_search_support_draft_expressions_and_companion_matches(
         )
         assert narrowed.status_code == 200
         assert narrowed.json()["citations"] == []
-        assert narrowed.json()["companion_matches"] == []

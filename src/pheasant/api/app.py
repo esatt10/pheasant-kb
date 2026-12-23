@@ -1073,8 +1073,10 @@ def create_app(
             "server.api.cors_allow_all_origins is on: every browser origin may call this "
             "unauthenticated API. Only do this behind an authenticating ingress."
         )
+    from pheasant.api.composed_binding import install_composed_storage_binding, sync_own
     from pheasant.api.workspace_binding import install_workspace_binding
 
+    install_composed_storage_binding(app, services=services)
     install_workspace_binding(app, services=services)
     from pheasant.security import extension_clients
 
@@ -2160,6 +2162,8 @@ def create_app(
 
     @app.post("/sync")
     def sync_all(req: SyncRequest) -> dict:
+        if (own := sync_own(services, req.mode, _start_sync_receipt)) is not None:
+            return own
         if not req.wait:
             job_id, queued = _start_background_sync(None, req.mode)
             return {
@@ -3503,6 +3507,10 @@ def create_app(
             return items or None
 
         scope = _graph_scope()
+        if limit is not None and graph_views.stored(serving_graph, scope):
+            shown = (_set(types), _set(exclude_types), source)
+            kb_id = config.knowledge_base_id
+            return graph_views.page(state, kb_id, scope, limit, link_limit, *shown)
         return graph_views.scope_node_link(
             node_link(
                 serving_graph,
@@ -4333,6 +4341,12 @@ def create_app(
 
     @app.get("/overview")
     def overview() -> dict:
+        from pheasant.services import fluid_cut, fluid_cut_views
+
+        if (cut := fluid_cut.cut_for(services, None)) is not None:
+            page = fluid_cut_views.page_overview(services, cut)
+            rows = _with_sync_state(fluid_cut_views.sources(services, cut))
+            return {**page, "sources": rows, "version": __version__}
         graph_obj = serving_graph
         with graph_obj.reading():
             counts = graph_obj.type_counts()

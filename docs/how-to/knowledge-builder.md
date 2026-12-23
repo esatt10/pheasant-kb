@@ -1,37 +1,70 @@
 # Knowledge Builder
 
-Open **Knowledge Builder** in the left navigation. It uses the workspace catalog, independent of the KB open in Ask or Graph. Graph explores the current KB. Its two tabs are **Compose** and **Boards**; boards hold annotations and temporary tasks, and `/boards` opens that tab.
+Build a knowledge base out of the ones you already have, the way you would draw a data model. Open **Knowledge Builder** in the navigation. Nothing is copied: what you build points at the original files and follows them.
 
-Knowledge Builder is on by default. `PHEASANT_FLUID_PILOT=0` on the API turns it off: its routes answer a JSON 404, the navigation entry goes, and the page says so. Saved compositions and boards stay in the database and return with it. Its MCP tools are listed only when the setting is exactly `1`. Compositions and boards belong to the person who made them, so a region without a sign-in asks for one first.
+## The workspace
 
-## Build from files
+Every knowledge base you can open is a card on the left. What you have built is on the right, one row for each knowledge base it draws from, beside an empty card for the next one.
 
-1. Open a knowledge base to see its sources. Expand a source and its folders, or choose **Taxonomy** to browse indexed heading paths. Files without an available heading tree use their source folders.
-2. Select a file to inspect its authorized text preview. A preview can be truncated. The selection always refers to the whole file.
-3. Drag a connector to the new knowledge base or press **+**. Connecting a source, folder or topic stores a live selector around that origin KB: later files under the selected folder, or under a selected taxonomy path, join when the composition is resolved again. Folder selectors match the selected directory and its descendants, not sibling paths. Taxonomy selectors match the selected heading path and descendants across authorized sources; files without indexed headings use their physical folder path. Selecting an individual file keeps an exact file selector. Check marks can exclude an item from a connected selector; the exclusion stays scoped to that selection. When a file appears under multiple topics it is counted once per origin KB.
-4. Name the KB and choose **Review files**. Check the currently resolved file list and choose **Build KB**. The preview is checked again before the save. Newly indexed files appear in the built KB on its next resolution; they do not need to be selected and applied again.
-5. Search the result in Builder. Use **Open a built KB** to reopen it, or **Use as a starting point** to create another selection.
+- **Connect:** drag from the circle on a card to a built knowledge base or to the new one. That takes everything in it. Selecting the circle with the keyboard connects it too.
+- **Move around:** the wheel zooms at the pointer, and holding the right mouse button pans. Drag a card to move it. **Fit** shows everything; **Arrange** puts the cards back in order. Positions and an unfinished draft are saved to you.
+- **Open one:** double-click a card, or use the view list, to see one knowledge base and only what it connects to. **Workspace** goes back to everything.
 
-This creates a private composition, not a copy of the files. It does not change the native KB registry, source ownership or permissions. Exact file links identify files by origin, document ID, source and path. Live source, folder and taxonomy selectors retain their scope and resolve against the current authorized catalog; after a source sync indexes a new descendant, it joins that composition automatically, while sibling folders remain outside it. Access is rechecked when resolving the composition. A moved or inaccessible file is no longer eligible at its old path, and a file excluded from a live selection remains excluded.
+## Choose folders and files
+
+Select a knowledge base, or one of the rows inside a built one, and its files open on the left. **Choosing for** says which knowledge base the ticks change.
+
+- Tick a source, folder or file to take it, and untick what should stay out.
+- **Name** finds files as you type. `*` and `?` are wildcards, `**` crosses folders: `*.md`, `guides/**`. Words must all match; a comma means either.
+- **Meaning** finds the files closest to what you describe. It needs an embedding model.
+- With a search on, ticks apply to the matches only.
+- Select a file to read it as it looks in the Sources taxonomy.
+
+A whole knowledge base, a source or a folder stays live: files indexed there later join by themselves. Files you tick one at a time, and files picked from a search, stay as picked.
+
+## Build, change, delete
+
+Select the new card, name it and choose **Build knowledge base**. It then appears wherever you choose a knowledge base. To change a built one, edit it in the same way and choose **Save changes**; **Undo changes** goes back to what is saved. **Delete** removes only what you built.
+
+A name becomes 3 to 48 lowercase letters, numbers and dashes, and must not be in use. A built knowledge base belongs to the person who made it, and shows each reader's access as it is now. One built through the API from topics, or from another built knowledge base, still works; the Builder offers to turn it into a file list before you edit it.
+
+## Use one
+
+Ask, search, taxonomy and the graph work in a built knowledge base, and only see what it holds. The files it draws on are read-only there: they are synced and changed in the knowledge bases they come from.
+
+What you save, upload or add in a built knowledge base stays in it. Reports, files and diagrams go to its own artifacts source (`launch~artifacts` for one named `launch`) and uploads to `launch~uploads`. A source that you or an agent adds there (a repository, a folder, web pages, a captured page, a GTM collection) is registered as `launch~<source>` and synced, scheduled, edited and removed like any other. All of it is searched and browsed with the rest, only you can open it, and nothing is added to the knowledge bases it draws from. Live sources are the exception: they are registered in the knowledge bases it draws from. If you build another knowledge base out of this one, they are not included. A name someone else's built knowledge base already uses gets a short suffix, such as `launch-1a2b3c4d~artifacts`.
+
+Deleting a built knowledge base takes them with it. They are kept for the region's removal period first (`knowledge_bases.purge_grace_hours`), and building one with the same name in that time brings them back. Questions can't be watched from a built knowledge base; open the one the question is about.
+
+On a phone the same choices are a list: pick what you are building at the top, walk the folders, then **Review and save**.
 
 ## API and MCP
 
-The Fluid pilot must be enabled. A verified person is required to save compositions. Use the workspace endpoint with its permitted origins. A shared service credential does not establish a personal identity.
+`PHEASANT_FLUID_PILOT=0` on the API turns Knowledge Builder off, and what was built returns with it. Its MCP tools are listed only when the setting is exactly `1`.
 
-For HTTP, read the accessible KBs with `GET /knowledge-bases`. Use the explicit `X-Pheasant-Knowledge-Base` header for each origin’s `GET /documents`, `GET /taxonomy` and `GET /documents/content` requests. Send workspace plans without binding them to an unrelated active KB.
+| Method | Path | Does |
+|---|---|---|
+| GET | `/builder/models` | What you built: `id`, `revision` and `expression` |
+| POST | `/scope-plans` | Checks a change and returns its files and a token |
+| POST | `/scope-plans/{plan_id}/apply` | Saves it, with the same body and `preview_token` |
+| DELETE | `/builder/models/{id}?expected=<revision>` | Deletes one; refused while another is built from it |
 
-Use `POST /scope-plans` with an expected revision of zero for a new composition, a unique idempotency key and the following shape for each origin in a union. Replace example identifiers with the exact values returned by the authorized document catalog.
+A new one is saved with an expected revision of `0`, a change with its current revision. The Builder writes ordered rules, where a later rule wins:
 
 ```json
 {
-  "type": "files",
-  "input": { "type": "leaf", "kb": "engineering" },
-  "files": [
-    { "id": "document-id", "source": "guides", "path": "rollout/checklist.md" }
-  ]
+  "changes": {
+    "launch-plan": {
+      "type": "union",
+      "items": [{ "type": "rules", "rules": [
+        { "include": true, "selector": { "type": "leaf", "kb": "engineering" } },
+        { "include": false, "selector": { "type": "folder", "input": { "type": "leaf", "kb": "engineering" }, "source": "guides", "folder": "archive" } }
+      ] }]
+    }
+  },
+  "expected": { "launch-plan": 0 },
+  "idempotency_key": "one-per-save"
 }
 ```
 
-Each selector accepts up to 1,000 files. Large selections use multiple selectors. Send the same plan body with the returned token as `preview_token` to `POST /scope-plans/{plan_id}/apply`. Verify with `GET /scopes/{id}/explain`.
-
-On the workspace MCP endpoint, explicitly select the allowed origins (for example, `/mcp/workspace?kb=engineering,delivery`). Pass the same expressions to `plan_composition`, then use `apply_composition` and `explain_composition` with `composition_v1` enabled. A workspace transport restriction remains part of the actor scope.
+At most 100 rules, and 1,000 files in one `files` selector. On the workspace MCP endpoint, `plan_composition`, `apply_composition` and `explain_composition` do the same with `composition_v1` enabled.

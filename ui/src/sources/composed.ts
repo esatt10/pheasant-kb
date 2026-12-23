@@ -15,8 +15,16 @@ export function isComposed(entry: CompositionEntry | null | undefined): boolean 
   return entry.kind === "composed" || entry.read_only === true;
 }
 
+export function isReadOnlySource(composed: boolean, source: { owned?: boolean } | null | undefined): boolean {
+  return composed && !source?.owned;
+}
+
+export function savedMessage(what: string, source: string | null | undefined): string {
+  return source ? `${what} to ${source}` : what;
+}
+
 export function builderHref(id: string): string {
-  return `/builder?kb=${encodeURIComponent(id)}`;
+  return `/builder?built=${encodeURIComponent(id)}`;
 }
 
 export function originsLine(origins: string[] | undefined): string {

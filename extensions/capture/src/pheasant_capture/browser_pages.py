@@ -6,7 +6,7 @@ from typing import Any
 
 from pheasant.registry.kb_names import owner_of
 from pheasant.security.authorization import allowed, require_permission
-from pheasant.services import ServiceContext, audit
+from pheasant.services import ServiceContext, audit, composed_storage
 from pheasant.services.errors import InvalidRequest, ServiceError
 
 EXPIRE_DAYS = 14
@@ -129,7 +129,9 @@ def _rows(
 ) -> tuple[str, list[dict[str, Any]]]:
     if not str(source or "").strip():
         raise InvalidRequest("name the source whose pages these are")
-    kb_id = context.knowledge_base(owner_of(source, context.config.knowledge_base_id))
+    kb_id = owner_of(source, context.config.knowledge_base_id)
+    with composed_storage.as_owner(context, kb_id):
+        kb_id = context.knowledge_base(kb_id)
     marks = ",".join("?" for _ in statuses)
     rows = context.state.rows(
         f"SELECT * FROM browser_jobs WHERE source_id=? AND status IN ({marks})",

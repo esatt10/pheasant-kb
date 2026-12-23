@@ -15,6 +15,7 @@ import { OmitToggle } from "./OmitToggle";
 import { RemoveButton } from "./RemoveButton";
 import { focusFromPassage, passageText, useCaptureHighlights, usePassageHighlight } from "./passage";
 import { ScopeToggle } from "./ScopeToggle";
+import { useViewerKnowledgeBase } from "./viewerScope";
 import { PastBanner, VersionPicker } from "./VersionPicker";
 import { Button, TextInput } from "../components/form";
 
@@ -75,13 +76,14 @@ export function FileViewer({
   onAsk: (text: string) => void;
   onShowInGraph: (nodeId: string) => void;
 }) {
+  const knowledgeBase = useViewerKnowledgeBase();
   const opened = `${source}/${path}/${asOf ?? ""}`;
   const [picked, setPicked] = useState<{ file: string; asOf: string | null } | null>(null);
   const shown = picked?.file === opened ? picked.asOf : (asOf ?? null);
   const pick = (instant: string | null) => setPicked({ file: opened, asOf: instant });
   const content = useQuery({
-    queryKey: ["document-content", source, path, chunkId ?? null, shown],
-    queryFn: () => api.documentContent({ source, path, chunkId, asOf: shown }),
+    queryKey: ["document-content", source, path, chunkId ?? null, shown, ...(knowledgeBase ? [knowledgeBase] : [])],
+    queryFn: () => api.documentContent({ source, path, chunkId, asOf: shown, knowledgeBase }),
     retry: (failures) => Boolean(awaitIndex) && failures < 30,
     retryDelay: 2000,
   });
@@ -148,6 +150,7 @@ function LoadedViewer({
   onShowInGraph: (nodeId: string) => void;
 }) {
   const { document: doc, viewer } = data;
+  const knowledgeBase = useViewerKnowledgeBase();
   const text = data.content ?? "";
   const mediaOnly = viewer === "image" || viewer === "audio";
   const page = data.page?.available ? data.page : null;
@@ -214,7 +217,7 @@ function LoadedViewer({
 
   const download = async () => {
     if (!data.raw.mime_type) return;
-    const url = await api.documentRawObjectUrl({ source: doc.source, path: doc.path, mimeType: data.raw.mime_type, asOf });
+    const url = await api.documentRawObjectUrl({ source: doc.source, path: doc.path, mimeType: data.raw.mime_type, asOf, knowledgeBase });
     const anchor = window.document.createElement("a");
     anchor.href = url;
     anchor.download = doc.name;
@@ -246,9 +249,13 @@ function LoadedViewer({
               ))}
             </nav>
           </div>
-          <ScopeToggle source={doc.source} path={doc.path} kind="file" />
-          <OmitToggle source={doc.source} path={doc.path} />
-          <RemoveButton source={doc.source} path={doc.path} onRemoved={onClose} />
+          {knowledgeBase ? null : (
+            <>
+              <ScopeToggle source={doc.source} path={doc.path} kind="file" />
+              <OmitToggle source={doc.source} path={doc.path} />
+              <RemoveButton source={doc.source} path={doc.path} onRemoved={onClose} />
+            </>
+          )}
           <Button variant="ghost" size="small" onClick={onClose} aria-label="Close file" title="Close file">
             ✕
           </Button>
@@ -367,18 +374,22 @@ function LoadedViewer({
               Download
             </Button>
           ) : null}
-          <Button variant="ghost" size="small"
-            onClick={() => onAsk(`@doc ${JSON.stringify(`${doc.source}/${doc.path}`)}`)}
-            title="Describe this document in the chat: outline, symbols, links in and out"
-          >
-            Ask
-          </Button>
-          <Button variant="ghost" size="small"
-            onClick={() => onShowInGraph(doc.id)}
-            title="Center the graph on this document"
-          >
-            Graph
-          </Button>
+          {knowledgeBase ? null : (
+            <>
+              <Button variant="ghost" size="small"
+                onClick={() => onAsk(`@doc ${JSON.stringify(`${doc.source}/${doc.path}`)}`)}
+                title="Describe this document in the chat: outline, symbols, links in and out"
+              >
+                Ask
+              </Button>
+              <Button variant="ghost" size="small"
+                onClick={() => onShowInGraph(doc.id)}
+                title="Center the graph on this document"
+              >
+                Graph
+              </Button>
+            </>
+          )}
         </div>
         {focus ? (
           <div className="viewer__focus">

@@ -93,7 +93,7 @@ export function Notebook() {
     queryFn: () => api.assistantStatus(sessionId),
   });
 
-  const centerId = state.centerId ?? overview.data?.knowledge_base ?? null;
+  const centerId = state.centerId ?? (composed ? null : (overview.data?.knowledge_base ?? null));
 
   const { graph } = useHorizonGraph({
     centerId,

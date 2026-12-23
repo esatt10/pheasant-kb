@@ -455,11 +455,11 @@ def test_a_capture_is_marked_private_and_shared_again_in_one_click(
                 page.get_by_text("Mark me").wait_for(timeout=30000)
                 row = page.get_by_role("listitem").filter(has_text="Mark me")
                 row.get_by_role("button", name="Make private").click()
-                page.get_by_text("Private", exact=True).wait_for(timeout=30000)
+                row.get_by_text("Private", exact=True).wait_for(timeout=30000)
                 status, detail = region.call("GET", f"captures/{capture_id}")
                 assert status == 200 and detail["private"] is True
                 row.get_by_role("button", name="Make shared").click()
-                page.get_by_text("Shared", exact=True).wait_for(timeout=30000)
+                row.get_by_text("Shared", exact=True).wait_for(timeout=30000)
                 status, detail = region.call("GET", f"captures/{capture_id}")
                 assert status == 200 and detail["private"] is False
             finally:

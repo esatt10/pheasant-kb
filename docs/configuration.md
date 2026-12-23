@@ -1423,7 +1423,7 @@ An environment variable on the API, not a YAML key.
 | Value | Web pages and HTTP routes | MCP tools |
 |---|---|---|
 | unset | on | not listed |
-| `1` | on | listed: compositions, boards, tasks and question companions |
+| `1` | on | listed: compositions, boards and tasks |
 | `0` | off (the routes answer 404) | not listed |
 
 Set it to `1` when agents build compositions or boards. The tools are about 16 kB

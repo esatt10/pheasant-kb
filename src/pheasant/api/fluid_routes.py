@@ -3,7 +3,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from pheasant.services import builder_canvas, builder_summary
+from pheasant.services import builder_canvas, builder_models, builder_summary
 from pheasant.services.fluid import builder_context, shared_builder_identity
 from pheasant.services.kb_errors import CompositionPlanRefused
 
@@ -100,6 +100,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     def union(body: UnionBody) -> dict:
         try:
             fluid, actor = builder_context(services)
+            builder_models.check_names(services, {body.id: None}, {body.id: body.expected})
             plan_id = fluid.plan_union(
                 actor, body.id, body.origins, body.expected, body.idempotency_key, body.bounds
             )
@@ -143,10 +144,25 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
         except ValueError as exc:
             raise CompositionPlanRefused(str(exc)) from exc
 
+    @app.get("/builder/models")
+    def models() -> dict:
+        try:
+            return builder_models.models(services)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/builder/models/{model_id}")
+    def remove_model(model_id: str, expected: int) -> dict:
+        try:
+            return builder_models.remove(services, model_id, expected)
+        except ValueError as exc:
+            raise CompositionPlanRefused(str(exc)) from exc
+
     @app.post("/scope-plans")
     def plan(body: PlanBody) -> dict:
         try:
             fluid, actor = builder_context(services)
+            builder_models.check_names(services, body.changes, body.expected)
             plan_id = fluid.plan(
                 actor, body.changes, body.expected, body.idempotency_key, body.bounds
             )

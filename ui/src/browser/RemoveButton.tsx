@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
 import { api } from "../api/client";
+import { isComposed, isReadOnlySource } from "../sources/composed";
 import { useArchiveRefresh } from "./archive";
 import { Button } from "../components/form";
 
@@ -17,6 +19,9 @@ export function RemoveButton({
 }) {
   const [armed, setArmed] = useState(false);
   const refresh = useArchiveRefresh();
+  const composed = isComposed(useActiveKnowledgeBase().entry);
+  const held = useQuery({ queryKey: ["sources"], queryFn: api.sources, enabled: composed });
+  const readOnly = isReadOnlySource(composed, held.data?.find((row) => row.name === source));
   const target = `${source}/${path}`;
   const folder = kind === "folder";
   const remove = useMutation({
@@ -44,6 +49,7 @@ export function RemoveButton({
     : `Remove ${folder ? "every document in " : ""}${target} from the index and keep it out of later syncs. ` +
       "Files from a folder can be reinstated from the Removed list; uploaded files are deleted.";
 
+  if (readOnly) return null;
   return (
     <>
       <Button variant="plain" data-permission="sources.manage"

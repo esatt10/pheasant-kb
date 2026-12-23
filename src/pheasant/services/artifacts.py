@@ -488,6 +488,7 @@ def _with_payload(context: ServiceContext, record: dict[str, Any]) -> dict[str, 
             else {}
         ),
         "knowledge_base": _kb(context),
+        "source": source_of(context),
         "payload": record["payload"],
     }
 
@@ -658,7 +659,8 @@ def forget_removed(context: ServiceContext, source_name: str, paths: list[str]) 
     from pheasant.registry.kb_names import owner_of
     from pheasant.services import kb_scope
 
-    with kb_scope.bound(owner_of(source_name, context.config.knowledge_base_id)):
+    owned_by = owner_of(source_name, context.config.knowledge_base_id)
+    with kb_scope.bound_owner(context.state, owned_by):
         _forget_paths(context, paths)
 
 

@@ -58,7 +58,7 @@ export function App() {
                     <Routes>
                       <Route path="/" element={<Notebook />} />
                       <Route path="/graph" element={<GraphPage />} />
-                      <Route path="/boards" element={<BuilderPage />} />
+                      <Route path="/boards" element={<Navigate to="/builder" replace />} />
                       <Route path="/builder" element={<BuilderPage />} />
                       {bundledUiExtensions.flatMap((extension) =>
                         extension.routes.map(({ path, Page }) => (

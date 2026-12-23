@@ -13,11 +13,13 @@ __all__ = [
     "GraphScope",
     "diagnostics",
     "generation_of",
+    "page",
     "scope_for",
     "scope_neighbors",
     "scope_node_link",
     "scope_path",
     "scope_slice",
+    "stored",
 ]
 
 
@@ -104,6 +106,7 @@ def scope_for(state: Any, configured: str, kb_id: str | None, *, context: Any = 
 _CACHE_SIZE = 32
 _cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
 _cache_lock = threading.Lock()
+LINKS_PER_NODE = 3
 SLOW_SECONDS = 1.0
 SERVE_STALE_MULTIPLE = 20.0
 SERVE_STALE_SECONDS = 300.0
@@ -352,6 +355,43 @@ def _from_resident(graph: Any, scope: GraphScope, top: int) -> dict[str, Any]:
             if len(hubs) >= top:
                 break
     return _shape(node_types, total_nodes, total_links, edge_types, orphan_count, orphans, hubs)
+
+
+def stored(graph: Any, scope: GraphScope) -> bool:
+    return (
+        not scope.whole
+        or bool(getattr(graph, "is_stored_graph", False))
+        or callable(getattr(graph, "remote_node_link", None))
+    )
+
+
+def page(
+    state: Any,
+    kb_id: str,
+    scope: GraphScope,
+    limit: int,
+    link_limit: int | None,
+    types: set[str] | None,
+    exclude_types: set[str] | None,
+    source: str | None,
+) -> dict[str, Any]:
+    from pheasant.persistence import graph_subset
+
+    ids = scope.artifact_ids
+    payload = graph_subset.node_link(
+        state,
+        kb_id,
+        node_limit=limit,
+        link_limit=limit * LINKS_PER_NODE if link_limit is None else link_limit,
+        node_types=types,
+        exclude_node_types=exclude_types,
+        source_id=source,
+        artifact_ids=sorted(ids) if ids is not None else None,
+        **scope.wire(),
+    )
+    if ids is not None:
+        return {**payload, "scope": scope.describe()}
+    return scope_node_link(payload, scope)
 
 
 def scope_node_link(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any]:

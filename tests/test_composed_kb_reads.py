@@ -263,7 +263,6 @@ def test_only_writes_are_refused_on_a_composed_kb(region: Region, who: str) -> N
     client = region.as_(who)
     headers = region.headers(who, name)
     for method, path, body in (
-        ("POST", "/sources", {"name": "x", "type": "folder", "path": "/tmp"}),
         ("DELETE", "/sources/engineering~docs", None),
         ("PATCH", f"/knowledge-bases/{name}", {"description": "no"}),
     ):

@@ -3,53 +3,6 @@ from typing import Any
 from pheasant.services import fluid_search
 
 
-def _companion_matches(
-    fluid: Any,
-    actor: str,
-    composition_id: str | None,
-    expression: dict[str, Any] | None,
-    origins: set[str] | None,
-    question: str,
-    target: dict[str, Any] | None,
-) -> list[dict[str, Any]]:
-    if len(question.strip()) > 512 or getattr(fluid, "state", None) is None:
-        return []
-    from pheasant.services import builder_questions
-
-    try:
-        page = builder_questions.list_builder_questions(
-            fluid,
-            actor,
-            composition_id=composition_id,
-            expression=expression,
-            limit=3,
-            origins=origins,
-            query=question.strip(),
-            target=target,
-        )
-    except ValueError:
-        return []
-    return [
-        {
-            k: row[k]
-            for k in (
-                "id",
-                "question",
-                "minimal_answer",
-                "origin",
-                "artifact_id",
-                "source",
-                "path",
-                "revision",
-                "source_digest",
-                "evidence",
-            )
-            if k in row
-        }
-        for row in page.get("questions", [])
-    ]
-
-
 def ask(
     fluid: Any,
     actor: str,
@@ -98,16 +51,8 @@ def ask(
                 "snippet": snippet,
             }
         )
-    companion_matches = _companion_matches(
-        fluid, actor, composition_id, expression, origins, question, target
-    )
     if citations:
         answer = "\n".join(f"- {c['snippet']} [{c['index']}]" for c in citations)
-    elif companion_matches:
-        answer = "\n".join(
-            f"- {m.get('minimal_answer') or m['question']} ({m['source']} / {m['path']})"
-            for m in companion_matches
-        )
     else:
         answer = "No eligible indexed passages matched this question."
     current = fluid_search.search(
@@ -130,7 +75,6 @@ def ask(
         "answer": answer,
         "answer_mode": "extractive",
         "citations": citations,
-        "companion_matches": companion_matches,
         "coverage": first["coverage"],
         "limitations": [
             "Indexed lexical matches only; excerpts are not a synthesized answer.",

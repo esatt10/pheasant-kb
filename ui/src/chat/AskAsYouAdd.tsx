@@ -1,9 +1,8 @@
 import { Button } from "../components/form";
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { api, getActiveKnowledgeBase } from "../api/client";
 import { submitAttachments } from "./attachmentSubmission";
-import type { ChatAnswer, SuggestedQuestion } from "../api/types";
+import type { ChatAnswer } from "../api/types";
 
 export const READ_NOW_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -69,43 +68,6 @@ export function AttachmentChips({
             ✕
           </Button>
         </span>
-      ))}
-    </div>
-  );
-}
-
-export function useStarterQuestions(enabled: boolean, fallback: string[]): string[] {
-  const starters = useQuery({
-    queryKey: ["assistant-suggestions"],
-    queryFn: api.suggestions,
-    enabled,
-    staleTime: 60_000,
-    retry: false,
-  });
-  const found = (starters.data?.questions ?? []).map((q) => q.question);
-  return found.length > 0 ? found : fallback;
-}
-
-export function NextQuestions({
-  suggestions,
-  onAsk,
-}: {
-  suggestions: SuggestedQuestion[] | undefined;
-  onAsk: (text: string) => void;
-}) {
-  if (!suggestions || suggestions.length === 0) return null;
-  return (
-    <div className="next-questions" aria-label="Ask next">
-      {suggestions.map((s) => (
-        <Button variant="plain"
-          key={s.question}
-          type="button"
-          className="suggestion suggestion--small"
-          onClick={() => onAsk(s.question)}
-          title={`From the guide to ${s.source}`}
-        >
-          {s.question}
-        </Button>
       ))}
     </div>
   );

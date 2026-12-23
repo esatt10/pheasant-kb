@@ -37,11 +37,3 @@ test("a trail session opens the Builder with its own folder selected", () => {
   const trail = extension("TrailPage.tsx");
   assert.match(trail, /builderFolderLink\(knowledgeBase, "captures", session\.folder\)/);
 });
-
-test("the Builder seeds a folder selector from the link and adds the folder's documents through the selector", () => {
-  const builder = read("pages/KnowledgeBuilder.tsx");
-  assert.match(builder, /const source=params\.get\("source"\), folder=params\.get\("folder"\)/);
-  assert.match(builder, /const seed=kb&&source&&folder\?\{kb,source,folder\}:null/);
-  assert.match(builder, /change\(members, false, \{ type: "folder", kb: target\.kb, source: target\.source, folder: target\.folder \}\)/);
-  assert.match(builder, /if \(!target \|\| !mutable\) return;/);
-});

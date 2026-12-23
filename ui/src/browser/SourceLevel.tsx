@@ -1,3 +1,4 @@
+import { isReadOnlySource } from "../sources/composed";
 import type { BrowseFolder, SourceRecord } from "../api/types";
 import { Button } from "../components/form";
 import { colorForNode } from "../graph/graphStyles";
@@ -113,7 +114,7 @@ export function SourceLevel({
             counted={counted}
             shownDocuments={documents}
             check={sourceCheck(state, source.name)}
-            readOnly={readOnly}
+            readOnly={isReadOnlySource(readOnly, source)}
             onToggle={() => dispatch({ type: "toggle-source", source: source.name })}
             onOpen={() => onOpen(source.name)}
           />

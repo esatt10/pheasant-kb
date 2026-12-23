@@ -4613,7 +4613,7 @@
     "name": "archive_documents"
    },
    "ask_composition": {
-    "description": "Return indexed excerpts and verified companions from a composition or draft.",
+    "description": "Return indexed excerpts from a composition or draft.",
     "inputSchema": {
      "properties": {
       "composition_id": {
@@ -7700,29 +7700,6 @@
     },
     "name": "find_composition_evidence"
    },
-   "find_question_packages": {
-    "description": "Find source passages in a saved composition, keeping question routes separate.",
-    "inputSchema": {
-     "properties": {
-      "composition_id": {
-       "type": "string"
-      },
-      "limit": {
-       "default": 10,
-       "type": "integer"
-      },
-      "query": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "composition_id",
-      "query"
-     ],
-     "type": "object"
-    },
-    "name": "find_question_packages"
-   },
    "forget_trail": {
     "description": "Delete your trail by site, time range, url or all=true. Uploaded items leave the index with their chunks, vectors and graph edges; the answer says what was deleted.",
     "inputSchema": {
@@ -8602,72 +8579,6 @@
      "type": "object"
     },
     "name": "get_pilot_task_history"
-   },
-   "get_question_companion": {
-    "description": "Get one authorized document companion or inspect a current question.",
-    "inputSchema": {
-     "properties": {
-      "artifact_id": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "composition_id": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "expression": {
-       "anyOf": [
-        {
-         "additionalProperties": true,
-         "type": "object"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "question_id": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "target": {
-       "anyOf": [
-        {
-         "additionalProperties": true,
-         "type": "object"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      }
-     },
-     "type": "object"
-    },
-    "name": "get_question_companion"
    },
    "get_readiness_contract": {
     "description": "Report what this build supports, with a digest a harness can pin.\n\nRead this before assuming a tool name or a capability. Every row names\nthe readiness gap it closes and reports `proven`, `supported`,\n`declared_untested` or `unsupported` \u2014 and an unsupported row carries\nits reason, because \"this region cannot\" and \"this region did not\nmention it\" call for different responses.\n\nThe `refusal_codes` table is how an MCP client maps a refusal's text\nonto a machine-readable code: this transport carries a string and\nnothing else, so the mapping is published rather than inlined.",
@@ -9785,76 +9696,6 @@
     },
     "name": "list_browser_jobs"
    },
-   "list_builder_questions": {
-    "description": "List questions backed by currently authorized Builder documents.",
-    "inputSchema": {
-     "properties": {
-      "composition_id": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "cursor": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "expression": {
-       "anyOf": [
-        {
-         "additionalProperties": true,
-         "type": "object"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "limit": {
-       "default": 25,
-       "type": "integer"
-      },
-      "query": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "target": {
-       "anyOf": [
-        {
-         "additionalProperties": true,
-         "type": "object"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      }
-     },
-     "type": "object"
-    },
-    "name": "list_builder_questions"
-   },
    "list_captures": {
     "description": "Your captures, newest first. Filter by origin (capture, added), url (find whether a page is already saved) or knowledge base.",
     "inputSchema": {
@@ -10648,53 +10489,6 @@
      "type": "object"
     },
     "name": "list_quality_issues"
-   },
-   "list_question_companions": {
-    "description": "List authorized companions in a saved or draft Builder selection.",
-    "inputSchema": {
-     "properties": {
-      "composition_id": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "cursor": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "expression": {
-       "anyOf": [
-        {
-         "additionalProperties": true,
-         "type": "object"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "limit": {
-       "default": 25,
-       "type": "integer"
-      }
-     },
-     "type": "object"
-    },
-    "name": "list_question_companions"
    },
    "list_sensitive_findings": {
     "description": "Documents the guard flagged: detectors, lines, outcome (masked, held,\nblocked, kept under the GTM exception), never the values. status: open,\nreleased, dismissed, erased or all.",
@@ -15576,55 +15370,6 @@
      "type": "object"
     },
     "name": "start_gtm_run"
-   },
-   "start_question_companion_job": {
-    "description": "Request bounded regeneration for authorized current documents.",
-    "inputSchema": {
-     "properties": {
-      "action": {
-       "type": "string"
-      },
-      "artifact_ids": {
-       "items": {
-        "type": "string"
-       },
-       "type": "array"
-      },
-      "composition_id": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "expression": {
-       "anyOf": [
-        {
-         "additionalProperties": true,
-         "type": "object"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
-      },
-      "idempotency_key": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "artifact_ids",
-      "action",
-      "idempotency_key"
-     ],
-     "type": "object"
-    },
-    "name": "start_question_companion_job"
    },
    "start_retrieval_tuning": {
     "description": "Find which step of retrieval is failing; returns a job id, not a report.\n\n`diagnose_only=true` attributes every miss to the stage that lost it\nand proposes nothing \u2014 the right first call, because it can tell you\nthe failures are somewhere no retrieval parameter reaches. `apply` lets\na gated winner change the fleet's ranking; off by default.",

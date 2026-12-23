@@ -200,7 +200,7 @@ def run_retention(context: ServiceContext, *, now: datetime | None = None) -> di
     for row in context.state.rows(
         "SELECT kb_id FROM knowledge_base_lifecycle WHERE status='active' ORDER BY kb_id"
     ):
-        with kb_scope.bound(str(row["kb_id"])):
+        with kb_scope.bound_owner(context.state, str(row["kb_id"])):
             others[str(row["kb_id"])] = _retain(context, now=now)
     return {**result, "knowledge_bases": others} if others else result
 

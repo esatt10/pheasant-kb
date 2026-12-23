@@ -24,6 +24,12 @@ CAPABILITIES_HEADER = "x-pheasant-capabilities"
 _VIRTUAL_POST_READ_PATHS = re.compile(
     r"^/(?:api/)?(?:search(?:/batch)?|assistant/chat(?:/stream)?|mcp(?:/.*)?)/?$"
 )
+_HOME_PATHS = re.compile(
+    r"^/(?:api/)?(?:watches|gaps|activity|entities|conflicts|jobs"
+    r"|assistant/(?:status|visual|chat/answers)|live-sources|ingest/monitor"
+    r"|telemetry/ui)(?:/.*)?$"
+)
+_HOME_WRITES = re.compile(r"^/(?:api/)?(?:watches|gaps|assistant/visual|telemetry/ui)(?:/.*)?$")
 _PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
 _SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
 _SOURCE_QUERY = ("source", "source_name")
@@ -313,9 +319,11 @@ class KnowledgeBaseBinding:
             return
         token = kb_scope.bind(requested)
         cap_token = kb_scope.bind_capabilities(caps)
+        home_token = kb_scope.bind_home(bool(requested and _HOME_PATHS.match(path)))
         try:
             await self.app(scope, receive, send)
         finally:
+            kb_scope.unbind_home(home_token)
             kb_scope.unbind_capabilities(cap_token)
             kb_scope.unbind(token)
 
@@ -333,7 +341,8 @@ class KnowledgeBaseBinding:
             if not KB_ID.match(kb_id):
                 return _refusal(UnknownKnowledgeBase(kb_id))
             row = kb_scope.lifecycle_row(self.services.state, kb_id)
-            if row is None or row.get("status") == "purged":
+            if row is None or kb_scope.is_storage(row) or row.get("status") == "purged":
+                from pheasant.api import composed_binding
                 from pheasant.services import fluid_cut
 
                 if fluid_cut.known_virtual_kb(self.services.state, kb_id):
@@ -342,7 +351,9 @@ class KnowledgeBaseBinding:
                         return _refusal(CompositionUnsupported(kb_id))
                     method = str(scope.get("method") or "GET").upper()
                     if method in {"POST", "PUT", "PATCH", "DELETE"} and not (
-                        method == "POST" and _VIRTUAL_POST_READ_PATHS.match(path)
+                        (method == "POST" and _VIRTUAL_POST_READ_PATHS.match(path))
+                        or _HOME_WRITES.match(path)
+                        or composed_binding.may_write(path, method)
                     ):
                         return _refusal(ReadOnlyComposition(kb_id))
                 else:

@@ -211,7 +211,7 @@ export function NewKnowledgeBaseDialog({
               type="button"
               onClick={() => {
                 onClose();
-                navigate("/builder");
+                navigate("/builder?new=1");
               }}
             >
               ◇ Reference existing knowledge (Knowledge Builder)

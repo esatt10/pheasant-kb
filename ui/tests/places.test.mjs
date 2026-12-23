@@ -92,31 +92,19 @@ test("Activity is current on its old address, Ask only on its own", () => {
   assert.ok(isCurrent(ask, "/"));
 });
 
-test("boards live inside Knowledge Builder, and its old address is current there", () => {
-  const { primary, more, all } = navigation([], everyone);
-  const graph = primary.find((place) => place.id === "graph");
-  const builder = more.find((place) => place.id === "builder");
-  assert.ok(!all.some((place) => place.id === "boards" || place.to === "/boards"));
-  assert.ok(isCurrent(builder, "/builder"));
-  assert.ok(isCurrent(builder, "/boards"));
-  assert.ok(builder.keywords.includes("private boards"));
-  assert.ok(isCurrent(graph, "/graph"));
-  assert.ok(!isCurrent(graph, "/boards"));
-});
-
 test("a place that is switched off in the region is not offered", () => {
   assert.ok(!navigation([], everyone, ["builder"]).all.some((place) => place.id === "builder"));
 });
 
-test("the Graph page has no canvas view and /boards opens the Builder page", () => {
+test("the Graph page has no canvas view and /boards goes to the Builder", () => {
   const read = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
   const graph = read("pages/GraphPage.tsx");
   assert.doesNotMatch(graph, /PrivateCanvas|View mode/);
   assert.match(graph, /RETIRED_PARAMS = \["mode", "union", "q"\]/);
   const app = read("App.tsx");
-  assert.match(app, /path="\/boards" element=\{<BuilderPage \/>\}/);
+  assert.match(app, /path="\/boards" element=\{<Navigate to="\/builder" replace \/>\}/);
   assert.match(app, /path="\/builder" element=\{<BuilderPage \/>\}/);
-  assert.match(read("pages/BuilderPage.tsx"), /<BoardsRoute \/>/);
+  assert.doesNotMatch(read("pages/BuilderPage.tsx"), /[Bb]oards/);
 });
 
 test("sections keep their order and group consecutive places", () => {

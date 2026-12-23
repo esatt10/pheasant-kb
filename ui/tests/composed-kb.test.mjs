@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { builderHref, compositionSummary, isComposed, originsLine, readOnlyActions, selectorLabel } = await load("sources/composed.ts");
+const { builderHref, compositionSummary, isComposed, isReadOnlySource, originsLine, savedMessage, readOnlyActions, selectorLabel } = await load("sources/composed.ts");
 
 test("only a composition or a read-only knowledge base is treated as composed", () => {
   assert.equal(isComposed(null), false);
@@ -14,8 +14,8 @@ test("only a composition or a read-only knowledge base is treated as composed", 
 });
 
 test("Open in Builder names the knowledge base and encodes it", () => {
-  assert.equal(builderHref("launch"), "/builder?kb=launch");
-  assert.equal(builderHref("launch team/x"), "/builder?kb=launch%20team%2Fx");
+  assert.equal(builderHref("launch"), "/builder?built=launch");
+  assert.equal(builderHref("launch team/x"), "/builder?built=launch%20team%2Fx");
 });
 
 test("the composition summary counts files and names the revision", () => {
@@ -44,4 +44,16 @@ test("read-only sources keep only the actions that write nothing", () => {
   ];
   assert.deepEqual(readOnlyActions(items, true).map((item) => item.id), ["browse", "export"]);
   assert.deepEqual(readOnlyActions(items, false).map((item) => item.id), ["browse", "export", "edit", "remove"]);
+});
+
+test("only what a built knowledge base holds itself can be changed in it", () => {
+  assert.equal(isReadOnlySource(false, {}), false);
+  assert.equal(isReadOnlySource(true, { owned: true }), false);
+  assert.equal(isReadOnlySource(true, {}), true);
+  assert.equal(isReadOnlySource(true, undefined), true);
+});
+
+test("a save names the place it went to", () => {
+  assert.equal(savedMessage("Report saved", "launch~artifacts"), "Report saved to launch~artifacts");
+  assert.equal(savedMessage("Report saved", null), "Report saved");
 });

@@ -83,22 +83,16 @@ _BUILDER_QUESTIONS = (
 )
 _BUILDER_SEARCHES = (
     "/builder/concepts",
-    "/builder/packages",
     "/compositions/search",
     "/pilot/tasks/{task_id}/search",
 )
 _BUILDER_POST_READS = (
-    "/builder/questions",
-    "/builder/question-rollup",
-    "/builder/question-exports",
-    "/builder/question-companions",
-    "/builder/question-companions/get",
-    "/builder/question-companions/inspect",
     "/composition-history/compare",
     "/evidence/compare",
     "/pilot/tasks/{task_id}/history-compare",
 )
 _BUILDER_READS = (
+    "/builder/models",
     "/composition-evidence-by-document",
     "/composition-evidence/{run_id}",
     "/composition-history",
@@ -113,13 +107,8 @@ _BUILDER_READS = (
     "/pilot/tasks/{task_id}/history",
     "/pilot/tasks/{task_id}/history/{run_id}",
     "/pilot/tasks/{task_id}/history/{run_id}/replay",
-    "/question-companions/{question_id}",
     "/scopes",
     "/scopes/{scope_id}/explain",
-)
-_BUILDER_POLLS = (
-    "/question-companion-jobs",
-    "/question-companion-jobs/{job_id}",
 )
 _BUILDER_WRITES = (
     "/builder/canvas",
@@ -136,8 +125,6 @@ _BUILDER_WRITES = (
     "/pilot/tasks/{task_id}/extend",
     "/pilot/tasks/{task_id}/promotion-apply",
     "/pilot/tasks/{task_id}/promotion-preview",
-    "/question-companion-jobs",
-    "/question-companion-jobs/{job_id}/cancel",
     "/scope-operations/{operation_id}/undo",
     "/scope-plans",
     "/scope-plans/split",
@@ -152,8 +139,8 @@ RULES: tuple[Rule, ...] = (
     *(_r(_POST, path, "search") for path in _BUILDER_SEARCHES),
     *(_r(_POST, path, "read") for path in _BUILDER_POST_READS),
     *(_r(READS, path, "read") for path in _BUILDER_READS),
-    *(_r(READS, path, "poll") for path in _BUILDER_POLLS),
     *(_r(_POST, path, "action", summary) for path in _BUILDER_WRITES),
+    _r(frozenset({"DELETE"}), "/builder/models/*", "action", summary),
     _r(WRITES, "/assistant/chat", "question"),
     _r(WRITES, "/assistant/chat/stream", "question"),
     _r(WRITES, "/assistant/assess", "question"),

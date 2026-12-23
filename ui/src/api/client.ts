@@ -23,7 +23,6 @@ import type {
   AttachResult,
   ChatAnswer,
   ConfirmResult,
-  SuggestedQuestion,
   HistoryTurn,
   VisualResponse,
   WorkflowStep,
@@ -328,6 +327,10 @@ export function requestHeaders(initial?: HeadersInit, json = true, poll = false)
   return headers;
 }
 
+export function inKnowledgeBase(knowledgeBase: string | undefined): { headers?: HeadersInit } {
+  return knowledgeBase ? { headers: { "x-pheasant-knowledge-base": knowledgeBase } } : {};
+}
+
 function numericEnv(value: unknown, fallback: number): number {
   const parsed = Number(value ?? fallback);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
@@ -527,25 +530,6 @@ async function saveDownload(path: string, fallback: string): Promise<string> {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return name;
-}
-
-export async function downloadQuestionExport(compositionId:string,purpose:"okf"|"training"|"evaluation"):Promise<string> {
-  const response=await fetch(`${API_BASE}/builder/question-exports`,{
-    method:"POST",
-    headers:requestHeaders({"x-pheasant-knowledge-base":""}),
-    body:JSON.stringify({composition_id:compositionId,purpose}),
-  });
-  if(response.status===401)signalApiAuthRequired();
-  if(!response.ok){
-    const detail=await response.json().then(body=>body?.detail).catch(()=>null);
-    throw new ApiError(detail?String(detail):`${response.status} ${response.statusText}`,response.status);
-  }
-  const disposition=response.headers.get("content-disposition")??"";
-  const name=/filename="?([^";]+)"?/.exec(disposition)?.[1]??`qa-${purpose}.zip`;
-  const url=URL.createObjectURL(await response.blob());
-  const link=document.createElement("a");link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),10_000);
   return name;
 }
 
@@ -945,8 +929,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  suggestions: () =>
-    request<{ knowledge_base: string; questions: SuggestedQuestion[] }>("/assistant/suggestions"),
   chat: (body: {
     question: string;
     session_id?: string | null;
@@ -1090,9 +1072,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  mediaObjectUrl: async (nodeId: string): Promise<string> => {
+  mediaObjectUrl: async (nodeId: string, knowledgeBase?: string): Promise<string> => {
     const response = await fetch(`${API_BASE}/media${qs({ node_id: nodeId })}`, {
-      headers: requestHeaders(),
+      headers: requestHeaders(inKnowledgeBase(knowledgeBase).headers),
     });
     if (response.status === 401) signalApiAuthRequired();
     if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
@@ -1448,7 +1430,7 @@ export const api = {
         path_prefix: options.pathPrefix || undefined,
       })}`,
     ),
-  documentContent: (options: { source?: string | null; path: string; chunkId?: string | null; asOf?: string | null }) =>
+  documentContent: (options: { source?: string | null; path: string; chunkId?: string | null; asOf?: string | null; knowledgeBase?: string }) =>
     request<DocumentContent>(
       `/documents/content${qs({
         path: options.path,
@@ -1456,6 +1438,7 @@ export const api = {
         chunk_id: options.chunkId ?? undefined,
         as_of: options.asOf ?? undefined,
       })}`,
+      inKnowledgeBase(options.knowledgeBase),
     ),
   documentVersions: (options: { source: string; path: string }) =>
     request<DocumentVersions>(`/documents/versions${qs({ path: options.path, source_name: options.source })}`),
@@ -1469,27 +1452,28 @@ export const api = {
     path: string;
     mimeType: string;
     asOf?: string | null;
+    knowledgeBase?: string;
   }): Promise<string> => {
     const response = await fetch(
       `${API_BASE}/documents/raw${qs({ path: options.path, source_name: options.source ?? undefined, as_of: options.asOf ?? undefined })}`,
-      { headers: requestHeaders() },
+      { headers: requestHeaders(inKnowledgeBase(options.knowledgeBase).headers) },
     );
     if (response.status === 401) signalApiAuthRequired();
     if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
     const bytes = await response.arrayBuffer();
     return URL.createObjectURL(new Blob([bytes], { type: options.mimeType }));
   },
-  documentRawSource: (options: { source?: string | null; path: string; asOf?: string | null }) => ({
+  documentRawSource: (options: { source?: string | null; path: string; asOf?: string | null; knowledgeBase?: string }) => ({
     url: new URL(
       `${API_BASE}/documents/raw${qs({ path: options.path, source_name: options.source ?? undefined, as_of: options.asOf ?? undefined })}`,
       window.location.href,
     ).href,
-    headers: Object.fromEntries(requestHeaders(undefined, false).entries()),
+    headers: Object.fromEntries(requestHeaders(inKnowledgeBase(options.knowledgeBase).headers, false).entries()),
   }),
-  documentPageHtml: async (options: { source?: string | null; path: string; asOf?: string | null }): Promise<string> => {
+  documentPageHtml: async (options: { source?: string | null; path: string; asOf?: string | null; knowledgeBase?: string }): Promise<string> => {
     const response = await fetch(
       `${API_BASE}/documents/page${qs({ path: options.path, source_name: options.source ?? undefined, as_of: options.asOf ?? undefined })}`,
-      { headers: requestHeaders() },
+      { headers: requestHeaders(inKnowledgeBase(options.knowledgeBase).headers) },
     );
     if (response.status === 401) signalApiAuthRequired();
     if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);

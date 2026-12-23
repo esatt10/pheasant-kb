@@ -112,6 +112,7 @@ export interface SourceRecord {
   last_indexed_at?: string;
   checkpoint?: Record<string, unknown> | null;
   uploaded_archives?: string[];
+  owned?: boolean;
   syncing?: boolean;
   sync_error?: string | null;
   job?: JobRecord | null;
@@ -237,6 +238,7 @@ export interface SyncResult {
 
 export interface Overview {
   knowledge_base: string;
+  kind?: string;
   name: string;
   description?: string;
   version: string;
@@ -246,7 +248,7 @@ export interface Overview {
   chunk_count: number;
   node_counts: Record<string, number>;
   total_nodes: number;
-  total_links: number;
+  total_links?: number;
   has_content: boolean;
   config_path: string;
 }
@@ -518,11 +520,6 @@ export interface ConfirmResult {
   attachments: AttachmentState[];
   missing?: string[];
   answer?: ChatAnswer;
-}
-
-export interface SuggestedQuestion {
-  question: string;
-  source: string;
 }
 
 export interface WebResearchSettings {
@@ -943,7 +940,6 @@ export interface ChatAnswer {
   workspace_scope?: { knowledge_bases: string[]; native?: string[]; compositions?: unknown[] };
   attachments?: AttachmentState[];
   confirmation?: AttachmentConfirmation;
-  suggestions?: SuggestedQuestion[];
   models?: { chat: string | null; decision: string | null };
   model_routing?: {
     mode: ModelRoutingPolicy["mode"];

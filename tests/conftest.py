@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -21,6 +22,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = REPO_ROOT / "tests" / "fixtures"
 SAMPLE_WORKSPACE = FIXTURE_ROOT / "sample_workspace"
 CONFIG_TEMPLATE = FIXTURE_ROOT / "configs" / "pheasant.example.yaml"
+
+
+def pytest_unconfigure() -> None:
+    logging.disable(logging.CRITICAL)
 
 
 def import_any(module_names: Iterable[str]) -> Any:

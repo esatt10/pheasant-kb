@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import commit_fence, document_history
+from pheasant.persistence import commit_fence, document_history, retired_tables
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
@@ -22,9 +22,6 @@ from pheasant.persistence.lexical_index import (
     validate_lexical_index,
 )
 from pheasant.persistence.live_schema import REQUIRED_COLUMNS as LIVE_REQUIRED_COLUMNS
-from pheasant.persistence.question_companions import (
-    REQUIRED_COLUMNS as QUESTION_COMPANIONS_REQUIRED_COLUMNS,
-)
 from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
 from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_COLUMNS
@@ -214,7 +211,6 @@ class StateStore:
                 "person_defaults": "default_kb",
                 "private_scopes": "owner_principal",
                 **GAP_REQUIRED_COLUMNS,
-                **QUESTION_COMPANIONS_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
                 **TIMING_REQUIRED_COLUMNS,
                 **commit_fence.REQUIRED_COLUMNS,
@@ -1030,9 +1026,7 @@ class StateStore:
         placeholders = ",".join("?" for _ in ids)
         params = tuple(ids)
         with self.conn:
-            from pheasant.persistence.question_companions import retract_in_transaction
-
-            retract_in_transaction(self, ids)
+            retired_tables.forget_documents(self, ids)
             if keep_history:
                 document_history.capture_removed(self, ids)
             else:
@@ -1055,9 +1049,7 @@ class StateStore:
 
     def delete_source(self, source_id: str) -> None:
         with self.conn:
-            from pheasant.persistence.question_companions import retract_source_in_transaction
-
-            retract_source_in_transaction(self, source_id)
+            retired_tables.forget_source(self, source_id)
             self.conn.execute(
                 "INSERT INTO removed_sources(source_id, removed_at) VALUES(?,?) "
                 "ON CONFLICT(source_id) DO UPDATE SET removed_at=excluded.removed_at",

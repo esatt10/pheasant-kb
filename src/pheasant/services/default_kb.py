@@ -54,6 +54,7 @@ def _usable(context: ServiceContext, kb_id: str) -> bool:
     row = kb_scope.lifecycle_row(context.state, kb_id)
     return (
         row is not None
+        and not kb_scope.is_storage(row)
         and row.get("status") != "purged"
         and kb_scope.visible(row, context.state, context.config)
     )

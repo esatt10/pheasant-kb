@@ -157,6 +157,15 @@ def bind(workspace: str | None, kb: str | None = None) -> Iterator[None]:
 
 
 @contextmanager
+def bind_kb(kb: str | None) -> Iterator[None]:
+    token = _KB.set(kb)
+    try:
+        yield
+    finally:
+        _KB.reset(token)
+
+
+@contextmanager
 def pool() -> Iterator[None]:
     with bind(ALL, _KB.get()):
         yield

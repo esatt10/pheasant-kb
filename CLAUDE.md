@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 370 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 372 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -408,8 +408,11 @@ sync, and its job reads `succeeded` before anything is indexed.
    deployed agents — additive evolution only, deprecate before remove. One
    sanctioned exception to date: `export_obsidian_notes` was removed outright
    when the exporter behind it was deleted, because there was nothing left for
-   the tool to do. That is a precedent for "the feature is gone", not for
-   renames.
+   the tool to do. Builder's five question tools went the same way in 2.10
+   (`list_question_companions`, `get_question_companion`,
+   `list_builder_questions`, `start_question_companion_job`,
+   `find_question_packages`). That is a precedent for "the feature is
+   gone", not for renames.
 9. **Some things stay local.** The Azure kit and case study under
    `examples/compose-ai-platform/` are never pushed, and irreversible
    operations (state migrations on a live region, production applies,
@@ -836,10 +839,19 @@ touch). `ui/tests/answer-chrome.test.mjs`.
 of either empties it, so nothing else resets queries. Every query's request is
 aborted when nobody watches it, except the first load of the lists in
 `FINISH_FIRST_LOAD`. Poll through `pollWhile` / `pollEvery`: they slow with the
-answer's own time and with an idle person. The Graph page has no canvas view;
-boards are a tab of Knowledge Builder, on unless `PHEASANT_FLUID_PILOT=0`, and
-its tables are made at boot (`persistence/fluid_schema.py`) because a request
-runs as a role that may not create one. `tests/test_shell_phone_browser.py`.
+answer's own time and with an idle person. The Graph page has no canvas view.
+
+**Knowledge Builder is one modelling canvas** (`ui/src/builder/`; `model.ts` is
+the pure half: picks per knowledge base where the nearest decision wins, turned
+into the server's ordered rules and back). Workspace view, one view per knowledge
+base, a file explorer with wildcard and vector search, and a folder walk on a
+phone. A built one is edited in place at its revision (`GET /builder/models`) and
+deleted (`services/builder_models.py`, which also refuses a name `KB_ID` would
+hide). `fromExpression` returns null for what it cannot draw exactly; never
+guess. Boards and tasks have no page any more, only their routes and MCP tools.
+On unless `PHEASANT_FLUID_PILOT=0`; its tables are made at boot (`persistence/fluid_schema.py`) because a request
+runs as a role that may not create one. `tests/test_builder_canvas_browser.py`,
+`tests/test_builder_models.py`, `ui/tests/builder-model.test.mjs`.
 
 **A running sync can be stopped from any process** (`sync/cancellation.py`,
 `services/sync_control.py`, table `sync_runs`; MCP `cancel_sync`, `POST
@@ -1662,7 +1674,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   module") falls through to retrieval, a near miss gets `inventory_hint`, and a
   failed lookup is answered by the workflow. `assistant.inventory.mode:
   keyword|off` narrows it. `tests/test_assistant_inventory.py` holds a
-  labelled set with both sides, the UI's own starter prompts included.
+  labelled set with both sides.
 - **One source, one document, and the links between them** come the same way
   (`assistant.inventory_focus` reads, `services.inventory_detail` answers; MCP
   `describe_source` / `describe_document` / `list_document_links`, HTTP
@@ -2071,8 +2083,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `tests/test_workplace.py`.
 - **A file can be asked about before it is indexed** (`services/attachments.py`,
   `services/source_guides.py`, table `source_guides`; `POST
-  /assistant/attachments`, `/assistant/attachments/confirm`, `GET
-  /assistant/suggestions`, `attachments` on `/assistant/chat` and MCP
+  /assistant/attachments`, `/assistant/attachments/confirm`, `attachments` on `/assistant/chat` and MCP
   `ask_knowledge_base`, the chat's +). Files land through
   `services.ingestion.submit` (receipts, denylist, a started sync); a question
   naming their receipt ids reads an unindexed one now with
@@ -2081,10 +2092,12 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   answer's `confirmation` is `pending` until indexed, then a search in the
   attachments' sources confirms it with no model call or it is answered again.
   No new MCP tool: `submit_documents` + `ask_knowledge_base(attachments)`. Each
-  source's **guide** (headings incl. Markdown `#` lines, `mentions` entities,
-  templated questions each checked by a scoped search; no model) rides
-  `describe_source`, opens the chat (`starters`) and gives every answer
-  `suggestions` from stored guides only. It is rebuilt when its generation
+  source's **guide** (headings incl. Markdown `#` lines, `mentions` entities; no
+  model) rides `describe_source`. Ready-made questions were removed in 2.10
+  (chat starters, answer `suggestions`, Builder's question companions and
+  their five MCP tools): do not bring them back. Their old tables are kept
+  but unread, and `persistence/retired_tables.py` drops a deleted document's
+  quotes from them. A guide is rebuilt when its generation
   (doc count, last index time) moves and by a change-feed consumer after a
   sync; under ACL enforcement it is per caller and never stored.
   `tests/test_ask_as_you_add.py`, `tests/test_source_guides.py`.
@@ -4291,6 +4304,30 @@ they stay for the lesson, not as a description of the code.
   local collector. `flush` never waits now, `drain` (from `Tracing.flush`)
   does, and `test_reconfiguring_logging_with_an_exporter_attached_does_not_deadlock`
   runs it in a child, because a hang cannot be caught in-process.
+- **One lock for every person makes every read as slow as the slowest one.**
+  Builder, entity cards and composed-KB reads shared one region-wide exclusive
+  advisory lock, reads included, and the Graph page's entity card held it for
+  194 s on prod while it walked every document's edges: opening Builder took
+  155 s behind it, and nothing logged a wait. Reads take no lock now; a write
+  takes the shared region lock plus its owner's (`persistence/fluid.lock`), and
+  only removing a knowledge base takes it exclusively. The card reads its own
+  mentions' edges. `tests/test_composed_kb_everyday.py` holds the locks and
+  times the reads. The same report found every route a composed KB refused:
+  `kb_scope.bind_home` answers those as one of its origins (`fluid_cut.home`).
+- **A save that needs a home must not borrow one.** A report saved in a built
+  knowledge base first went to one of its origins, so everyone who could open
+  that origin had it and its author could not find it. A built one now has its
+  own storage (`services/composed_storage.py`, table `composed_storage`): a
+  `knowledge_base_lifecycle` row of kind `composed`, made on the first save,
+  upload or source, holding `<name>~artifacts`, `<name>~uploads` and every
+  source registered from inside it (quick add, the wizard, web pages, captures,
+  and an extension with `owns_sources`, which GTM sets). `kb_scope.resolve`
+  answers it only inside `kb_scope.bound_storage`
+  (`api/composed_binding.py` for HTTP, `mcp_server/kb_binding.py` for MCP), so
+  no name reaches another person's; every listing of lifecycle rows leaves the
+  kind out; and `fluid_cut.resolve` adds its documents to the owner's cut
+  outside the digest, so an upload indexing mid-answer does not refuse it.
+  `tests/test_composed_kb_storage.py`.
 - **PostgreSQL's `AVG` is a `numeric`, and `numeric` is not a JSON number.**
   A telemetry overview returned it as it came, the payload carried a
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a

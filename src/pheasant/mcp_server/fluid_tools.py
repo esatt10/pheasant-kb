@@ -3,7 +3,7 @@ from typing import Any
 
 from pheasant.mcp_server import kb_endpoints
 from pheasant.mcp_server.descriptions import TOOLS
-from pheasant.services import builder_canvas, builder_summary, fluid, kb_scope
+from pheasant.services import builder_canvas, builder_models, builder_summary, fluid, kb_scope
 
 
 @contextmanager
@@ -56,6 +56,7 @@ def register_fluid_tools(mcp, tools, anticipated):
         bounds: list[tuple[str, str]] | None = None,
     ) -> dict:
         with _workspace(tools, composition_v1) as (service, actor):
+            builder_models.check_names(tools.services, changes, expected)
             operation = service.plan(actor, changes, expected, idempotency_key, bounds)
             return {"plan_id": operation, **service.preview(actor, operation)}
 

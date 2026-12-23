@@ -9,6 +9,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
+import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
+import { isComposed, savedMessage } from "../sources/composed";
 import type {
   AnswerDepth,
   AssistantStatus,
@@ -41,9 +43,7 @@ import { AttachButton } from "./AttachButton";
 import {
   AttachmentChips,
   AttachmentStatus,
-  NextQuestions,
   attachFiles,
-  useStarterQuestions,
   type PendingAttachment,
 } from "./AskAsYouAdd";
 import { ConflictCard, ResearchPlanCard, ReuseNote, TraceCard } from "./AnswerExtras";
@@ -105,14 +105,6 @@ const DEPTHS: { value: AnswerDepth | "auto"; label: string; title: string }[] = 
   },
 ];
 
-const SUGGESTIONS = [
-  "What is this knowledge base about?",
-  "Summarize the main themes across my sources.",
-  "What decisions are recorded here, and why?",
-  "@pheasant what's in this knowledge base?",
-  "@pheasant how are my sources linked?",
-];
-
 export function ChatPanel({
   status,
   sessionId,
@@ -149,7 +141,7 @@ export function ChatPanel({
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
-      artifactToast(saved.id, "Thread saved");
+      artifactToast(saved.id, savedMessage("Thread saved", saved.source));
     },
   });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -446,7 +438,6 @@ export function ChatPanel({
   };
 
   const extractive = status ? !status.ready : false;
-  const starters = useStarterQuestions(Boolean(hasContent) && turns.length === 0, SUGGESTIONS);
 
   const canUnion = (kbList.data?.knowledge_bases.filter((k) => k.lifecycle !== "purged").length ?? 0) > 1;
   const changed =
@@ -783,10 +774,7 @@ export function ChatPanel({
                 </div>
                 {unionKbs.length ? (
                   <div className="answer-settings__row">
-                    <Link to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>Save union in Builder</Link>
-                    <Link to={`/boards?union=${encodeURIComponent(unionKbs.join(","))}&q=${encodeURIComponent(draft.trim())}&from=ask`}>
-                      Open on a board
-                    </Link>
+                    <Link to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>Build one from these</Link>
                   </div>
                 ) : null}
               </details>
@@ -843,19 +831,6 @@ export function ChatPanel({
                   ? "Answers are grounded in your indexed sources and cite the passages they came from."
                   : "Nothing is indexed yet. Add a source and it becomes answerable here."}
             </p>
-            {hasContent ? (
-              <div className="suggestions">
-                {starters.map((suggestion) => (
-                  <Button variant="plain"
-                    key={suggestion}
-                    className="suggestion"
-                    onClick={() => submit(suggestion)}
-                  >
-                    {suggestion}
-                  </Button>
-                ))}
-              </div>
-            ) : null}
           </div>
         ) : null}
 
@@ -1092,6 +1067,7 @@ function AnswerTurn({
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
   const queryClient = useQueryClient();
   const composed = answer.route?.intent === "compose";
+  const builtKb = isComposed(useActiveKnowledgeBase().entry);
   const question = answer.question || asked || "";
   const written = answer.mode === "llm" || answer.mode === "extractive";
   const saveReport = useMutation({
@@ -1105,7 +1081,7 @@ function AnswerTurn({
       if (saved.visibility) trackWrite({ label: "Report", source: saved.visibility.source_id, token: saved.visibility });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
-      artifactToast(saved.id, composed ? "Files saved" : "Report saved");
+      artifactToast(saved.id, savedMessage(composed ? "Files saved" : "Report saved", saved.source));
     },
   });
   const notAnswered = useMutation({
@@ -1216,10 +1192,10 @@ function AnswerTurn({
             result={frameResult}
             onRedrawn={onDrawn}
             onAsk={onAsk}
-            onSaved={(id) => {
+            onSaved={(id, source) => {
               queryClient.invalidateQueries({ queryKey: ["artifacts"] });
               dispatch({ type: "open-artifact", id });
-              artifactToast(id, "Diagram saved");
+              artifactToast(id, savedMessage("Diagram saved", source));
             }}
             title={visual.diagram?.title ?? "Visual"}
           />
@@ -1274,7 +1250,7 @@ function AnswerTurn({
       {answer.error ? <p className="error small">{answer.error}</p> : null}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
-          {question && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
+          {question && !builtKb && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
             <Button size="small"
               type="button"
               onClick={() => watch.mutate()}
@@ -1324,7 +1300,6 @@ function AnswerTurn({
           {notAnswered.isError ? <span className="error small">{(notAnswered.error as Error).message}</span> : null}
         </div>
       ) : null}
-      <NextQuestions suggestions={answer.suggestions} onAsk={onAsk} />
       <HowAnswered answer={answer}>
         <div className="msg__meta">
           {answer.model_routing && answer.model_routing.outcome !== "not_needed" ? <span className="pill"

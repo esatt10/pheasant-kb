@@ -57,6 +57,7 @@ def check(
     if (payload.get("route") or {}).get("intent") == "inventory":
         return
     from pheasant.assistant.providers import collect_token_usage
+    from pheasant.services import fluid_cut
 
     started = time.monotonic()
     llm = _model(config, None if routed else credential, env)
@@ -65,7 +66,9 @@ def check(
             block = judge.check(
                 payload,
                 state=context.state,
-                kb_id=context.knowledge_base(getattr(request, "knowledge_base", None)),
+                kb_id=fluid_cut.owner_of_settings(
+                    context, getattr(request, "knowledge_base", None)
+                ),
                 settings=config.assistant.conflicts,
                 llm=llm,
             )

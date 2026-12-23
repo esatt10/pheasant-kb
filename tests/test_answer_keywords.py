@@ -239,7 +239,6 @@ def test_search_is_one_direct_hybrid_lookup_on_http_and_mcp(region, monkeypatch)
         "pheasant.services.conflicts.check",
         "pheasant.services.web_research.augment",
         "pheasant.services.answer_reuse.lookup",
-        "pheasant.services.source_guides.next_questions",
         "pheasant.assistant.answering.resolve_llm",
     ):
         monkeypatch.setattr(target, forbidden)

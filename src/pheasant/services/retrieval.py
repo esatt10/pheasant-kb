@@ -228,9 +228,7 @@ def _search_now(context: ServiceContext, request: SearchRequest) -> dict[str, An
     floor = visibility.search_floor(context, request.visible_after, kb_id)
     with metering.METER.timed(metering.SEARCH), reading_at_least(floor):
         payload = _search(context, request, kb_id, snapshot, live)
-    from pheasant.services.companion_packages import live_navigation
-
-    return live_navigation(agentic_web.finish_search(payload, web), kb_id)
+    return agentic_web.finish_search(payload, web)
 
 
 def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> SearchRequest:

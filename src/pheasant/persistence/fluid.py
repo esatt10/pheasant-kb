@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS fluid_operations (
   preview TEXT, applied INTEGER NOT NULL DEFAULT 0,
   UNIQUE(owner, idem)
 );
+CREATE TABLE IF NOT EXISTS composed_storage (
+  owner TEXT NOT NULL, id TEXT NOT NULL, kb_id TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL, PRIMARY KEY(owner, id)
+);
 """
 
 
@@ -22,5 +26,9 @@ def initialize(state):
     fluid_schema.ensure(state, "fluid", SCHEMA)
 
 
-def lock(conn):
-    conn.execute("SELECT pg_advisory_xact_lock(721119860)")
+def lock(conn, owner=None):
+    if owner is None:
+        conn.execute("SELECT pg_advisory_xact_lock(721119860)")
+        return
+    conn.execute("SELECT pg_advisory_xact_lock_shared(721119860)")
+    conn.execute("SELECT pg_advisory_xact_lock(721119861, hashtext(?))", (str(owner),))

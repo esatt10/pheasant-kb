@@ -385,6 +385,32 @@ def overview(context: Any, cut: Any) -> dict[str, Any]:
     }
 
 
+def page_overview(context: Any, cut: Any) -> dict[str, Any]:
+    ids = sorted(cut.allowed_artifacts)
+    kb_id = context.config.knowledge_base_id
+    chunks = context.state.rows(
+        "SELECT COUNT(*) AS n FROM chunks WHERE artifact_id = ANY(?::text[])", (ids,)
+    )
+    types = context.state.rows(
+        "SELECT type, COUNT(*) AS n FROM graph_nodes WHERE kb_id=? "
+        "AND (artifact_id = ANY(?::text[]) OR node_id = ANY(?::text[])) GROUP BY type",
+        (kb_id, ids, ids),
+    )
+    counts = {str(r["type"]): int(r["n"]) for r in types if r["type"] is not None}
+    return {
+        "knowledge_base": cut.kb_id,
+        "name": cut.kb_id,
+        "kind": "composed",
+        "description": "Built from " + ", ".join(cut.origins or ("no knowledge bases",)),
+        "source_count": len(cut.allowed_sources),
+        "indexed_artifacts": len(ids),
+        "chunk_count": int(chunks[0]["n"]) if chunks else 0,
+        "node_counts": counts,
+        "total_nodes": sum(counts.values()),
+        "has_content": bool(ids),
+    }
+
+
 def sources(context: Any, cut: Any, **filters: Any) -> list[dict[str, Any]]:
     from pheasant.registry.source_registry import SourceRegistry
 
@@ -395,6 +421,9 @@ def sources(context: Any, cut: Any, **filters: Any) -> list[dict[str, Any]]:
         for row in registry.list_sources(knowledge_base=origin, limit=10_000, **filters):
             if row.get("name") in wanted:
                 found.append({**row, "origin": origin, "composed_into": cut.kb_id})
+    if cut.storage:
+        for row in registry.list_sources(knowledge_base=cut.storage, limit=10_000, **filters):
+            found.append({**row, "origin": None, "composed_into": cut.kb_id, "owned": True})
     return sorted(found, key=lambda row: str(row.get("name")))
 
 

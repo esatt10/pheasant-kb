@@ -51,9 +51,7 @@ TOOLS: dict[str, str] = {
         "(up to 5000 a call; a source's root is refused -- remove_source does\n"
         "that). An artifacts folder retires the artifacts in it."
     ),
-    "ask_composition": (
-        "Return indexed excerpts and verified companions from a composition or draft."
-    ),
+    "ask_composition": "Return indexed excerpts from a composition or draft.",
     "ask_knowledge_base": (
         "Answer a question from the knowledge base with citations and facts.\n"
         "\n"
@@ -536,9 +534,6 @@ TOOLS: dict[str, str] = {
     "find_composition_evidence": (
         "Find your authorized receipts referring to an indexed document."
     ),
-    "find_question_packages": (
-        "Find source passages in a saved composition, keeping question routes separate."
-    ),
     "get_artifact": (
         "One kept artifact with its contents, shown in pheasant's artifact view.\n"
         "\n"
@@ -650,9 +645,6 @@ TOOLS: dict[str, str] = {
     "get_pilot_task_evidence": "Read task evidence only while the task and snapshot remain live.",
     "get_pilot_task_history": (
         "Read or replay retained evidence while its task generation remains live."
-    ),
-    "get_question_companion": (
-        "Get one authorized document companion or inspect a current question."
     ),
     "get_readiness_contract": (
         "Report what this build supports, with a digest a harness can pin.\n"
@@ -856,7 +848,6 @@ TOOLS: dict[str, str] = {
         'times. before is the previous page\'s next. format "csv" or "jsonl"\n'
         "returns every match as one file in content instead of a page."
     ),
-    "list_builder_questions": "List questions backed by currently authorized Builder documents.",
     "list_composition_history": "List retained runs still authorized for the current person.",
     "list_compositions": "List compositions for the current personal or shared workspace.",
     "list_connections": (
@@ -964,9 +955,6 @@ TOOLS: dict[str, str] = {
         '"totals" counts every file by state and by code. A URL removed with\n'
         "edit_source_urls or a document archived is no longer listed. One\n"
         "file's own flags are in describe_document's document.quality."
-    ),
-    "list_question_companions": (
-        "List authorized companions in a saved or draft Builder selection."
     ),
     "list_sensitive_findings": (
         "Documents the guard flagged: detectors, lines, outcome (masked, held,\n"
@@ -1433,9 +1421,6 @@ TOOLS: dict[str, str] = {
         "Minutes of work, so it runs in the background. Poll\n"
         "`get_evaluation_status` — progress lives in `/state`, so it survives a\n"
         "restart and is readable from any process."
-    ),
-    "start_question_companion_job": (
-        "Request bounded regeneration for authorized current documents."
     ),
     "start_retrieval_tuning": (
         "Find which step of retrieval is failing; returns a job id, not a report.\n"

@@ -31,7 +31,7 @@ def _validated_kbs(state: Any, allow_kbs: list[str] | None) -> list[str]:
     for name in allowed:
         if not KB_ID.match(name) or not state.rows(
             "SELECT 1 FROM knowledge_bases k JOIN knowledge_base_lifecycle l ON l.kb_id=k.id"
-            " WHERE k.id=? AND l.status<>'purged'",
+            " WHERE k.id=? AND l.status<>'purged' AND l.kind<>'composed'",
             (name,),
         ):
             raise ValueError("allowlisted knowledge base is not registered locally")

@@ -23,7 +23,9 @@ def _owning_artifact(context: ServiceContext, node_id: str) -> tuple[str, str | 
     return owner, (str(heading_path) if heading_path else None)
 
 
-def _named_citations(context: ServiceContext, request: VisualRequest) -> list[dict[str, Any]]:
+def _named_citations(
+    context: ServiceContext, request: VisualRequest, cut: Any = None
+) -> list[dict[str, Any]]:
     from pheasant.services.errors import NodeNotFound
     from pheasant.services.graph import require_readable
 
@@ -42,7 +44,7 @@ def _named_citations(context: ServiceContext, request: VisualRequest) -> list[di
             "SELECT id, relative_path, source_id, type FROM artifacts WHERE id=? LIMIT 1",
             (artifact_id,),
         )
-        if not artifact:
+        if not artifact or (cut is not None and artifact_id not in cut.allowed_artifacts):
             raise NodeNotFound(node_id)
         require_readable(context, artifact_id, request.principal, request.principal_groups)
         if node_id in seen:

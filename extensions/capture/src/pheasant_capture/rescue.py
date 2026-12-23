@@ -16,7 +16,7 @@ from pheasant.persistence import rescued_pages
 from pheasant.registry.kb_names import owner_of
 from pheasant.security.authorization import granted, require_permission
 from pheasant.security.identity import current_identity
-from pheasant.services import ServiceContext, audit, ingestion
+from pheasant.services import ServiceContext, audit, composed_storage, ingestion
 from pheasant.services.errors import InvalidRequest, NotPermitted, ServiceError
 from pheasant.sync import change_feed
 from pheasant.sync.health import rescue_reasons
@@ -161,7 +161,8 @@ def tick(state: Any, configured_kb: str) -> list[str]:
 
 def _readable(context: ServiceContext, kb_id: str) -> bool:
     try:
-        context.knowledge_base(kb_id)
+        with composed_storage.as_owner(context, kb_id):
+            context.knowledge_base(kb_id)
     except ServiceError:
         return False
     return True
