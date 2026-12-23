@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.persistence import cache_key, pack_tables
+from pheasant.search.ranking import DEFAULT_RANKING, RankingParameters
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +102,13 @@ def _asker(key: str, state: Any) -> Any:
 
 
 def _hits(
-    state: Any, key: str, knowledge_bases: list[str], query: str, limit: int, admitted: Any
+    state: Any,
+    key: str,
+    knowledge_bases: list[str],
+    query: str,
+    limit: int,
+    fetch: int,
+    admitted: Any,
 ) -> list[dict[str, Any]]:
     import numpy as np
 
@@ -129,7 +136,7 @@ def _hits(
         if not len(hashes) or matrix.shape[1] != len(asked):
             continue
         scores = matrix @ asked
-        top = np.argsort(-scores)[: limit * 2]
+        top = np.argsort(-scores)[:fetch]
         by_hash = {hashes[int(at)]: float(scores[int(at)]) for at in top}
         clause, params = state.dialect.in_clause("chunks.text_hash", sorted(by_hash))
         where, extra = state.dialect.in_clause("chunks.source_id", names)
@@ -196,10 +203,14 @@ def search(
     def admitted(name: str) -> bool:
         return (wanted is None or name in wanted) and name not in hidden
 
+    ranking = RankingParameters(
+        filter_overfetch=options.get("overfetch", DEFAULT_RANKING.filter_overfetch)
+    )
+    fetch = ranking.overfetch(max_results, filtering=True)
     asking = {name for name in own if admitted(name)}
     for key, knowledge_bases in models(state, asking)[: MODELS_ASKED - len(lists)]:
         try:
-            lists.append(_hits(state, key, knowledge_bases, query, max_results, admitted))
+            lists.append(_hits(state, key, knowledge_bases, query, max_results, fetch, admitted))
         except Exception:  # noqa: BLE001 - keyword and graph still answer for this part
             logger.warning("a pack's own index could not be searched", exc_info=True)
     return lists[0] if len(lists) == 1 else by_position(lists, max_results)
