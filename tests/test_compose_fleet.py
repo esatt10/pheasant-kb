@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import importlib.util
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -25,6 +30,7 @@ def test_compose_manifests_live_under_the_deployment_directory() -> None:
     assert {path.name for path in COMPOSE_CONFIG.glob("docker-compose*.yml")} == {
         "docker-compose.gtm.yml",
         "docker-compose.gtm-render.yml",
+        "docker-compose.public.yml",
         "docker-compose.scale.yml",
         "docker-compose.web-search.yml",
     }
@@ -65,6 +71,130 @@ def test_the_web_search_overlay_runs_searxng_beside_the_api_and_nothing_more() -
         (COMPOSE_CONFIG / "searxng" / "settings.yml").read_text(encoding="utf-8")
     )
     assert "json" in settings["search"]["formats"]
+
+
+PUBLIC = COMPOSE_CONFIG / "public"
+PUBLIC_KEY = "k" * 64
+
+
+def _public_overlay() -> dict[str, Any]:
+    text = (COMPOSE_CONFIG / "docker-compose.public.yml").read_text(encoding="utf-8")
+    return dict(yaml.safe_load(text)["services"])
+
+
+def test_the_public_overlay_reaches_the_api_only_through_the_gateway() -> None:
+    services = _public_overlay()
+    assert set(services) == {"api", "secrets-init", "gateway", "public-check", "tailscale"}
+    assert services["api"] == {"networks": ["default", "gateway"]}
+    assert services["gateway"]["networks"] == ["gateway", "public"]
+    assert services["public-check"]["networks"] == ["public"]
+    assert services["tailscale"]["networks"] == ["public"]
+    assert services["tailscale"]["depends_on"] == {
+        "public-check": {"condition": "service_completed_successfully"}
+    }
+    assert services["secrets-init"]["environment"]["PHEASANT_API_TOKEN"].startswith(
+        "${PHEASANT_API_TOKEN:?"
+    )
+    for name in ("gateway", "public-check", "tailscale"):
+        assert "ports" not in services[name]
+        assert services[name]["cap_drop"] == ["ALL"]
+        assert services[name]["security_opt"] == ["no-new-privileges:true"]
+    for name in ("gateway", "tailscale"):
+        assert "@sha256:" in services[name]["image"]
+        assert not [mount for mount in services[name]["volumes"] if "secrets" in mount]
+
+
+def test_the_public_address_serves_the_gateway_over_https_alone() -> None:
+    serve = yaml.safe_load((PUBLIC / "tailscale" / "serve.json").read_text(encoding="utf-8"))
+    assert serve["TCP"] == {"443": {"HTTPS": True}}
+    [(site, handlers)] = serve["Web"].items()
+    assert handlers == {"Handlers": {"/": {"Proxy": "http://gateway:8080"}}}
+    assert serve["AllowFunnel"] == {site: True}
+
+
+def test_the_gateway_hides_internal_paths_and_marks_every_request_as_forwarded() -> None:
+    conf = (PUBLIC / "gateway.conf").read_text(encoding="utf-8")
+    for refused in ("location = /metrics", "location = /internal", "location ^~ /internal/"):
+        assert f"{refused} {{ return 404; }}" in conf
+    for line in (
+        "proxy_set_header Host localhost:8765;",
+        "proxy_set_header X-Forwarded-For $remote_addr;",
+        "proxy_set_header X-Forwarded-Host $host;",
+        "proxy_set_header X-Forwarded-Proto https;",
+        "proxy_buffering off;",
+        "limit_req zone=callers",
+    ):
+        assert line in conf
+
+
+@pytest.fixture
+def public_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[ModuleType]:
+    spec = importlib.util.spec_from_file_location("public_check", PUBLIC / "check.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    answers: dict[str, int] = {"/health": 200, "/metrics": 404, "/internal/graph/health": 404}
+
+    class Region(BaseHTTPRequestHandler):
+        def answer(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            keyed = self.headers.get("Authorization") == f"Bearer {PUBLIC_KEY}"
+            self.send_response(answers.get(self.path, 200 if keyed else 401))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = answer
+        do_POST = answer
+
+        def log_message(self, format: str, *args: object) -> None:
+            return None
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Region)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(module, "GATEWAY", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(module, "TOKEN_FILE", tmp_path / "api-token")
+    monkeypatch.setattr(module, "WAIT_SECONDS", 0.0)
+    module.TOKEN_FILE.write_text(PUBLIC_KEY + "\n", encoding="utf-8")
+    module.answers = answers
+    yield module
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_public_check_passes_a_region_that_enforces_its_key(public_check: ModuleType) -> None:
+    assert public_check.main() == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "answered", "named"),
+    [
+        ("/knowledge-bases", 200, "a request with no key answered 200"),
+        ("/mcp/", 200, "an MCP call with no key answered 200"),
+        ("/mcp/", 421, "an MCP call with the key answered 421"),
+        ("/metrics", 200, "/metrics answered 200"),
+        ("/health", 502, "the api does not answer"),
+    ],
+)
+def test_the_public_check_refuses_a_region_that_does_not(
+    public_check: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    path: str,
+    answered: int,
+    named: str,
+) -> None:
+    public_check.answers[path] = answered
+    assert public_check.main() == 1
+    assert named in capsys.readouterr().err
+
+
+def test_the_public_check_refuses_a_short_key_and_never_prints_it(
+    public_check: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    public_check.TOKEN_FILE.write_text("hunter2\n", encoding="utf-8")
+    assert public_check.main() == 1
+    err = capsys.readouterr().err
+    assert "shorter than 32 characters" in err
+    assert "hunter2" not in err
 
 
 def test_the_compose_fleet_has_the_high_throughput_topology() -> None:

@@ -128,6 +128,7 @@ def replacements(version: str) -> list[Replacement]:
         *_image_reference_replacements(
             version,
             {
+                Path("deploy/compose/docker-compose.public.yml"): 1,
                 Path("deploy/compose/docker-compose.scale.yml"): 7,
                 Path("compose.yaml"): 8,
                 Path(".env.example"): 1,

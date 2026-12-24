@@ -35,12 +35,20 @@ echo "pheasant-kb: dumping the database"
 pg_dump --format=custom --no-owner --file="$work/db.pgdump"
 
 archive() {
-    if [ -d "$2" ]; then
-        echo "pheasant-kb: archiving $2"
-        tar -czf "$work/$1.tar.gz" -C "$2" --exclude='./.replaced-*' .
+    local name="$1" dir="$2"
+    shift 2
+    if [ -d "$dir" ]; then
+        echo "pheasant-kb: archiving $dir"
+        tar -czf "$work/$name.tar.gz" -C "$dir" --anchored --exclude='./.replaced-*' "$@" .
     fi
 }
-archive state "$STATE"
+skip=()
+for entry in ${PHEASANT_BACKUP_STATE_EXCLUDE:-}; do
+    entry="${entry#./}"
+    echo "pheasant-kb: leaving out $STATE/${entry%/}"
+    skip+=("--exclude=./${entry%/}")
+done
+archive state "$STATE" ${skip[@]+"${skip[@]}"}
 archive memory "$MEMORY"
 (umask 077 && archive secrets "$SECRETS")
 

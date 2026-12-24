@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -311,7 +312,9 @@ def region(tmp_path: Path) -> dict[str, Path]:
     return paths
 
 
-def _run(script: str, region: dict[str, Path], *args: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    script: str, region: dict[str, Path], *args: str, **extra: str
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", str(COMPOSE / script), *args],
         env={
@@ -327,6 +330,7 @@ def _run(script: str, region: dict[str, Path], *args: str) -> subprocess.Complet
             "PHEASANT_SERVICES": "",
             "FAKE_DB": str(region["db"]),
             "FAKE_TABLES": str(region["tables"]),
+            **extra,
         },
         capture_output=True,
         text=True,
@@ -354,6 +358,26 @@ def test_a_backup_holds_the_database_and_every_volume(region: dict[str, Path]) -
         "state.tar.gz",
     ]
     assert (region["backups"] / name / "db.pgdump").read_text() == "rows-v1\n"
+
+
+@needs_bash
+def test_a_backup_leaves_out_the_state_folders_it_is_told_to(region: dict[str, Path]) -> None:
+    for folder in ("pgdata17", "slots/kb-02", "vectors/pgdata17"):
+        (region["state"] / folder).mkdir(parents=True)
+        (region["state"] / folder / "file").write_text("x", encoding="utf-8")
+    out = _run("backup.sh", region, PHEASANT_BACKUP_STATE_EXCLUDE="pgdata17 ./slots/")
+    assert out.returncode == 0, out.stderr
+    [name] = [path.name for path in region["backups"].iterdir()]
+    with tarfile.open(region["backups"] / name / "state.tar.gz") as archive:
+        held = set(archive.getnames())
+    assert {"./vectors/v.lance", "./vectors/pgdata17/file"} <= held
+    assert not [path for path in held if path.startswith(("./pgdata17", "./slots"))]
+
+
+def test_a_hosted_regions_credential_key_can_be_brought_to_the_stack() -> None:
+    stack = yaml.safe_load(STACK.read_text(encoding="utf-8"))
+    environment = stack["services"]["secrets-init"]["environment"]
+    assert environment["PHEASANT_CREDENTIAL_KEY"] == "${PHEASANT_CREDENTIAL_KEY:-}"
 
 
 @needs_bash

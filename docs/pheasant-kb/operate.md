@@ -80,6 +80,7 @@ SEARXNG_SECRET=<a long random string>
 | `deploy/compose/foundry/compose.foundry.yaml` | Models from Azure AI Foundry ([Foundry](foundry.md)); leave it out to use OpenAI. |
 | `deploy/compose/docker-compose.web-search.yml` | A SearXNG instance for web research and GTM's searches. |
 | `deploy/compose/docker-compose.gtm.yml` | Builds the image with `PHEASANT_BUILD_EXTENSIONS=gtm` and runs the network-less `gtm-parser` sidecar ([GTM research](../how-to/gtm-research.md)). |
+| `deploy/compose/docker-compose.public.yml` | An HTTPS address for the stack, behind a gateway that needs the API key ([Give a local stack a web address](../how-to/public-address.md)). |
 
 Add `deploy/compose/docker-compose.gtm-render.yml` after the GTM overlay for
 its page renderer. GTM searches only while web research is not `off` for its
@@ -160,10 +161,40 @@ docker compose up -d
 Run `docker compose run --rm restore` with no name to list the backups it can
 see. A token set in `.env` still replaces the restored one on the next start.
 
+To leave folders of `/state` out of a backup, name them in
+`PHEASANT_BACKUP_STATE_EXCLUDE`, separated by spaces.
+
 Both commands run in the Postgres image, so `pg_dump` always matches the
 server's version, and neither runs on `docker compose up`. Their scripts are
 `deploy/compose/backup.sh` and `deploy/compose/restore.sh`. Copy the
 `backups` folder off the machine to make it a backup in any useful sense.
+
+### Move a hosted region to this stack
+
+The same two scripts move a region that runs elsewhere, such as on Azure
+Container Apps, onto this machine.
+
+1. Run `deploy/compose/backup.sh` where the region's database and state share
+   can be reached, in the Postgres image, with the indexer stopped. Set
+   `PGHOST`, `PGUSER`, `PGPASSWORD` and `PGDATABASE` for the database, and
+   `STATE_DIR`, `MEMORY_DIR` and `BACKUPS_DIR` for the folders.
+2. When the share holds more than the region's own state, name the rest in
+   `PHEASANT_BACKUP_STATE_EXCLUDE`, separated by spaces: the database's own
+   data directory, the queue's, another region's slot, and the backup folder
+   itself.
+3. Put the region's credential key in `.env` as `PHEASANT_CREDENTIAL_KEY`.
+   Saved connections are encrypted with it, and without it each one has to be
+   connected again. Set `PHEASANT_API_TOKEN` too if clients should keep the
+   key they have.
+4. Copy the backup folder into `./backups`, restore it as above, and start the
+   stack on the same release the region ran, or a newer one.
+5. Compare the document count of every knowledge base with the region before
+   you turn the region off. The hosted copy is the only other one.
+
+A private knowledge base stays private after the move and opens only for the
+person it belongs to, so a stack without Microsoft sign-in cannot open it with
+the API key. Its owner can first send it to this stack as an encrypted
+[knowledge pack](../how-to/knowledge-packs.md) and open that here.
 
 ## Rotate a token
 

@@ -2622,7 +2622,14 @@ are one command:** `backup`/`restore` (profile `tools`) run
 matches the server, and copy the database, `/state`, `/memory` (a 1.x
 stack's `agent-memory` records) and the tokens as one checksummed folder;
 restore refuses running services and populated targets without `--force`,
-and keeps what it replaces (rule 2). Images: pheasant from GHCR
+and keeps what it replaces (rule 2). **A public address is an overlay**
+(`docker-compose.public.yml`, docs/how-to/public-address.md): Tailscale Funnel
+reaches an nginx `gateway`, never the api, on a network without the database.
+The gateway rewrites `Host` to `localhost:8765` because `/mcp` refuses a host
+it was not configured with, and must keep setting the `X-Forwarded-*` headers,
+since those are what make `local_request` refuse the local account to a caller
+whose `Host` now says localhost; `public-check` holds the address back until an
+unkeyed request gets 401 through it. Images: pheasant from GHCR
 (published by `container.yml` on every green merge to main, which then
 rewrites `compose.yaml`'s pin), Postgres and NATS from Docker Hub.
 `docker-compose.scale.yml` + `fleet.yaml` stay as the generic fleet the CI

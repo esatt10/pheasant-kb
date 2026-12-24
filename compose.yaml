@@ -71,6 +71,7 @@ services:
       PHEASANT_GRAPH_SERVICE_TOKEN: ${PHEASANT_GRAPH_SERVICE_TOKEN:-}
       PHEASANT_INDEX_WORKER_TOKEN: ${PHEASANT_INDEX_WORKER_TOKEN:-}
       PHEASANT_INGESTION_SERVICE_TOKEN: ${PHEASANT_INGESTION_SERVICE_TOKEN:-}
+      PHEASANT_CREDENTIAL_KEY: ${PHEASANT_CREDENTIAL_KEY:-}
     volumes:
       - ./deploy/compose/init-secrets.sh:/init-secrets.sh:ro
       - pheasant-secrets:/secrets
@@ -273,11 +274,13 @@ services:
     restart: "no"
     user: "0:0"
     entrypoint: ["bash", "/scripts/backup.sh"]
-    environment: &pg-client-env
-      PGHOST: postgres
-      PGUSER: pheasant
-      PGPASSWORD: ${POSTGRES_PASSWORD:-pheasant}
-      PGDATABASE: pheasant
+    environment:
+      <<: &pg-client-env
+        PGHOST: postgres
+        PGUSER: pheasant
+        PGPASSWORD: ${POSTGRES_PASSWORD:-pheasant}
+        PGDATABASE: pheasant
+      PHEASANT_BACKUP_STATE_EXCLUDE: ${PHEASANT_BACKUP_STATE_EXCLUDE:-}
     depends_on:
       postgres:
         condition: service_healthy
