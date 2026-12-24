@@ -12,6 +12,7 @@ from typing import Any
 
 from pheasant.assistant.artifact_files import artifact_payload
 from pheasant.config.schema import ARTIFACT_KINDS
+from pheasant.drafts import stored_format
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import effective_principal
 from pheasant.services import ServiceContext
@@ -25,6 +26,7 @@ from pheasant.services.artifact_dispatch import (
 )
 from pheasant.services.artifact_files import (
     INDEX_FILE,
+    file_names,
     kept_visual,
     normalize_saved_files,
     source_files,
@@ -232,6 +234,8 @@ def _store(
 
 
 def _publish(context: ServiceContext, record: dict[str, Any]) -> None:
+    if not file_names(record):
+        return
     if _deferred(context):
         with context.state.conn:
             _enqueue(context, record, "publish")
@@ -241,15 +245,22 @@ def _publish(context: ServiceContext, record: dict[str, Any]) -> None:
     from pheasant.services import ingestion
 
     source, folder = source_of(context), record["payload"]["folder"]
+    files = source_files(record)
+    revision = (record["payload"].get("saved") or {}).get("revision")
     items = [
         ingestion.SubmissionItem(
             relative_path=f"{folder}/{name}",
             content=data.encode("utf-8") if isinstance(data, str) else data,
-            idempotency_key=f"artifact:{record['id']}:{name}",
+            idempotency_key=f"artifact:{record['id']}:{name}"
+            + (f":{revision}" if revision else ""),
         )
-        for name, data in source_files(record)
+        for name, data in files
+        if not stored_format(f"{folder}/{name}")
     ]
     try:
+        for name, data in files:
+            if stored_format(f"{folder}/{name}"):
+                context.landing_zone().write(source, f"{folder}/{name}", data, unique=False)
         landed = ingestion.submit(
             context,
             ingestion.SubmissionRequest(
@@ -405,6 +416,10 @@ def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
     who = owner(request.principal)
     if request.kind is not None and request.kind not in KINDS:
         raise InvalidRequest(f"kind must be one of {', '.join(KINDS)}")
+    if request.kind == "draft":
+        raise InvalidRequest(
+            "a draft is started with create_draft or POST /drafts, which shape and check it"
+        )
     kind = request.kind
     channel = channel_of(request.channel)
     keep = {
@@ -527,7 +542,15 @@ def _mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> Non
 
 
 def get(context: ServiceContext, artifact_id: str, principal: str | None = None) -> dict[str, Any]:
-    return _with_payload(context, _load(context, artifact_id, principal))
+    record = _load(context, artifact_id, principal)
+    found = _with_payload(context, record)
+    if record.get("kind") == "draft":
+        from pheasant.services import drafts
+        from pheasant.services.draft_store import Caller
+
+        shown = drafts.present(context, record, Caller(principal=principal))
+        found["payload"] = {"scope": record["payload"].get("scope", "org"), "draft": shown}
+    return found
 
 
 def list_artifacts(
@@ -579,6 +602,19 @@ def _remove(context: ServiceContext, folder: str, names: list[str], actor: str |
     }
     present = [path for path in paths if path in indexed]
     if present:
+        from pheasant.persistence import archive as archived_rows
+
+        for path in paths:
+            if stored_format(path):
+                archived_rows.add(
+                    context.state,
+                    source_id=source,
+                    relative_path=path,
+                    artifact_id=None,
+                    kind="removed",
+                    now=_now(),
+                    archived_by=actor or "artifacts",
+                )
         archive.archive_documents(
             context,
             archive.ArchiveRequest(
@@ -606,8 +642,8 @@ def delete(
         return retire(context, artifact_id, principal)
     record = _load(context, artifact_id, principal)
     folder = (record.get("payload") or {}).get("folder")
-    names = [name for name, _text in source_files(record)]
-    if folder and _deferred(context):
+    names = file_names(record)
+    if folder and names and _deferred(context):
         receipt = _defer_removal(
             context,
             folder,
@@ -623,7 +659,7 @@ def delete(
             "removed_files": names,
             "visibility": receipt,
         }
-    removed = _remove(context, folder, names, owner(principal)) if folder else []
+    removed = _remove(context, folder, names, owner(principal)) if folder and names else []
     _forget(context, artifact_id, actor=_actor(principal))
     return {"deleted": record["id"], "title": record["title"], "removed_files": removed}
 

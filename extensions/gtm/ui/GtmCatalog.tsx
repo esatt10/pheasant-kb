@@ -191,6 +191,13 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
       queryClient.invalidateQueries({ queryKey: ["index-queue"] });
     },
   });
+  const draft = useMutation({
+    mutationFn: (company: string) => gtmApi.draftGtmBriefing(source, company),
+    onSuccess: ({ id }) => {
+      dispatch({ type: "open-draft", id });
+      navigate("/");
+    },
+  });
   const openDocument = (path: string) => {
     dispatch({ type: "open-file", file: { source, path } });
     navigate("/");
@@ -251,6 +258,7 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
       onRefresh={()=>refresh.mutate({company:selected})} onResearchOfferings={()=>refresh.mutate({company:selected,productPageLimit:48})}
       onEnableDeepResearch={()=>refresh.mutate({company:selected,deep:true})}
       onRemove={()=>{if(window.confirm("Remove "+data.company+" from this catalog?"))remove.mutate(selected);}}
+      onDraft={()=>draft.mutate(selected)} draftPending={draft.isPending}
       refreshPending={refresh.isPending} removePending={remove.isPending} refreshSuccess={refresh.isSuccess}>
       <ResearchSettings key={"research-"+data.revision} profile={data} pending={refresh.isPending}
         refresh={(pageLimit,excerptLimit)=>refresh.mutate({company:selected,deep:true,pageLimit,excerptLimit})}
@@ -270,6 +278,7 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
       </div>
       {standing.error&&<p role="alert" className="error">{standing.error.message}</p>}
       {refresh.error&&<p role="alert" className="error">{refresh.error.message}</p>}
+      {draft.error&&<p role="alert" className="error">{draft.error.message}</p>}
       {view==="activity"&&<div className="crm-blank">
         <GtmResearchActivity source={source}/>
         <h2>Research queue</h2>

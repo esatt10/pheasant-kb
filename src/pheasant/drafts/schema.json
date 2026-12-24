@@ -1,0 +1,428 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pheasant.draft/1",
+  "title": "A pheasant draft",
+  "description": "The record behind every exported draft. Citations are numbered in the order they are first used, and a sentence whose origin is added carries no citation.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "revision",
+    "title",
+    "knowledge_base",
+    "created_at",
+    "updated_at",
+    "brief",
+    "sections",
+    "not_covered",
+    "citations",
+    "support",
+    "theme"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pheasant.draft/1"
+    },
+    "id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "knowledge_base": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "brief": {
+      "type": "object",
+      "required": [
+        "intent",
+        "form",
+        "outcome",
+        "reader",
+        "scope",
+        "latitude",
+        "answers"
+      ],
+      "properties": {
+        "intent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "form": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reader": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latitude": {
+          "enum": [
+            "strict",
+            "minimal",
+            "moderate",
+            "creative",
+            null
+          ]
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "value",
+              "by"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "by": {
+                "enum": [
+                  "person",
+                  "request",
+                  "assumed"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/section"
+      }
+    },
+    "not_covered": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "section",
+          "text"
+        ],
+        "properties": {
+          "section": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "citations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/citation"
+      }
+    },
+    "support": {
+      "type": "object",
+      "required": [
+        "total",
+        "cited",
+        "backed",
+        "partly",
+        "not_backed",
+        "no_citation",
+        "added",
+        "stale",
+        "unchecked",
+        "backed_percent",
+        "added_percent"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cited": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partly": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_backed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "no_citation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stale": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unchecked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backed_percent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "added_percent": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "theme": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "sentence": {
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "origin",
+        "state",
+        "citations"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "origin": {
+          "enum": [
+            "source",
+            "person",
+            "added"
+          ]
+        },
+        "state": {
+          "enum": [
+            "backed",
+            "partly",
+            "not_backed",
+            "no_citation",
+            "added",
+            "stale",
+            "unchecked"
+          ]
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "added"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "state": {
+                "const": "added"
+              },
+              "citations": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "block": {
+      "type": "object",
+      "required": [
+        "type",
+        "sentences"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "paragraph",
+            "list",
+            "steps",
+            "table",
+            "code"
+          ]
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "language": {
+          "type": "string"
+        },
+        "sentences": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/sentence"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "section": {
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "title",
+        "heading",
+        "job",
+        "blocks"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "heading": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "citation": {
+      "type": "object",
+      "required": [
+        "index",
+        "source",
+        "path",
+        "section",
+        "availability",
+        "passage"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "section": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "availability": {
+          "enum": [
+            "captured",
+            "withheld"
+          ]
+        },
+        "passage": {
+          "type": "string"
+        },
+        "changed": {
+          "enum": [
+            "changed",
+            "gone"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

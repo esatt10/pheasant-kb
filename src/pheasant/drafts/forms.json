@@ -1,0 +1,204 @@
+{
+  "kin": [
+    ["recommendation", "summary", "bottom_line", "short_answer", "question", "decision", "goal", "scope", "status"],
+    ["evidence", "key_facts", "findings", "entries", "works", "picture", "method", "changed"],
+    ["risks", "limits", "fails", "gaps", "open_questions", "verify"],
+    ["options", "alternatives", "disagree"],
+    ["next_step", "steps", "proposal", "before"],
+    ["why_now", "why", "context", "goals"],
+    ["means", "affected", "consequences", "related"]
+  ],
+  "version": 1,
+  "latitude": {
+    "default": "minimal",
+    "question": "Where your sources are silent, how much may I add?",
+    "levels": [
+      {
+        "id": "strict",
+        "label": "Strict",
+        "cap": 0,
+        "summary": "Only what the passages say. A section with no support stays a stated gap.",
+        "allows": "Add nothing. Every sentence must rest on a passage and carry its [n]. If the passages do not cover the section, reply with the single line GAP: followed by what is missing."
+      },
+      {
+        "id": "minimal",
+        "label": "Minimal",
+        "cap": 0.1,
+        "summary": "Small noncritical facts and context: a definition, a link between two points, a familiar example.",
+        "allows": "You may add at most one short noncritical sentence that is not in the passages: a definition, a link between two points or a familiar example. Never add a recommendation, a decision or a step. If the passages do not cover the section, write a line starting GAP: that says what is missing and what kind of thing to look for."
+      },
+      {
+        "id": "moderate",
+        "label": "Moderate",
+        "cap": 0.35,
+        "summary": "Reasoned ideas balanced with facts, such as likely risks, options and implications.",
+        "allows": "Where the passages are silent you may add reasoned content: likely risks, options and implications, each following from a fact the passages state. Balance it with cited fact."
+      },
+      {
+        "id": "creative",
+        "label": "Creative",
+        "cap": 0.6,
+        "summary": "New angles, scenarios and bolder options built on the facts, inside the outline you approved.",
+        "allows": "Start from the facts in the passages and go further: new angles, fuller scenarios, analogies, less obvious risks and bolder options, with ways to respond. Stay inside this section's job."
+      }
+    ]
+  },
+  "forms": [
+    {
+      "id": "decision-memo",
+      "intent": "decide",
+      "name": "Decision memo",
+      "label": "Decide",
+      "outcome": "Choose between the options",
+      "cues": ["decision memo", "decide", "decision on", "choose between", "which option", "should we", "recommendation", "pick between",
+        "compare .{0,40}options", "options for", "go or no-go", "trade-offs?", "whether to"],
+      "sections": [
+        {"role": "recommendation", "title": "Recommendation", "job": "Say what to do, in two sentences.", "query": "recommended option and why", "shape": "paragraph", "critical": true},
+        {"role": "options", "title": "Options", "job": "Set the real choices side by side.", "query": "options and alternatives compared", "shape": "table"},
+        {"role": "evidence", "title": "Evidence", "job": "Show what the recommendation rests on.", "query": "facts, measurements and findings", "shape": "list"},
+        {"role": "risks", "title": "Risks", "job": "Name what would change the answer.", "query": "risks, limits and failure modes", "shape": "list"},
+        {"role": "next_step", "title": "Next step", "job": "Say who does what, by when.", "query": "next steps, owners and dates", "shape": "steps", "critical": true}
+      ],
+      "ready": [
+        {"id": "two_options", "text": "At least two real options", "kind": "min_items", "section": "options", "count": 2},
+        {"id": "next_step", "text": "A named next step", "kind": "has_text", "section": "next_step"}
+      ]
+    },
+    {
+      "id": "proposal",
+      "intent": "agree",
+      "name": "Proposal",
+      "label": "Agree",
+      "outcome": "Agree to the proposal",
+      "cues": ["proposal", "propose", "pitch", "rfc", "design doc", "business case", "make the case", "get buy-in", "sign-off", "persuade", "approval for", "convince"],
+      "sections": [
+        {"role": "summary", "title": "Summary", "job": "State the proposal and what it asks for.", "query": "proposal summary", "shape": "paragraph", "critical": true},
+        {"role": "why_now", "title": "Why now", "job": "Show the problem and why it matters now.", "query": "problem, impact and urgency", "shape": "paragraph"},
+        {"role": "goals", "title": "Goals and non-goals", "job": "List what this will and will not do.", "query": "goals, scope and non-goals", "shape": "list"},
+        {"role": "proposal", "title": "Proposal", "job": "Describe what will be done.", "query": "how it works and what changes", "shape": "paragraph", "critical": true},
+        {"role": "alternatives", "title": "Alternatives", "job": "Treat the other choices fairly.", "query": "alternatives considered", "shape": "table"},
+        {"role": "affected", "title": "Who it affects", "job": "Name the people and systems that change.", "query": "teams, users and systems affected", "shape": "list"},
+        {"role": "open_questions", "title": "Open questions", "job": "List what is still to be settled.", "query": "open questions and unknowns", "shape": "list"}
+      ],
+      "ready": [
+        {"id": "alternatives", "text": "Alternatives are set out", "kind": "min_items", "section": "alternatives", "count": 1},
+        {"id": "non_goals", "text": "Non-goals are stated", "kind": "mentions", "section": "goals", "words": ["non-goal", "not ", "won't", "out of scope", "excluded"]}
+      ]
+    },
+    {
+      "id": "briefing",
+      "intent": "brief",
+      "name": "Briefing",
+      "label": "Get up to speed",
+      "outcome": "Get up to speed",
+      "cues": ["briefing", "brief", "up to speed", "catch up", "summary of", "summarise", "summarize", "status", "update on", "overview", "what changed", "onboard", "one-pager", "digest"],
+      "sections": [
+        {"role": "bottom_line", "title": "Bottom line", "job": "Give the whole point in one paragraph that works alone.", "query": "main point and current state", "shape": "paragraph", "critical": true},
+        {"role": "changed", "title": "What changed", "job": "Say what is new and since when.", "query": "recent changes and dates", "shape": "list"},
+        {"role": "key_facts", "title": "Key facts", "job": "List the facts to hold on to, each dated.", "query": "key facts, figures and dates", "shape": "list"},
+        {"role": "means", "title": "What it means for you", "job": "Say what the reader should take from it.", "query": "implications and impact", "shape": "paragraph"},
+        {"role": "open_questions", "title": "Open questions", "job": "List what is still unknown.", "query": "open questions and unknowns", "shape": "list"}
+      ],
+      "ready": [
+        {"id": "alone", "text": "The first paragraph works alone", "kind": "has_text", "section": "bottom_line"},
+        {"id": "dated", "text": "Every key fact is dated or sourced", "kind": "cited", "section": "key_facts"}
+      ]
+    },
+    {
+      "id": "how-to",
+      "intent": "do",
+      "name": "How-to or runbook",
+      "label": "Follow steps",
+      "outcome": "Do the task",
+      "cues": ["runbook", "how[- ]to", "how do i", "step[- ]by[- ]step", "steps? (?:for|to)", "playbook", "checklist", "instructions", "procedure", "set ?up guide", "walkthrough", "sop"],
+      "sections": [
+        {"role": "goal", "title": "Goal and when to use it", "job": "Say what this achieves and when to reach for it.", "query": "purpose and when to use", "shape": "paragraph"},
+        {"role": "before", "title": "Before you start", "job": "List what must be true or to hand first.", "query": "prerequisites, access and tools", "shape": "list"},
+        {"role": "steps", "title": "Steps", "job": "Give one action per step, in order.", "query": "steps, commands and procedure", "shape": "steps", "critical": true},
+        {"role": "verify", "title": "Check it worked", "job": "Say how to tell that it worked.", "query": "verify, expected result and checks", "shape": "list"},
+        {"role": "fails", "title": "If it fails", "job": "Give the way back.", "query": "troubleshooting, rollback and escalation", "shape": "list", "critical": true}
+      ],
+      "ready": [
+        {"id": "steps", "text": "At least two steps, one action each", "kind": "min_items", "section": "steps", "count": 2},
+        {"id": "check", "text": "A check that it worked", "kind": "has_text", "section": "verify"},
+        {"id": "way_back", "text": "A way back if it fails", "kind": "has_text", "section": "fails"}
+      ]
+    },
+    {
+      "id": "explainer",
+      "intent": "understand",
+      "name": "Explainer",
+      "label": "Understand why",
+      "outcome": "Understand how and why it works",
+      "cues": ["explain", "explainer", "understand", "why (?:do|does|is|are|did|was|were|we)", "how (?:does|do|it|the) .*works?", "how .+ works?", "background on", "primer", "introduction to", "concept", "teach"],
+      "sections": [
+        {"role": "short_answer", "title": "Short answer", "job": "Answer the question in two or three sentences.", "query": "short definition and answer", "shape": "paragraph", "critical": true},
+        {"role": "picture", "title": "The picture", "job": "Lay out the parts and how they connect.", "query": "components and how they relate", "shape": "table"},
+        {"role": "works", "title": "How it works", "job": "Walk through what happens, in order.", "query": "how it works step by step", "shape": "steps"},
+        {"role": "why", "title": "Why it's this way", "job": "Give the reasons behind it.", "query": "reasons, design rationale and history", "shape": "paragraph"},
+        {"role": "limits", "title": "Limits", "job": "Say where it stops being true.", "query": "limits, exceptions and caveats", "shape": "list"}
+      ],
+      "ready": [
+        {"id": "example", "text": "A table, an ordered walk-through or a worked example", "kind": "shaped", "sections": ["picture", "works"]}
+      ]
+    },
+    {
+      "id": "reference",
+      "intent": "look_up",
+      "name": "Reference",
+      "label": "Look up",
+      "outcome": "Look up a fact",
+      "cues": ["reference", "look ?up", "glossary", "catalogue", "catalog of", "list (?:of|all)", "table of", "cheat ?sheet", "directory of", "inventory of", "specification", "parameters", "settings for"],
+      "sections": [
+        {"role": "scope", "title": "Scope", "job": "Say what is covered here and what is not.", "query": "scope and coverage", "shape": "paragraph"},
+        {"role": "entries", "title": "Entries", "job": "List every entry with the same fields in the same order.", "query": "entries, names, values and definitions", "shape": "table", "critical": true},
+        {"role": "limits", "title": "Limits and exceptions", "job": "Name what does not follow the pattern.", "query": "limits, exceptions and defaults", "shape": "list"},
+        {"role": "related", "title": "Related", "job": "Point to what else to read.", "query": "related documents and topics", "shape": "list"}
+      ],
+      "ready": [
+        {"id": "entries", "text": "Entries share the same fields in the same order", "kind": "shaped", "sections": ["entries"]}
+      ]
+    },
+    {
+      "id": "research-report",
+      "intent": "weigh",
+      "name": "Research report",
+      "label": "Weigh the evidence",
+      "outcome": "Weigh the evidence",
+      "cues": ["research report", "report on", "research", "evidence", "findings", "literature", "analysis of", "investigat", "assess", "study", "weigh", "review of", "survey of"],
+      "sections": [
+        {"role": "question", "title": "Question and answer", "job": "State the question and the best answer so far.", "query": "main question and conclusion", "shape": "paragraph", "critical": true},
+        {"role": "method", "title": "How it was researched", "job": "Say what was read and what was not.", "query": "method, data and sources", "shape": "paragraph"},
+        {"role": "findings", "title": "Findings", "job": "Give each finding with its source.", "query": "findings, results and figures", "shape": "list"},
+        {"role": "disagree", "title": "Where sources disagree", "job": "Set the conflicting claims side by side.", "query": "conflicting, contradicting or different claims", "shape": "list"},
+        {"role": "gaps", "title": "Gaps", "job": "Name what the sources do not answer.", "query": "unknowns, gaps and missing data", "shape": "list"},
+        {"role": "means", "title": "What it means", "job": "Say what follows from the findings.", "query": "implications and conclusions", "shape": "paragraph"}
+      ],
+      "ready": [
+        {"id": "disagree", "text": "Disagreements are named", "kind": "has_text", "section": "disagree"},
+        {"id": "gaps", "text": "Gaps are named", "kind": "has_text", "section": "gaps"}
+      ]
+    },
+    {
+      "id": "decision-record",
+      "intent": "trace",
+      "name": "Decision record",
+      "label": "Trace a decision",
+      "outcome": "See what was decided and why",
+      "cues": ["decision record", "\\badr\\b", "why (?:did )?we (?:chose|choose|decided?|picked|pick|moved?|retired?|dropped|drop)",
+        "record why", "record (?:the|of|our) decision", "what was decided", "decision log", "document the decision", "post[- ]decision"],
+      "sections": [
+        {"role": "status", "title": "Status", "job": "Say where the decision stands and since when.", "query": "decision status and date", "shape": "paragraph"},
+        {"role": "decision", "title": "Decision", "job": "State the one decision.", "query": "what was decided", "shape": "paragraph", "critical": true},
+        {"role": "context", "title": "Context", "job": "Give the facts that forced a choice.", "query": "context, constraints and requirements", "shape": "paragraph"},
+        {"role": "alternatives", "title": "Alternatives", "job": "Say what else was considered and why not.", "query": "alternatives considered and rejected", "shape": "table"},
+        {"role": "consequences", "title": "Consequences", "job": "Say what follows, and what would reopen it.", "query": "consequences, trade-offs and what would change it", "shape": "list"}
+      ],
+      "ready": [
+        {"id": "decision", "text": "One decision is stated", "kind": "has_text", "section": "decision"},
+        {"id": "reopen", "text": "What would reopen it is stated", "kind": "has_text", "section": "consequences"},
+        {"id": "page", "text": "About a page long", "kind": "max_words", "count": 650}
+      ]
+    }
+  ]
+}

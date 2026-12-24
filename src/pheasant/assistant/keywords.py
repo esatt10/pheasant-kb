@@ -288,6 +288,16 @@ KEYWORDS: tuple[Keyword, ...] = (
         ("build", "scaffold", "artifact"),
         group="Kind of answer",
     ),
+    Keyword(
+        "draft",
+        "command",
+        "draft",
+        "Start a document you keep editing: a few questions, an outline, then a draft that "
+        "shows which sentences your sources back. Alone, it opens the last answer as a draft.",
+        "@draft a decision memo on moving the nightly restart, for the platform leads",
+        ("write",),
+        group="Kind of answer",
+    ),
 )
 
 _BY_NAME: dict[str, Keyword] = {}

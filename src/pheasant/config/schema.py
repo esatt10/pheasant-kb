@@ -892,7 +892,7 @@ class ReadinessSettings(ModelMixin):
     concurrency_probe_items: int = 5
 
 
-ARTIFACT_KINDS = ("files", "report", "thread", "question")
+ARTIFACT_KINDS = ("files", "report", "thread", "question", "draft")
 
 
 @dataclass

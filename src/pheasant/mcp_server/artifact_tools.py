@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.mcp_server.descriptions import RESOURCES, TOOLS
+from pheasant.mcp_server.draft_tools import DraftTools
 
 ARTIFACT_APP_URI = "ui://pheasant/artifact-view.html"
 ARTIFACT_APP_MIME = "text/html;profile=mcp-app"
@@ -18,7 +19,7 @@ def artifact_app_html() -> str:
     return ARTIFACT_APP_PATH.read_text(encoding="utf-8")
 
 
-class ArtifactTools:
+class ArtifactTools(DraftTools):
     services: Any
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:  # pragma: no cover

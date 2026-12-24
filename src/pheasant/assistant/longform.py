@@ -38,6 +38,13 @@ conclusion for it. Cite the passages you use with their [n] numbers exactly as \
 shown. 120 to 350 words."""
 
 
+def section_request(question: str, section: dict[str, Any]) -> str:
+    lines = [question, "", f"Section to write: {section['heading']}"]
+    if section.get("job"):
+        lines.append(f"What this section has to do: {section['job']}")
+    return "\n".join(lines)
+
+
 def outline_prompt(question: str, citations: list[dict], history_text: str = "") -> str:
     lines = [history_text] if history_text else []
     lines.append("Passages:")
@@ -104,6 +111,7 @@ def write_sections(
     fallback: Callable[[list[dict]], str],
     concurrency: int,
     deadline_seconds: float,
+    on_section: Callable[[int, str, str | None], None] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     by_index = {int(c["index"]): c for c in citations}
     jobs = [
@@ -119,7 +127,8 @@ def write_sections(
             pool.submit(contextvars.copy_context().run, write, section, own)
             for section, own in jobs
         ]
-        for (section, own), future in zip(jobs, futures, strict=True):
+        for place, ((section, own), future) in enumerate(zip(jobs, futures, strict=True)):
+            reason: str | None = None
             remaining = max(0.0, deadline_seconds - (time.monotonic() - started))
             try:
                 text = future.result(timeout=remaining).strip()
@@ -133,8 +142,11 @@ def write_sections(
             else:
                 if not text:
                     text = fallback(own)
+                    reason = "empty reply"
                     degraded.append(f"{section['heading']} (empty reply)")
             results.append({"heading": section["heading"], "text": text})
+            if on_section is not None:
+                on_section(place, text, reason)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     return results, degraded
@@ -215,7 +227,7 @@ def write_long(
         return llm.complete(
             section_system,
             build_prompt(
-                f"{state['question']}\n\nSection to write: {section['heading']}",
+                section_request(state["question"], section),
                 own,
                 [f for f in facts if f.get("subject_id") in {c.get("node_id") for c in own}],
                 own_documents,

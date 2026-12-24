@@ -114,6 +114,10 @@ answer) keeps it; a diagram's **Save** keeps it as drawn, redraws included.
 Kept answers open in the **Artifacts** tab, survive a reload, and are filed by
 day, person and conversation. See [Keep what pheasant generates](artifacts.md).
 
+**Open as draft** under a long answer, or `@draft` in the Ask box, opens a
+document beside the chat that shows what backs each sentence. See
+[Write grounded drafts](grounded-drafts.md).
+
 ### Dictation
 
 With an OpenAI key on the server (or pasted for the session), or a

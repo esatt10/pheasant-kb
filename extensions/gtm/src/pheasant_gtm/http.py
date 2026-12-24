@@ -6,11 +6,12 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, Response
 
+from pheasant_gtm import briefing, research_inputs
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
-from pheasant_gtm import research_inputs
 from pheasant_gtm import run_service as gtm
 from pheasant_gtm import telemetry as gtm_telemetry
+from pheasant_gtm.briefing import BriefingRequest
 from pheasant_gtm.catalog import (
     Enrichment,
     ExcerptLimit,
@@ -200,6 +201,15 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             excerpt_limit=excerpt_limit,
             descriptions=descriptions,
         )
+
+    @app.post(
+        "/gtm/catalogs/{source_name}/companies/{company_id}/draft",
+        description=(
+            "Start a grounded draft of this company's briefing, from its own research only."
+        ),
+    )
+    def draft_company(source_name: str, company_id: str, body: BriefingRequest) -> dict:
+        return briefing.start(services, source_name, company_id, body)
 
     @app.get(
         "/gtm/telemetry",

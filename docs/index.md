@@ -49,6 +49,7 @@ stack as its reference.
 | Research a business for GTM and HubSpot | [GTM company research](how-to/gtm-research.md) |
 | Build or install an extension | [Extension protocol](extensions.md) |
 | Keep composed files, reports and threads | [Keep what pheasant generates](how-to/artifacts.md) |
+| Write a document whose every sentence shows its source, and export it in six formats | [Grounded drafts](how-to/grounded-drafts.md) |
 | Be told when an answer changes, or before a saved artifact goes | [Watched questions](how-to/watched-questions.md) |
 | Ask about a file the moment you add it, before it is indexed | [Ask as you add](how-to/ask-as-you-add.md) |
 | Know when a write is searchable, and fix what would not read | [Index partitions, receipts and the ingest monitor](how-to/index-partitions.md) |

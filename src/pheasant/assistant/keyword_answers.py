@@ -34,6 +34,8 @@ def answer(
 
         result, extra = answer_command(directives.command or "", question, run=run, report=report)
         key = "extension"
+        if extra is not None and "draft" in extra:
+            return result, {key: extra, "draft": extra["draft"]}
     elif directives.watch == "unwatch":
         from pheasant.assistant.watch_answer import answer as answer_unwatch
 

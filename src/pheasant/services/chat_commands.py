@@ -3,13 +3,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, draft_chat
 
 
 def commander(context: ServiceContext, request: Any) -> Callable[[str, str], dict]:
     from pheasant.extensions import ChatCommandRequest, extension_chat_commands
 
     def run(keyword: str, text: str) -> dict[str, Any]:
+        if keyword == draft_chat.KEYWORD:
+            return draft_chat.run(context, request, text)
         found = extension_chat_commands().get(keyword)
         if found is None:
             raise ValueError(f"no installed extension answers @{keyword}")

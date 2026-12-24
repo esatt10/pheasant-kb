@@ -5468,6 +5468,44 @@
     },
     "name": "capture_page"
    },
+   "check_draft": {
+    "description": "Check every sentence against the passages it cites.\n\nReturns needs_work (sentences partly backed, not backed or whose source\nchanged, with why), the ready-when rules missed, gaps, conflicts between\nsources and follow_ups. Fix with fix_sentence and check again; unchanged\nsentences are not checked twice. claims adds each claim, verdict and quote.",
+    "inputSchema": {
+     "properties": {
+      "claims": {
+       "default": false,
+       "type": "boolean"
+      },
+      "draft_id": {
+       "type": "string"
+      },
+      "force": {
+       "default": false,
+       "type": "boolean"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "draft_id"
+     ],
+     "type": "object"
+    },
+    "name": "check_draft"
+   },
    "compare_composition_history": {
     "description": "Compare two retained, currently authorized evidence runs.",
     "inputSchema": {
@@ -6446,6 +6484,141 @@
     },
     "name": "control_gtm_run"
    },
+   "create_draft": {
+    "description": "Start a document grounded in this knowledge base, or shape one.\n\nrequest says what to write and for whom. Returns up to three questions,\na creativity setting, the assumptions made and an outline with the\npassages behind each section. Nothing is written until\nwrite_draft_section, unless skip_questions is true. Ask the person the\nquestions, then call again with draft_id and answers {intent, reader,\nscope, latitude} and, to change the sections, outline [{id, title, job}].\nintent: decide, agree, brief, do, understand, look_up, weigh or trace.\nlatitude: strict (only what passages say), minimal, moderate or creative;\nwhat is added is marked as not cited. A stricter level lists would_remove\nuntil confirm is true. text seeds the draft from something already written.\nsource_names and path_prefix limit what it reads.",
+    "inputSchema": {
+     "properties": {
+      "answers": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "confirm": {
+       "default": false,
+       "type": "boolean"
+      },
+      "draft_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "latitude": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "outline": {
+       "anyOf": [
+        {
+         "items": {},
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "path_prefix": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "request": {
+       "default": "",
+       "type": "string"
+      },
+      "skip_questions": {
+       "default": false,
+       "type": "boolean"
+      },
+      "source_names": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "title": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "wait": {
+       "default": false,
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "create_draft"
+   },
    "create_knowledge_base": {
     "description": "Create a knowledge base.\n\n``placement: pool`` (default outside a fleet) makes one on this\nregion's resources at once; pass its id as ``knowledge_base`` to any\ntool. ``ttl_days`` archives it after that many days (0 never);\n``visibility: owner`` hides it; ``template: copy`` + ``copy_from``\ncopies another's sources; ``sources``: paths or URLs to add;\n``workspace`` (operator admin) names the company workspace it joins.\n``placement: slot`` claims a fleet slot (Admin, with ``admins``);\nFLEET_NO_CAPACITY: call request_capacity.",
     "inputSchema": {
@@ -7388,6 +7561,44 @@
     },
     "name": "export_artifact"
    },
+   "export_draft": {
+    "description": "The draft as md, json, html, pdf, docx, pptx or zip; binary formats come as\nbase64. save_version also keeps all six files with the artifact and indexes\none copy, which leaves out added and unbacked sentences.",
+    "inputSchema": {
+     "properties": {
+      "draft_id": {
+       "type": "string"
+      },
+      "format": {
+       "default": "md",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "save_version": {
+       "default": false,
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "draft_id"
+     ],
+     "type": "object"
+    },
+    "name": "export_draft"
+   },
    "export_knowledge_base_pack": {
     "description": "Export a knowledge base as one signed file. preview=true (default) only says what would\nleave and what stays; preview=false starts a job (wait_for_job), then GET\nresult.download. recipients (pack addresses) encrypts it. It cannot be recalled.",
     "inputSchema": {
@@ -7737,6 +7948,77 @@
     },
     "name": "find_composition_evidence"
    },
+   "fix_sentence": {
+    "description": "Fix one sentence of a draft.\n\naction: trim (to what its source says), find_support (cite a passage that\nbacks it), rewrite (needs instruction), edit (needs text; [n] cites), mine\n(the person's own view; ask them first), remove, or undo (the draft's last\nchange, no sentence_id).",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "type": "string"
+      },
+      "draft_id": {
+       "type": "string"
+      },
+      "instruction": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sentence_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "written_by": {
+       "default": "pheasant",
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "draft_id",
+      "action"
+     ],
+     "type": "object"
+    },
+    "name": "fix_sentence"
+   },
    "forget_trail": {
     "description": "Delete your trail by site, time range, url or all=true. Uploaded items leave the index with their chunks, vectors and graph edges; the answer says what was deleted.",
     "inputSchema": {
@@ -7901,6 +8183,47 @@
      "type": "object"
     },
     "name": "get_composition_history"
+   },
+   "get_draft": {
+    "description": "One draft: sections, sentences with their state, sources, what is not ready\nand follow-ups. Without draft_id, the recent drafts. full adds passage text\nand claims.",
+    "inputSchema": {
+     "properties": {
+      "draft_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "full": {
+       "default": false,
+       "type": "boolean"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "get_draft"
    },
    "get_entity": {
     "description": "One entity's card, by entity_id (an entity or mention node) or name.\n\nThe spellings it goes by, its sources, and the documents mentioning it,\ncounted only from documents the caller may read; none readable is an\nUNKNOWN_ENTITY refusal.",
@@ -16839,6 +17162,81 @@
      "type": "object"
     },
     "name": "workspaces"
+   },
+   "write_draft_section": {
+    "description": "Approve the outline and write the draft, or write one section again.\n\nWithout section every empty section is written; with it, that one. Runs in\nthe background unless wait is true: follow job_id with get_job, or\nget_draft until status is ready. markdown sets a section's text instead:\nend a sentence with [n] to cite source n. A sentence without one is marked\nas added, not cited, and must fit the draft's latitude; pass\nwritten_by=person only for the person's own words. additions_only adds\nmarked ideas to a section and leaves its text.",
+    "inputSchema": {
+     "properties": {
+      "additions_only": {
+       "default": false,
+       "type": "boolean"
+      },
+      "draft_id": {
+       "type": "string"
+      },
+      "heading": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "markdown": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "section": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "wait": {
+       "default": false,
+       "type": "boolean"
+      },
+      "written_by": {
+       "default": "pheasant",
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "draft_id"
+     ],
+     "type": "object"
+    },
+    "name": "write_draft_section"
    }
   }
  },

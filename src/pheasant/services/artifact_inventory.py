@@ -28,8 +28,15 @@ def mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> None
             )
         }
     for path, record in paths.items():
+        unsaved = record.get("kind") == "draft" and not record["payload"].get("saved")
         record["index_status"] = (
-            "archived" if record.get("archived_at") else "indexed" if path in held else "pending"
+            "archived"
+            if record.get("archived_at")
+            else "indexed"
+            if path in held
+            else "draft"
+            if unsaved
+            else "pending"
         )
 
 
@@ -125,6 +132,12 @@ def record(row: Any) -> dict[str, Any]:
     }
 
 
+def _draft_summary(record: dict[str, Any]) -> dict[str, Any]:
+    from pheasant.services import drafts
+
+    return {"draft": drafts.summary_of(record)}
+
+
 def summary_of(record: dict[str, Any]) -> dict[str, Any]:
     from pheasant.services import artifact_render as render
     from pheasant.services.artifact_trace import trace_summary as _trace_summary
@@ -162,4 +175,5 @@ def summary_of(record: dict[str, Any]) -> dict[str, Any]:
         "archived_at": record.get("archived_at"),
         "index_status": record.get("index_status"),
         "trace": _trace_summary(payload),
+        **(_draft_summary(record) if record.get("kind") == "draft" else {}),
     }

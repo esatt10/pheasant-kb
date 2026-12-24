@@ -12,6 +12,7 @@ MEDIA_TYPES = {
     ".webp": "image/webp",
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 IMAGE_TYPES = frozenset(media for media in MEDIA_TYPES.values() if media.startswith("image/"))
 

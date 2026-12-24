@@ -30,6 +30,7 @@ KIND_LABELS = {
     "report": "Report",
     "thread": "Conversation",
     "question": "Watched question",
+    "draft": "Draft",
 }
 ANSWER_KINDS = ("report", "thread", "question")
 
