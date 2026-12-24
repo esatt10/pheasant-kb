@@ -155,9 +155,9 @@ def test_a_full_sync_takes_the_fresh_path_and_an_incremental_one_does_not(
     seen: list[bool] = []
     original = StateStore.replace_artifact_chunks
 
-    def spy(self, artifact, chunks, *, fresh=False):  # type: ignore[no-untyped-def]
+    def spy(self, artifact, chunks, *, fresh=False, on_batch=None):  # type: ignore[no-untyped-def]
         seen.append(fresh)
-        return original(self, artifact, chunks, fresh=fresh)
+        return original(self, artifact, chunks, fresh=fresh, on_batch=on_batch)
 
     monkeypatch.setattr(StateStore, "replace_artifact_chunks", spy)
 
