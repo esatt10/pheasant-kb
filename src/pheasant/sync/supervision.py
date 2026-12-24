@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import logging
 import time
 import uuid
@@ -200,7 +201,7 @@ def record_forced_stop(
     return outcome
 
 
-def heal_vectors(engine: Any, source_name: str) -> int:
+def heal_vectors(engine: Any, source_name: str, report: Any = None) -> int:
     if engine.vectors is None or source_name in pack_tables.own_index_sources(engine.state):
         return 0
     embedded = 0
@@ -210,16 +211,24 @@ def heal_vectors(engine: Any, source_name: str) -> int:
         )
         held = engine.vectors.store.existing_ids([str(row["id"]) for row in rows])
         lacking = sorted({str(row["artifact_id"]) for row in rows if str(row["id"]) not in held})
+        total = sum(1 for row in rows if str(row["id"]) not in held)
+        done = itertools.count(1)
+
+        def progress(count: int) -> None:
+            finished = max(next(done) for _ in range(max(1, count)))
+            if report is not None:
+                report("embedding", min(finished, total), total, "finishing an interrupted sync")
+
         for artifact_id in lacking:
             chunks = engine.state.rows(
                 "SELECT id, text, text_hash FROM chunks WHERE artifact_id=? ORDER BY chunk_index",
                 (artifact_id,),
             )
             embedded += engine.vectors.index_artifact(
-                source_name, artifact_id, [dict(chunk) for chunk in chunks]
+                source_name, artifact_id, [dict(chunk) for chunk in chunks], progress
             )
         if lacking:
-            engine.vectors.flush()
+            engine.vectors.flush(on_progress=progress)
         if embedded:
             logger.warning(
                 "%s: embedded %d chunk(s) an interrupted sync committed without vectors",

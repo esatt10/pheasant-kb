@@ -707,9 +707,11 @@ def test_chunks_committed_without_vectors_are_embedded_by_the_next_run(tmp_path:
             "VALUES('docs','dead','gone:1',?,?)",
             (cancellation.EXPIRED_HEARTBEAT, cancellation.EXPIRED_HEARTBEAT),
         )
-        result = engine.sync_source("docs")
+        seen: list[tuple] = []
+        result = engine.sync_source("docs", on_progress=lambda *event: seen.append(event[:3]))
         assert result.status == "healthy" and result.indexed_artifacts == 0
         assert engine.vectors.store.existing_ids(ids) == set(ids)
+        assert ("embedding", 2, 2) in seen, "a repair said nothing while it embedded"
         assert engine.heal_vectors("docs") == 0
     finally:
         engine.close()

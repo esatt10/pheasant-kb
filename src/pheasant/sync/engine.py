@@ -538,10 +538,10 @@ class SyncEngine:
         self.vectors.flush()
         return embedded
 
-    def heal_vectors(self, source_name: str) -> int:
+    def heal_vectors(self, source_name: str, report: Any = None) -> int:
         from pheasant.sync.supervision import heal_vectors
 
-        return heal_vectors(self, source_name)
+        return heal_vectors(self, source_name, report)
 
     def _graph_gap(self, source_name: str) -> bool:
         graph = self.graph_builder.graph
@@ -1650,7 +1650,7 @@ class SyncEngine:
                     raise
             if run.predecessor_died:
                 self.reconcile_node_index(source.name, missing=True)
-                self.heal_vectors(source.name)
+                self.heal_vectors(source.name, report)
             if (early := run.poll(force=True)) is not None:
                 return self._cancelled_before_reading(source.name, early, mode, "starting")
             connector = connector_for_source(source, self.state)
