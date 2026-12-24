@@ -31,8 +31,9 @@ test("the matched words of a passage are marked, and overlapping spans are not r
   const parts = model.passageParts(source, checked);
   assert.equal(parts.map((p) => p.text).join(""), source.text);
   assert.deepEqual(parts.map((p) => p.match), [false, true, true, false]);
-  assert.equal(model.quoteFor(source, checked), "daemon restarts nightly");
-  assert.equal(model.quoteFor(source, sentence()), source.text);
+  assert.equal(model.passageTarget({ ...source, chunk_id: "c1" }, checked).passage, "daemon restarts nightly");
+  assert.equal(model.passageTarget({ ...source, chunk_id: "c1" }, checked).chunkId, undefined);
+  assert.deepEqual(model.passageTarget({ ...source, chunk_id: "c1" }, sentence()), { chunkId: "c1", passage: source.text });
 });
 
 test("the fixes offered fit the sentence", () => {
@@ -51,6 +52,13 @@ test("skipped questions send nothing, and own words are sent as typed", () => {
   assert.deepEqual(model.answersToSend(questions, { reader: model.OWN_WORDS }, { reader: "  " }), {});
 });
 
+test("a brief entry is read whether it is bare or says who set it", () => {
+  const draft = { brief: { intent: "decide", latitude: { value: "creative", by: "request" } } };
+  assert.equal(model.briefValue(draft, "intent"), "decide");
+  assert.equal(model.briefValue(draft, "latitude"), "creative");
+  assert.equal(model.briefValue(draft, "tone"), "");
+});
+
 test("sections move within the outline and a change is noticed", () => {
   const sections = [{ id: "a", title: "One" }, { id: "b", title: "Two" }];
   assert.deepEqual(model.moved(["a", "b", "c"], 1, -1), ["b", "a", "c"]);
@@ -58,6 +66,13 @@ test("sections move within the outline and a change is noticed", () => {
   assert.equal(model.outlineChanged(sections, sections.map((s) => ({ ...s }))), false);
   assert.equal(model.outlineChanged(sections, model.moved(sections, 0, 1)), true);
   assert.equal(model.outlineChanged(sections, [...sections, { title: "Three" }]), true);
+});
+
+test("a draft keeps to the sources chosen for the chat", () => {
+  const none = { sourceFilter: null, alsoSources: [], pathScope: null };
+  assert.deepEqual(model.draftScope(none), {});
+  assert.deepEqual(model.draftScope({ ...none, sourceFilter: "a", alsoSources: ["b"] }), { source_names: ["a", "b"] });
+  assert.deepEqual(model.draftScope({ ...none, sourceFilter: "a", pathScope: { source: "a", path: "x/y" } }), { source_names: ["a"], path_prefix: "x/y" });
 });
 
 test("only a long answer is offered as a draft", () => {

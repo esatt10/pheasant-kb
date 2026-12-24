@@ -183,6 +183,12 @@ export function meterText(support: DraftSupport): string {
   return [`${support.backed} of ${support.total} sentences backed`, ...rest].join(", ");
 }
 
+export function briefValue(draft: Draft, id: string): string {
+  const entry = draft.brief[id];
+  const value = entry && typeof entry === "object" && "value" in entry ? (entry as { value: unknown }).value : entry;
+  return typeof value === "string" ? value : "";
+}
+
 export function sentencesOf(draft: Draft): DraftSentence[] {
   return draft.sections.flatMap((section) => section.blocks.flatMap((block) => block.sentences));
 }
@@ -210,9 +216,9 @@ export function passageParts(source: DraftSource, sentence: DraftSentence): Pass
   return parts;
 }
 
-export function quoteFor(source: DraftSource, sentence: DraftSentence): string {
+export function passageTarget(source: DraftSource, sentence: DraftSentence): { chunkId?: string; passage: string } {
   const claim = sentence.check?.claims.find((c) => c.passage === source.index && c.quote);
-  return claim?.quote ?? source.text.slice(0, 200);
+  return claim?.quote ? { passage: claim.quote } : { chunkId: source.chunk_id ?? undefined, passage: source.text.slice(0, 200) };
 }
 
 export type FixAction = "trim" | "find_support" | "mine" | "remove" | "rewrite" | "edit";
@@ -236,6 +242,18 @@ export const LONG_ANSWER = 1200;
 export function isLongAnswer(answer: { answer?: string; route?: { depth?: string | null } | null }): boolean {
   const text = answer.answer ?? "";
   return answer.route?.depth === "long" || text.length >= LONG_ANSWER || (text.match(/^#{2,4} /gm) ?? []).length >= 3;
+}
+
+export interface ChosenScope {
+  sourceFilter: string | null;
+  alsoSources: readonly string[];
+  pathScope: { source: string; path: string } | null;
+}
+
+export function draftScope(scope: ChosenScope): { source_names?: string[]; path_prefix?: string } {
+  if (scope.pathScope) return { source_names: [scope.pathScope.source], path_prefix: scope.pathScope.path };
+  if (!scope.sourceFilter) return {};
+  return { source_names: [scope.sourceFilter, ...scope.alsoSources] };
 }
 
 export interface OutlineRow {

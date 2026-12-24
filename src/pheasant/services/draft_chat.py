@@ -38,6 +38,13 @@ def _run(context: ServiceContext, request: Any, text: str) -> dict[str, Any]:
             request=text or str((last or {}).get("question") or ""),
             text=None if text else str((last or {}).get("answer") or ""),
             conversation_id=request.conversation_id,
+            within={
+                "source_name": request.source_name,
+                "source_names": list(request.source_names or []),
+                "source_types": list(request.source_types or []),
+                "exclude_documents": list(request.exclude_documents or []),
+                "path_prefix": request.path_prefix,
+            },
         ),
         caller,
     )
@@ -92,7 +99,7 @@ def started(draft: dict[str, Any]) -> str:
         for number, question in enumerate(asked, 1):
             options = ", ".join(_plain(option["label"]) for option in question["options"])
             lines.append(f"{number}. {_plain(question['text'])} ({options})")
-        lines += ["", "Skip any of them and I'll go by the first answer shown in the draft."]
+        lines += ["", "Skip any of them and I'll choose, and mark it as assumed."]
     lines += ["", f"Draft `{draft['id']}`"]
     return "\n".join(lines)
 

@@ -13,7 +13,8 @@ DRAFT_TOOLS: dict[str, str] = {
         "intent: decide, agree, brief, do, understand, look_up, weigh or trace.\n"
         "latitude: strict (only what passages say), minimal, moderate or creative;\n"
         "what is added is marked as not cited. A stricter level lists would_remove\n"
-        "until confirm is true. text seeds the draft from something already written."
+        "until confirm is true. text seeds the draft from something already written.\n"
+        "source_names and path_prefix limit what it reads."
     ),
     "get_draft": (
         "One draft: sections, sentences with their state, sources, what is not ready\n"

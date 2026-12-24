@@ -140,6 +140,7 @@ def gather(
     groups: list[str] | None = None,
     scope: str = "org",
     limit: int = PER_SECTION,
+    within: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     if not query.strip():
         return [], 0
@@ -157,6 +158,7 @@ def gather(
                 principal_groups=groups,
                 artifacts="exclude",
                 composition_v1=composed,
+                **(within or {}),
             ),
         )
         passages, withheld = _from_hits(context, found.get("results") or [], scope)

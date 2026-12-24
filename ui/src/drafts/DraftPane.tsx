@@ -11,6 +11,7 @@ import { DraftSentences } from "./DraftSentences";
 import { DraftShape } from "./DraftShape";
 import {
   EXPORTS,
+  briefValue,
   meterParts,
   meterText,
   sentencesOf,
@@ -138,7 +139,7 @@ export function DraftPane({ id, sessionId, onBackToChat }: { id: string; session
   const written = draft.support.total > 0;
   const savedNow = draft.saved?.revision === draft.revision;
   const failed = draft.saved?.files.filter((file) => file.error).map((file) => file.format) ?? [];
-  const latitude = String(draft.brief.latitude ?? "minimal") as Latitude;
+  const latitude = (briefValue(draft, "latitude") || "minimal") as Latitude;
   const missed = draft.ready.filter((rule) => !rule.met);
 
   const sectionView = (section: DraftSection) => {

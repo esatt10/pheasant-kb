@@ -26,6 +26,7 @@ WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl \
+       libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-inter \
     && rm -rf /var/lib/apt/lists/*
 
 ARG PHEASANT_EXTRAS=mcp,agent,vector,wasm,grpc,analytics,otel

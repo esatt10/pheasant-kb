@@ -38,6 +38,7 @@ class NewDraft:
     wait: bool = False
     visibility: str = "org"
     conversation_id: str | None = None
+    within: dict[str, Any] | None = None
 
 
 def _who(principal: str | None) -> str | None:
@@ -63,6 +64,9 @@ def create(context: ServiceContext, new: NewDraft, caller: Caller) -> dict[str, 
         request=request,
         created_at=store.now(),
     )
+    within = {key: value for key, value in (new.within or {}).items() if value}
+    if within:
+        document["within"] = within
     found, withheld = evidence.gather(
         context,
         draft_brief.topic_of(request) if request else "",
@@ -71,6 +75,7 @@ def create(context: ServiceContext, new: NewDraft, caller: Caller) -> dict[str, 
         groups=caller.groups,
         scope=new.visibility,
         limit=FIRST_LOOK,
+        within=document.get("within"),
     )
     found = draft_outline.relevant(found, draft_brief.topic_of(request))
     evidence.add_sources(document, [*first, *found])

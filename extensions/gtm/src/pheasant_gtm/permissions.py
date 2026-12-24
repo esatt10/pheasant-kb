@@ -21,6 +21,7 @@ HTTP = {
     ("GET", "/gtm/catalogs/{source_name}/activity"): "knowledge.use",
     ("POST", "/gtm/catalogs/{source_name}/stop"): "sources.manage",
     ("POST", "/gtm/catalogs/{source_name}/companies/{company_id}/sync"): "sources.manage",
+    ("POST", "/gtm/catalogs/{source_name}/companies/{company_id}/draft"): "artifacts.manage",
     ("PUT", "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}"): (
         "sources.manage"
     ),

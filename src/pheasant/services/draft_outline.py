@@ -61,6 +61,7 @@ def fill(
         principal=caller.principal,
         groups=caller.groups,
         scope=scope,
+        within=document.get("within"),
     )
     for section, (passages, withheld) in zip(sections, found, strict=True):
         section["passages"] = evidence.add_sources(document, relevant(passages, f"{topic} {focus}"))

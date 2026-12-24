@@ -206,6 +206,7 @@ def _supported(
         groups=caller.groups,
         scope=str(record["payload"].get("scope") or "org"),
         limit=CANDIDATES,
+        within=document.get("within"),
     )
     own = {s["hash"] for s in draft_checks.passages_for(document, unit)}
     candidates = [p for p in passages if p["hash"] not in own]

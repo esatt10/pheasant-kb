@@ -89,6 +89,8 @@ class DraftTools:
         skip_questions: bool = False,
         wait: bool = False,
         confirm: bool = False,
+        source_names: list[str] | None = None,
+        path_prefix: str | None = None,
         principal: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
@@ -108,6 +110,7 @@ class DraftTools:
                         latitude=latitude,
                         skip_questions=skip_questions,
                         wait=wait,
+                        within={"source_names": source_names, "path_prefix": path_prefix},
                     ),
                     caller,
                 )
@@ -268,6 +271,8 @@ def register_draft_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         skip_questions: bool = False,
         wait: bool = False,
         confirm: bool = False,
+        source_names: list[str] | None = None,
+        path_prefix: str | None = None,
         principal: str | None = None,
     ) -> dict:
         return tools.create_draft(
@@ -282,6 +287,8 @@ def register_draft_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             skip_questions=skip_questions,
             wait=wait,
             confirm=confirm,
+            source_names=source_names,
+            path_prefix=path_prefix,
             principal=principal,
         )
 

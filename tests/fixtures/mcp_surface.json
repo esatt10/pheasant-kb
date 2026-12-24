@@ -6485,7 +6485,7 @@
     "name": "control_gtm_run"
    },
    "create_draft": {
-    "description": "Start a document grounded in this knowledge base, or shape one.\n\nrequest says what to write and for whom. Returns up to three questions,\na creativity setting, the assumptions made and an outline with the\npassages behind each section. Nothing is written until\nwrite_draft_section, unless skip_questions is true. Ask the person the\nquestions, then call again with draft_id and answers {intent, reader,\nscope, latitude} and, to change the sections, outline [{id, title, job}].\nintent: decide, agree, brief, do, understand, look_up, weigh or trace.\nlatitude: strict (only what passages say), minimal, moderate or creative;\nwhat is added is marked as not cited. A stricter level lists would_remove\nuntil confirm is true. text seeds the draft from something already written.",
+    "description": "Start a document grounded in this knowledge base, or shape one.\n\nrequest says what to write and for whom. Returns up to three questions,\na creativity setting, the assumptions made and an outline with the\npassages behind each section. Nothing is written until\nwrite_draft_section, unless skip_questions is true. Ask the person the\nquestions, then call again with draft_id and answers {intent, reader,\nscope, latitude} and, to change the sections, outline [{id, title, job}].\nintent: decide, agree, brief, do, understand, look_up, weigh or trace.\nlatitude: strict (only what passages say), minimal, moderate or creative;\nwhat is added is marked as not cited. A stricter level lists would_remove\nuntil confirm is true. text seeds the draft from something already written.\nsource_names and path_prefix limit what it reads.",
     "inputSchema": {
      "properties": {
       "answers": {
@@ -6541,6 +6541,17 @@
        ],
        "default": null
       },
+      "path_prefix": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "principal": {
        "anyOf": [
         {
@@ -6559,6 +6570,20 @@
       "skip_questions": {
        "default": false,
        "type": "boolean"
+      },
+      "source_names": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "text": {
        "anyOf": [

@@ -16,6 +16,7 @@ import {
   SUPPORT_LABELS,
   YOU_CHOOSE,
   answersToSend,
+  briefValue,
   moved,
   outlineChanged,
   type Draft,
@@ -53,7 +54,7 @@ export function DraftShape({ draft, who, onDraft }: { draft: Draft; who: Who; on
   const level = picked.latitude ?? draft.questions.find((q) => q.id === "latitude")?.selected ?? "minimal";
   const levelText = catalog.data?.latitude.find((entry) => entry.id === level)?.summary;
   const pick = (id: string, value: string) => setPicked((current) => ({ ...current, [id]: value }));
-  const chosenIntent = String(draft.brief.intent ?? "");
+  const chosenIntent = briefValue(draft, "intent");
 
   const question = (item: DraftQuestion) => {
     if (item.id === "intent") {
@@ -140,6 +141,7 @@ export function DraftShape({ draft, who, onDraft }: { draft: Draft; who: Who; on
             const support = section ? SUPPORT_LABELS[section.support] : "new";
             return (
               <li key={row.id ?? `new-${at}`} className="draft-outline__row">
+                <div className="draft-outline__line">
                 <div className="draft-outline__text">
                   <TextInput
                     aria-label={`Section ${at + 1}`}
@@ -164,6 +166,7 @@ export function DraftShape({ draft, who, onDraft }: { draft: Draft; who: Who; on
                   <Button variant="icon" size="small" aria-label={`Remove ${row.title || "this section"}`} disabled={rows.length === 1} onClick={() => setRows(rows.filter((_, n) => n !== at))}>
                     ✕
                   </Button>
+                </div>
                 </div>
               </li>
             );

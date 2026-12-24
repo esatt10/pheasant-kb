@@ -529,3 +529,25 @@ def test_a_failed_section_keeps_the_rest(region: Region, model: ScriptedModel) -
 def test_a_draft_is_not_saved_through_save_artifact(region: Region) -> None:
     refused = region.post("/artifacts", 422, kind="draft", markdown="# x")
     assert "create_draft" in str(refused)
+
+
+def test_a_draft_keeps_to_the_sources_and_folder_it_was_started_in(
+    region: Region, model: ScriptedModel
+) -> None:
+    notes = {"source_names": ["architecture-notes"]}
+    wide = region.post("/drafts", request=REQUEST, **notes)
+    assert {s["source"] for s in wide["sources"]} == {"architecture-notes"}
+    narrow = region.post("/drafts", request=REQUEST, path_prefix="owners.md", **notes)
+    assert {s["path"] for s in narrow["sources"]} == {"owners.md"}
+    script(model, narrow | {"sources": wide["sources"]})
+    unit = region.post(
+        f"/drafts/{narrow['id']}/write", wait=True, sections=[narrow["sections"][0]["id"]]
+    )
+    assert {s["path"] for s in unit["sources"]} == {"owners.md"}
+    elsewhere = region.post("/drafts", request=REQUEST, source_names=["product-documents"])
+    assert "architecture-notes" not in {s["source"] for s in elsewhere["sources"]}
+    asked = region.post(
+        "/assistant/chat", question=f"@draft {REQUEST}", source_name="product-documents"
+    )
+    started = region.get(f"/drafts/{asked['draft']['id']}")
+    assert "architecture-notes" not in {s["source"] for s in started["sources"]}

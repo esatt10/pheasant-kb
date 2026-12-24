@@ -463,6 +463,16 @@ See [Stress-test readiness](../stress-test-readiness.md).
 | POST | `/sources/{name}/past-pages` | Read a web source's pages as they were on `as_of` from Exa and keep them as past versions: `{as_of, documents?, dry_run?}`. At most 25 a call. `409 PAST_PAGES_UNAVAILABLE` when Exa or a cap refuses. `sources.manage`. MCP `add_past_pages`. |
 | POST | `/sources/exa-websets/preview` | Preview an Exa Webset by `webset_id` (title, entity, criteria, enrichments). MCP `preview_exa_webset`. |
 | POST | `/sources/exa-websets` | Link an Exa Webset read-only as a source (`webset_id`, `table_name`, `evidence`, `contact_enrichments`, `connection`); 409 when Exa is not connected. MCP `link_exa_webset`. |
+| GET / POST | `/drafts` | [Grounded drafts](../how-to/grounded-drafts.md), newest edit first; or start one from `request`, `outline`, `text` or `answer_id`, with `answers`, `latitude`, `source_names`, `path_prefix`, `visibility`, `skip_questions` and `wait`. Returns `questions`, `assumptions` and `sections`; nothing is written yet. MCP `get_draft` / `create_draft`. |
+| GET | `/drafts/forms`, `/drafts/schema` | The intents, their sections and the four levels of addition; and the JSON Schema of an exported `draft.json`. |
+| GET / PATCH | `/drafts/{id}` | One draft with every sentence's `origin`, `state`, `check` and citations; or rename it (`title`), or replace one `section`'s text with `markdown`. |
+| POST | `/drafts/{id}/brief` | Answer its questions or change them later: `answers`. A stricter level or another intent returns what would change (`would_remove`) and applies it with `confirm: true`. |
+| PUT | `/drafts/{id}/outline` | The sections in order: `[{id?, title, job?}]`. |
+| POST | `/drafts/{id}/write` | Write the empty sections, or `sections`; `additions_only` adds marked ideas; `wait`. MCP `write_draft_section`. |
+| POST | `/drafts/{id}/check` | Every sentence with its claims, verdicts and passage spans. MCP `check_draft`. |
+| POST | `/drafts/{id}/sentences/{sentence_id}/fix` | `action`: `trim`, `find_support`, `mine`, `remove`, `rewrite` (`instruction`) or `edit` (`text`). MCP `fix_sentence`. |
+| POST | `/drafts/{id}/undo`, `/drafts/{id}/versions` | Take back the last change; or keep all six files of this revision and index one copy. |
+| GET | `/drafts/{id}/export` | `?format=` `json`, `md`, `html`, `pdf`, `docx`, `pptx` or `zip`. The same bytes as `/artifacts/{id}/export`. Writes take `expected_revision` and answer `409 DRAFT_CHANGED` when the draft moved on. |
 | GET / PUT | `/artifacts/settings` | The artifact settings in force (`enabled`, `auto_save`, `index_interval_seconds`, `yield_to_content`, `retention_days`, `retention_kinds`), and changes to them for every replica. MCP `get_artifact_settings` / `configure_artifacts`. |
 | POST | `/artifacts/delete` | Bulk delete by `ids` or `owner` / `conversation_id` / `kind` / `before`; `dry_run: true` lists what would go. MCP `delete_artifacts`. |
 | POST | `/artifacts/archive`, `/artifacts/restore` | Archive (out of the index, kept) or restore the same selection. MCP `archive_artifacts`. |

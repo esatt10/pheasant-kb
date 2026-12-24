@@ -65,6 +65,12 @@ jobs:
           python -m pip install -e ".[${{ matrix.extras }}]" -e ./extensions/gtm -e ./extensions/workplace -e ./extensions/capture \
             pytest-xdist==3.8.0 execnet==2.1.1
 
+      # A draft's PDF export draws text through Pango, as in the Dockerfile.
+      - name: Install the PDF text libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-inter
+
       - name: Check lint, formatting and version alignment
         if: matrix.python-version == '3.11'
         run: |

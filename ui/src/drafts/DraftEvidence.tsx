@@ -7,7 +7,7 @@ import {
   VERDICT_LABELS,
   fixesFor,
   passageParts,
-  quoteFor,
+  passageTarget,
   type Draft,
   type DraftSentence,
   type FixAction,
@@ -134,8 +134,7 @@ export function DraftEvidence({
                   file: {
                     source: source.source,
                     path: source.path,
-                    chunkId: source.chunk_id ?? undefined,
-                    passage: quoteFor(source, sentence),
+                    ...passageTarget(source, sentence),
                   },
                 })
               }

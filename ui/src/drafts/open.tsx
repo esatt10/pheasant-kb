@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Button, serviceErrorMessage } from "../components/form";
 import { useSession } from "../state/session";
 import { drafts } from "./api";
+import { draftScope } from "./model";
 
 export const SHOW_DRAFT_EVENT = "pheasant:show-draft";
 
@@ -32,6 +33,7 @@ export function OpenAsDraft({
         request: question,
         ...(answerId ? { answer_id: answerId } : { text }),
         conversation_id: state.conversationId,
+        ...draftScope(state),
         session_id: sessionId,
       }),
     onSuccess: (draft) => open(draft.id),

@@ -1938,6 +1938,23 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   modes when hybrid is present, since hybrid already contains them. The stream
   carries provisional `draft` events that the verified `answer` replaces.
   `docs/configuration.md`, `scripts/benchmark_assistant_latency.py`.
+- **A draft is a document whose every sentence says what stands behind it**
+  (`drafts/`: the document, its forms, one theme and six builders, no IO;
+  `assistant/draft_brief.py`, `draft_writer.py`, `claim_check.py`;
+  `services/drafts.py` over `draft_store`, `draft_outline`, `draft_writing`,
+  `draft_checks`, `draft_fixes`, `draft_exports`, `draft_recheck`; `/drafts*`,
+  six MCP tools, `@draft`; the UI's `src/drafts/`, a tile beside Chat). It is a
+  `saved_artifacts` row of kind `draft`, so scope, removal and archiving are the
+  artifact's. A sentence's `origin` (`source`, `person`, `added`) is set when it
+  is written and is separate from its `state`, which the check sets. How much
+  may be added is data (`drafts/forms.json`): the levels, their caps and what
+  each allows. Added sentences are never evidence: a draft's `README.md` is its
+  only indexed file and leaves them out, and `sync/connectors.py` skips
+  `formats/`. Exports are rebuilt from the JSON, byte for byte and without a
+  model. Section writing goes through `longform.section_request`. Do not add a
+  second claim checker or a second theme: `tests/test_draft_formats.py` compares
+  `drafts/theme.json` with `ui/src/styles.css`.
+  `docs/how-to/grounded-drafts.md`.
 - **Artifacts are kept as knowledge, and look like pheasant everywhere**
   (`services/artifacts.py`, `services/artifact_render.py`, table
   `saved_artifacts`; `/artifacts*`, MCP `list_/get_/save_/view_/export_/

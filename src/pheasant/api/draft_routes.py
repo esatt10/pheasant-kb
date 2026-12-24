@@ -32,6 +32,8 @@ class CreateDraftBody(DraftBody):
     wait: bool = False
     visibility: str = "org"
     conversation_id: str | None = None
+    source_names: list[str] | None = None
+    path_prefix: str | None = None
 
 
 class BriefBody(DraftBody):
@@ -103,6 +105,7 @@ def register_draft_routes(app: FastAPI, *, services: Any) -> None:
                 wait=body.wait,
                 visibility=body.visibility,
                 conversation_id=body.conversation_id,
+                within={"source_names": body.source_names, "path_prefix": body.path_prefix},
             ),
             caller(body, request),
         )

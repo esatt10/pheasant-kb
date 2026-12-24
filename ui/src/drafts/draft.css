@@ -145,8 +145,10 @@
   padding-left: calc(22px * var(--sp));
 }
 
-.draft-outline__row > div {
-  vertical-align: top;
+.draft-outline__line {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(6px * var(--sp));
 }
 
 .draft-outline__row {
@@ -158,6 +160,8 @@
 }
 
 .draft-outline__text {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: calc(3px * var(--sp));
@@ -170,9 +174,7 @@
 
 .draft-outline__move {
   display: flex;
-  justify-content: flex-end;
-  gap: calc(4px * var(--sp));
-  margin-top: calc(-20px * var(--sp));
+  flex: none;
 }
 
 .draft__text {
@@ -367,6 +369,15 @@
   font-size: max(12px, calc(14px * var(--fs)));
 }
 
+.draft-next summary {
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.notebook--tabs .tile__host > .draft > .pane__header > .draft__title {
+  display: block;
+}
+
 .draft-evidence {
   display: flex;
   flex: none;
@@ -446,13 +457,23 @@
 }
 
 @media (pointer: coarse) {
-  .draft-choices .form-segmented__option {
+  .draft-choices .form-segmented__option,
+  .draft-choices .form-segmented__option + .form-segmented__option,
+  .draft-next summary {
     min-height: 44px;
   }
 
   .draft-sentence {
     padding: 8px 2px;
     line-height: 2.4;
+  }
+
+  .draft-outline__line {
+    flex-wrap: wrap;
+  }
+
+  .draft-outline__text {
+    flex-basis: 100%;
   }
 
   .draft__settings .form-control {

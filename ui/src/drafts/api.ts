@@ -11,6 +11,8 @@ export interface StartDraft {
   answer_id?: string;
   conversation_id?: string;
   session_id?: string | null;
+  source_names?: string[];
+  path_prefix?: string;
 }
 
 export interface FixResult {

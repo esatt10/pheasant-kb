@@ -318,6 +318,15 @@ A page off the company's own site is kept, indexed and cited only when its host 
 
 Anything else a search returns stays a lead: GTM may follow it to the company's site, but never keeps, indexes or cites it. Credible pages are also secondary: each description field is first answered from the company's own pages and its known references, with the credible pages left out of what it reads, and the credible pages are read only when that answer is rejected, thin or empty (the research re-ask and the escalation). A kept page carries its `standing` in the catalog's page record.
 
+### Write a company's briefing as a draft
+
+**Write as draft** on a company record starts a
+[grounded draft](grounded-drafts.md) of its account briefing: who they are, what
+they do, who they serve, what changed and what to ask them. It reads only that
+company's own research, and the drafting pane shows how many of its sentences
+that research backs. Over HTTP it is
+`POST /gtm/catalogs/{source}/companies/{company}/draft`.
+
 ## Isolation and evidence handling
 
 - **Parser.** The fetcher checks public destinations and robots rules. As [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309#section-2.3.1.3) says, a robots.txt answering a 4xx (a bot wall's 401 or 403 included) means no rules, and 429 or a 5xx means no page is read. A robots.txt `Crawl-delay` for `PheasantResearch` (else for `*`) spaces every request to that host, up to 120 seconds. Every request identifies itself as `Mozilla/5.0 (compatible; PheasantResearch/1.0)`.

@@ -269,7 +269,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         ? { ...state, artifactId: action.id }
         : { ...state, artifactId: null };
     case "open-draft":
-      return { ...state, draftId: action.id, draftCollapsed: false };
+      return { ...state, draftId: action.id, draftCollapsed: false, ...(action.id ? { panelCollapsed: true } : {}) };
     case "toggle-draft-collapsed":
       return { ...state, draftCollapsed: !state.draftCollapsed };
     case "open-tab":
@@ -333,7 +333,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         centerId: surfaced[0] ?? state.centerId,
         focusIds: surfaced,
         showAll: false,
-        ...(firstAnswer && action.answer.draft ? { draftId: action.answer.draft.id, draftCollapsed: false } : {}),
+        ...(firstAnswer && action.answer.draft ? { draftId: action.answer.draft.id, draftCollapsed: false, panelCollapsed: true } : {}),
         ...(action.answer.artifact
           ? firstAnswer || state.artifactId === action.answer.artifact.id
             ? { artifactId: action.answer.artifact.id }
