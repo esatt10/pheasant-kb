@@ -245,7 +245,7 @@ export function DraftPane({ id, sessionId, onBackToChat }: { id: string; session
         {shaping ? (
           <>
             {draft.request ? <p className="draft__request">{draft.request}</p> : null}
-            <DraftShape draft={draft} who={who} onDraft={(next) => { setReshaping(false); show(next); }} />
+            <DraftShape draft={draft} who={who} onDraft={show} onDone={() => setReshaping(false)} />
             {reshaping ? (
               <Button size="small" onClick={() => setReshaping(false)}>
                 Back to the draft

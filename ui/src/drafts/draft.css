@@ -369,6 +369,20 @@
   font-size: max(12px, calc(14px * var(--fs)));
 }
 
+.draft-brief__fields {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--sp));
+  padding-top: calc(10px * var(--sp));
+}
+
+.draft-brief summary {
+  min-height: 24px;
+  color: var(--muted);
+  font-size: max(12px, calc(12.5px * var(--fs)));
+  cursor: pointer;
+}
+
 .draft-next summary {
   min-height: 24px;
   cursor: pointer;
@@ -459,7 +473,8 @@
 @media (pointer: coarse) {
   .draft-choices .form-segmented__option,
   .draft-choices .form-segmented__option + .form-segmented__option,
-  .draft-next summary {
+  .draft-next summary,
+  .draft-brief summary {
     min-height: 44px;
   }
 

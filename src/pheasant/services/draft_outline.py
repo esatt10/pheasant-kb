@@ -128,6 +128,9 @@ def arrange(
     return arranged, fresh
 
 
+KINSHIP = 2
+
+
 def reshape(document: dict[str, Any]) -> list[dict[str, Any]]:
     before = document["sections"]
     fresh = from_form(document)
@@ -136,7 +139,8 @@ def reshape(document: dict[str, Any]) -> list[dict[str, Any]]:
     for old in before:
         if not any(True for _ in doc.units(old)):
             continue
-        home = homes.get(old["role"])
+        near = (old["role"], *forms.kin(old["role"]))
+        home = next((homes[role] for role in near if role in homes), None)
         if home is None:
             words = content_words(
                 f"{old['title']} {old['job']} " + " ".join(u["text"] for u in doc.units(old))
@@ -146,7 +150,7 @@ def reshape(document: dict[str, Any]) -> list[dict[str, Any]]:
                 for n, s in enumerate(fresh)
             ]
             score, _place, best = max(scored, key=lambda item: item[:2])
-            home = best if score else None
+            home = best if score >= KINSHIP else None
         if home is None:
             left.append(old)
             continue

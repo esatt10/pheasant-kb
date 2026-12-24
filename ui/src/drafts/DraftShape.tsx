@@ -17,6 +17,7 @@ import {
   YOU_CHOOSE,
   answersToSend,
   briefValue,
+  changedBrief,
   moved,
   outlineChanged,
   type Draft,
@@ -26,10 +27,21 @@ import {
 
 const MORE = "more";
 
-export function DraftShape({ draft, who, onDraft }: { draft: Draft; who: Who; onDraft: (draft: Draft) => void }) {
+export function DraftShape({
+  draft,
+  who,
+  onDraft,
+  onDone,
+}: {
+  draft: Draft;
+  who: Who;
+  onDraft: (draft: Draft) => void;
+  onDone: () => void;
+}) {
   const catalog = useQuery({ queryKey: ["draft-forms"], queryFn: drafts.catalog, staleTime: Infinity });
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [own, setOwn] = useState<Record<string, string>>({});
+  const [edits, setEdits] = useState<Record<string, string>>({});
   const [rows, setRows] = useState<OutlineRow[]>([]);
   const outlineKey = draft.sections.map((section) => section.id).join(" ");
   useEffect(() => {
@@ -42,19 +54,36 @@ export function DraftShape({ draft, who, onDraft }: { draft: Draft; who: Who; on
   });
   const write = useMutation({
     mutationFn: async (skip: boolean) => {
-      const answers = skip ? {} : answersToSend(draft.questions.filter((q) => q.id !== "intent"), picked, own);
-      if (Object.keys(answers).length) await drafts.answer(draft.id, answers, true, who);
+      const answers = skip
+        ? {}
+        : { ...changedBrief(draft, edits), ...answersToSend(draft.questions.filter((q) => q.id !== "intent"), picked, own) };
+      let shaped = draft;
+      if (Object.keys(answers).length) shaped = await drafts.answer(draft.id, answers, true, who);
       const titled = rows.filter((row) => row.title.trim());
-      if (titled.length && outlineChanged(draft.sections, titled)) await drafts.outline(draft.id, titled, who);
-      return drafts.write(draft.id, who);
+      if (titled.length && outlineChanged(draft.sections, titled)) shaped = await drafts.outline(draft.id, titled, who);
+      return shaped.sections.some((section) => !section.blocks.length) ? drafts.write(draft.id, who) : shaped;
     },
-    onSuccess: onDraft,
+    onSuccess: (next) => {
+      onDraft(next);
+      onDone();
+    },
   });
 
   const level = picked.latitude ?? draft.questions.find((q) => q.id === "latitude")?.selected ?? "minimal";
   const levelText = catalog.data?.latitude.find((entry) => entry.id === level)?.summary;
   const pick = (id: string, value: string) => setPicked((current) => ({ ...current, [id]: value }));
   const chosenIntent = briefValue(draft, "intent");
+  const asked = new Set(draft.questions.map((entry) => entry.id));
+  const written = draft.support.total > 0;
+  const intents = (
+    <Select aria-label="What the reader does with it" value={chosenIntent} disabled={intent.isPending} onChange={(event) => intent.mutate(event.target.value)}>
+      {(catalog.data?.intents ?? []).map((entry) => (
+        <option key={entry.id} value={entry.id}>
+          {entry.name}: {entry.outcome.toLowerCase()}
+        </option>
+      ))}
+    </Select>
+  );
 
   const question = (item: DraftQuestion) => {
     if (item.id === "intent") {
@@ -71,15 +100,7 @@ export function DraftShape({ draft, who, onDraft }: { draft: Draft; who: Who; on
             }}
             options={[...item.options, { value: MORE, label: "More" }]}
           />
-          {wide ? (
-            <Select aria-label="What the reader does with it" value={chosenIntent} onChange={(event) => intent.mutate(event.target.value)}>
-              {(catalog.data?.intents ?? []).map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label}: {entry.outcome.toLowerCase()}
-                </option>
-              ))}
-            </Select>
-          ) : null}
+          {wide ? intents : null}
         </Field>
       );
     }
@@ -119,20 +140,35 @@ export function DraftShape({ draft, who, onDraft }: { draft: Draft; who: Who; on
     );
   };
 
-  const assumed = draft.assumptions.filter((entry) => entry.by === "assumed" && !draft.questions.some((q) => q.id === entry.id));
+  const settled = draft.assumptions.filter((entry) => !asked.has(entry.id) && !["intent", "latitude"].includes(entry.id));
+  const assumed = settled.filter((entry) => entry.by === "assumed");
   const failure = write.error ?? intent.error;
   return (
     <div className="draft-shape">
       {draft.questions.length ? (
         <Fieldset legend="Before I write">
           {draft.questions.map(question)}
-          {assumed.length ? (
-            <p className="draft-note">
-              Assumed: {assumed.map((entry) => `${entry.label.toLowerCase()} is ${entry.value.toLowerCase()}`).join(", ")}.
-            </p>
-          ) : null}
         </Fieldset>
       ) : null}
+      <details className="draft-brief" open={written || undefined}>
+        <summary>
+          {assumed.length
+            ? `Assumed: ${assumed.map((entry) => `${entry.label.toLowerCase()} is ${entry.value.toLowerCase()}`).join(", ")}. Change it`
+            : "Change what this is for"}
+        </summary>
+        <div className="draft-brief__fields">
+          {asked.has("intent") ? null : (
+            <Field label="What the reader does with it" hint={written ? "Sentences move to the matching section with their citations. You can undo it." : null}>
+              {intents}
+            </Field>
+          )}
+          {settled.map((entry) => (
+            <Field key={entry.id} label={entry.label} hint={entry.by === "assumed" ? "Assumed" : null}>
+              <TextInput maxLength={300} value={edits[entry.id] ?? entry.value} onChange={(event) => setEdits((current) => ({ ...current, [entry.id]: event.target.value }))} />
+            </Field>
+          ))}
+        </div>
+      </details>
       <Fieldset legend={`Outline: ${draft.form.name}`}>
         <ol className="draft-outline">
           {rows.map((row, at) => {
@@ -178,7 +214,7 @@ export function DraftShape({ draft, who, onDraft }: { draft: Draft; who: Who; on
       </Fieldset>
       <FormActions>
         <Button variant="primary" data-permission="artifacts.manage" pending={write.isPending} disabled={intent.isPending} onClick={() => write.mutate(false)}>
-          Write draft
+          {written ? "Apply" : "Write draft"}
         </Button>
         {draft.questions.length > 1 ? (
           <Button data-permission="artifacts.manage" disabled={write.isPending || intent.isPending} onClick={() => write.mutate(true)}>

@@ -78,7 +78,7 @@ def test_the_at_key_starts_a_draft_from_every_way_in(
     answer = region.post("/assistant/chat", question=f"@draft {REQUEST}")
     draft = answer["draft"]
     assert draft["title"] == "Moving the nightly restart" and draft["outline"]
-    assert draft["id"] in answer["answer"] and "Nothing is written" in answer["answer"]
+    assert "Nothing is written" in answer["answer"]
     kept = region.get(f"/drafts/{draft['id']}")
     assert kept["status"] == "shaping" and kept["request"] == REQUEST
 

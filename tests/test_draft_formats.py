@@ -326,6 +326,8 @@ def test_the_forms_file_is_whole() -> None:
     ]
     caps = [level["cap"] for level in forms.levels()]
     assert caps == sorted(caps) and caps[0] == 0
+    every = [section["role"] for form in forms.forms() for section in form["sections"]]
+    assert all(role in forms.kin(role) for role in every)
     for form in forms.forms():
         roles = [section["role"] for section in form["sections"]]
         assert len(roles) == len(set(roles)) and form["cues"] and form["outcome"]

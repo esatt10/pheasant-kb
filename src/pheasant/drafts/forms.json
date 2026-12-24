@@ -1,4 +1,13 @@
 {
+  "kin": [
+    ["recommendation", "summary", "bottom_line", "short_answer", "question", "decision", "goal", "scope", "status"],
+    ["evidence", "key_facts", "findings", "entries", "works", "picture", "method", "changed"],
+    ["risks", "limits", "fails", "gaps", "open_questions", "verify"],
+    ["options", "alternatives", "disagree"],
+    ["next_step", "steps", "proposal", "before"],
+    ["why_now", "why", "context", "goals"],
+    ["means", "affected", "consequences", "related"]
+  ],
   "version": 1,
   "latitude": {
     "default": "minimal",

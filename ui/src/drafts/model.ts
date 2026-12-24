@@ -165,7 +165,7 @@ export function meterParts(support: DraftSupport): MeterPart[] {
   const weak = support.partly + support.not_backed + support.stale;
   const rows: [string, string, number][] = [
     ["backed", "backed", support.backed],
-    ["weak", "need work", weak],
+    ["weak", "to fix", weak],
     ["own", "your own", support.no_citation],
     ["added", "added, not cited", support.added],
     ["unchecked", "not checked", support.unchecked],
@@ -275,6 +275,15 @@ export function outlineChanged(sections: readonly DraftSection[], rows: readonly
     sections.length !== rows.length ||
     rows.some((row, at) => row.id !== sections[at].id || row.title.trim() !== sections[at].title)
   );
+}
+
+export function changedBrief(draft: Draft, edits: Readonly<Record<string, string>>): Record<string, string> {
+  const answers: Record<string, string> = {};
+  for (const entry of draft.assumptions) {
+    const text = edits[entry.id]?.trim();
+    if (text && text !== entry.value) answers[entry.id] = text;
+  }
+  return answers;
 }
 
 export function answersToSend(

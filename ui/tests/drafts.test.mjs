@@ -16,7 +16,7 @@ test("the meter keeps added sentences as their own part and says so in words", (
   const parts = model.meterParts(support);
   assert.deepEqual(parts.map((p) => [p.key, p.count]), [["backed", 5], ["weak", 1], ["own", 2], ["added", 2]]);
   assert.equal(parts.reduce((sum, part) => sum + part.percent, 0), 100);
-  assert.equal(model.meterText(support), "5 of 10 sentences backed, 1 need work, 2 your own, 2 added, not cited");
+  assert.equal(model.meterText(support), "5 of 10 sentences backed, 1 to fix, 2 your own, 2 added, not cited");
   assert.equal(model.meterText({ ...support, total: 0 }), "Nothing written yet");
 });
 
@@ -57,6 +57,12 @@ test("a brief entry is read whether it is bare or says who set it", () => {
   assert.equal(model.briefValue(draft, "intent"), "decide");
   assert.equal(model.briefValue(draft, "latitude"), "creative");
   assert.equal(model.briefValue(draft, "tone"), "");
+});
+
+test("only the parts of the brief that were changed are sent", () => {
+  const draft = { assumptions: [{ id: "reader", value: "Leads" }, { id: "tone", value: "Plain" }] };
+  assert.deepEqual(model.changedBrief(draft, { reader: " The board ", tone: "Plain" }), { reader: "The board" });
+  assert.deepEqual(model.changedBrief(draft, { reader: " " }), {});
 });
 
 test("sections move within the outline and a change is noticed", () => {

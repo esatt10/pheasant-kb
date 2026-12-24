@@ -33,6 +33,10 @@ def by_intent(intent: str) -> dict[str, Any] | None:
     return None
 
 
+def kin(role: str) -> tuple[str, ...]:
+    return next((tuple(group) for group in _data()["kin"] if role in group), ())
+
+
 def levels() -> tuple[dict[str, Any], ...]:
     return tuple(_data()["latitude"]["levels"])
 

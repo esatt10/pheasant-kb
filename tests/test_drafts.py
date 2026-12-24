@@ -290,6 +290,10 @@ def test_changing_the_intent_moves_every_sentence_and_can_be_undone(
     back = region.post(f"/drafts/{draft['id']}/undo")
     assert back["form"]["id"] == "decision-memo"
     assert [s["title"] for s in back["sections"]] == [s["title"] for s in draft["sections"]]
+    brief = region.post(f"/drafts/{draft['id']}/brief", answers={"intent": "brief"})
+    held = {s["title"]: str(s["blocks"]) for s in brief["sections"]}
+    assert FACT in held["Key facts"] and IDEA in held["Open questions"]
+    assert APPROVAL in held["Bottom line"] and "Kept from the previous outline" in held
 
 
 def test_a_persons_words_survive_a_rewrite(region: Region, model: ScriptedModel) -> None:

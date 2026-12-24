@@ -100,7 +100,6 @@ def started(draft: dict[str, Any]) -> str:
             options = ", ".join(_plain(option["label"]) for option in question["options"])
             lines.append(f"{number}. {_plain(question['text'])} ({options})")
         lines += ["", "Skip any of them and I'll choose, and mark it as assumed."]
-    lines += ["", f"Draft `{draft['id']}`"]
     return "\n".join(lines)
 
 
