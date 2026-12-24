@@ -23,6 +23,7 @@ LAYERS: dict[str, int] = {
     "assistant/decisions": 1,
     "assistant/systemone": 1,
     "search": 1,
+    "drafts": 1,
     "extensions": 1,
     "graph": 1,
     "memory": 1,

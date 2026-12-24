@@ -1,0 +1,25 @@
+{
+  "version": "pheasant/1",
+  "font": "Inter",
+  "fallback": "\"Segoe UI\", system-ui, -apple-system, Helvetica, Arial, sans-serif",
+  "light": {
+    "bg": "#ffffff",
+    "sunken": "#f7f5f0",
+    "border": "#e3ded3",
+    "text": "#1f1c17",
+    "soft": "#57524a",
+    "accent": "#5f6b45",
+    "accent_soft": "#eef0e7",
+    "accent_text": "#46512f"
+  },
+  "dark": {
+    "bg": "#191713",
+    "sunken": "#131110",
+    "border": "#302c26",
+    "text": "#ece7dd",
+    "soft": "#bcb4a6",
+    "accent": "#a9b485",
+    "accent_soft": "#23271a",
+    "accent_text": "#bfc99c"
+  }
+}

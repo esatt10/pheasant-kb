@@ -112,9 +112,30 @@ def bound_storage(kb_id: str | None, name: str | None = None) -> Iterator[None]:
         _STORAGE.reset(token)
 
 
+@contextmanager
+def beside_storage() -> Iterator[None]:
+    from pheasant.persistence import workspace_scope
+
+    name = storage_name()
+    if name is None:
+        yield
+        return
+    token = _STORAGE.set(None)
+    try:
+        with bound(name), workspace_scope.bind_kb(None):
+            yield
+    finally:
+        _STORAGE.reset(token)
+
+
 def storing() -> str | None:
     held = _STORAGE.get()
     return held[0] if held else None
+
+
+def storage_name() -> str | None:
+    held = _STORAGE.get()
+    return held[1] if held else None
 
 
 def names_storage(name: str) -> bool:

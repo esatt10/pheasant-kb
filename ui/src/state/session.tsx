@@ -28,7 +28,7 @@ export interface PathScope {
   kind: "folder" | "file";
 }
 
-export type TileId = "chat" | "panel" | PanelTab;
+export type TileId = "chat" | "panel" | "draft" | PanelTab;
 export type TileColumn = "left" | "inner" | "center" | "right";
 export type TileLayout = Record<TileColumn, TileId[]>;
 
@@ -36,7 +36,7 @@ export const TILE_COLUMNS: TileColumn[] = ["left", "inner", "center", "right"];
 
 export const DEFAULT_TILE_LAYOUT: TileLayout = {
   left: [],
-  inner: [],
+  inner: ["draft"],
   center: ["chat"],
   right: ["panel"],
 };
@@ -63,6 +63,8 @@ export interface SessionState {
   hiddenTypes: string[];
   panelTab: PanelTab;
   artifactId: string | null;
+  draftId: string | null;
+  draftCollapsed: boolean;
   selectedId: string | null;
   centerId: string | null;
   depth: number;
@@ -113,6 +115,8 @@ const INITIAL: SessionState = {
   hiddenTypes: NOISY_NODE_TYPES,
   panelTab: DEFAULT_PANEL_TAB,
   artifactId: null,
+  draftId: null,
+  draftCollapsed: false,
   selectedId: null,
   centerId: null,
   depth: DEFAULT_DEPTH,
@@ -166,6 +170,8 @@ export type SessionAction =
   | { type: "set-draft"; text: string }
   | { type: "ask"; id: string; question: string; answerId?: string }
   | { type: "open-artifact"; id: string | null }
+  | { type: "open-draft"; id: string | null }
+  | { type: "toggle-draft-collapsed" }
   | { type: "answered"; id: string; answer: ChatAnswer }
   | { type: "ask-failed"; id: string; error: string }
   | { type: "visual-drawn"; id: string; drawn: VisualResponse }
@@ -262,6 +268,10 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       return action.id
         ? { ...state, artifactId: action.id }
         : { ...state, artifactId: null };
+    case "open-draft":
+      return { ...state, draftId: action.id, draftCollapsed: false, ...(action.id ? { panelCollapsed: true } : {}) };
+    case "toggle-draft-collapsed":
+      return { ...state, draftCollapsed: !state.draftCollapsed };
     case "open-tab":
       return { ...state, panelTab: action.tab, ...unfoldTab(state, action.tab) };
     case "select-node":
@@ -323,6 +333,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         centerId: surfaced[0] ?? state.centerId,
         focusIds: surfaced,
         showAll: false,
+        ...(firstAnswer && action.answer.draft ? { draftId: action.answer.draft.id, draftCollapsed: false, panelCollapsed: true } : {}),
         ...(action.answer.artifact
           ? firstAnswer || state.artifactId === action.answer.artifact.id
             ? { artifactId: action.answer.artifact.id }
@@ -459,6 +470,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         sourceTypeFilter: null,
         excluded: [],
         artifactId: null,
+        draftId: null,
         browser: { ...state.browser, source: null, path: "", file: null },
       };
     default:
@@ -551,6 +563,7 @@ const STORAGE_KEY = "pheasant.workspace.v1";
 
 const PERSISTED_KEYS = [
   "artifactId",
+  "draftId",
   "sourceFilter",
   "alsoSources",
   "pathScope",
@@ -579,7 +592,7 @@ function hydrate(): SessionState {
     const parsed = JSON.parse(raw) as Partial<SessionState> & { knowledgeBase?: string };
     const saved =
       typeof parsed.knowledgeBase === "string" && parsed.knowledgeBase !== (getActiveKnowledgeBase() ?? "")
-        ? { ...parsed, sourceFilter: null, alsoSources: [], pathScope: null, sourceTypeFilter: null, excluded: [], artifactId: null, browser: undefined }
+        ? { ...parsed, sourceFilter: null, alsoSources: [], pathScope: null, sourceTypeFilter: null, excluded: [], artifactId: null, draftId: null, browser: undefined }
         : parsed;
     return {
       ...INITIAL,
@@ -594,6 +607,7 @@ function hydrate(): SessionState {
       depth: clampDepth(saved.depth ?? DEFAULT_DEPTH),
       panelTab: isPanelTab(saved.panelTab) ? saved.panelTab : INITIAL.panelTab,
       artifactId: typeof saved.artifactId === "string" ? saved.artifactId : null,
+      draftId: typeof saved.draftId === "string" ? saved.draftId : null,
       panelCollapsed: saved.panelCollapsed === true,
       workflow: saved.workflow ?? INITIAL.workflow,
       answerDepth: saved.answerDepth ?? INITIAL.answerDepth,

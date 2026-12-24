@@ -12,7 +12,7 @@ from pheasant.services.errors import ReadOnlyComposition
 
 WRITES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _STORED = re.compile(
-    r"^/(?:api/)?(?:artifacts(?:/.*)?|documents/(?:archive|reinstate|archived)|sources/upload"
+    r"^/(?:api/)?(?:artifacts(?:/.*)?|drafts(?:/.*)?|documents/(?:archive|reinstate|archived)|sources/upload"
     r"|assistant/attachments|visibility/wait"
     r"|ingest/(?:submit|status|acknowledge|reconcile))/?$"
 )

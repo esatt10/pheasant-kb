@@ -801,7 +801,7 @@ export interface ArtifactSummary {
   id: string;
   bulk_supported?: boolean;
   semantic_type?: string | null;
-  kind: "files" | "report" | "thread";
+  kind: "files" | "report" | "thread" | "draft";
   title: string;
   created_at: string;
   owner: string | null;
@@ -993,6 +993,7 @@ export interface ChatAnswer {
   question: string;
   answer: string;
   artifact?: ArtifactSummary | null;
+  draft?: { id: string; title: string; form: string; status: string } | null;
   mode: "llm" | "extractive" | "inventory" | "search" | "remove";
   provider: string | null;
   model: string | null;

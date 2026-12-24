@@ -5,6 +5,7 @@ import { ApiError, api } from "../api/client";
 import type { ArtifactSummary } from "../api/types";
 import { trackWrite } from "../state/receipts";
 import { useSession } from "../state/session";
+import { EXPORTS } from "../drafts/model";
 import { artifactFolder } from "./folders";
 import { Button, Checkbox, Field, NumberInput, TextInput, serviceErrorMessage } from "../components/form";
 
@@ -264,7 +265,7 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
 }
 
 export function describe(item: ArtifactSummary): string {
-  const kind = item.kind === "files" ? "Composed files" : item.kind === "thread" ? "Conversation" : "Report";
+  const kind = item.kind === "files" ? "Composed files" : item.kind === "thread" ? "Conversation" : item.kind === "draft" ? "Draft" : "Report";
   const files = item.files.length ? ` · ${item.files.length} file${item.files.length === 1 ? "" : "s"}` : "";
   const channel = item.channel ? ` · ${item.channel}` : "";
   const when = new Date(item.created_at);
@@ -309,7 +310,7 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
     staleTime: 60_000,
   });
   const download = useMutation({
-    mutationFn: (options: { format?: "zip" | "html" | "markdown"; file?: string | null }) =>
+    mutationFn: (options: { format?: string; file?: string | null }) =>
       api.downloadArtifact(id, options),
   });
   const remove = useMutation({
@@ -372,7 +373,7 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
     }
   };
   const error = (download.error ?? remove.error ?? watching.error) as Error | null;
-  const exportAs = (format: "zip" | "html" | "markdown") => {
+  const exportAs = (format: string) => {
     if (exportRef.current) exportRef.current.open = false;
     download.mutate({ format });
   };
@@ -391,6 +392,19 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
           </span>
         </div>
         <div className="artifact__head-actions">
+          {data.kind === "draft" ? (
+            <Button
+              size="small"
+              variant="primary"
+              onClick={() => {
+                dispatch({ type: "open-draft", id });
+                navigate("/");
+              }}
+              title="Open it beside the chat, with the support for each sentence"
+            >
+              Open draft
+            </Button>
+          ) : null}
           {watched.data?.enabled ? (
             <Button
               size="small"
@@ -427,7 +441,7 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
             className={`chip${file === null ? " chip--active" : ""}`} variant="plain"
             onClick={() => setFile(null)}
           >
-            {data.kind === "report" ? "Report" : "Everything"}
+            {data.kind === "report" ? "Report" : data.kind === "draft" ? "Draft" : "Everything"}
           </Button>
           {data.files.map((f) => (
             <Button
@@ -444,17 +458,28 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
         <details className="artifact__export" ref={exportRef}>
           <summary className="btn btn--small">Export ▾</summary>
           <div className="artifact__export-menu" role="menu">
-            {data.files.length ? (
+            {data.kind === "draft"
+              ? EXPORTS.map(({ format, label }) => (
+                  <Button key={format} variant="plain" role="menuitem" onClick={() => exportAs(format)}>
+                    {label}
+                  </Button>
+                ))
+              : null}
+            {data.kind !== "draft" && data.files.length ? (
               <Button variant="plain" role="menuitem" onClick={() => exportAs("zip")} title="Every file, a README and the HTML report">
                 Download .zip
               </Button>
             ) : null}
-            <Button variant="plain" role="menuitem" onClick={() => exportAs("html")} title="One self-contained page, in pheasant's style">
-              HTML page
-            </Button>
-            <Button variant="plain" role="menuitem" onClick={() => exportAs("markdown")}>
-              Markdown
-            </Button>
+            {data.kind === "draft" ? null : (
+              <>
+                <Button variant="plain" role="menuitem" onClick={() => exportAs("html")} title="One self-contained page, in pheasant's style">
+                  HTML page
+                </Button>
+                <Button variant="plain" role="menuitem" onClick={() => exportAs("markdown")}>
+                  Markdown
+                </Button>
+              </>
+            )}
           </div>
         </details>
         <Button data-permission="artifacts.manage"

@@ -185,6 +185,7 @@ RULES: tuple[Rule, ...] = (
             "/conflicts",
             "/connections",
             "/documents",
+            "/drafts",
             "/entities",
             "/evaluation",
             "/evidence",

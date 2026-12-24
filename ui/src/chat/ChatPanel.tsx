@@ -35,6 +35,8 @@ import {
   useKeywordReference,
 } from "./KeywordReference";
 import { ArtifactCard } from "../artifacts/ArtifactsPanel";
+import { DraftCard, OpenAsDraft } from "../drafts/open";
+import { isLongAnswer } from "../drafts/model";
 import { artifactToast } from "../components/Toast";
 import { McpAppFrame } from "./McpAppFrame";
 import { forgetPending, newAnswerId, pendingAnswer, rememberPending } from "./pendingAnswer";
@@ -1186,6 +1188,7 @@ function AnswerTurn({
           onOpen={() => dispatch({ type: "open-artifact", id: answer.artifact?.id ?? null })}
         />
       ) : null}
+      {answer.draft ? <DraftCard draft={answer.draft} /> : null}
       {visual ? (
         <div className="msg__visual">
           <McpAppFrame
@@ -1273,6 +1276,9 @@ function AnswerTurn({
             >
               {saveReport.isSuccess ? "Saved" : saveReport.isPending ? "Saving…" : composed ? "Save files" : "Save as report"}
             </Button>
+          ) : null}
+          {question && written && !answer.draft && isLongAnswer(answer) ? (
+            <OpenAsDraft answerId={answerId} text={answer.answer} question={question} sessionId={sessionId} />
           ) : null}
           {canDraw ? (
             <Button size="small"

@@ -11,13 +11,15 @@ type Props = {
   onResearchOfferings: () => void;
   onEnableDeepResearch: () => void;
   onRemove: () => void;
+  onDraft: () => void;
+  draftPending: boolean;
   refreshPending: boolean;
   removePending: boolean;
   refreshSuccess: boolean;
   children?: ReactNode;
 };
 
-export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchOfferings, onEnableDeepResearch, onRemove, refreshPending, removePending, refreshSuccess, children }: Props) {
+export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchOfferings, onEnableDeepResearch, onRemove, onDraft, draftPending, refreshPending, removePending, refreshSuccess, children }: Props) {
   const [activeSection, setActiveSection] = useState("overview");
   const panel = useRef<HTMLDivElement>(null);
   const [paging, setPaging] = useState({ before: false, after: false });
@@ -59,6 +61,7 @@ export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchO
       </div>
       <div className="gtm-record__actions">
         <Button size="small" className="gtm-record__primary" data-permission="sources.manage" disabled={refreshPending} onClick={onRefresh}>Refresh research</Button>
+        <Button size="small" data-permission="artifacts.manage" pending={draftPending} onClick={onDraft} title="Write this company's briefing beside the chat, with the support for each sentence">Write as draft</Button>
         <Button size="small" onClick={() => openDocument(profile.path)}>View source</Button>
         <details className="gtm-record__menu"><summary className="btn btn--small">More actions <span aria-hidden="true">⌄</span></summary>
           <div><Button variant="plain" data-permission="sources.manage" disabled={refreshPending} onClick={onResearchOfferings}>Research offerings</Button>

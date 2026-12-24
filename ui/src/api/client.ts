@@ -1314,7 +1314,7 @@ export const api = {
   },
   downloadArtifact: async (
     id: string,
-    options: { format?: "zip" | "html" | "markdown"; file?: string | null } = {},
+    options: { format?: string; file?: string | null } = {},
   ): Promise<void> => {
     const response = await fetch(
       `${API_BASE}/artifacts/${encodeURIComponent(id)}/export${qs({

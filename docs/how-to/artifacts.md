@@ -11,6 +11,9 @@ diagram), or a whole conversation saved as a thread. Kept artifacts are
 they are searchable, browsable in the taxonomy view, linked in the graph to
 the documents they were built from, and removable like any other document.
 
+A document you go on editing is a [grounded draft](grounded-drafts.md), kept here
+too under the kind `draft`.
+
 Everything below works the same from the web UI, the HTTP API and MCP.
 
 ## Keep an answer

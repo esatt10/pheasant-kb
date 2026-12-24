@@ -25,6 +25,7 @@ from pheasant.api.assistant_routes import register_assistant_routes
 from pheasant.api.auth import install_guard, register_identity_routes
 from pheasant.api.connection_routes import register_connection_routes
 from pheasant.api.control_routes import register_control_routes
+from pheasant.api.draft_routes import register_draft_routes
 from pheasant.api.exa_routes import register_exa_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
@@ -995,11 +996,17 @@ def create_app(
         watch_thread: threading.Thread | None = None
         if role_policy.role in (Role.API, Role.ALL):
             try:
-                from pheasant.services import answer_reuse, source_guides, watch_recheck
+                from pheasant.services import (
+                    answer_reuse,
+                    draft_recheck,
+                    source_guides,
+                    watch_recheck,
+                )
 
                 feed = watch_recheck.runner(services, watches=config.artifacts.watches_enabled)
                 source_guides.register(feed, services)
                 answer_reuse.register(feed, services)
+                draft_recheck.register(feed, services, app.state.jobs)
                 watch_thread = threading.Thread(
                     target=feed.run, args=(watch_stop,), name="pheasant-watches", daemon=True
                 )
@@ -4615,6 +4622,7 @@ def create_app(
         }
 
     register_artifact_routes(app, services=services)
+    register_draft_routes(app, services=services)
     start_fluid_upkeep(app, services=services)
     register_web_research_routes(app, services=services)
     register_exa_routes(app, services=services)
