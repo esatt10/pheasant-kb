@@ -400,7 +400,8 @@ class SyncEngine:
             upserts, removals = self.graph_builder.graph.take_index_delta(source)
             if not upserts and not removals:
                 return 0
-            if len(upserts) + len(removals) > self._INDEX_REBUILD_THRESHOLD:
+            large = len(upserts) + len(removals) > self._INDEX_REBUILD_THRESHOLD
+            if large and not self.node_index.populated():
                 return self.rebuild_node_index()
             return self.node_index.apply(upserts, removals)
         except Exception as exc:  # pragma: no cover - cache maintenance
@@ -1395,7 +1396,8 @@ class SyncEngine:
                 links_saved = enrich_passes.link(self, source.name, link_mode, inputs)
                 if pending_enrich and links_saved:
                     self.state.clear_fingerprint(dirty_scope)
-
+        graph_flush.flush_source(self, source.name)
+        with self._sync_mutex:
             report(
                 "saving",
                 total_items,

@@ -433,3 +433,37 @@ def test_a_statement_timeout_does_not_outlive_its_read() -> None:
         assert backend.rows("SHOW statement_timeout")[0]["statement_timeout"] == "0"
     finally:
         backend.close()
+
+
+@postgres
+def test_a_bulk_insert_keeps_every_value_and_sends_one_statement_a_batch() -> None:
+    from pheasant.persistence import batches
+
+    rows = [(f"k{i}", 'q"\\{x},\n' if i % 3 else None, i if i % 2 else None) for i in range(25)]
+    beats: list[int] = []
+    with pg_driver.connect(os.environ["PHEASANT_DATABASE_URL"]) as raw:
+
+        class Compiled:
+            def execute(self, sql: str, params: Any = ()) -> Any:
+                compiled = POSTGRES.compile(sql)
+                return raw.execute(compiled.text, compiled.bind(params))
+
+        conn = Compiled()
+        conn.execute("CREATE TEMP TABLE held(id TEXT PRIMARY KEY, body TEXT, n BIGINT, kb TEXT)")
+        for _ in range(2):
+            written = batches.bulk(
+                conn,
+                "held",
+                ("id", "body", "n"),
+                rows,
+                types={"n": "bigint"},
+                constants={"kb": ("upper(?)", ("gem",))},
+                conflict="ON CONFLICT(id) DO UPDATE SET n=excluded.n",
+                on_batch=lambda: beats.append(1),
+                size=10,
+            )
+            assert written == 25
+        found = {tuple(row) for row in conn.execute("SELECT id, body, n, kb FROM held").rows}
+        assert found == {(*row, "GEM") for row in rows}
+        assert len(beats) == 6
+        assert batches.bulk(conn, "held", ("id",), []) == 0

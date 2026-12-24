@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from pheasant.persistence import batches
 from pheasant.persistence.node_index_schema import POSTGRES_SCHEMA
 
 logger = logging.getLogger(__name__)
@@ -63,9 +64,10 @@ class NodeIndex:
                 "node_id TEXT PRIMARY KEY, source_id TEXT, body TEXT) ON COMMIT DROP"
             )
             for batch in _batched(nodes, 2000):
-                self.state.conn.executemany(
-                    "INSERT INTO pheasant_graph_nodes_stage(node_id, source_id, body) "
-                    "VALUES(?,?,?)",
+                batches.bulk(
+                    self.state.conn,
+                    "pheasant_graph_nodes_stage",
+                    ("node_id", "source_id", "body"),
                     batch,
                 )
                 written += len(batch)
@@ -127,15 +129,16 @@ class NodeIndex:
                     f"DELETE FROM graph_nodes_fts WHERE node_id IN ({placeholders})",
                     tuple(batch),
                 )
-            for batch in _batched(iter(upserts), 2000):
-                self.state.conn.executemany(
-                    "INSERT INTO graph_nodes_fts(node_id, source_id, body) VALUES(?,?,?) "
-                    "ON CONFLICT(node_id) DO UPDATE SET "
-                    "source_id=excluded.source_id, body=excluded.body "
-                    "WHERE graph_nodes_fts.source_id IS DISTINCT FROM excluded.source_id "
-                    "OR graph_nodes_fts.body IS DISTINCT FROM excluded.body",
-                    batch,
-                )
+            batches.bulk(
+                self.state.conn,
+                "graph_nodes_fts",
+                ("node_id", "source_id", "body"),
+                list({row[0]: row for row in upserts}.values()),
+                conflict="ON CONFLICT(node_id) DO UPDATE SET "
+                "source_id=excluded.source_id, body=excluded.body "
+                "WHERE graph_nodes_fts.source_id IS DISTINCT FROM excluded.source_id "
+                "OR graph_nodes_fts.body IS DISTINCT FROM excluded.body",
+            )
         if upserts:
             self._populated = True
         return len(upserts)

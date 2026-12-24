@@ -9,6 +9,7 @@ import pytest
 
 from pheasant.config.schema import PheasantConfig
 from pheasant.graph.working_set import RowWorkingSet
+from pheasant.sync import enrich_passes
 from pheasant.sync.engine import SyncEngine
 
 
@@ -621,3 +622,49 @@ def test_a_document_interrupted_between_pieces_is_finished_by_the_next_sync(
     finally:
         reader.close()
         resident.close()
+
+
+def test_a_large_final_save_writes_only_its_changes_in_short_holds(tmp_path, monkeypatch):
+    from pheasant.sync import graph_flush
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    for index in range(6):
+        (workspace / f"note{index}.md").write_text(f"# Note {index}\n\nRetention Policy {index}.\n")
+    writer = SyncEngine(_config(tmp_path / "rows", workspace), defer_persisted_graph_load=True)
+    try:
+        writer.sync_source("docs", "full")
+        monkeypatch.setattr(graph_flush, "BATCH", 5)
+        writer._INDEX_REBUILD_THRESHOLD = 3
+        writer.rebuild_node_index = lambda: pytest.fail("the whole node index was rebuilt")
+        link = enrich_passes.link
+
+        def link_many(engine, source, mode, changed):
+            done = link(engine, source, mode, changed)
+            for index in range(40):
+                engine.graph_builder.upsert_node(
+                    f"entity:late{index}", "entity", f"Late {index}", {"source_id": source}
+                )
+            return done
+
+        monkeypatch.setattr(enrich_passes, "link", link_many)
+        held: list[int] = []
+        save = writer.graph_store.save
+
+        def measured(kb, graph, source=None, *, limit=None, only=None):
+            if limit is None and only is None:
+                held.append(len(graph.pending_keys(source)))
+            return save(kb, graph, source, limit=limit, only=only)
+
+        writer.graph_store.save = measured
+        (workspace / "note0.md").write_text("# Note 0\n\nA new Retention Policy.\n")
+        assert writer.sync_source("docs", "incremental").status == "healthy"
+        assert held and max(held) <= 5, held
+        nodes = {str(r["node_id"]) for r in writer.state.rows("SELECT node_id FROM graph_nodes")}
+        assert {f"entity:late{index}" for index in range(40)} <= nodes
+        assert writer.node_index.ids() == nodes
+        writer.graph_builder.graph.remove_nodes_from([f"entity:late{i}" for i in range(9)])
+        writer.flush_node_index()
+        assert not {f"entity:late{index}" for index in range(9)} & writer.node_index.ids()
+    finally:
+        writer.close()

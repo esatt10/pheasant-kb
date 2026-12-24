@@ -402,3 +402,27 @@ def test_one_long_document_is_embedded_in_bounded_batches(
     assert store.count() == 21
     assert max(sizes) == 4 and sum(sizes) == 21
     assert sum(done) == 21
+
+
+def test_indexing_does_not_wait_for_a_slow_embedding_provider(tmp_path: Path) -> None:
+    embedder = GatedEmbedder()
+    store = NumpyVectorStore(tmp_path / "vectors")
+    indexer = VectorIndexer(embedder, store, queue_size=2, background=True)
+    indexer.index_artifact("docs", "a1", _rows("a", 2))
+    assert embedder.entered.wait(5)
+
+    done = threading.Event()
+
+    def index_more() -> None:
+        for name in ("b", "c", "d"):
+            indexer.index_artifact("docs", name, _rows(name, 4))
+        done.set()
+
+    worker = threading.Thread(target=index_more, daemon=True)
+    worker.start()
+    returned = done.wait(5)
+    embedder.release.set()
+    worker.join(5)
+    assert returned, "a document waited for another document's embeddings"
+    indexer.flush()
+    assert store.count() == 14

@@ -728,6 +728,23 @@ before this. `tests/test_row_writer.py` (every limited save at depth 1, same
 graph as the resident writer) and `tests/test_entity_registry.py` (statements
 flat in the mention count) each fail without their half.
 
+**A populated node index is only ever written by its delta, and the last save
+is batched too.** Linking a large source touched more than
+`_INDEX_REBUILD_THRESHOLD` nodes, so its final save rebuilt the index of every
+knowledge base in the region (about 500k rows, over ten minutes on prod) under
+the commit mutex, and the other sources' syncs read as stalled. The threshold
+now applies only to an empty index, and `_finalize_index_state` releases the
+mutex after linking and drains through `flush_source` before the last commit.
+
+**Rows go in as arrays, and embeddings never hold a commit.**
+`persistence/batches.bulk` writes passages, graph rows, terms and the node
+index as one `INSERT ... SELECT FROM unnest(...)` per 1,000 rows, and edges are
+deleted by a join on their pairs: a 4 MB document went from 48 s to 27 s
+(6 s per MB, linear to 12 MB, no embeddings). The BM25 index is the floor,
+about 1.4 ms a passage and only 1.6x faster over parallel connections.
+`VectorIndexer` drains its queue on its own thread, so a throttled provider
+delays the end of a sync, not each document (`WAITING_ROWS` bounds it).
+
 **A document is not one hold either** (`sync/graph_flush.add_artifact`,
 `GraphBuilder.artifact_steps`). An `llms-full.txt` of 12-72 MB is one document
 of tens of thousands of chunks, and on the hosted region four of them held

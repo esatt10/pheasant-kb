@@ -451,35 +451,25 @@ class StateStore:
                 return
             title = _basename(artifact["relative_path"] or artifact["path"])
             path = artifact["relative_path"] or artifact["path"]
-            batches.insert(
+            batches.bulk(
                 self.conn,
-                """INSERT INTO chunks(
-                    id,artifact_id,source_id,chunk_index,heading_path,start_line,
-                    end_line,text,text_hash,summary,token_estimate,page_start,page_end,version_from
-                )
-                VALUES(
-                    :id,:artifact_id,:source_id,:chunk_index,:heading_path,
-                    :start_line,:end_line,:text,:text_hash,:summary,:token_estimate,
-                    :page_start,:page_end,:version_from
-                )""",
+                "chunks",
+                (*batches.CHUNK_COLUMNS, "version_from"),
                 [
-                    {
-                        "page_start": None,
-                        "page_end": None,
-                        **chunk,
-                        "version_from": kept.get(str(chunk["id"])),
-                    }
+                    (
+                        *(chunk.get(column) for column in batches.CHUNK_COLUMNS),
+                        kept.get(str(chunk["id"])),
+                    )
                     for chunk in chunks
                 ],
-                on_batch,
+                types=dict.fromkeys(batches.CHUNK_INTEGERS, "bigint"),
+                on_batch=on_batch,
             )
-            batches.insert(
+            source = (artifact["source_id"],)
+            batches.bulk(
                 self.conn,
-                """INSERT INTO chunks_fts(
-                    chunk_id,source_id,artifact_id,title,path,heading_path,text,
-                    workspace_id,kb_id
-                )
-                VALUES(?,?,?,?,?,?,?,pheasant_workspace_of_source(?),pheasant_kb_of_source(?))""",
+                "chunks_fts",
+                ("chunk_id", "source_id", "artifact_id", "title", "path", "heading_path", "text"),
                 [
                     (
                         chunk["id"],
@@ -489,12 +479,14 @@ class StateStore:
                         path,
                         chunk.get("heading_path") or "",
                         chunk["text"],
-                        chunk["source_id"],
-                        chunk["source_id"],
                     )
                     for chunk in chunks
                 ],
-                on_batch,
+                constants={
+                    "workspace_id": ("pheasant_workspace_of_source(?)", source),
+                    "kb_id": ("pheasant_kb_of_source(?)", source),
+                },
+                on_batch=on_batch,
             )
 
     def replace_artifact_enrichment(
@@ -531,27 +523,23 @@ class StateStore:
                         json.dumps(term.get("metadata") or {}, default=str),
                     )
                 )
-            if term_rows:
-                self.conn.executemany(
-                    """INSERT INTO artifact_terms(
-                        id,artifact_id,source_id,node_id,node_type,term,
-                        normalized_term,weight,metadata_json
-                    )
-                    VALUES(?,?,?,?,?,?,?,?,?)""",
-                    term_rows,
-                )
-            if symbols:
-                self.conn.executemany(
-                    """INSERT INTO symbols(
-                        id,artifact_id,source_id,language,symbol_type,name,
-                        qualified_name,start_line,end_line,signature,docstring_summary
-                    )
-                    VALUES(
-                        :id,:artifact_id,:source_id,:language,:symbol_type,:name,
-                        :qualified_name,:start_line,:end_line,:signature,:docstring_summary
-                    )""",
-                    list(symbols),
-                )
+            batches.bulk(
+                self.conn,
+                "artifact_terms",
+                batches.TERM_COLUMNS,
+                term_rows,
+                types={"weight": "double precision"},
+            )
+            batches.bulk(
+                self.conn,
+                "symbols",
+                batches.SYMBOL_COLUMNS,
+                [
+                    tuple(symbol.get(column) for column in batches.SYMBOL_COLUMNS)
+                    for symbol in symbols
+                ],
+                types={"start_line": "bigint", "end_line": "bigint"},
+            )
 
     def mark_source_indexed(self, source_id: str, now: str, status: str = "healthy") -> None:
         self.conn.execute(
