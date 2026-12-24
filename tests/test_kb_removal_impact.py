@@ -3,11 +3,14 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from pheasant.security.identity import LOCAL_SESSION, Identity, bind_identity, reset_identity
 from pheasant.services import knowledge_bases as kb
 
 
-def test_removal_impact_private_and_transitive():
+@pytest.mark.parametrize("served", [0, 2])
+def test_removal_impact_private_and_transitive(served):
     alice = json.dumps(["tenant", "alice", "workspace", None])
     bob = json.dumps(["tenant", "bob", "workspace", None])
     rows = [
@@ -29,6 +32,7 @@ def test_removal_impact_private_and_transitive():
             patch.object(kb, "_require_manager"),
             patch("pheasant.persistence.fluid.initialize"),
             patch("pheasant.persistence.fluid.lock"),
+            patch("pheasant.services.served_grants.served_elsewhere", return_value=served),
         ):
             impact = kb.removal_impact(ctx, "target")
             assert impact == {
@@ -36,6 +40,7 @@ def test_removal_impact_private_and_transitive():
                 "has_dependents": True,
                 "dependents": [{"id": "direct", "revision": 1}, {"id": "indirect", "revision": 2}],
                 "other_dependents": True,
+                "served_to": served,
             }
     finally:
         reset_identity(token)

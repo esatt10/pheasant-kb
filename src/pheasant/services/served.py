@@ -503,8 +503,14 @@ def begin_answer(context: ServiceContext, request: Any) -> tuple[Turn | None, An
     )
 
 
+def _names_nothing(single: str | None, many: Iterable[str] | None) -> bool:
+    if many is not None or (single or "").strip():
+        return False
+    return kb_scope.across() is None and not kb_scope.requested()
+
+
 def own_part(context: ServiceContext, request: Any) -> tuple[Any, bool]:
-    if not any_links(context):
+    if _names_nothing(request.knowledge_base, request.knowledge_bases) or not any_links(context):
         return request, False
     links, rest = split(context, request.knowledge_base, request.knowledge_bases)
     if not links:
