@@ -72,6 +72,7 @@ class SimpleMultiDiGraph:
         self._nodes: dict[str, dict[str, Any]] = {}
         self._edges: dict[tuple[str, str], dict[int, dict[str, Any]]] = defaultdict(dict)
         self._out: dict[str, dict[str, None]] = {}
+        self._in: dict[str, dict[str, None]] = {}
         self._lock = threading.RLock()
         self._edge_count = 0
         self._type_counts: dict[str, int] = {}
@@ -114,7 +115,7 @@ class SimpleMultiDiGraph:
             data = self._edges[(source, target)]
             data[max(data, default=-1) + 1] = attrs
             self._edge_count += 1
-            self._out.setdefault(source, {})[target] = None
+            self._link(source, target)
             self._pending_pairs.add((source, target))
             self._pending_removed_pairs.discard((source, target))
             self._owner[(source, target)] = WRITING_SOURCE.get()
@@ -152,13 +153,11 @@ class SimpleMultiDiGraph:
                     self._removed_nodes.add(node)
                     self._pending_removed_nodes.add(node)
                     self._owner[node] = WRITING_SOURCE.get()
-                self._out.pop(node, None)
-            for edge in list(self._edges):
-                if edge[0] in remove or edge[1] in remove:
-                    dropped = self._edges.pop(edge, None)
-                    self._edge_count -= len(dropped or ())
-                    self._drop_adjacency(*edge)
-                    self._pending_pairs.discard(edge)
+            for edge in self._incident(remove):
+                dropped = self._edges.pop(edge, None)
+                self._edge_count -= len(dropped or ())
+                self._drop_adjacency(*edge)
+                self._pending_pairs.discard(edge)
 
     def remove_edges_from(self, edges):
         with self._lock:
@@ -193,13 +192,23 @@ class SimpleMultiDiGraph:
                 self._pending_removed_pairs.add((source, target))
             return removed
 
+    def _link(self, source: str, target: str) -> None:
+        self._out.setdefault(source, {})[target] = None
+        self._in.setdefault(target, {})[source] = None
+
+    def _incident(self, nodes: Any) -> set[tuple[str, str]]:
+        pairs = {(node, target) for node in nodes for target in self._out.get(node, ())}
+        pairs.update((source, node) for node in nodes for source in self._in.get(node, ()))
+        return pairs
+
     def _drop_adjacency(self, source: str, target: str) -> None:
-        targets = self._out.get(source)
-        if targets is None:
-            return
-        targets.pop(target, None)
-        if not targets:
-            self._out.pop(source, None)
+        for held, node, other in ((self._out, source, target), (self._in, target, source)):
+            linked = held.get(node)
+            if linked is None:
+                continue
+            linked.pop(other, None)
+            if not linked:
+                held.pop(node, None)
 
     def get_edge_data(self, source, target, default=None):
         with self._lock:
@@ -372,8 +381,7 @@ class SimpleMultiDiGraph:
                 room = max(0, room - len(pairs))
                 removed_pairs = set(sorted(removed_pairs)[:room])
             if source is not None and removed:
-                gone = set(removed)
-                pairs.update(pair for pair in self._edges if gone.intersection(pair))
+                pairs.update(self._incident(removed))
             node_upserts = [
                 (node_id, dict(self._nodes[node_id]))
                 for node_id in node_ids
@@ -504,7 +512,6 @@ class SimpleMultiDiGraph:
                     type_counts[str(node_type)] = type_counts.get(str(node_type), 0) + 1
             graph._dirty_nodes = set(node_map)
             edge_map = graph._edges
-            out = graph._out
             count = 0
             for pair, parallel in edges:
                 existing = edge_map.get(pair)
@@ -514,7 +521,7 @@ class SimpleMultiDiGraph:
                     for attrs in parallel.values():
                         existing[len(existing)] = attrs
                 count += len(parallel)
-                out.setdefault(pair[0], {})[pair[1]] = None
+                graph._link(*pair)
             graph._edge_count = count
         return graph
 

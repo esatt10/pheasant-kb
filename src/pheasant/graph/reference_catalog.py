@@ -4,6 +4,7 @@ from typing import Any
 
 from pheasant.graph.enrichment import (
     ARTIFACT_NODE_TYPES,
+    PathIndex,
     _ArtifactRef,
     _norm_rel,
     _resolve_reference,
@@ -83,7 +84,7 @@ class ReferenceCatalog:
         self._read_references(graph, refresh_origins)
         affected = set(refresh_origins)
         affected.update(a for (a, b, _), _attrs in self.resolved.items() if b in dirty_nodes)
-        by_path: dict[str, list] = {}
+        by_path = PathIndex()
         media = []
         for key, attrs in changed_targets:
             path, source = attrs.get("relative_path"), attrs.get("source_id")

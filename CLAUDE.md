@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 383 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 385 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -666,7 +666,11 @@ whole. The checkpoint's `bundles` holds each page's sha256, so a 304 or a file
 not yet due lists its pages without a request and the engine skips them unread.
 A failed, HTML or less-than-half-size answer keeps every page and is reported
 unreadable (a `full` sync accepts a real shrink); a stopped pass records nothing
-for that file. `tests/test_web_bundles.py`.
+for that file. An edit's cost follows the edit, not the region: a link is
+resolved through `enrichment.PathIndex` (paths by their last two parts) and
+`SimpleMultiDiGraph._in` finds a removed node's edges, where both used to scan
+everything held (145 edited pages of 7,348 went from 266 s to 49 s).
+`tests/test_web_bundles.py`, `tests/test_graph_scaling.py`.
 
 **Deletions are synced, not just additions.** An incremental sync removes
 what a complete listing no longer contains (`sync/vanished.py`, opt-in per

@@ -75,7 +75,7 @@ class RowWorkingSet(SimpleMultiDiGraph):
             return
         if parallel:
             self._edges[pair] = {key: dict(attrs) for key, attrs in parallel.items()}
-            self._out.setdefault(source, {})[target] = None
+            self._link(source, target)
 
     def assume_new(self, owned):
         self._seen_nodes.update(owned)
@@ -273,6 +273,7 @@ class RowWorkingSet(SimpleMultiDiGraph):
         self._nodes.clear()
         self._edges.clear()
         self._out.clear()
+        self._in.clear()
         self._search_blobs.clear()
         self._type_counts.clear()
         self._seen_nodes.clear()

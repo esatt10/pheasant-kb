@@ -226,7 +226,10 @@ document. Its pages are separate documents under
 writes only the pages that changed or were added and removes the ones that
 left. A source indexed whole before switches to pages on its next sync. The
 first load is slower than one large document, because every page is a commit;
-every later sync is far cheaper. To leave pages out, use `exclude`, for example
+every later sync is far cheaper. Measured on a laptop without embeddings, with
+142 MB in four sources syncing at once (7,348 pages, 104,952 chunks): first
+load 26 minutes, nothing changed 11 s, one page edited in each source 13 s,
+145 pages edited 49 s, the last three from a restarted process. To leave pages out, use `exclude`, for example
 `**/llms-full.txt/docs/en/api/java/**`. If the site answers with an error, an
 HTML page or less than half the pages it had, everything indexed is kept and
 the sync names the file as unreadable; run a `full` sync to accept a real cut.
