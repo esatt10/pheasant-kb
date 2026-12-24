@@ -8,7 +8,13 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import batches, commit_fence, document_history, retired_tables
+from pheasant.persistence import (
+    batches,
+    commit_fence,
+    document_history,
+    document_writes,
+    retired_tables,
+)
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
@@ -36,9 +42,7 @@ _FOLD_COLUMNS = (
 )
 
 
-def _basename(path: str | None) -> str:
-    text = str(path or "")
-    return text.rsplit("/", 1)[-1] if "/" in text else text
+_basename = document_writes.basename
 
 
 SCHEMA_VERSION = "8"
@@ -410,84 +414,16 @@ class StateStore:
         fresh: bool = False,
         on_batch: batches.OnBatch | None = None,
     ) -> None:
-        with self.conn:
-            commit_fence.check(self)
-            kept = {} if fresh else document_history.replace_chunks(self, artifact, chunks)
-            self.conn.execute(
-                """INSERT INTO artifacts(
-                    id,source_id,type,path,relative_path,mime_type,size_bytes,
-                    sha256,mtime,git_branch,git_commit,last_indexed_at,status,acl,version_from
-                )
-                VALUES(
-                    :id,:source_id,:type,:path,:relative_path,:mime_type,:size_bytes,
-                    :sha256,:mtime,:git_branch,:git_commit,:last_indexed_at,:status,:acl,
-                    :last_indexed_at
-                )
-                ON CONFLICT(id) DO UPDATE SET
-                    version_from=CASE WHEN artifacts.sha256 IS DISTINCT FROM excluded.sha256
-                        THEN excluded.last_indexed_at
-                        ELSE coalesce(artifacts.version_from, artifacts.last_indexed_at) END,
-                    type=excluded.type,
-                    path=excluded.path,
-                    relative_path=excluded.relative_path,
-                    mime_type=excluded.mime_type,
-                    size_bytes=excluded.size_bytes,
-                    sha256=excluded.sha256,
-                    mtime=excluded.mtime,
-                    git_branch=excluded.git_branch,
-                    git_commit=excluded.git_commit,
-                    last_indexed_at=excluded.last_indexed_at,
-                    status=excluded.status,
-                    acl=excluded.acl""",
-                {"acl": None, **artifact},
-            )
-            if not fresh:
-                self.conn.execute("DELETE FROM chunks_fts WHERE artifact_id=?", (artifact["id"],))
-                self.conn.execute("DELETE FROM symbols WHERE artifact_id=?", (artifact["id"],))
-                self.conn.execute(
-                    "DELETE FROM artifact_terms WHERE artifact_id=?", (artifact["id"],)
-                )
-            if not chunks:
-                return
-            title = _basename(artifact["relative_path"] or artifact["path"])
-            path = artifact["relative_path"] or artifact["path"]
-            batches.bulk(
-                self.conn,
-                "chunks",
-                (*batches.CHUNK_COLUMNS, "version_from"),
-                [
-                    (
-                        *(chunk.get(column) for column in batches.CHUNK_COLUMNS),
-                        kept.get(str(chunk["id"])),
-                    )
-                    for chunk in chunks
-                ],
-                types=dict.fromkeys(batches.CHUNK_INTEGERS, "bigint"),
-                on_batch=on_batch,
-            )
-            source = (artifact["source_id"],)
-            batches.bulk(
-                self.conn,
-                "chunks_fts",
-                ("chunk_id", "source_id", "artifact_id", "title", "path", "heading_path", "text"),
-                [
-                    (
-                        chunk["id"],
-                        chunk["source_id"],
-                        chunk["artifact_id"],
-                        title,
-                        path,
-                        chunk.get("heading_path") or "",
-                        chunk["text"],
-                    )
-                    for chunk in chunks
-                ],
-                constants={
-                    "workspace_id": ("pheasant_workspace_of_source(?)", source),
-                    "kb_id": ("pheasant_kb_of_source(?)", source),
-                },
-                on_batch=on_batch,
-            )
+        self.replace_documents([(artifact, chunks)], fresh=fresh, on_batch=on_batch)
+
+    def replace_documents(
+        self,
+        documents: list[document_writes.Document],
+        *,
+        fresh: bool = False,
+        on_batch: batches.OnBatch | None = None,
+    ) -> None:
+        document_writes.replace_chunks(self, documents, fresh=fresh, on_batch=on_batch)
 
     def replace_artifact_enrichment(
         self,
@@ -496,50 +432,10 @@ class StateStore:
         terms: list[dict[str, Any]],
         symbols: list[dict[str, Any]],
     ) -> None:
-        with self.conn:
-            self.conn.execute("DELETE FROM symbols WHERE artifact_id=?", (artifact_id,))
-            self.conn.execute("DELETE FROM artifact_terms WHERE artifact_id=?", (artifact_id,))
-            seen_terms: set[tuple[str, str, str]] = set()
-            term_rows: list[tuple[Any, ...]] = []
-            for index, term in enumerate(terms):
-                key = (
-                    term["node_id"],
-                    term["node_type"],
-                    term["normalized_term"],
-                )
-                if key in seen_terms:
-                    continue
-                seen_terms.add(key)
-                term_rows.append(
-                    (
-                        f"{artifact_id}:term:{index:04d}",
-                        artifact_id,
-                        source_id,
-                        term["node_id"],
-                        term["node_type"],
-                        term["term"],
-                        term["normalized_term"],
-                        float(term.get("weight") or 1.0),
-                        json.dumps(term.get("metadata") or {}, default=str),
-                    )
-                )
-            batches.bulk(
-                self.conn,
-                "artifact_terms",
-                batches.TERM_COLUMNS,
-                term_rows,
-                types={"weight": "double precision"},
-            )
-            batches.bulk(
-                self.conn,
-                "symbols",
-                batches.SYMBOL_COLUMNS,
-                [
-                    tuple(symbol.get(column) for column in batches.SYMBOL_COLUMNS)
-                    for symbol in symbols
-                ],
-                types={"start_line": "bigint", "end_line": "bigint"},
-            )
+        self.replace_enrichments([(artifact_id, source_id, terms, symbols)])
+
+    def replace_enrichments(self, documents: list[document_writes.Enrichment]) -> None:
+        document_writes.replace_enrichment(self, documents)
 
     def mark_source_indexed(self, source_id: str, now: str, status: str = "healthy") -> None:
         self.conn.execute(

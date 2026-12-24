@@ -153,13 +153,13 @@ def test_a_full_sync_takes_the_fresh_path_and_an_incremental_one_does_not(
     from pheasant.persistence.state_store import StateStore
 
     seen: list[bool] = []
-    original = StateStore.replace_artifact_chunks
+    original = StateStore.replace_documents
 
-    def spy(self, artifact, chunks, *, fresh=False, on_batch=None):  # type: ignore[no-untyped-def]
+    def spy(self, documents, *, fresh=False, on_batch=None):  # type: ignore[no-untyped-def]
         seen.append(fresh)
-        return original(self, artifact, chunks, fresh=fresh, on_batch=on_batch)
+        return original(self, documents, fresh=fresh, on_batch=on_batch)
 
-    monkeypatch.setattr(StateStore, "replace_artifact_chunks", spy)
+    monkeypatch.setattr(StateStore, "replace_documents", spy)
 
     config = _config(tmp_path, state_name="fastpath", files=3)
     engine = SyncEngine(config)

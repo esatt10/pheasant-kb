@@ -168,15 +168,27 @@ class GraphBuilder:
             except StopIteration as finished:
                 return finished.value
 
+    def documents_steps(
+        self,
+        source: SourceConfig,
+        artifacts: list[ParsedArtifact],
+        enrichments: list[ArtifactEnrichment],
+    ) -> Generator[None, None, None]:
+        document_structure.prefetch_documents(self, source, artifacts, enrichments)
+        for artifact, enrichment in zip(artifacts, enrichments, strict=True):
+            yield
+            yield from self.artifact_steps(source, artifact, enrichment)
+
     def artifact_steps(
         self,
         source: SourceConfig,
         artifact: ParsedArtifact,
+        enrichment: ArtifactEnrichment | None = None,
     ) -> Generator[None, None, ArtifactEnrichment]:
         known = self.graph.has_node(artifact.id)
         source_node = self.add_source(source)
         parent_node = self.add_directory_chain(source, artifact.relative_path, artifact.git_branch)
-        enrichment = self.enrich_artifact(source, artifact)
+        enrichment = enrichment or self.enrich_artifact(source, artifact)
         plan = getattr(artifact, "chunk_plan", None)
         self.upsert_node(
             artifact.id,

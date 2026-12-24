@@ -13,6 +13,8 @@ YIELD_SECONDS = 0.005
 
 BATCH = 500
 
+HOLD_SECONDS = 0.1
+
 
 def flush_source(
     engine: Any,
@@ -59,29 +61,35 @@ def _drain(
 
 
 def add_artifact(engine: Any, source: Any, parsed: Any) -> Any:
+    return add_artifacts(engine, source, [parsed])[0]
+
+
+def add_artifacts(engine: Any, source: Any, documents: list[Any]) -> list[Any]:
+    builder = engine.graph_builder
+    enrichments = [builder.enrich_artifact(source, parsed) for parsed in documents]
     steps = None
-    anchored = False
     while True:
         with engine._sync_mutex:
             engine._ensure_persisted_graph_loaded()
             if steps is None:
-                steps = engine.graph_builder.artifact_steps(source, parsed)
-            try:
-                next(steps)
-            except StopIteration as finished:
-                return finished.value
-            if engine._row_working_set and not anchored:
-                engine.graph_store.save(
-                    engine.config.knowledge_base_id,
-                    engine.graph_builder.graph,
-                    source.name,
-                    only={parsed.id},
-                )
-                anchored = True
+                steps = engine.graph_builder.documents_steps(source, documents, enrichments)
+            finished = _advance(steps, time.monotonic() + HOLD_SECONDS)
         beat()
         if engine._row_working_set:
             flush_source(engine, source.name)
         time.sleep(YIELD_SECONDS)
+        if finished:
+            return enrichments
+
+
+def _advance(steps: Any, until: float) -> bool:
+    while True:
+        try:
+            next(steps)
+        except StopIteration:
+            return True
+        if time.monotonic() >= until:
+            return False
 
 
 def clear_source(

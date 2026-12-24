@@ -72,6 +72,39 @@ def prefetch(
         prefetch_pairs(pairs[start : start + STEP])
 
 
+def _directories(source: SourceConfig, artifact: ParsedArtifact) -> list[str]:
+    parts = [part for part in artifact.relative_path.replace("\\", "/").split("/")[:-1] if part]
+    branch = artifact.git_branch or "none"
+    return [
+        f"directory:{source.name}:{'/'.join(parts[:depth])}:branch={branch}"
+        for depth in range(1, len(parts) + 1)
+    ]
+
+
+def prefetch_documents(
+    builder: Any, source: SourceConfig, artifacts: list[ParsedArtifact], enrichments: list[Any]
+) -> None:
+    graph = builder.graph
+    if not getattr(graph, "is_row_working_set", False):
+        return
+    root = f"source:{builder.kb_id}:{source.name}"
+    nodes: set[str] = set()
+    pairs: set[tuple[str, str]] = set()
+    for artifact, enrichment in zip(artifacts, enrichments, strict=True):
+        chain = [root, *_directories(source, artifact), artifact.id]
+        nodes.update(chain)
+        nodes.update(node.id for node in enrichment.nodes)
+        pairs.update(zip(chain, chain[1:], strict=False))
+        pairs.add((root, artifact.id))
+        pairs.update((edge.source, edge.target) for edge in enrichment.edges)
+    graph.prefetch_nodes(sorted(nodes))
+    graph.assume_absent_edges(nodes)
+    known = [artifact.id for artifact in artifacts if graph.has_node(artifact.id)]
+    if known:
+        graph.out_edges_batch(known)
+    graph.prefetch_pairs(pairs)
+
+
 def heading_steps(
     builder: Any,
     source: SourceConfig,

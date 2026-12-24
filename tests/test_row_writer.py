@@ -512,6 +512,7 @@ def _in_small_pieces(monkeypatch) -> None:
     monkeypatch.setattr(builder, "STEP", 7)
     monkeypatch.setattr(document_structure, "STEP", 7)
     monkeypatch.setattr(graph_flush, "BATCH", 5)
+    monkeypatch.setattr(graph_flush, "HOLD_SECONDS", 0)
 
 
 def test_a_long_document_commits_in_pieces_and_equals_one_commit(

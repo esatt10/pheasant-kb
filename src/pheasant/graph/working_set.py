@@ -81,6 +81,9 @@ class RowWorkingSet(SimpleMultiDiGraph):
         self._seen_nodes.update(owned)
         self._seen_out.update(owned)
 
+    def assume_absent_edges(self, nodes):
+        self._seen_out.update(node for node in nodes if node not in self._nodes)
+
     def _pair(self, source, target):
         if source not in self._seen_out and (source, target) not in self._seen_pairs:
             found = self.rows.out_edges(self.kb_id, [source], targets=[target])

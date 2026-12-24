@@ -225,14 +225,21 @@ document. Its pages are separate documents under
 `<host>/llms-full.txt/<page path>.md`, each citing its own URL, and a sync
 writes only the pages that changed or were added and removes the ones that
 left. A source indexed whole before switches to pages on its next sync. The
-first load is slower than one large document, because every page is a commit;
-every later sync is far cheaper. Measured on a laptop without embeddings, with
-142 MB in four sources syncing at once (7,348 pages, 104,952 chunks): first
-load 26 minutes, nothing changed 11 s, one page edited in each source 13 s,
-145 pages edited 49 s, the last three from a restarted process. To leave pages out, use `exclude`, for example
+first load reads and links every page; every later sync is far cheaper.
+Measured on a laptop without embeddings, with 142 MB in four sources syncing at
+once (7,346 pages, 105,021 chunks): first load 16.6 minutes, nothing changed
+5 s, one page edited in each source 22 s, 145 pages edited 41 s. To leave pages out, use `exclude`, for example
 `**/llms-full.txt/docs/en/api/java/**`. If the site answers with an error, an
 HTML page or less than half the pages it had, everything indexed is kept and
 the sync names the file as unreadable; run a `full` sync to accept a real cut.
+
+Every source saves its documents in groups of up to 32 documents, 500 chunks
+or one second, whichever comes first, and sooner when the next document is slow
+to arrive. A stopped sync drops the group it holds and the next sync reads it.
+What remains is mostly the database: adding a chunk to the search table costs
+about 2.3 ms, of which the BM25 index is 0.9, the `tsvector` GIN index 0.6 and
+the `tsvector` column 0.6. `storage.keep_tsvector_index: false` removes the GIN
+index when BM25 answers your searches.
 
 These boundaries adopt the useful parts of GitHub Blackbird's architecture:
 event-driven delta crawling, an ordered ingest stream, immutable index

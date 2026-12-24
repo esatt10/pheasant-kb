@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 385 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 386 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -767,6 +767,18 @@ passages, took 19.4 minutes on a laptop, about 8 s per MB). The BM25 index is th
 about 1.4 ms a passage and only 1.6x faster over parallel connections.
 `VectorIndexer` drains its queue on its own thread, so a throttled provider
 delays the end of a sync, not each document (`WAITING_ROWS` bounds it).
+
+**Documents are saved in groups** (`sync/page_batches.py`,
+`persistence/document_writes.py`): up to 32 documents, 500 chunks or 1 s, and at
+once when the next one is slow to prepare (`settled`). A group is one rows
+transaction, one graph pass with its nodes and pairs prefetched together
+(`document_structure.prefetch_documents`), one enrichment transaction, then the
+manifest. A stop drops the held group and takes it out of `processed`. A crash
+mid-group is safe because `pending_keys` orders documents before what they own
+and `graph_delta(only=)` saves an owned node with its document's edge, without
+which an edit after the crash orphaned the old chunk. 2,449 round trips for 95
+pages became 421; 142 MB went from 25.8 to 16.6 minutes.
+`tests/test_page_batches.py`.
 
 **A document is not one hold either** (`sync/graph_flush.add_artifact`,
 `GraphBuilder.artifact_steps`). An `llms-full.txt` of 12-72 MB is one document

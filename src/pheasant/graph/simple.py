@@ -323,14 +323,13 @@ class SimpleMultiDiGraph:
 
     def pending_keys(self, source: str | None = None) -> list[Any]:
         with self._lock:
-            keys: list[Any] = []
-            for held in (
-                self._pending_removed_nodes,
-                self._pending_nodes,
-                self._pending_pairs | self._pending_removed_pairs,
-            ):
-                keys += sorted(self._held(held, source, None))
-            return keys
+            keys: list[Any] = sorted(self._held(self._pending_removed_nodes, source, None))
+            keys += sorted(
+                self._held(self._pending_nodes, source, None),
+                key=lambda node: ("artifact_id" in (self._nodes.get(node) or {}), node),
+            )
+            pairs = self._pending_pairs | self._pending_removed_pairs
+            return keys + sorted(self._held(pairs, source, None))
 
     def index_pending_keys(self, source: str | None = None) -> list[str]:
         with self._lock:
@@ -382,6 +381,8 @@ class SimpleMultiDiGraph:
                 removed_pairs = set(sorted(removed_pairs)[:room])
             if source is not None and removed:
                 pairs.update(self._incident(removed))
+            if only is not None:
+                pairs |= self._owning_pairs(node_ids, source)
             node_upserts = [
                 (node_id, dict(self._nodes[node_id]))
                 for node_id in node_ids
@@ -398,6 +399,10 @@ class SimpleMultiDiGraph:
                 "edge_upserts": edge_upserts,
                 "edge_removals": sorted(pairs | removed_pairs),
             }
+
+    def _owning_pairs(self, node_ids: list[str], source: str | None) -> set[tuple[str, str]]:
+        owned = (((self._nodes.get(node) or {}).get("artifact_id"), node) for node in node_ids)
+        return {pair for pair in owned if pair in self._pending_pairs and self._mine(pair, source)}
 
     def pending_for(self, source: str | None) -> int:
         sets = (self._pending_nodes, self._pending_removed_nodes, self._pending_pairs)
