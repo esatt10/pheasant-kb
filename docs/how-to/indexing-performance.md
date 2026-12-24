@@ -208,6 +208,18 @@ graph+manifest checkpoint was durably published. Before that boundary it
 restarts as full. This avoids repeating an entire large repository after a
 late provider failure without trusting an uncommitted partial manifest.
 
+One very large document, such as a site's `llms-full.txt`, is committed in
+pieces: its chunk rows first, then its graph in steps of about 1,000
+operations with the commit lock released between them, and its vectors in
+batches of 2,048. Another source's edit waits for one step rather than for
+the whole document. The document counts as indexed only when every piece is
+in; a sync stopped halfway reads it again and reuses the vectors it had
+already embedded. Measured on one core with a local database, a 3 MB file
+(2,390 chunks) went from 77 s and 5,856 statements to 39 s and 532, and a
+10 MB file (6,936 chunks) with 3 ms added to every statement took 135 s.
+Progress is repeated at least every few seconds while work moves, so the
+30-minute inactivity limit only ends a sync that is stuck.
+
 These boundaries adopt the useful parts of GitHub Blackbird's architecture:
 event-driven delta crawling, an ordered ingest stream, immutable index
 generations and later compaction. Pheasant keeps source/repository shards

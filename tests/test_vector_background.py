@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from pheasant.search import vector_indexer
 from pheasant.search.vector_store import NumpyVectorStore, StubEmbedder, VectorIndexer
 
 
@@ -382,3 +383,22 @@ def test_lancedb_versions_grow_by_group_not_by_batch(tmp_path: Path) -> None:
     indexer.flush()
     assert store.count() == 49
     assert store.version() - before <= 3, "one version per group, not per batch of 4"
+
+
+def test_one_long_document_is_embedded_in_bounded_batches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(vector_indexer, "MAX_ROWS", 4)
+    store = NumpyVectorStore(tmp_path / "vectors")
+    indexer = VectorIndexer(StubEmbedder(dim=8), store, queue_size=2, background=True)
+    sizes: list[int] = []
+    embed = indexer._embed_and_store
+    monkeypatch.setattr(
+        indexer, "_embed_and_store", lambda batch, *a: sizes.append(len(batch)) or embed(batch, *a)
+    )
+    done: list[int] = []
+    assert indexer.index_artifact("docs", "a1", _rows("a", 21), done.append) == 21
+    indexer.flush(done.append)
+    assert store.count() == 21
+    assert max(sizes) == 4 and sum(sizes) == 21
+    assert sum(done) == 21

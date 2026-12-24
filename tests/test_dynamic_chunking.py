@@ -311,7 +311,7 @@ def test_the_scan_reads_a_bounded_sample_of_any_length() -> None:
 
 def test_the_heading_cap_scales_only_for_the_planner() -> None:
     assert heading_allowance("x" * 1000) == MAX_HEADINGS_PER_DOCUMENT
-    assert heading_allowance("x" * 41_000_000) == 20_500
+    assert heading_allowance("x" * 41_000_000) == 102_500
     many = "\n\n".join(f"{n}.1 Clause {n}\n\nbody" for n in range(1, 2600))
     from pheasant.ingestion.taxonomy import headings_for_source
 

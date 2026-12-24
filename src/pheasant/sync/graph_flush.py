@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
+
+from pheasant.telemetry.sync_trace import beat
 
 logger = logging.getLogger(__name__)
 
@@ -11,29 +14,73 @@ YIELD_SECONDS = 0.005
 BATCH = 500
 
 
-def flush_source(engine: Any, source_name: str, *, batch: int | None = None) -> int:
+def flush_source(
+    engine: Any,
+    source_name: str,
+    *,
+    batch: int | None = None,
+) -> int:
     batch = batch or BATCH
-    written = 0
     kb = engine.config.knowledge_base_id
+
+    def save(graph: Any, keys: set[Any]) -> None:
+        engine.graph_store.save(kb, graph, source_name, only=keys)
+
+    def index(graph: Any, keys: set[Any]) -> None:
+        upserts, removals = graph.take_index_delta(source_name, only=keys)
+        try:
+            engine.node_index.apply(upserts, removals)
+        except Exception:  # noqa: BLE001 - a cache: the next rebuild restores it
+            logger.warning("Could not update the graph node index", exc_info=True)
+
+    written = _drain(engine, source_name, "pending_keys", save, batch)
+    return written + _drain(engine, source_name, "index_pending_keys", index, batch)
+
+
+def _drain(
+    engine: Any,
+    source_name: str,
+    listing: str,
+    write: Callable[[Any, set[Any]], None],
+    batch: int,
+) -> int:
+    written = 0
     while True:
         with engine._sync_mutex:
-            graph = engine.graph_builder.graph
-            if graph.pending_for(source_name) <= batch:
-                break
-            engine.graph_store.save(kb, graph, source_name, limit=batch)
+            keys = getattr(engine.graph_builder.graph, listing)(source_name)
+        if len(keys) <= batch:
+            return written
+        for start in range(0, len(keys) - batch, batch):
+            with engine._sync_mutex:
+                write(engine.graph_builder.graph, set(keys[start : start + batch]))
             written += 1
-        time.sleep(YIELD_SECONDS)
+            beat()
+            time.sleep(YIELD_SECONDS)
+
+
+def add_artifact(engine: Any, source: Any, parsed: Any) -> Any:
+    steps = None
+    anchored = False
     while True:
         with engine._sync_mutex:
-            graph = engine.graph_builder.graph
-            if graph.index_pending_for(source_name) <= batch:
-                return written
-            upserts, removals = graph.take_index_delta(source_name, batch)
+            engine._ensure_persisted_graph_loaded()
+            if steps is None:
+                steps = engine.graph_builder.artifact_steps(source, parsed)
             try:
-                engine.node_index.apply(upserts, removals)
-            except Exception:  # noqa: BLE001 - a cache: the next rebuild restores it
-                logger.warning("Could not update the graph node index", exc_info=True)
-            written += 1
+                next(steps)
+            except StopIteration as finished:
+                return finished.value
+            if engine._row_working_set and not anchored:
+                engine.graph_store.save(
+                    engine.config.knowledge_base_id,
+                    engine.graph_builder.graph,
+                    source.name,
+                    only={parsed.id},
+                )
+                anchored = True
+        beat()
+        if engine._row_working_set:
+            flush_source(engine, source.name)
         time.sleep(YIELD_SECONDS)
 
 

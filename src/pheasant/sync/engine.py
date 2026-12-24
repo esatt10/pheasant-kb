@@ -116,6 +116,7 @@ from pheasant.sync.publication_time import _published_timestamp
 from pheasant.sync.queue import queue_from_config
 from pheasant.sync.saturation import CommitAuthorityMeter
 from pheasant.sync.vanished import prune_vanished
+from pheasant.telemetry.sync_trace import beat as progress_beat
 from pheasant.telemetry.sync_trace import current as _current_sync_trace
 from pheasant.telemetry.usage import METER as usage_meter
 
@@ -1384,7 +1385,6 @@ class SyncEngine:
                 report("saving", total_items, total_items, "making the change searchable")
                 link_cut = reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
                 if offload:
-                    self.reconcile_node_index(source.name)
                     return pruned_vectors
             if enrich == "deferred":
                 if indexed:
@@ -1416,7 +1416,6 @@ class SyncEngine:
             )
             if linking and links_saved:
                 reconcile.linked(self, source.name, link_cut)
-            self.reconcile_node_index(source.name)
             return pruned_vectors
 
     def apply_index_task(self, task: Any, *, on_progress: ProgressHook | None = None) -> SyncResult:
@@ -1874,24 +1873,25 @@ class SyncEngine:
                         bytes_done=indexed_bytes,
                     )
                 prepared_at = timings.stamp()
+                report(
+                    "indexing",
+                    position,
+                    total_items,
+                    parsed.relative_path,
+                    indexed=indexed,
+                    skipped=skipped,
+                    bytes_done=indexed_bytes,
+                )
+                self.state.replace_artifact_chunks(
+                    artifact_row, chunk_rows, fresh=cleared, on_batch=progress_beat
+                )
+                usage_meter.count(
+                    "chunks_indexed",
+                    len(chunk_rows),
+                    workspace=self._metered_workspace(source.name),
+                )
+                enrichment = graph_flush.add_artifact(self, source, parsed)
                 with self._sync_mutex:
-                    self._ensure_persisted_graph_loaded()
-                    report(
-                        "indexing",
-                        position,
-                        total_items,
-                        parsed.relative_path,
-                        indexed=indexed,
-                        skipped=skipped,
-                        bytes_done=indexed_bytes,
-                    )
-                    self.state.replace_artifact_chunks(artifact_row, chunk_rows, fresh=cleared)
-                    usage_meter.count(
-                        "chunks_indexed",
-                        len(chunk_rows),
-                        workspace=self._metered_workspace(source.name),
-                    )
-                    enrichment = self.graph_builder.add_artifact(source, parsed)
                     self.state.replace_artifact_enrichment(
                         parsed.id,
                         parsed.source_id,
@@ -1994,6 +1994,7 @@ class SyncEngine:
                 embedding_progress=embedding_progress,
                 enrich=enrich,
             )
+            self.reconcile_node_index(source.name)
             self.state.set_fingerprint(
                 SOURCE_SCOPE.format(name=source.name), fingerprint, utc_now()
             )

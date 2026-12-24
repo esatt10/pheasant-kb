@@ -309,12 +309,33 @@ class SimpleMultiDiGraph:
     def _mine(self, key: Any, source: str | None) -> bool:
         return source is None or self._owner.get(key) in (source, None)
 
+    def _held(self, held: set, source: str | None, only: set | None) -> list:
+        return [key for key in (held if only is None else held & only) if self._mine(key, source)]
+
+    def pending_keys(self, source: str | None = None) -> list[Any]:
+        with self._lock:
+            keys: list[Any] = []
+            for held in (
+                self._pending_removed_nodes,
+                self._pending_nodes,
+                self._pending_pairs | self._pending_removed_pairs,
+            ):
+                keys += sorted(self._held(held, source, None))
+            return keys
+
+    def index_pending_keys(self, source: str | None = None) -> list[str]:
+        with self._lock:
+            return sorted(self._held(self._removed_nodes | self._dirty_nodes, source, None))
+
     def take_index_delta(
-        self, source: str | None = None, limit: int | None = None
+        self,
+        source: str | None = None,
+        limit: int | None = None,
+        only: set[str] | None = None,
     ) -> tuple[list[tuple[str, str, str]], list[str]]:
         with self._lock:
-            dirty = [node for node in self._dirty_nodes if self._mine(node, source)]
-            removed = [node for node in self._removed_nodes if self._mine(node, source)]
+            dirty = self._held(self._dirty_nodes, source, only)
+            removed = self._held(self._removed_nodes, source, only)
             if limit is not None:
                 removed = sorted(removed)[:limit]
                 dirty = sorted(dirty)[: max(0, limit - len(removed))]
@@ -332,16 +353,17 @@ class SimpleMultiDiGraph:
             self._forget_owners(dirty + removed)
             return upserts, list(removed)
 
-    def graph_delta(self, source: str | None = None, limit: int | None = None) -> dict[str, Any]:
+    def graph_delta(
+        self,
+        source: str | None = None,
+        limit: int | None = None,
+        only: set[Any] | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
-            removed = sorted(
-                node for node in self._pending_removed_nodes if self._mine(node, source)
-            )
-            node_ids = [node for node in self._pending_nodes if self._mine(node, source)]
-            pairs = {pair for pair in self._pending_pairs if self._mine(pair, source)}
-            removed_pairs = {
-                pair for pair in self._pending_removed_pairs if self._mine(pair, source)
-            }
+            removed = sorted(self._held(self._pending_removed_nodes, source, only))
+            node_ids = self._held(self._pending_nodes, source, only)
+            pairs = set(self._held(self._pending_pairs, source, only))
+            removed_pairs = set(self._held(self._pending_removed_pairs, source, only))
             if limit is not None:
                 removed = removed[:limit]
                 node_ids = sorted(node_ids)[: max(0, limit - len(removed))]

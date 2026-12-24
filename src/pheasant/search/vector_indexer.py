@@ -167,7 +167,7 @@ class VectorIndexer:
                     if not mine & self._outstanding:
                         break
                     if self._pending:
-                        batch, self._pending = self._pending, []
+                        batch = self._take_batch()
                         break
                     self._state.wait()
             if batch is None:
@@ -239,13 +239,26 @@ class VectorIndexer:
             self._outstanding.difference_update(item["seq"] for item in batch)
             self._state.notify_all()
 
+    def _take_batch(self) -> list[dict[str, Any]]:
+        size = max(self.queue_size, MAX_ROWS)
+        batch, self._pending = self._pending[:size], self._pending[size:]
+        return batch
+
     def _submit_background(self, on_progress: Callable[[int], None] | None) -> None:
+        self._submit_batch(on_progress)
+        while True:
+            with self._state:
+                if self._error is not None or len(self._pending) < self.queue_size:
+                    return
+            self._submit_batch(on_progress)
+
+    def _submit_batch(self, on_progress: Callable[[int], None] | None) -> None:
         with self._state:
             while self._inflight and self._error is None:
                 self._state.wait()
             if self._error is not None or not self._pending:
                 return
-            batch, self._pending = self._pending, []
+            batch = self._take_batch()
             self._inflight += 1
             if self._executor is None:
                 self._executor = concurrent.futures.ThreadPoolExecutor(

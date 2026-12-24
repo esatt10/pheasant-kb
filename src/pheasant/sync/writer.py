@@ -215,6 +215,7 @@ class Session:
             self.active += 1
         started = time.monotonic()
         last = started
+        doing = "it started"
         try:
             assert process is not None and process.stdin is not None
             if cancel_watch is not None:
@@ -240,7 +241,12 @@ class Session:
                         "results": [],
                     }
                 if now - started >= timeout or now - last >= DEFAULT_INACTIVITY_TIMEOUT_S:
-                    raise TimeoutError("writer exceeded its total or inactivity deadline")
+                    raise TimeoutError(
+                        f"the sync ran past its {timeout / 60:.0f}-minute limit while {doing}"
+                        if now - started >= timeout
+                        else f"the sync made no progress for {(now - last) / 60:.0f} minutes"
+                        f" while {doing}"
+                    )
                 try:
                     event = events.get(timeout=min(0.5, max(0.01, timeout - (now - started))))
                 except queue.Empty:
@@ -249,6 +255,9 @@ class Session:
                     raise RuntimeError("writer exited before acknowledging the task")
                 if event.get("marker") == PROGRESS_MARKER:
                     last = time.monotonic()
+                    doing = " ".join(
+                        str(part) for part in (event.get("phase"), event.get("detail")) if part
+                    )
                     if cancel_watch is not None:
                         cancel_watch.note_phase(event.get("phase"))
                     if on_progress is not None:
@@ -268,7 +277,9 @@ class Session:
                 self._retire()
             return {
                 "status": "timeout" if isinstance(exc, TimeoutError) else "failed",
-                "error": "\n".join([str(exc), *list(self.errors)[-3:]]),
+                "error": str(exc)
+                if isinstance(exc, TimeoutError)
+                else "\n".join([str(exc), *list(self.errors)[-3:]]),
                 "results": [],
             }
         finally:

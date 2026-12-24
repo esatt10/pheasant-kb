@@ -728,6 +728,22 @@ before this. `tests/test_row_writer.py` (every limited save at depth 1, same
 graph as the resident writer) and `tests/test_entity_registry.py` (statements
 flat in the mention count) each fail without their half.
 
+**A document is not one hold either** (`sync/graph_flush.add_artifact`,
+`GraphBuilder.artifact_steps`). An `llms-full.txt` of 12-72 MB is one document
+of tens of thousands of chunks, and on the hosted region four of them held
+the commit mutex for minutes each, reported nothing while they did, and were
+ended by the 30-minute inactivity limit, which also retired the writer the
+other lanes shared. Chunk rows are written before the mutex is taken, the
+graph side runs `STEP` (1,000) operations a hold and flushes between them, and
+the artifact's node is saved first so an interrupted document is re-read as a
+known one. Nodes and pairs are prefetched per step, and a document with no
+node yet reads nothing (`RowWorkingSet.assume_new`): 5,856 statements for a
+3 MB file became 532, and the longest silence 47 s became 7 s.
+`sync_trace.beat()` repeats the last progress line at most every 5 s from real
+work only (a flushed batch, a linked entity), and a sync waiting for the mutex
+beats only while its holder moves, so a stuck writer still times out. A
+timeout names what the sync was doing, never another source's warnings.
+
 **Every committed document has stage timings** (`persistence/document_timings.py`,
 `sync/doc_timing.py`, table `document_timings`, 14 days; `GET
 /indexing/timings`, MCP `get_indexing_timings`, Activity → Indexing times).

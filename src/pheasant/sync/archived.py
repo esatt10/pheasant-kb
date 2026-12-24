@@ -132,6 +132,7 @@ def apply(engine: Any, source_name: str) -> int:
                 report=_quiet,
                 embedding_progress=_quiet,
             )
+            engine.reconcile_node_index(source.name)
     return removed
 
 

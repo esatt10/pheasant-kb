@@ -9,6 +9,7 @@ from typing import Any
 
 from pheasant.graph.enrichment import _node_id, _slug_part
 from pheasant.graph.provenance import REFERS_TO
+from pheasant.telemetry.sync_trace import beat
 
 CANONICAL_TYPE = "canonical_entity"
 MENTION_TYPE = "entity"
@@ -195,7 +196,9 @@ def canonical_id(kb_id: str, key: str) -> str:
 def _mentions(graph: Any, source_name: str, artifact_ids: Iterable[str] | None) -> dict[str, dict]:
     if artifact_ids is None:
         typed = getattr(graph, "typed_nodes", None)
-        everything = typed({MENTION_TYPE}) if callable(typed) else graph.nodes(data=True)
+        everything = (
+            typed({MENTION_TYPE}, source_name) if callable(typed) else graph.nodes(data=True)
+        )
         return {
             str(node): dict(attrs)
             for node, attrs in everything
@@ -224,12 +227,13 @@ def link_source(
     *,
     artifact_ids: Iterable[str] | None = None,
     seeds: Seeds | None = None,
+    sweep: bool = True,
 ) -> dict[str, int]:
     graph = builder.graph
     linked = moved = 0
     touched: set[str] = set(getattr(builder, "_canonical_candidates", ()) or ())
     builder._canonical_candidates = set()
-    if artifact_ids is None:
+    if artifact_ids is None and sweep:
         touched |= _canonicals(graph)
     matches = {
         node_id: (
@@ -240,6 +244,7 @@ def link_source(
     }
     _warm(graph, builder.kb_id, matches)
     for node_id, (label, match) in matches.items():
+        beat()
         target = canonical_id(builder.kb_id, match.key) if match else None
         for _source, old, edges in list(graph.out_edges(node_id)):
             values = edges.values() if hasattr(edges, "values") else edges
@@ -275,6 +280,7 @@ def _warm(graph: Any, kb_id: str, matches: dict[str, tuple[str, Match | None]]) 
     }
     for start in range(0, len(mentions), 1_000):
         graph.out_edges_batch(mentions[start : start + 1_000])
+        beat()
     graph.prefetch_nodes(sorted(set(targets.values())))
     graph.prefetch_pairs(targets.items())
 

@@ -77,15 +77,19 @@ class RowWorkingSet(SimpleMultiDiGraph):
             self._edges[pair] = {key: dict(attrs) for key, attrs in parallel.items()}
             self._out.setdefault(source, {})[target] = None
 
+    def assume_new(self, owned):
+        self._seen_nodes.update(owned)
+        self._seen_out.update(owned)
+
     def _pair(self, source, target):
-        if (source, target) not in self._seen_pairs:
+        if source not in self._seen_out and (source, target) not in self._seen_pairs:
             found = self.rows.out_edges(self.kb_id, [source], targets=[target])
             for a, b, parallel in found.get(source, []):
                 self._hydrate_pair(a, b, parallel)
             self._seen_pairs.add((source, target))
 
     def prefetch_pairs(self, pairs):
-        missing = set(pairs) - self._seen_pairs
+        missing = {p for p in pairs if p[0] not in self._seen_out} - self._seen_pairs
         for clause, params in _pair_clauses(self.kb_id, missing):
             grouped: dict[tuple[str, str], dict] = {}
             for row in self.rows.state.rows(f"SELECT * FROM graph_edges WHERE {clause}", params):
@@ -206,8 +210,10 @@ class RowWorkingSet(SimpleMultiDiGraph):
     def node_map(self):
         return self.nodes
 
-    def typed_nodes(self, types):
+    def typed_nodes(self, types, source_id=None):
         clause, params = self.rows.state.dialect.in_clause("type", sorted(types))
+        if source_id is not None:
+            clause, params = f"{clause} AND source_id=?", [*params, source_id]
         found = {
             str(row["node_id"]): node_attrs_dict(row)
             for row in self.rows.state.rows(
@@ -218,7 +224,7 @@ class RowWorkingSet(SimpleMultiDiGraph):
         }
         for key in self._pending_nodes:
             attrs = self._nodes[key]
-            if attrs.get("type") in types:
+            if attrs.get("type") in types and source_id in (None, attrs.get("source_id")):
                 found[key] = attrs
             else:
                 found.pop(key, None)

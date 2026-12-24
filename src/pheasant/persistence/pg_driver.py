@@ -396,6 +396,9 @@ def _encode_values(raw: Any, values: Sequence[Any]) -> list[bytes | None]:
             append(b"true" if value else b"false")
         elif kind is bytes or kind is bytearray or kind is memoryview:
             append(b"\\x" + bytes(value).hex().encode("ascii"))
+        elif kind is list and value and all(type(item) is str for item in value):
+            quoted = (item.replace("\\", "\\\\").replace('"', '\\"') for item in value)
+            append(('{"' + '","'.join(quoted) + '"}').encode(encoding))
         else:
             from pg8000.converters import make_param
 

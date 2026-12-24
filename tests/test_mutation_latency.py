@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -375,3 +377,36 @@ def test_writer_reuses_interpreter_and_recovers_from_process_death(loaded_config
         assert removed["writer_pid"] == third["writer_pid"]
     finally:
         session.stop()
+
+
+def test_a_silent_sync_is_reported_by_what_it_was_doing_not_by_other_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from pheasant.sync import worker
+    from pheasant.sync.writer import Session
+
+    child = (
+        "import json,sys\n"
+        "rid=json.loads(sys.stdin.readline())['rid']\n"
+        "print('other-page is a JavaScript application shell',file=sys.stderr,flush=True)\n"
+        f"print(json.dumps({{'marker':{worker.PROGRESS_MARKER!r},'rid':rid,"
+        "'phase':'embedding','detail':'llms-full.txt'}),flush=True)\n"
+        "sys.stdin.read()\n"
+    )
+    config = tmp_path / "c.yaml"
+    config.write_text("{}", encoding="utf-8")
+    popen = subprocess.Popen
+    monkeypatch.setattr(worker, "DEFAULT_INACTIVITY_TIMEOUT_S", 1.5)
+    monkeypatch.setattr(
+        "pheasant.sync.writer.subprocess.Popen",
+        lambda _command, **options: popen([sys.executable, "-u", "-c", child], **options),
+    )
+    session = Session(str(config))
+    try:
+        report = session.run({"source": "docs", "mode": "full"}, 60, None)
+    finally:
+        session.stop()
+    assert report["status"] == "timeout"
+    assert "made no progress" in report["error"]
+    assert "embedding llms-full.txt" in report["error"]
+    assert "JavaScript" not in report["error"]

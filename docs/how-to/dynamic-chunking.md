@@ -144,7 +144,7 @@ reading anything into it.
 split sections, in 13% more chunks. Against a tokens-per-minute limit that
 is a little faster; the extra 2.6 s is writing 10,720 heading nodes. The
 heading cap scales with document length under `sections`/`auto` (one heading
-per 2,000 characters, at least 2,000), so the whole outline is kept rather
+per 400 characters, at least 2,000), so the whole outline is kept rather
 than the first 2,000 headings and one huge remainder.
 
 ## Workers

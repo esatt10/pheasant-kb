@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import commit_fence, document_history, retired_tables
+from pheasant.persistence import batches, commit_fence, document_history, retired_tables
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
@@ -408,6 +408,7 @@ class StateStore:
         chunks: list[dict[str, Any]],
         *,
         fresh: bool = False,
+        on_batch: batches.OnBatch | None = None,
     ) -> None:
         with self.conn:
             commit_fence.check(self)
@@ -450,7 +451,8 @@ class StateStore:
                 return
             title = _basename(artifact["relative_path"] or artifact["path"])
             path = artifact["relative_path"] or artifact["path"]
-            self.conn.executemany(
+            batches.insert(
+                self.conn,
                 """INSERT INTO chunks(
                     id,artifact_id,source_id,chunk_index,heading_path,start_line,
                     end_line,text,text_hash,summary,token_estimate,page_start,page_end,version_from
@@ -469,8 +471,10 @@ class StateStore:
                     }
                     for chunk in chunks
                 ],
+                on_batch,
             )
-            self.conn.executemany(
+            batches.insert(
+                self.conn,
                 """INSERT INTO chunks_fts(
                     chunk_id,source_id,artifact_id,title,path,heading_path,text,
                     workspace_id,kb_id
@@ -490,6 +494,7 @@ class StateStore:
                     )
                     for chunk in chunks
                 ],
+                on_batch,
             )
 
     def replace_artifact_enrichment(
