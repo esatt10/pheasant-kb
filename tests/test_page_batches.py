@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -78,6 +79,7 @@ def test_pages_saved_together_equal_pages_saved_one_at_a_time(
         first = engine.sync_source("docs", mode)
         assert first.indexed_artifacts == PAGES + 1
         loaded = (_rows(engine), _content(engine))
+        time.sleep(1.1)
         _write(workspace, " changed", range(0, PAGES, 2))
         (workspace / "part1" / "deep1" / "page1.md").unlink()
         edited = engine.sync_source("docs", mode)

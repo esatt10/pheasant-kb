@@ -7,8 +7,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
-from pheasant.sync import doc_timing, graph_flush, post_sync
-from pheasant.sync.artifact_projection import publish_item
+from pheasant.sync import artifact_projection, doc_timing, graph_flush, post_sync
 from pheasant.telemetry.sync_trace import beat
 from pheasant.telemetry.usage import METER as usage_meter
 
@@ -131,7 +130,9 @@ class PageBatches:
                 self.embedded_chunks += engine.vectors.index_artifact(
                     source.name, parsed.id, page.chunks, on_progress=self.embedding_progress
                 )
-            publish_item(engine, source.name, parsed.relative_path, parsed.sha256, self.manifest)
+            artifact_projection.publish_item(
+                engine, source.name, parsed.relative_path, parsed.sha256, self.manifest
+            )
             self.indexed += 1
             self.indexed_bytes += int(parsed.size_bytes or 0)
             self._progress("committing", page, parsed.relative_path)
