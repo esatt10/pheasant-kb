@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { atHome } from "../api/home";
 import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
 import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
@@ -130,7 +131,7 @@ export function ChatPanel({
   const topicTurns = state.turns.slice(state.contextFrom).filter((turn) => turn.answer);
   const saveThread = useMutation({
     mutationFn: () =>
-      api.saveArtifact({
+      atHome((headers) => api.saveArtifact({
         kind: "thread",
         conversation_id: state.conversationId,
         turns: topicTurns.map((turn) => ({
@@ -139,11 +140,11 @@ export function ChatPanel({
           answer_id: turn.answerId,
           visual: turn.drawn?.visual?.status === "ok" ? turn.drawn.visual : undefined,
         })),
-      }),
+      }, headers)),
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
-      dispatch({ type: "open-artifact", id: saved.id });
-      artifactToast(saved.id, savedMessage("Thread saved", saved.source));
+      if (!saved.home) dispatch({ type: "open-artifact", id: saved.id });
+      artifactToast(saved.id, savedMessage("Thread saved", saved.source), saved.home);
     },
   });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1074,16 +1075,16 @@ function AnswerTurn({
   const written = answer.mode === "llm" || answer.mode === "extractive";
   const saveReport = useMutation({
     mutationFn: () =>
-      api.saveArtifact({
+      atHome((headers) => api.saveArtifact({
         answer_id: answerId ?? undefined,
         conversation_id: state.conversationId,
         ...(drawn?.visual?.status === "ok" ? { visual: drawn.visual, citations: drawn.citations } : {}),
-      }),
+      }, headers)),
     onSuccess: (saved) => {
-      if (saved.visibility) trackWrite({ label: "Report", source: saved.visibility.source_id, token: saved.visibility });
+      if (saved.visibility && !saved.home) trackWrite({ label: "Report", source: saved.visibility.source_id, token: saved.visibility });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
-      dispatch({ type: "open-artifact", id: saved.id });
-      artifactToast(saved.id, savedMessage(composed ? "Files saved" : "Report saved", saved.source));
+      if (!saved.home) dispatch({ type: "open-artifact", id: saved.id });
+      artifactToast(saved.id, savedMessage(composed ? "Files saved" : "Report saved", saved.source), saved.home);
     },
   });
   const notAnswered = useMutation({
@@ -1195,10 +1196,10 @@ function AnswerTurn({
             result={frameResult}
             onRedrawn={onDrawn}
             onAsk={onAsk}
-            onSaved={(id, source) => {
+            onSaved={(id, source, home) => {
               queryClient.invalidateQueries({ queryKey: ["artifacts"] });
-              dispatch({ type: "open-artifact", id });
-              artifactToast(id, savedMessage("Diagram saved", source));
+              if (!home) dispatch({ type: "open-artifact", id });
+              artifactToast(id, savedMessage("Diagram saved", source), home);
             }}
             title={visual.diagram?.title ?? "Visual"}
           />

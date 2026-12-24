@@ -303,13 +303,8 @@ def test_only_words_of_the_question_leave_with_secrets_removed(two: Two) -> None
     assert sent == ["does open the quokka tariff"]
 
 
-def test_a_served_answer_cannot_be_saved_or_asked_about_the_past(two: Two) -> None:
+def test_a_served_knowledge_base_cannot_be_asked_about_the_past(two: Two) -> None:
     two.serve()
-    ask = {"question": "quokka tariff", "save": True}
-    refused = two.call(
-        two.kim, "POST", "/assistant/chat", 403, json=ask, headers={HEADER: "partner"}
-    )
-    assert refused["code"] == "SERVED_NOT_KEEPABLE"
     past = two.ask(status=422, as_of="2026-01-01")
     assert past["code"] == "INVALID_REQUEST"
 

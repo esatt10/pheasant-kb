@@ -398,7 +398,23 @@ def state_of(unit: dict[str, Any]) -> str:
     return found if found in STATES else "unchecked"
 
 
+def _served_standing(document: dict[str, Any]) -> None:
+    gone = {
+        int(source["index"]): str((source.get("validity") or {}).get("note") or "")
+        for source in document.get("sources") or []
+        if source.get("origin") == "served" and source.get("status") == "changed"
+    }
+    for _section, unit in sentences(document):
+        cited = [n for n in unit.get("citations") or [] if n in gone]
+        if cited and (not unit.get("stale") or unit.get("stale_by") == "served"):
+            unit |= {"stale": True, "stale_by": "served", "stale_note": gone[cited[0]]}
+        elif not cited and unit.get("stale_by") == "served":
+            for key in ("stale", "stale_by", "stale_note"):
+                unit.pop(key, None)
+
+
 def refresh(document: dict[str, Any]) -> dict[str, Any]:
+    _served_standing(document)
     counts = dict.fromkeys(STATES, 0)
     total = 0
     for section, unit in sentences(document):

@@ -321,6 +321,8 @@ def _note_unseen_private(context: ServiceContext, scope: Scope, seen: dict[str, 
 
 
 def sources_leave(state: Any, path: str, leaving: Container[tuple[str, str]]) -> bool:
+    from pheasant.services import served_evidence
+
     found = _SAVED.search(path)
     rows = (
         state.rows("SELECT payload_json FROM saved_artifacts WHERE id=?", (found.group(1),))
@@ -330,6 +332,8 @@ def sources_leave(state: Any, path: str, leaving: Container[tuple[str, str]]) ->
     if not rows:
         return False
     payload = json.loads(rows[0]["payload_json"] or "{}")
+    if served_evidence.names(payload):
+        return False
     for citation in payload.get("citations") or []:
         cited = (str(citation.get("source") or ""), str(citation.get("path") or ""))
         if cited in leaving:

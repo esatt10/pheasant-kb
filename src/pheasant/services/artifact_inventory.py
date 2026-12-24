@@ -140,6 +140,7 @@ def _draft_summary(record: dict[str, Any]) -> dict[str, Any]:
 
 def summary_of(record: dict[str, Any]) -> dict[str, Any]:
     from pheasant.services import artifact_render as render
+    from pheasant.services import served_evidence
     from pheasant.services.artifact_trace import trace_summary as _trace_summary
 
     payload = record.get("payload") or {}
@@ -175,5 +176,6 @@ def summary_of(record: dict[str, Any]) -> dict[str, Any]:
         "archived_at": record.get("archived_at"),
         "index_status": record.get("index_status"),
         "trace": _trace_summary(payload),
+        **({"validity": quoted} if (quoted := served_evidence.summary(payload)) else {}),
         **(_draft_summary(record) if record.get("kind") == "draft" else {}),
     }

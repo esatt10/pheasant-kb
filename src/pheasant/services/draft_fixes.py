@@ -94,7 +94,7 @@ def fix(
 
 
 def _forget_check(unit: dict[str, Any]) -> None:
-    for key in ("check", "stale", "stale_note", "uncontested"):
+    for key in ("check", "stale", "stale_by", "stale_note", "uncontested"):
         unit.pop(key, None)
 
 

@@ -26,7 +26,7 @@ export function ServedDialog({ entry, onClose }: { entry: KnowledgeBaseEntry; on
           <Button variant="icon" onClick={onClose} aria-label="Close">✕</Button>
         </header>
         <p className="small">
-          {served?.by ? `Served by ${served.by}. ` : ""}Your question leaves this workspace; secrets are taken out first. Its passages can be read but not saved or exported.
+          {served?.by ? `Served by ${served.by}. ` : ""}Your question leaves this workspace; secrets are taken out first. An answer you save keeps the passages it quotes and the date they were read. They are checked again when you open it, and a statement whose source has changed is marked as no longer provable.
         </p>
         {served?.next ? <p className="small">{nextLine(served.next)}</p> : null}
         <Checkbox checked={Boolean(served?.in_workspace_search)} disabled={change.isPending} onChange={(event) => change.mutate({ in_workspace_search: event.target.checked })} label="Ask it when searching the whole workspace" />

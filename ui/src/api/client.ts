@@ -1133,7 +1133,7 @@ export const api = {
     request<ArtifactSettingsView>("/artifacts/settings", { method: "PUT", body: JSON.stringify(changes) }),
   artifactsBulk: (action: "delete" | "archive" | "restore", ids: string[]) =>
     request<Record<string, unknown>>(`/artifacts/${action}`, { method: "POST", body: JSON.stringify({ ids }) }),
-  artifact: (id: string) => request<Artifact>(`/artifacts/${encodeURIComponent(id)}`),
+  artifact: (id: string, recheck = false) => request<Artifact>(`/artifacts/${encodeURIComponent(id)}${recheck ? "?recheck=true" : ""}`),
   gaps: (params: { status?: string; cause?: string; sort?: string; limit?: number; offset?: number } = {}) =>
     request<KnowledgeGapList>(`/gaps${qs(params)}`),
   gap: (id: string) => request<KnowledgeGapDetail>(`/gaps/${encodeURIComponent(id)}`),
@@ -1164,8 +1164,8 @@ export const api = {
     turns?: { question: string; answer: unknown; answer_id?: string; visual?: unknown }[];
     visual?: unknown;
     citations?: unknown[];
-  }) =>
-    request<Artifact & { visibility?: VisibilityToken }>("/artifacts", { method: "POST", body: JSON.stringify(body) }),
+  }, headers?: HeadersInit) =>
+    request<Artifact & { visibility?: VisibilityToken }>("/artifacts", { method: "POST", headers, body: JSON.stringify(body) }),
   watch: (body: { question?: string; answer_id?: string; artifact_id?: string; conversation_id?: string | null }) =>
     request<Watch>("/watches", { method: "POST", body: JSON.stringify(body) }),
   watches: (state?: "active" | "paused") =>

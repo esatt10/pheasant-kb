@@ -1235,7 +1235,7 @@
      },
      "ui/resourceUri": "ui://pheasant/artifact-view.html"
     },
-    "description": "One kept artifact with its contents, shown in pheasant's artifact view.\n\nReturns its listing entry plus payload: {question, summary, files:\n[{name, language, content}], not_covered, citations, answer (a\nreport's text)}. A host that renders MCP Apps shows it with file tabs,\neach file as pheasant-coloured source or drawn (HTML runs sandboxed,\nMarkdown renders, SVG is a picture), and the whole artifact as one\nreport. Write the files out yourself from payload.files.",
+    "description": "One kept artifact with its contents, shown in pheasant's artifact view.\n\nReturns its listing entry plus payload: {question, summary, files:\n[{name, language, content}], not_covered, citations, answer (a\nreport's text)}. A host that renders MCP Apps draws it.\nWrite the files out yourself from payload.files.\nvalidity (served quotes only): no_longer_provable lists citations\nwhose source changed. recheck=true checks now.",
     "inputSchema": {
      "properties": {
       "artifact_id": {
@@ -1254,6 +1254,10 @@
         }
        ],
        "default": null
+      },
+      "recheck": {
+       "default": false,
+       "type": "boolean"
       }
      },
      "required": [
@@ -8083,7 +8087,7 @@
      },
      "ui/resourceUri": "ui://pheasant/artifact-view.html"
     },
-    "description": "One kept artifact with its contents, shown in pheasant's artifact view.\n\nReturns its listing entry plus payload: {question, summary, files:\n[{name, language, content}], not_covered, citations, answer (a\nreport's text)}. A host that renders MCP Apps shows it with file tabs,\neach file as pheasant-coloured source or drawn (HTML runs sandboxed,\nMarkdown renders, SVG is a picture), and the whole artifact as one\nreport. Write the files out yourself from payload.files.",
+    "description": "One kept artifact with its contents, shown in pheasant's artifact view.\n\nReturns its listing entry plus payload: {question, summary, files:\n[{name, language, content}], not_covered, citations, answer (a\nreport's text)}. A host that renders MCP Apps draws it.\nWrite the files out yourself from payload.files.\nvalidity (served quotes only): no_longer_provable lists citations\nwhose source changed. recheck=true checks now.",
     "inputSchema": {
      "properties": {
       "artifact_id": {
@@ -8102,6 +8106,10 @@
         }
        ],
        "default": null
+      },
+      "recheck": {
+       "default": false,
+       "type": "boolean"
       }
      },
      "required": [

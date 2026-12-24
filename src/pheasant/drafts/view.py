@@ -113,11 +113,19 @@ def _citation(
         entry["changed"] = source["status"]
     if source.get("url"):
         entry["url"] = source["url"]
+    if source.get("origin") == "served":
+        entry["origin"] = "served"
+        entry["note"] = str((source.get("validity") or {}).get("note") or "")
     return entry
 
 
 def where(citation: dict[str, Any]) -> str:
-    parts = [citation.get("source"), citation.get("path"), citation.get("section")]
+    parts = [
+        citation.get("source"),
+        citation.get("path"),
+        citation.get("section"),
+        citation.get("note"),
+    ]
     return " · ".join(str(part) for part in parts if part)
 
 

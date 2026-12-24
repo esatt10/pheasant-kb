@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Button, serviceErrorMessage } from "../components/form";
+import { artifactToast } from "../components/Toast";
 import { useSession } from "../state/session";
 import { drafts } from "./api";
 import { draftScope } from "./model";
@@ -36,7 +37,10 @@ export function OpenAsDraft({
         ...draftScope(state),
         session_id: sessionId,
       }),
-    onSuccess: (draft) => open(draft.id),
+    onSuccess: (draft) => {
+      if (draft.home) artifactToast(draft.id, `Draft started in ${draft.home.name}`, draft.home);
+      else open(draft.id);
+    },
   });
   return (
     <>

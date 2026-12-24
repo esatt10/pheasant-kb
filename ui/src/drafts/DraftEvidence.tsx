@@ -126,8 +126,8 @@ export function DraftEvidence({
             <Button
               variant="plain"
               className="draft-passage__path"
-              disabled={source.availability !== "captured" || source.status === "gone"}
-              title="Open the document at this passage"
+              disabled={source.availability !== "captured" || source.status === "gone" || source.origin === "served"}
+              title={source.origin === "served" ? `Quoted from ${source.source}, kept as it was read` : "Open the document at this passage"}
               onClick={() =>
                 dispatch({
                   type: "open-file",
@@ -142,7 +142,9 @@ export function DraftEvidence({
               {source.source}/{source.path}
             </Button>
           </figcaption>
-          {source.status !== "current" ? (
+          {source.origin === "served" ? (
+            source.validity ? <p className="draft-note">{source.validity.note}</p> : null
+          ) : source.status !== "current" ? (
             <p className="draft-note">{source.status === "gone" ? "This document is no longer here." : "This document changed since the draft was checked."}</p>
           ) : null}
           {source.availability === "captured" ? (

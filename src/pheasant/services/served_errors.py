@@ -113,9 +113,11 @@ class ServedNotKeepable(ServiceError):
     status = 403
     code = "SERVED_NOT_KEEPABLE"
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, message: str | None = None) -> None:
         super().__init__(
-            f"{name} is served by someone else, so it cannot be kept, exported, packed or served on"
+            message
+            or f"{name} is served by someone else, so it cannot be packed or served on. An answer "
+            "from it can be saved"
         )
 
 

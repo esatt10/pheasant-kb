@@ -420,6 +420,14 @@
         },
         "url": {
           "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "served"
+          ]
+        },
+        "note": {
+          "type": "string"
         }
       },
       "additionalProperties": false

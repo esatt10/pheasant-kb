@@ -88,10 +88,14 @@ def passage(
     return record
 
 
+def ticket_prefix(grant_id: str) -> str:
+    return f"cite_{re.sub(r'[^a-z0-9]', '', grant_id.lower())[:8]}_"
+
+
 def tickets(state: Any, grant_id: str, chunk_ids: list[str], now: str) -> dict[str, str]:
     if not chunk_ids:
         return {}
-    short = re.sub(r"[^a-z0-9]", "", grant_id.lower())[:8]
+    prefix = ticket_prefix(grant_id)
     clause, params = state.dialect.in_clause("chunk_id", chunk_ids)
     sql = f"SELECT ticket, chunk_id FROM served_tickets WHERE grant_id=? AND {clause}"
     held = {str(r["chunk_id"]): str(r["ticket"]) for r in state.rows(sql, (grant_id, *params))}
@@ -101,7 +105,7 @@ def tickets(state: Any, grant_id: str, chunk_ids: list[str], now: str) -> dict[s
             state.conn.executemany(
                 "INSERT INTO served_tickets(ticket, grant_id, chunk_id, created_at) "
                 "VALUES(?,?,?,?) ON CONFLICT(grant_id, chunk_id) DO NOTHING",
-                [(f"cite_{short}_{secrets.token_hex(8)}", grant_id, c, now) for c in new],
+                [(f"{prefix}{secrets.token_hex(8)}", grant_id, c, now) for c in new],
             )
         found = state.rows(sql, (grant_id, *params))
         held = {str(r["chunk_id"]): str(r["ticket"]) for r in found}

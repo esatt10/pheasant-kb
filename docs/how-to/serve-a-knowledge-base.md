@@ -67,9 +67,30 @@ The served knowledge base appears in the switcher and is asked like any other.
 - When it does not answer within 2.5 seconds, the answer goes on without it and
   says so. After three failures it is skipped for 30 seconds. `origins` on
   every search and answer lists who answered.
-- Its passages cannot be saved, exported or served on. An answer that also
-  asked a served knowledge base does not use the web or live sources.
+- An answer that quotes it can be saved, drafted and exported. It keeps the
+  quoted words, who served them and when they were read. See
+  [What a saved quote still proves](#what-a-saved-quote-still-proves).
+- Its passages cannot be packed or served on. An answer that also asked a served knowledge base does not use the web or live sources.
 - It can be a part of a composed knowledge base, whole only.
+
+## What a saved quote still proves
+
+A saved answer or draft is a record of one moment. Each quoted passage is
+checked with the serving side when it is saved, again when it is opened after
+15 minutes, and whenever you press **Check again** (`recheck=true` on
+`GET /artifacts/{id}` and `get_artifact`).
+
+| `validity.state` | Meaning |
+|---|---|
+| `confirmed` | Still served exactly as quoted, on the date shown |
+| `changed` | The passage was changed or removed. Statements citing it are marked **no longer provable** |
+| `unavailable` | It could not be checked: ended, paused, over a limit or not answering. The last confirmed date stays |
+| `read_once` | The serving side gives written answers only, so it stands for the date it was read |
+
+A passage that only moved inside its document stays confirmed. If the same
+words are served again, the statement is confirmed again. What was served to
+one person is kept private to that person. The quoted words stay with the
+company that saved them after access ends, so serve only what may be quoted.
 
 ## Serve a composed knowledge base
 
@@ -104,7 +125,7 @@ hash unless both sides agree to keep them.
 | `PERSON_REQUIRED` | An agent or key cannot do this | A signed-in person does it |
 | `SERVED_LIMIT` | A limit is reached; the message says when it resets | Wait, or ask them to raise it |
 | `SERVED_QUERY_ONLY` | It can only be asked | Search or ask it |
-| `SERVED_NOT_KEEPABLE` | Its text cannot be saved, packed or served on | Ask for a pack |
+| `SERVED_NOT_KEEPABLE` | Its text cannot be packed or served on, or can only be kept privately | Ask for a pack |
 | `SERVED_UNREACHABLE` | It did not answer in time | Nothing: it is tried again |
 | `CITATION_GONE` | The passage is no longer served | Ask again |
 | `ORIGIN_NOT_SHAREABLE` | It is private | Its owner shares it first |

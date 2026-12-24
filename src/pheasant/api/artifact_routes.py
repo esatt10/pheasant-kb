@@ -195,8 +195,8 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         "/artifacts/{artifact_id}",
         description="Transport adapter. The operation is `services.artifacts.get`.",
     )
-    def get_artifact(artifact_id: str, principal: str | None = None) -> dict:
-        return artifact_service.get(services, artifact_id, principal)
+    def get_artifact(artifact_id: str, principal: str | None = None, recheck: bool = False) -> dict:
+        return artifact_service.get(services, artifact_id, principal, recheck=recheck)
 
     @app.delete(
         "/artifacts/{artifact_id}",

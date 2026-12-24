@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 from pheasant.services import ServiceContext
-from pheasant.services.errors import AssistantDeadline, ServedQueryOnly
+from pheasant.services.errors import AssistantDeadline, InvalidRequest, ServedQueryOnly
 from pheasant.services.served import ServedSearcher, Turn, finish_answer
 
 
@@ -15,6 +15,37 @@ def _closed(config: Any) -> Any:
     found.assistant.inventory = copy.copy(config.assistant.inventory)
     found.assistant.inventory.mode = "off"
     return found
+
+
+def _home(context: ServiceContext, request: Any) -> str | None:
+    if request.save is not True:
+        return None
+    from pheasant.services import default_kb
+
+    home = default_kb.for_writes(context)
+    if home is None:
+        raise InvalidRequest(
+            "Choose a default knowledge base to keep this answer in, or ask without save and save "
+            "the answer in one of your knowledge bases"
+        )
+    return home
+
+
+def _keep(
+    context: ServiceContext, request: Any, payload: dict[str, Any], home: str
+) -> dict[str, Any] | None:
+    from pheasant.services import artifacts, kb_scope
+
+    with kb_scope.bound_owner(context.state, home):
+        return artifacts.keep_composed(
+            context,
+            request.question,
+            request.principal,
+            payload,
+            save=True,
+            conversation_id=request.conversation_id,
+            channel=request.channel,
+        )
 
 
 def answer(
@@ -41,6 +72,7 @@ def answer(
     directives = keywords.read(request.question)
     if directives.inventory or directives.scope or directives.exclude:
         raise ServedQueryOnly(name)
+    home = _home(context, request)
     held = permit or answer_admission.acquire(context, request)
     budget = request_budget or assistant.create_request_budget(context, request)
     channel = metering.enter_channel(metering.current_channel() or request.channel or "api")
@@ -74,6 +106,8 @@ def answer(
         payload["models"] = models.chosen(context.config, request.model, request.decision_model)
         payload["runtime_timings"] = budget.timings()
         payload["server_processing_ms"] = (time.perf_counter() - started) * 1000
+        if home and (kept := _keep(context, request, payload, home)):
+            payload["artifact"] = kept
         usage_traces.annotate_answer(request, payload)
         done = True
         return payload

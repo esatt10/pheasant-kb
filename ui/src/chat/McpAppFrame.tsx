@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSession } from "../state/session";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
+import { atHome, type Home } from "../api/home";
 import type { VisualResponse } from "../api/types";
 import { useAppliedTheme } from "../hooks/useTheme";
 import { usePermissions } from "../state/permissions";
@@ -30,7 +31,7 @@ export function McpAppFrame({
   result: Record<string, unknown>;
   onAsk?: (text: string) => void;
   onRedrawn?: (drawn: VisualResponse) => void;
-  onSaved?: (id: string, source: string | null) => void;
+  onSaved?: (id: string, source: string | null, home: Home | null) => void;
   title?: string;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -133,15 +134,15 @@ export function McpAppFrame({
             }
             if (name === "save_artifact") {
               if (!latest.current.maySave) throw new Error("permission required: artifacts.manage");
-              const saved = await api.saveArtifact({
+              const saved = await atHome((headers) => api.saveArtifact({
                 title: typeof args.title === "string" ? args.title : undefined,
                 kind: "report",
                 markdown: typeof args.markdown === "string" ? args.markdown : undefined,
                 visual: args.visual,
                 citations: Array.isArray(args.citations) ? args.citations : undefined,
-              });
+              }, headers));
               reply(message.id, { content: [], structuredContent: saved });
-              latest.current.onSaved?.(saved.id, saved.source);
+              latest.current.onSaved?.(saved.id, saved.source, saved.home);
               return;
             }
           } catch (error) {

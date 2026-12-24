@@ -247,6 +247,9 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
                     <span className="artifacts__item-title">{item.title}</span>
                     <span className="muted small">
                       {describe(item)}
+                      {item.validity?.state === "changed" ? (
+                        <span className="artifacts__badge" title={item.validity.note}> · partly no longer provable</span>
+                      ) : null}
                       {item.index_status === "pending" ? (
                         <span className="artifacts__badge" title="Searchable once the scheduled artifacts sync runs">
                           {" "}· not indexed yet
@@ -308,6 +311,14 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
     queryFn: () => api.artifactDocument(id, { file, mode: shownMode, theme }),
     enabled: Boolean(artifact.data),
     staleTime: 60_000,
+  });
+  const recheck = useMutation({
+    mutationFn: () => api.artifact(id, true),
+    onSuccess: (fresh) => {
+      queryClient.setQueryData(["artifact", id], fresh);
+      queryClient.invalidateQueries({ queryKey: ["artifact-document", id] });
+      queryClient.invalidateQueries({ queryKey: ["artifacts"] });
+    },
   });
   const download = useMutation({
     mutationFn: (options: { format?: string; file?: string | null }) =>
@@ -372,7 +383,7 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
       setCopied(false);
     }
   };
-  const error = (download.error ?? remove.error ?? watching.error) as Error | null;
+  const error = (download.error ?? remove.error ?? watching.error ?? recheck.error) as Error | null;
   const exportAs = (format: string) => {
     if (exportRef.current) exportRef.current.open = false;
     download.mutate({ format });
@@ -512,6 +523,14 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
           ) : null}
           <Button size="small" onClick={() => download.mutate({ file: current.name })}>
             Download
+          </Button>
+        </div>
+      ) : null}
+      {data.validity ? (
+        <div className="artifact__actions" role="status">
+          <span className={data.validity.state === "changed" ? "error small" : "muted small"}>{data.validity.note}</span>
+          <Button size="small" pending={recheck.isPending} onClick={() => recheck.mutate()} title="Ask the serving side whether each quoted passage is still the same">
+            Check again
           </Button>
         </div>
       ) : null}

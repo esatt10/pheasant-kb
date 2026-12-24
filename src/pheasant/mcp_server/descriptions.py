@@ -519,10 +519,10 @@ TOOLS: dict[str, str] = {
         "\n"
         "Returns its listing entry plus payload: {question, summary, files:\n"
         "[{name, language, content}], not_covered, citations, answer (a\n"
-        "report's text)}. A host that renders MCP Apps shows it with file tabs,\n"
-        "each file as pheasant-coloured source or drawn (HTML runs sandboxed,\n"
-        "Markdown renders, SVG is a picture), and the whole artifact as one\n"
-        "report. Write the files out yourself from payload.files."
+        "report's text)}. A host that renders MCP Apps draws it.\n"
+        "Write the files out yourself from payload.files.\n"
+        "validity (served quotes only): no_longer_provable lists citations\n"
+        "whose source changed. recheck=true checks now."
     ),
     "get_artifact_settings": (
         "How this region keeps artifacts: auto_save, indexing schedule, retention.\n"

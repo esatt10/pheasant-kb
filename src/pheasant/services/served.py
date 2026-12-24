@@ -17,7 +17,6 @@ from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext, kb_scope, served_gate, served_links
 from pheasant.services.errors import (
     InvalidRequest,
-    ServedNotKeepable,
     ServedUnreachable,
     ServiceError,
     UnknownKnowledgeBase,
@@ -494,13 +493,9 @@ def begin_answer(context: ServiceContext, request: Any) -> tuple[Turn | None, An
     turn, asked = begin(context, request, turn_question(question, request.history), "ask")
     if turn is None:
         return None, request
-    if request.save is True:
-        raise ServedNotKeepable(turn.names[0])
     if links and turn.alone and len(turn.replies) == 1 and turn.replies[0].error is not None:
         raise turn.replies[0].error
-    return turn, replace(
-        asked, live="exclude", web="off", save=False, artifacts=None, attachments=None
-    )
+    return turn, replace(asked, live="exclude", web="off", artifacts=None, attachments=None)
 
 
 def _names_nothing(single: str | None, many: Iterable[str] | None) -> bool:
@@ -516,9 +511,7 @@ def own_part(context: ServiceContext, request: Any) -> tuple[Any, bool]:
     if not links:
         return request, False
     kept = tuple(rest or ())
-    asked = replace(
-        request, knowledge_base=None, knowledge_bases=kept or None, attachments=None, save=False
-    )
+    asked = replace(request, knowledge_base=None, knowledge_bases=kept or None, attachments=None)
     return asked, not kept
 
 
@@ -583,7 +576,3 @@ def open_passage(context: ServiceContext, name: str | None, cite: str) -> dict[s
         "page": None,
         "passage": passage,
     }
-
-
-def names_served(citations: Iterable[Any]) -> bool:
-    return any(isinstance(c, dict) and c.get("origin") == "served" for c in citations or ())

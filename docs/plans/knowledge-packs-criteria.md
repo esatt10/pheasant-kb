@@ -113,6 +113,7 @@ Measured in one region. Between regions is step 4.
 - Served questions do not use the graph: a graph hit has no place in the allowed fields.
 - A served record may carry `part`, the label a composition's owner chose.
 - The owner learns of the 80% mark in the grant list and the audit trail, not as a message.
+- An answer that quotes a served knowledge base can be saved and drafted. Its quotes are checked again with the serving side, and one that changed is marked no longer provable. It never leaves in a pack or through a grant. `test_served_keeping.py`.
 - An answer that asks a served knowledge base uses no web research and no live source.
 - `merge` is refused with `PACK_MODE_UNAVAILABLE`, a code the page does not list.
 - `COMPOSITION_NOT_SAVED` is defined but nothing raises it: the server never sees an unsaved composition.

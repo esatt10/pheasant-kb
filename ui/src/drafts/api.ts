@@ -1,4 +1,5 @@
 import { api, request } from "../api/client";
+import { atHome } from "../api/home";
 import type { Draft, DraftCatalog, FixAction, OutlineRow } from "./model";
 
 const path = (id: string, rest = "") => `/drafts/${encodeURIComponent(id)}${rest}`;
@@ -28,7 +29,7 @@ export interface Who {
 export const drafts = {
   catalog: () => request<DraftCatalog>("/drafts/forms"),
   get: (id: string, again = false) => request<Draft>(path(id), again ? { headers: { "x-pheasant-poll": "1" } } : undefined),
-  start: (body: StartDraft) => send<Draft>("POST", "/drafts", body),
+  start: (body: StartDraft) => atHome((headers) => request<Draft>("/drafts", { method: "POST", headers, body: JSON.stringify(body) })),
   answer: (id: string, answers: Record<string, string>, confirm: boolean, who: Who) =>
     send<Draft>("POST", path(id, "/brief"), { answers, confirm, ...who }),
   outline: (id: string, sections: OutlineRow[], who: Who) =>

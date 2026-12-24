@@ -156,6 +156,9 @@ def evidence_page(view: dict[str, Any], *, owner: str | None, saved_at: str) -> 
                 + quote(str(citation.get("path") or ""), safe="/")
             )
             label = where(citation).replace("[", "(").replace("]", ")")
+            if citation.get("origin") == "served":
+                lines.append(f"{citation['index']}. {label}")
+                continue
             lines.append(f"{citation['index']}. [{label}]({target})")
         lines.append("")
     return "\n".join(lines)

@@ -37,6 +37,7 @@ def _run(context: ServiceContext, request: Any, text: str) -> dict[str, Any]:
         drafts.NewDraft(
             request=text or str((last or {}).get("question") or ""),
             text=None if text else str((last or {}).get("answer") or ""),
+            citations=None if text else _cited(last),
             conversation_id=request.conversation_id,
             within={
                 "source_name": request.source_name,
@@ -49,6 +50,11 @@ def _run(context: ServiceContext, request: Any, text: str) -> dict[str, Any]:
         caller,
     )
     return {"text": started(draft), "draft": card(draft)}
+
+
+def _cited(turn: dict[str, Any] | None) -> list[dict[str, Any]]:
+    held = (turn or {}).get("citations")
+    return [c for c in held if isinstance(c, dict)][:40] if isinstance(held, list) else []
 
 
 def card(draft: dict[str, Any]) -> dict[str, Any]:

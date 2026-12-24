@@ -795,7 +795,17 @@ export interface ArtifactSettingsView {
   updated_by?: string | null;
 }
 
+export interface QuotedValidity {
+  state: "confirmed" | "changed" | "unavailable" | "read_once";
+  checked_at: string | null;
+  passages: number;
+  confirmed: number;
+  no_longer_provable: number[];
+  note: string;
+}
+
 export interface ArtifactSummary {
+  validity?: QuotedValidity;
   revision_id?: string;
   publication_status?: string;
   id: string;
@@ -1086,6 +1096,7 @@ export interface AnswerScope {
 export interface HistoryTurn {
   question: string;
   answer: string;
+  citations?: Citation[];
 }
 
 export type AnswerDepth = "short" | "medium" | "long";
