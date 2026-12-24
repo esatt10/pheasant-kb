@@ -656,6 +656,18 @@ compares every one with the structure stripped, and
 each guard was seen failing without it. Re-indexing also removes sections a
 document no longer has. A region adopts it with a `full` sync.
 
+**A listed `llms-full.txt` is indexed as its pages** (`sync/web_bundles.py`),
+each at `<host>/.../llms-full.txt/<page path>.md` with the page's own URL, so an
+edit rewrites one page instead of the whole site. Page starts are read from the
+four real formats (front matter with `url:`, `# Title` then `Source:`, and, with
+neither, `---` before a `# Title` outside a code fence); only the bundle's own
+host counts, no byte is dropped, and a file with fewer than two pages is read
+whole. The checkpoint's `bundles` holds each page's sha256, so a 304 or a file
+not yet due lists its pages without a request and the engine skips them unread.
+A failed, HTML or less-than-half-size answer keeps every page and is reported
+unreadable (a `full` sync accepts a real shrink); a stopped pass records nothing
+for that file. `tests/test_web_bundles.py`.
+
 **Deletions are synced, not just additions.** An incremental sync removes
 what a complete listing no longer contains (`sync/vanished.py`, opt-in per
 connector through `complete_listing`), and re-indexing an edited file retracts

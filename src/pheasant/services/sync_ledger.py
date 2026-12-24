@@ -21,6 +21,8 @@ from pheasant.services.sync_pipelines import (
     _url_path,
     _web_schedule,
 )
+from pheasant.sync.connectors import _relative_url_path
+from pheasant.sync.web_bundles import is_bundle
 
 DOCUMENT_STATES = (
     "all",
@@ -146,7 +148,8 @@ def recheck(
         if checkpoint:
             cursor = dict(checkpoint.get("cursor") or {})
             validators = dict(cursor.get("validators") or {})
-            wanted = set(paths)
+            split = _bundle_prefixes(validators)
+            wanted = {str(_bundle_of(split, path) or path) for path in paths}
             for url, entry in validators.items():
                 if url in wanted or _url_path(url) in wanted:
                     validators[url] = {**entry, **_due(entry, due_at)}
@@ -274,11 +277,12 @@ def _ledger_rows(
     files = source_files(context, source, principal, principal_groups)
     validators, _ = _web_schedule(context, name) if kind in WEB_TYPES else ({}, {})
     indexed = _indexed_rows(context, name)
+    split = _bundle_prefixes(validators)
     rows = []
     for file in files:
         row = indexed.get(str(file["id"])) if file["id"] is not None else None
         url = (row or {}).get("path") or file.get("url")
-        entry = validators.get(str(url)) if url else None
+        entry = validators.get(_bundle_of(split, str(file["path"])) or str(url)) if url else None
         last_read = entry.get("checked_at") if entry else None
         next_check = _next_check(entry) if entry else None
         changed = entry.get("changed_at") if entry else None
@@ -302,6 +306,14 @@ def _ledger_rows(
             }
         )
     return rows
+
+
+def _bundle_prefixes(validators: dict[str, Any]) -> dict[str, str]:
+    return {f"{_relative_url_path(url, 0)}/": url for url in validators if is_bundle(url)}
+
+
+def _bundle_of(prefixes: dict[str, str], path: str) -> str | None:
+    return next((url for prefix, url in prefixes.items() if path.startswith(prefix)), None)
 
 
 def _indexed_rows(context: ServiceContext, name: str) -> dict[str, dict[str, Any]]:

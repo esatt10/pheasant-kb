@@ -220,6 +220,17 @@ already embedded. Measured on one core with a local database, a 3 MB file
 Progress is repeated at least every few seconds while work moves, so the
 30-minute inactivity limit only ends a sync that is stuck.
 
+A web collection that lists an `llms-full.txt` does not index it as one
+document. Its pages are separate documents under
+`<host>/llms-full.txt/<page path>.md`, each citing its own URL, and a sync
+writes only the pages that changed or were added and removes the ones that
+left. A source indexed whole before switches to pages on its next sync. The
+first load is slower than one large document, because every page is a commit;
+every later sync is far cheaper. To leave pages out, use `exclude`, for example
+`**/llms-full.txt/docs/en/api/java/**`. If the site answers with an error, an
+HTML page or less than half the pages it had, everything indexed is kept and
+the sync names the file as unreadable; run a `full` sync to accept a real cut.
+
 These boundaries adopt the useful parts of GitHub Blackbird's architecture:
 event-driven delta crawling, an ordered ingest stream, immutable index
 generations and later compaction. Pheasant keeps source/repository shards
