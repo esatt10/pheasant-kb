@@ -234,16 +234,22 @@ def listing(context: ServiceContext, caller: Caller, *, limit: int = 20) -> dict
 
     limit = max(1, min(int(limit or 20), MAX_LISTED))
     who = _who(caller.principal)
-    rows = context.state.rows(
-        f"SELECT {COLUMNS} FROM saved_artifacts WHERE kb_id=? AND kind=? "
-        "AND archived_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT ?",
-        (context.knowledge_base(), store.KIND, limit * 3),
-    )
-    drafts = []
-    for record in map(_record, rows):
-        if record["payload"].get("scope", "org") != "org" and record.get("owner") != who:
-            continue
-        drafts.append(summary_of(record))
+    drafts: list[dict[str, Any]] = []
+    read = 0
+    while len(drafts) < limit:
+        rows = context.state.rows(
+            f"SELECT {COLUMNS} FROM saved_artifacts WHERE kb_id=? AND kind=? "
+            "AND archived_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
+            (context.knowledge_base(), store.KIND, MAX_LISTED, read),
+        )
+        drafts += [
+            summary_of(record)
+            for record in map(_record, rows)
+            if record["payload"].get("scope", "org") == "org" or record.get("owner") == who
+        ]
+        read += len(rows)
+        if len(rows) < MAX_LISTED:
+            break
     return {"knowledge_base": store.kb_name(context), "drafts": drafts[:limit]}
 
 

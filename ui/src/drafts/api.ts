@@ -27,7 +27,7 @@ export interface Who {
 
 export const drafts = {
   catalog: () => request<DraftCatalog>("/drafts/forms"),
-  get: (id: string) => request<Draft>(path(id)),
+  get: (id: string, again = false) => request<Draft>(path(id), again ? { headers: { "x-pheasant-poll": "1" } } : undefined),
   start: (body: StartDraft) => send<Draft>("POST", "/drafts", body),
   answer: (id: string, answers: Record<string, string>, confirm: boolean, who: Who) =>
     send<Draft>("POST", path(id, "/brief"), { answers, confirm, ...who }),

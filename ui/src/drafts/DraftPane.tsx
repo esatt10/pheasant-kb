@@ -32,7 +32,7 @@ export function DraftPane({ id, sessionId, onBackToChat }: { id: string; session
   const who = { session_id: sessionId };
   const query = useQuery({
     queryKey: key,
-    queryFn: () => drafts.get(id),
+    queryFn: () => drafts.get(id, queryClient.getQueryData(key) !== undefined),
     refetchInterval: pollWhile<Draft>((data) => (data?.status === "writing" ? WRITING_POLL_MS : OPEN_POLL_MS)),
   });
   const [selected, setSelected] = useState<string | null>(null);
