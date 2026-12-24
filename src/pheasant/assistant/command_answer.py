@@ -6,6 +6,8 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+OWN_COMMANDS = frozenset({"draft"})
+
 
 def answer(
     keyword: str,
@@ -31,9 +33,12 @@ def answer(
         else:
             reply = str(result.pop("text", "") or f"`@{keyword}` finished.")
             payload = {"keyword": f"@{keyword}", **result}
+    own = keyword in OWN_COMMANDS
     step = WorkflowStep(
-        name="extension",
-        detail=f"@{keyword}: answered by its extension, no model",
+        name=keyword if own else "extension",
+        detail=f"@{keyword}: handled by pheasant"
+        if own
+        else f"@{keyword}: answered by its extension, no model",
         duration_seconds=time.perf_counter() - started,
     )
     report(step)
@@ -49,7 +54,8 @@ def answer(
                 "intent": "extension",
                 "depth": "short",
                 "why": {
-                    "intent": f"@{keyword} is answered by an installed extension",
+                    "intent": f"@{keyword} is answered by "
+                    + ("pheasant itself" if own else "an installed extension"),
                     "depth": "a confirmation",
                 },
                 "decided_by": {"intent": "keyword", "depth": "keyword"},

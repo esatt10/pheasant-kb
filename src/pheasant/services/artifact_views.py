@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from pheasant.services import ServiceContext, artifact_binary
+from pheasant.services import ServiceContext, artifact_binary, draft_exports
 from pheasant.services import artifact_render as render
 from pheasant.services.errors import InvalidRequest
 
@@ -32,6 +32,9 @@ def view(
     theme: str | None = None,
 ) -> Rendered:
     record = _load(context, artifact_id, principal)
+    if draft_exports.is_draft(record) and not file:
+        page = draft_exports.page(context, record, principal, theme)
+        return Rendered(page, "text/html", f"{render.slug(record['title'])}.html")
     if file:
         chosen = render.find_file(record, file)
         if chosen is None:
@@ -52,6 +55,8 @@ def export(
     file: str | None = None,
 ) -> Rendered:
     record = _load(context, artifact_id, principal)
+    if draft_exports.is_draft(record) and not file:
+        return draft_exports.export(context, record, principal, format)
     name = render.slug(record["title"])
     if file:
         chosen = render.find_file(record, file)

@@ -1,4 +1,5 @@
 import { SHOW_ARTIFACTS_EVENT } from "../artifacts/ArtifactsPanel";
+import { SHOW_DRAFT_EVENT } from "../drafts/open";
 import { Button, serviceErrorMessage } from "../components/form";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { awaitingFirstAnswer, pollWhile } from "../api/polling";
@@ -45,7 +46,7 @@ import {
 } from "../state/session";
 import type { BrowserState, PanelTab, TileColumn, TileId, TileLayout } from "../state/session";
 
-type MobileTab = "chat" | "taxonomy";
+type MobileTab = "chat" | "taxonomy" | "draft";
 const PHONE_PANEL_TABS: PanelTab[] = ["node"];
 
 const DEFAULT_SIDE_STACK = 360;
@@ -53,6 +54,8 @@ const DEFAULT_SIDE_STACK = 360;
 const SourceBrowser = lazy(() =>
   import("../browser/SourceBrowser").then((module) => ({ default: module.SourceBrowser })),
 );
+
+const DraftPane = lazy(() => import("../drafts/DraftPane").then((module) => ({ default: module.DraftPane })));
 
 export function Notebook() {
   const [sessionId, setSessionId] = useSessionId();
@@ -157,8 +160,10 @@ export function Notebook() {
   const hosts = useTileHosts();
   const [dragging, setDragging] = useState<TileId | null>(null);
   const [dockDrop, setDockDrop] = useState<{ before: PanelTab | null } | null>(null);
+  const phoneTile: TileId =
+    mobileTab === "taxonomy" && browserOpen ? "taxonomy" : mobileTab === "draft" && state.draftId ? "draft" : "chat";
   const layout = useMemo<TileLayout>(() => {
-    if (compact) return { left: [], inner: [], center: [mobileTab === "taxonomy" && browserOpen ? "taxonomy" : "chat"], right: [] };
+    if (compact) return { left: [], inner: [], center: [phoneTile], right: [] };
     if (!narrow) return state.tiles;
     return {
       left: [],
@@ -166,7 +171,7 @@ export function Notebook() {
       center: [...state.tiles.left, ...state.tiles.inner, ...state.tiles.center],
       right: state.tiles.right,
     };
-  }, [state.tiles, narrow, compact, mobileTab, browserOpen]);
+  }, [state.tiles, narrow, compact, phoneTile]);
 
   const browserKey = `${browserOpen}|${state.browser.source}|${state.browser.path}|${state.browser.file?.path ?? ""}|${state.browser.reveal ?? 0}`;
   const lastBrowserKey = useRef(browserKey);
@@ -178,6 +183,19 @@ export function Notebook() {
   useEffect(() => {
     if (!browserOpen && mobileTab === "taxonomy") setMobileTab("chat");
   }, [browserOpen, mobileTab]);
+
+  const draftId = state.draftId;
+  const lastDraftId = useRef(draftId);
+  useEffect(() => {
+    if (lastDraftId.current === draftId) return;
+    lastDraftId.current = draftId;
+    setMobileTab(draftId ? "draft" : "chat");
+  }, [draftId]);
+  useEffect(() => {
+    const show = () => setMobileTab("draft");
+    window.addEventListener(SHOW_DRAFT_EVENT, show);
+    return () => window.removeEventListener(SHOW_DRAFT_EVENT, show);
+  }, []);
 
   const groupTabs: PanelTab[] = compact ? PHONE_PANEL_TABS : state.docked;
   const isDocked = (tab: PanelTab) => groupTabs.includes(tab);
@@ -239,6 +257,14 @@ export function Notebook() {
       collapsed: compact ? false : state.chatCollapsed,
       onToggle: () => dispatch({ type: "toggle-chat-collapsed" }),
       host: hosts.chat,
+    },
+    draft: {
+      id: "draft",
+      title: "Draft",
+      visible: draftId !== null,
+      collapsed: compact ? false : state.draftCollapsed,
+      onToggle: () => dispatch({ type: "toggle-draft-collapsed" }),
+      host: hosts.draft,
     },
     panel: {
       id: "panel",
@@ -414,6 +440,23 @@ export function Notebook() {
               </Suspense>
             </TileScope>,
             hosts.taxonomy,
+          )
+        : null}
+
+      {draftId && placed.has("draft") && !specs.draft.collapsed
+        ? createPortal(
+            <TileScope spec={specs.draft}>
+              <Suspense
+                fallback={
+                  <section className="pane draft centered muted small">
+                    <span className="spinner" />
+                  </section>
+                }
+              >
+                <DraftPane id={draftId} sessionId={sessionId} onBackToChat={compact ? () => setMobileTab("chat") : undefined} />
+              </Suspense>
+            </TileScope>,
+            hosts.draft,
           )
         : null}
 

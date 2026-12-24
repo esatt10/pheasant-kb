@@ -19,6 +19,8 @@ STORED_READS = frozenset(
         "list_sync_pipelines",
         "preview_exa_webset",
         "list_captures",
+        "get_draft",
+        "export_draft",
     }
 )
 STORED_WRITES = frozenset(
@@ -40,6 +42,10 @@ STORED_WRITES = frozenset(
         "capture_page",
         "add_page",
         "trail_note",
+        "create_draft",
+        "write_draft_section",
+        "check_draft",
+        "fix_sentence",
     }
 )
 OWN_SOURCES = frozenset(

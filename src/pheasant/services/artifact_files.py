@@ -72,7 +72,19 @@ def index_page(record: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def file_names(record: dict[str, Any]) -> list[str]:
+    from pheasant.services import draft_exports
+
+    if draft_exports.is_draft(record):
+        return draft_exports.file_names(record)
+    return [name for name, _content in source_files(record)]
+
+
 def source_files(record: dict[str, Any]) -> list[tuple[str, str | bytes]]:
+    from pheasant.services import draft_exports
+
+    if draft_exports.is_draft(record):
+        return draft_exports.source_files(record)
     payload = record.get("payload") or {}
     files: list[tuple[str, str | bytes]] = [(INDEX_FILE, index_page(record))]
     files += [

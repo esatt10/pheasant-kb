@@ -106,6 +106,16 @@ class ArtifactNotFound(ServiceError):
         self.artifact_id = artifact_id
 
 
+class DraftChanged(ServiceError):
+    status = 409
+    code = "DRAFT_CHANGED"
+    retryable = True
+
+    def __init__(self, revision: int) -> None:
+        super().__init__(f"The draft has moved on to revision {revision}; read it again and retry")
+        self.revision = revision
+
+
 class SnapshotNotFound(ServiceError):
     status = 404
     code = "UNKNOWN_SNAPSHOT"

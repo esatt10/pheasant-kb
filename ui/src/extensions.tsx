@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import bundledExtensions from "virtual:pheasant-extensions";
 import { request } from "./api/client";
 import type { SourceRecord } from "./api/types";
+import type { Draft, DraftSentence } from "./drafts/model";
 import { registerExtensionGraphColors } from "./graph/graphStyles";
 import { usePermissions } from "./state/permissions";
 
@@ -54,6 +55,13 @@ export interface ActivityKindUi {
   icon?: string;
 }
 
+export interface DraftActionUi {
+  id: string;
+  label: string;
+  applies?: (draft: Draft, sentence: DraftSentence) => boolean;
+  run: (draft: Draft, sentence: DraftSentence) => void | Promise<unknown>;
+}
+
 export interface UiExtension {
   id: string;
   apiVersion: 1;
@@ -64,6 +72,7 @@ export interface UiExtension {
   nav?: ExtensionNavUi;
   commands?: readonly ExtensionCommandUi[];
   activityKinds?: Readonly<Record<string, ActivityKindUi>>;
+  draftActions?: readonly DraftActionUi[];
 }
 
 export const bundledUiExtensions = bundledExtensions;

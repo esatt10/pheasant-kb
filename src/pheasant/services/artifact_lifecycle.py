@@ -134,8 +134,8 @@ def archive(
             )
         deprecate(context.state, context.knowledge_base(), record["id"])
         folder = (record.get("payload") or {}).get("folder")
-        if folder:
-            names = [name for name, _text in store.source_files(record)]
+        names = store.file_names(record)
+        if folder and names:
             store._remove(context, folder, names, store.owner(principal))
     return {"archived": [r["id"] for r in chosen], "archived_at": now}
 
@@ -272,7 +272,7 @@ def _file_unfiled(context: ServiceContext, records: list[dict[str, Any]]) -> Non
     for record in stale[:FILE_PER_LISTING]:
         payload = record["payload"]
         old = payload.get("folder")
-        names = [name for name, _text in store.source_files(record)]
+        names = store.file_names(record)
         payload["folder"] = store.folder_for(
             record.get("owner"),
             record["created_at"],
@@ -282,7 +282,7 @@ def _file_unfiled(context: ServiceContext, records: list[dict[str, Any]]) -> Non
         )
         store._save_payload(context, record["id"], payload)
         store._publish(context, record)
-        if old:
+        if old and names:
             store._remove(context, old, names, record.get("owner"))
 
 

@@ -17,10 +17,12 @@ from urllib.parse import quote, unquote, urlparse
 from urllib.request import Request, urlopen
 
 from pheasant.config.schema import PheasantConfig, SourceConfig
+from pheasant.drafts import stored_format
 from pheasant.ingestion.media import MediaStore
 from pheasant.ingestion.pipeline import _match_any, utc_now, within_max_depth
 from pheasant.ingestion.walk import WalkBudget, walk_source
 from pheasant.persistence.state_store import StateStore
+from pheasant.registry.kb_names import local_name
 
 logger = logging.getLogger(__name__)
 
@@ -221,8 +223,11 @@ class FilesystemConnector(SourceConnector):
         archives: list[dict[str, Any]] = []
         self.listing_details: dict[str, Any] = {}
         expanded_total = report.total_bytes
+        keeps_drafts = local_name(self.source.name) == "artifacts"
         for path in report.files:
             relative = path.relative_to(root if root.is_dir() else root.parent).as_posix()
+            if keeps_drafts and stored_format(relative):
+                continue
             stat = path.stat()
             from pheasant.sync.zip_archive import archive_mime, is_archive
 
