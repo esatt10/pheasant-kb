@@ -9,6 +9,7 @@ import pytest
 
 from pheasant.config.schema import PheasantConfig
 from pheasant.graph.working_set import RowWorkingSet
+from pheasant.sync import enrich_passes
 from pheasant.sync.engine import SyncEngine
 
 
@@ -118,9 +119,9 @@ def test_cold_changed_files_match_resident_graph_without_whole_graph_reads(
     catalog_reads = []
     typed_nodes = RowWorkingSet.typed_nodes
 
-    def tracked(graph, types):
+    def tracked(graph, types, source_id=None):
         catalog_reads.append(types)
-        return typed_nodes(graph, types)
+        return typed_nodes(graph, types, source_id)
 
     monkeypatch.setattr(RowWorkingSet, "typed_nodes", tracked)
     monkeypatch.setattr(row.graph_store, "load", lambda *_: pytest.fail("whole graph loaded"))
@@ -392,14 +393,10 @@ def test_a_full_sync_writes_its_graph_in_short_holds(tmp_path, monkeypatch):
         writer = SyncEngine(config, defer_persisted_graph_load=True)
         save = writer.graph_store.save
 
-        def bounded(kb, graph, source=None, *, limit=None, _writer=writer, _save=save):
-            if limit is not None:
-                depth = _writer._sync_mutex._depth
-                keys = len(graph.graph_delta(source, limit)["node_removals"]) + len(
-                    graph.graph_delta(source, limit)["node_upserts"]
-                )
-                holds.append((depth, keys))
-            return _save(kb, graph, source, limit=limit)
+        def bounded(kb, graph, source=None, *, limit=None, only=None, _writer=writer, _save=save):
+            if limit is not None or only is not None:
+                holds.append((_writer._sync_mutex._depth, limit if only is None else len(only)))
+            return _save(kb, graph, source, limit=limit, only=only)
 
         writer.graph_store.save = bounded
         writer._INDEX_REBUILD_THRESHOLD = 20
@@ -498,3 +495,177 @@ def test_another_lanes_cross_source_pass_mid_full_sync_keeps_every_import(tmp_pa
     )
     assert imports(kept) == imports(expected)
     assert kept == expected
+
+
+def _long_document(marker: str = "") -> str:
+    return "\n\n".join(
+        f"# Page {n}\n\nThe Widget Service {n} talks to [other](other{n}.md) and Gateway "
+        f"Router {n}{marker}. " + "Plain words follow here. " * 30
+        for n in range(40)
+    )
+
+
+def _in_small_pieces(monkeypatch) -> None:
+    from pheasant.graph import builder, document_structure
+    from pheasant.sync import graph_flush
+
+    monkeypatch.setattr(builder, "STEP", 7)
+    monkeypatch.setattr(document_structure, "STEP", 7)
+    monkeypatch.setattr(graph_flush, "BATCH", 5)
+    monkeypatch.setattr(graph_flush, "HOLD_SECONDS", 0)
+
+
+def test_a_long_document_commits_in_pieces_and_equals_one_commit(
+    tmp_path, monkeypatch, database_variable
+):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "llms-full.md").write_text(_long_document())
+    resident = SyncEngine(_config(tmp_path / "resident", workspace, database_variable()))
+    config = _config(tmp_path / "rows", workspace, database_variable())
+    try:
+        resident.sync_source("docs", "incremental")
+        first = _content(resident)
+        _in_small_pieces(monkeypatch)
+        holds: list[list[int]] = []
+        for marker in ("", " changed"):
+            (workspace / "llms-full.md").write_text(_long_document(marker))
+            writer = SyncEngine(config, defer_persisted_graph_load=True)
+            builder = writer.graph_builder
+            upsert = builder.upsert_edge
+
+            def counted(*args, _upsert=upsert, _writer=writer, **kwargs):
+                turn = _writer._sync_mutex._turns
+                if not holds or holds[-1][0] != turn:
+                    holds.append([turn, 0])
+                holds[-1][1] += 1
+                return _upsert(*args, **kwargs)
+
+            builder.upsert_edge = counted
+            try:
+                writer.sync_source("docs", "incremental")
+            finally:
+                writer.close()
+            reader = SyncEngine(config, defer_persisted_graph_load=True)
+            try:
+                if marker:
+                    resident.sync_source("docs", "incremental")
+                assert _content(reader) == (_content(resident) if marker else first)
+            finally:
+                reader.close()
+    finally:
+        resident.close()
+    assert len(holds) >= 20
+    assert max(count for _turn, count in holds) <= 40, holds
+
+
+def test_a_new_document_reads_the_graph_in_a_flat_number_of_statements(tmp_path, database_variable):
+    counts = []
+    for size in (1, 4):
+        workspace = tmp_path / f"ws{size}"
+        workspace.mkdir()
+        text = "\n\n".join(_long_document(f" part{part}") for part in range(size))
+        (workspace / "llms-full.md").write_text(text)
+        writer = SyncEngine(
+            _config(tmp_path / f"rows{size}", workspace, database_variable()),
+            defer_persisted_graph_load=True,
+        )
+        rows = writer.graph_store.rows
+        calls: list[int] = []
+        for name in ("get_nodes", "out_edges"):
+
+            def counted(*args, _method=getattr(rows, name), _calls=calls, **kwargs):
+                _calls.append(1)
+                return _method(*args, **kwargs)
+
+            setattr(rows, name, counted)
+        try:
+            writer.sync_source("docs", "incremental")
+        finally:
+            writer.close()
+        counts.append(len(calls))
+    assert counts[1] <= counts[0] + 10, counts
+
+
+def test_a_document_interrupted_between_pieces_is_finished_by_the_next_sync(
+    tmp_path, monkeypatch, database_variable
+):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    target = workspace / "llms-full.md"
+    target.write_text(_long_document(" before"))
+    config = _config(tmp_path / "rows", workspace, database_variable())
+    _in_small_pieces(monkeypatch)
+    writer = SyncEngine(config, defer_persisted_graph_load=True)
+    save, saves = writer.graph_store.save, []
+
+    def dies(*args, **kwargs):
+        saves.append(1)
+        if len(saves) > 12:
+            raise KeyboardInterrupt
+        return save(*args, **kwargs)
+
+    writer.graph_store.save = dies
+    with pytest.raises(KeyboardInterrupt):
+        writer.sync_source("docs", "incremental")
+    writer.close()
+    target.write_text(_long_document(" after"))
+    resident = SyncEngine(_config(tmp_path / "resident", workspace, database_variable()))
+    again = SyncEngine(config, defer_persisted_graph_load=True)
+    try:
+        resident.sync_source("docs", "incremental")
+        again.sync_source("docs", "incremental")
+    finally:
+        again.close()
+    reader = SyncEngine(config, defer_persisted_graph_load=True)
+    try:
+        assert _content(reader) == _content(resident)
+    finally:
+        reader.close()
+        resident.close()
+
+
+def test_a_large_final_save_writes_only_its_changes_in_short_holds(tmp_path, monkeypatch):
+    from pheasant.sync import graph_flush
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    for index in range(6):
+        (workspace / f"note{index}.md").write_text(f"# Note {index}\n\nRetention Policy {index}.\n")
+    writer = SyncEngine(_config(tmp_path / "rows", workspace), defer_persisted_graph_load=True)
+    try:
+        writer.sync_source("docs", "full")
+        monkeypatch.setattr(graph_flush, "BATCH", 5)
+        writer._INDEX_REBUILD_THRESHOLD = 3
+        writer.rebuild_node_index = lambda: pytest.fail("the whole node index was rebuilt")
+        link = enrich_passes.link
+
+        def link_many(engine, source, mode, changed):
+            done = link(engine, source, mode, changed)
+            for index in range(40):
+                engine.graph_builder.upsert_node(
+                    f"entity:late{index}", "entity", f"Late {index}", {"source_id": source}
+                )
+            return done
+
+        monkeypatch.setattr(enrich_passes, "link", link_many)
+        held: list[int] = []
+        save = writer.graph_store.save
+
+        def measured(kb, graph, source=None, *, limit=None, only=None):
+            if limit is None and only is None:
+                held.append(len(graph.pending_keys(source)))
+            return save(kb, graph, source, limit=limit, only=only)
+
+        writer.graph_store.save = measured
+        (workspace / "note0.md").write_text("# Note 0\n\nA new Retention Policy.\n")
+        assert writer.sync_source("docs", "incremental").status == "healthy"
+        assert held and max(held) <= 5, held
+        nodes = {str(r["node_id"]) for r in writer.state.rows("SELECT node_id FROM graph_nodes")}
+        assert {f"entity:late{index}" for index in range(40)} <= nodes
+        assert writer.node_index.ids() == nodes
+        writer.graph_builder.graph.remove_nodes_from([f"entity:late{i}" for i in range(9)])
+        writer.flush_node_index()
+        assert not {f"entity:late{index}" for index in range(9)} & writer.node_index.ids()
+    finally:
+        writer.close()

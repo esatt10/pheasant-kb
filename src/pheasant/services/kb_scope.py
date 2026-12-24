@@ -236,6 +236,10 @@ def _in_workspace(row: dict[str, Any]) -> bool:
     return scope == owner
 
 
+def in_home_workspace() -> bool:
+    return _in_workspace({})
+
+
 def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
     from pheasant.security.identity import current_identity
     from pheasant.services.local_account import TENANT, allowed_kbs
@@ -318,8 +322,9 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
         if row is None or is_storage(row):
-            from pheasant.services import fluid_cut
+            from pheasant.services import fluid_cut, served_links
 
+            served_links.refuse(context, name)
             fluid_cut.refuse_native(context, name)
         if (
             row is None

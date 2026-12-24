@@ -136,3 +136,36 @@ Deferred and refused with `PACK_MODE_UNAVAILABLE` until its step: merge (5).
 **Own index.** `search/pack_index.py` reads the vectors in the opened pack's folder with that model's query embedding. Its hits join the vector arm by position. `VectorIndexer` writes none of those passages to the region's store.
 
 **Not in this step.** The region's own model change still rebuilds in place (EMB-9).
+
+## 8. Step 3: serving inside one region
+
+No network and no token. A grant lives with the serving side; accepting its invitation gives the asking workspace a *link*, a name it can search like any knowledge base. One function, `services/served_gate.cross`, stands between the two.
+
+**Tables** (`persistence/served_tables.py`; all in `REQUIRED_COLUMNS` and `METADATA_ONLY`):
+
+| Table | Holds |
+|---|---|
+| `served_grants` | Knowledge base, sources, limits, end date, who made it, status, the asking workspace once it accepts |
+| `served_links` | Name in the asking workspace, its grant, whether a workspace-wide search includes it |
+| `served_tickets` | A random ticket per grant and passage |
+| `served_releases` | Which passages of which part a company has received in the last 30 days |
+| `served_minutes` | Questions per company and part per minute |
+| `served_crossings` | One row per question and side, joined by the crossing id |
+
+**Grant states.** `draft` (an agent prepared it) → `invited` → `accepted` → `active` → `ended`. `paused` is worked out on each call: the owner's account is disabled, the knowledge base is archived, or no part is left. A colleague's grant names a person, so it has no invitation and is active once a signed-in person confirms. Confirming and widening need a signed-in person. Narrowing and ending do not.
+
+**One crossing**, on every call:
+
+1. Read the grant fresh. A wrong company or knowledge base reads as unknown.
+2. Count the question against each part and company for this minute.
+3. Bind the serving workspace, a grant principal and no identity roles. Search text and vectors over the granted sources only. No graph, no live, no web, no past date, no memory, no usage tracking.
+4. Drop private documents, documents with an access list, and saved artifacts that cite something not granted. A composition is resolved as its owner, and `pack_scope` applies each part's own rule and agreement.
+5. Build a new record per passage from an allow-list and mint its ticket.
+6. Count the passages released, in one transaction per company and part. Past the limit only passages already received come back.
+7. Write one row on each side.
+
+**The asking side** (`services/served.py`) sends one text per turn: the person's own words, with secrets masked by `security/egress`. It is sent before the answer is planned and every later search in that turn reads the same reply, so nothing found in any knowledge base can reach a question. Follow-ups add the person's previous question, never a rewrite. Results join by rank.
+
+**Everything else is refused.** `kb_scope.resolve`, which every operation passes, refuses a link by name. HTTP refuses it earlier with a path list.
+
+**Where this differs from the page.** The graph arm is off for served questions: a graph hit is a node and its relationships, and the projection has no field for either. A served record may carry `part`, the label a composition's owner chose. The owner is told about the 80% mark in the grant list and the audit trail. Text that crosses is masked again even when the serving side's guard is off.

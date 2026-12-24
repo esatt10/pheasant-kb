@@ -1,3 +1,4 @@
+import type { QuotedValidity } from "../api/types";
 export type SentenceState = "backed" | "partly" | "not_backed" | "no_citation" | "added" | "stale" | "unchecked";
 export type Origin = "source" | "person" | "added";
 export type Latitude = "strict" | "minimal" | "moderate" | "creative";
@@ -53,6 +54,9 @@ export interface DraftSource {
   text: string;
   status: "current" | "changed" | "gone";
   availability: "captured" | "withheld";
+  origin?: "served";
+  served_by?: string;
+  validity?: { state: QuotedValidity["state"]; checked_at: string; note: string };
 }
 
 export interface DraftSupport {

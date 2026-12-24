@@ -9,11 +9,21 @@ export interface PackBadge {
   ends_at: string | null;
 }
 
+export interface ServedState {
+  by: string | null;
+  status: "waiting" | "active" | "paused" | "ended";
+  mode?: "passages" | "answers" | null;
+  ends_at?: string | null;
+  in_workspace_search: boolean;
+  keep_words: boolean;
+  next: { action: string; who: string | string[] } | null;
+}
+
 export interface KnowledgeBaseEntry {
   id: string;
   name: string;
   description: string | null;
-  kind: "configured" | "short" | "long" | "composed" | "task";
+  kind: "configured" | "short" | "long" | "composed" | "task" | "served";
   lifecycle: "active" | "archived" | "purge_scheduled" | "purged";
   visibility: "everyone" | "owner" | "members";
   owner: string | null;
@@ -34,6 +44,7 @@ export interface KnowledgeBaseEntry {
   origins?: string[];
   read_only?: boolean;
   pack?: PackBadge;
+  served?: ServedState;
   activity?: { requests_7d: number; last_request_at: string | null };
   storage?: KnowledgeBaseStorage;
 }

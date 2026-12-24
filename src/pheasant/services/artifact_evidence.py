@@ -47,6 +47,10 @@ def identity(citation: dict[str, Any]) -> str:
 
 
 def target(citation: dict[str, Any]) -> str:
+    if citation.get("origin") == "served":
+        return "pheasant://served/" + "/".join(
+            quote(str(citation.get(key) or ""), safe="") for key in ("knowledge_base", "cite")
+        )
     return (
         "pheasant://document/"
         + quote(str(citation.get("source") or ""), safe="")
@@ -125,12 +129,15 @@ def capture(context: Any, payload: dict[str, Any], principal: str | None = None)
     from pheasant.services.artifact_visual_evidence import prepare
 
     prepare(payload)
+    from pheasant.services import served_evidence
+
+    served_evidence.capture(context, payload)
 
     who = effective_principal(principal)
     security = context.config.security
     identities = expand_principal(who, None, security.groups)
     for citation in payload.get("citations") or []:
-        if citation.get("snapshot") is not None:
+        if citation.get("snapshot") is not None or served_evidence.is_served(citation):
             continue
         chunk = citation.get("chunk_id")
         rows = context.state.rows(

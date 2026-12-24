@@ -51,12 +51,16 @@ class ArtifactTools(DraftTools):
         )
 
     def get_artifact(
-        self, knowledge_base: str, artifact_id: str, principal: str | None = None
+        self,
+        knowledge_base: str,
+        artifact_id: str,
+        principal: str | None = None,
+        recheck: bool = False,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import artifacts
 
-        return artifacts.get(self.services, artifact_id, principal)
+        return artifacts.get(self.services, artifact_id, principal, recheck=recheck)
 
     def save_artifact(
         self,
@@ -333,8 +337,13 @@ def register_artifact_tools(
         description=TOOLS["get_artifact"],
     )
     @anticipated
-    def get_artifact(knowledge_base: str, artifact_id: str, principal: str | None = None) -> dict:
-        return tools.get_artifact(knowledge_base, artifact_id, principal=principal)
+    def get_artifact(
+        knowledge_base: str,
+        artifact_id: str,
+        principal: str | None = None,
+        recheck: bool = False,
+    ) -> dict:
+        return tools.get_artifact(knowledge_base, artifact_id, principal=principal, recheck=recheck)
 
     @mcp.tool(description=TOOLS["save_artifact"])
     @anticipated

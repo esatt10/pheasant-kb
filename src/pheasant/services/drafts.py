@@ -1,15 +1,22 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from pheasant.assistant import draft_brief
+from pheasant.assistant.artifact_files import served_names
 from pheasant.drafts import document as doc
 from pheasant.drafts import forms
 from pheasant.drafts.view import export_view
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext, draft_checks, draft_exports, draft_outline
+from pheasant.services import (
+    ServiceContext,
+    draft_checks,
+    draft_exports,
+    draft_outline,
+    served_evidence,
+)
 from pheasant.services import draft_evidence as evidence
 from pheasant.services import draft_fixes as fixes
 from pheasant.services import draft_store as store
@@ -38,6 +45,7 @@ class NewDraft:
     wait: bool = False
     visibility: str = "org"
     conversation_id: str | None = None
+    citations: list[dict[str, Any]] | None = None
     within: dict[str, Any] | None = None
 
 
@@ -51,7 +59,16 @@ def create(context: ServiceContext, new: NewDraft, caller: Caller) -> dict[str, 
     require_permission("artifacts.manage")
     who = _who(caller.principal)
     store.check_scope(context, new.visibility, who)
-    request, seed, first = _starting_point(context, new, caller)
+    request, seed, answer = _starting_point(context, new, caller)
+    quoted = served_names(answer.get("citations"))
+    new = replace(new, visibility=served_evidence.scope_for(context, quoted, new.visibility, who))
+    first = evidence.from_answer(
+        context,
+        answer,
+        principal=caller.principal,
+        groups=caller.groups,
+        scope=new.visibility,
+    )
     given = dict(new.answers or {})
     if new.latitude:
         given["latitude"] = new.latitude
@@ -90,6 +107,8 @@ def create(context: ServiceContext, new: NewDraft, caller: Caller) -> dict[str, 
     document["questions"] = [] if new.skip_questions else questions
     if seed:
         document["seed"] = seed
+    if quoted:
+        document["served"] = quoted
     if withheld:
         document["withheld"] = withheld
     document["sections"] = (
@@ -115,11 +134,11 @@ def create(context: ServiceContext, new: NewDraft, caller: Caller) -> dict[str, 
 
 def _starting_point(
     context: ServiceContext, new: NewDraft, caller: Caller
-) -> tuple[str, str, list[dict[str, Any]]]:
+) -> tuple[str, str, dict[str, Any]]:
     request = " ".join(str(new.request or "").split())[:MAX_REQUEST]
     seed = str(new.text or "").strip()[:SEED_CHARS]
     if not new.answer_id:
-        return request, seed, []
+        return request, seed, {"citations": new.citations or []}
     from pheasant.services import answer_resume
     from pheasant.services.errors import AnswerNotFound
 
@@ -127,27 +146,27 @@ def _starting_point(
         kept = answer_resume.read(context, new.answer_id, _who(caller.principal))
     except AnswerNotFound:
         if request or seed:
-            return request, seed, []
+            return request, seed, {}
         raise
     answer = kept.get("answer") or {}
     if not answer:
         raise InvalidRequest("that answer is not finished yet; open it once it is done")
-    first = evidence.from_answer(
-        context,
-        answer,
-        principal=caller.principal,
-        groups=caller.groups,
-        scope=new.visibility,
-    )
     return (
         request or " ".join(str(answer.get("question") or "").split())[:MAX_REQUEST],
         str(answer.get("answer") or "")[:SEED_CHARS] or seed,
-        first,
+        answer,
     )
 
 
 def get(context: ServiceContext, draft_id: str, caller: Caller) -> dict[str, Any]:
-    return present(context, store.load(context, draft_id, caller.principal), caller)
+    return present(context, _checked(context, draft_id, caller), caller)
+
+
+def _checked(
+    context: ServiceContext, draft_id: str, caller: Caller, *, force: bool = False
+) -> dict[str, Any]:
+    record = store.load(context, draft_id, caller.principal)
+    return served_evidence.refresh(context, record, force=force)
 
 
 def present(context: ServiceContext, record: dict[str, Any], caller: Caller) -> dict[str, Any]:
@@ -502,7 +521,7 @@ def check(
 ) -> dict[str, Any]:
     require_permission("artifacts.manage")
     llm = draft_checks.writer_model(context, caller.credential)
-    record = store.load(context, draft_id, caller.principal)
+    record = _checked(context, draft_id, caller, force=True)
     if writing.writing_now(store.document_of(record)):
         raise InvalidRequest("this draft is being written now; check it once it is done")
     if force:
@@ -535,7 +554,7 @@ def save_version(
     context: ServiceContext, draft_id: str, caller: Caller, *, expected: int | None = None
 ) -> dict[str, Any]:
     require_permission("artifacts.manage")
-    record = store.load(context, draft_id, caller.principal)
+    record = _checked(context, draft_id, caller)
     document = store.document_of(record)
     if expected is not None and int(expected) != int(document["revision"]):
         from pheasant.services.errors import DraftChanged
@@ -595,7 +614,7 @@ def export(
     caller: Caller,
     format: str = "html",  # noqa: A002 - the public parameter's name
 ) -> Any:
-    record = store.load(context, draft_id, caller.principal)
+    record = _checked(context, draft_id, caller)
     return draft_exports.export(context, record, caller.principal, format)
 
 

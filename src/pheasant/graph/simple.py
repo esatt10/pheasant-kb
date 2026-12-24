@@ -72,6 +72,7 @@ class SimpleMultiDiGraph:
         self._nodes: dict[str, dict[str, Any]] = {}
         self._edges: dict[tuple[str, str], dict[int, dict[str, Any]]] = defaultdict(dict)
         self._out: dict[str, dict[str, None]] = {}
+        self._in: dict[str, dict[str, None]] = {}
         self._lock = threading.RLock()
         self._edge_count = 0
         self._type_counts: dict[str, int] = {}
@@ -114,7 +115,7 @@ class SimpleMultiDiGraph:
             data = self._edges[(source, target)]
             data[max(data, default=-1) + 1] = attrs
             self._edge_count += 1
-            self._out.setdefault(source, {})[target] = None
+            self._link(source, target)
             self._pending_pairs.add((source, target))
             self._pending_removed_pairs.discard((source, target))
             self._owner[(source, target)] = WRITING_SOURCE.get()
@@ -152,13 +153,11 @@ class SimpleMultiDiGraph:
                     self._removed_nodes.add(node)
                     self._pending_removed_nodes.add(node)
                     self._owner[node] = WRITING_SOURCE.get()
-                self._out.pop(node, None)
-            for edge in list(self._edges):
-                if edge[0] in remove or edge[1] in remove:
-                    dropped = self._edges.pop(edge, None)
-                    self._edge_count -= len(dropped or ())
-                    self._drop_adjacency(*edge)
-                    self._pending_pairs.discard(edge)
+            for edge in self._incident(remove):
+                dropped = self._edges.pop(edge, None)
+                self._edge_count -= len(dropped or ())
+                self._drop_adjacency(*edge)
+                self._pending_pairs.discard(edge)
 
     def remove_edges_from(self, edges):
         with self._lock:
@@ -193,13 +192,23 @@ class SimpleMultiDiGraph:
                 self._pending_removed_pairs.add((source, target))
             return removed
 
+    def _link(self, source: str, target: str) -> None:
+        self._out.setdefault(source, {})[target] = None
+        self._in.setdefault(target, {})[source] = None
+
+    def _incident(self, nodes: Any) -> set[tuple[str, str]]:
+        pairs = {(node, target) for node in nodes for target in self._out.get(node, ())}
+        pairs.update((source, node) for node in nodes for source in self._in.get(node, ()))
+        return pairs
+
     def _drop_adjacency(self, source: str, target: str) -> None:
-        targets = self._out.get(source)
-        if targets is None:
-            return
-        targets.pop(target, None)
-        if not targets:
-            self._out.pop(source, None)
+        for held, node, other in ((self._out, source, target), (self._in, target, source)):
+            linked = held.get(node)
+            if linked is None:
+                continue
+            linked.pop(other, None)
+            if not linked:
+                held.pop(node, None)
 
     def get_edge_data(self, source, target, default=None):
         with self._lock:
@@ -309,12 +318,32 @@ class SimpleMultiDiGraph:
     def _mine(self, key: Any, source: str | None) -> bool:
         return source is None or self._owner.get(key) in (source, None)
 
+    def _held(self, held: set, source: str | None, only: set | None) -> list:
+        return [key for key in (held if only is None else held & only) if self._mine(key, source)]
+
+    def pending_keys(self, source: str | None = None) -> list[Any]:
+        with self._lock:
+            keys: list[Any] = sorted(self._held(self._pending_removed_nodes, source, None))
+            keys += sorted(
+                self._held(self._pending_nodes, source, None),
+                key=lambda node: ("artifact_id" in (self._nodes.get(node) or {}), node),
+            )
+            pairs = self._pending_pairs | self._pending_removed_pairs
+            return keys + sorted(self._held(pairs, source, None))
+
+    def index_pending_keys(self, source: str | None = None) -> list[str]:
+        with self._lock:
+            return sorted(self._held(self._removed_nodes | self._dirty_nodes, source, None))
+
     def take_index_delta(
-        self, source: str | None = None, limit: int | None = None
+        self,
+        source: str | None = None,
+        limit: int | None = None,
+        only: set[str] | None = None,
     ) -> tuple[list[tuple[str, str, str]], list[str]]:
         with self._lock:
-            dirty = [node for node in self._dirty_nodes if self._mine(node, source)]
-            removed = [node for node in self._removed_nodes if self._mine(node, source)]
+            dirty = self._held(self._dirty_nodes, source, only)
+            removed = self._held(self._removed_nodes, source, only)
             if limit is not None:
                 removed = sorted(removed)[:limit]
                 dirty = sorted(dirty)[: max(0, limit - len(removed))]
@@ -332,16 +361,17 @@ class SimpleMultiDiGraph:
             self._forget_owners(dirty + removed)
             return upserts, list(removed)
 
-    def graph_delta(self, source: str | None = None, limit: int | None = None) -> dict[str, Any]:
+    def graph_delta(
+        self,
+        source: str | None = None,
+        limit: int | None = None,
+        only: set[Any] | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
-            removed = sorted(
-                node for node in self._pending_removed_nodes if self._mine(node, source)
-            )
-            node_ids = [node for node in self._pending_nodes if self._mine(node, source)]
-            pairs = {pair for pair in self._pending_pairs if self._mine(pair, source)}
-            removed_pairs = {
-                pair for pair in self._pending_removed_pairs if self._mine(pair, source)
-            }
+            removed = sorted(self._held(self._pending_removed_nodes, source, only))
+            node_ids = self._held(self._pending_nodes, source, only)
+            pairs = set(self._held(self._pending_pairs, source, only))
+            removed_pairs = set(self._held(self._pending_removed_pairs, source, only))
             if limit is not None:
                 removed = removed[:limit]
                 node_ids = sorted(node_ids)[: max(0, limit - len(removed))]
@@ -350,8 +380,9 @@ class SimpleMultiDiGraph:
                 room = max(0, room - len(pairs))
                 removed_pairs = set(sorted(removed_pairs)[:room])
             if source is not None and removed:
-                gone = set(removed)
-                pairs.update(pair for pair in self._edges if gone.intersection(pair))
+                pairs.update(self._incident(removed))
+            if only is not None:
+                pairs |= self._owning_pairs(node_ids, source)
             node_upserts = [
                 (node_id, dict(self._nodes[node_id]))
                 for node_id in node_ids
@@ -368,6 +399,10 @@ class SimpleMultiDiGraph:
                 "edge_upserts": edge_upserts,
                 "edge_removals": sorted(pairs | removed_pairs),
             }
+
+    def _owning_pairs(self, node_ids: list[str], source: str | None) -> set[tuple[str, str]]:
+        owned = (((self._nodes.get(node) or {}).get("artifact_id"), node) for node in node_ids)
+        return {pair for pair in owned if pair in self._pending_pairs and self._mine(pair, source)}
 
     def pending_for(self, source: str | None) -> int:
         sets = (self._pending_nodes, self._pending_removed_nodes, self._pending_pairs)
@@ -482,7 +517,6 @@ class SimpleMultiDiGraph:
                     type_counts[str(node_type)] = type_counts.get(str(node_type), 0) + 1
             graph._dirty_nodes = set(node_map)
             edge_map = graph._edges
-            out = graph._out
             count = 0
             for pair, parallel in edges:
                 existing = edge_map.get(pair)
@@ -492,7 +526,7 @@ class SimpleMultiDiGraph:
                     for attrs in parallel.values():
                         existing[len(existing)] = attrs
                 count += len(parallel)
-                out.setdefault(pair[0], {})[pair[1]] = None
+                graph._link(*pair)
             graph._edge_count = count
         return graph
 

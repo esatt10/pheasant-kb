@@ -8,7 +8,13 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import commit_fence, document_history, retired_tables
+from pheasant.persistence import (
+    batches,
+    commit_fence,
+    document_history,
+    document_writes,
+    retired_tables,
+)
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
@@ -25,6 +31,7 @@ from pheasant.persistence.live_schema import REQUIRED_COLUMNS as LIVE_REQUIRED_C
 from pheasant.persistence.pack_tables import REQUIRED_COLUMNS as PACK_REQUIRED_COLUMNS
 from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
+from pheasant.persistence.served_tables import REQUIRED_COLUMNS as SERVED_REQUIRED_COLUMNS
 from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_COLUMNS
 
 logger = logging.getLogger(__name__)
@@ -35,9 +42,7 @@ _FOLD_COLUMNS = (
 )
 
 
-def _basename(path: str | None) -> str:
-    text = str(path or "")
-    return text.rsplit("/", 1)[-1] if "/" in text else text
+_basename = document_writes.basename
 
 
 SCHEMA_VERSION = "8"
@@ -218,6 +223,7 @@ class StateStore:
                 **ANSWER_REQUIRED_COLUMNS,
                 **GUARD_REQUIRED_COLUMNS,
                 **PACK_REQUIRED_COLUMNS,
+                **SERVED_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
                 **EXA_REQUIRED_COLUMNS,
                 **document_history.REQUIRED_COLUMNS,
@@ -406,89 +412,18 @@ class StateStore:
         chunks: list[dict[str, Any]],
         *,
         fresh: bool = False,
+        on_batch: batches.OnBatch | None = None,
     ) -> None:
-        with self.conn:
-            commit_fence.check(self)
-            kept = {} if fresh else document_history.replace_chunks(self, artifact, chunks)
-            self.conn.execute(
-                """INSERT INTO artifacts(
-                    id,source_id,type,path,relative_path,mime_type,size_bytes,
-                    sha256,mtime,git_branch,git_commit,last_indexed_at,status,acl,version_from
-                )
-                VALUES(
-                    :id,:source_id,:type,:path,:relative_path,:mime_type,:size_bytes,
-                    :sha256,:mtime,:git_branch,:git_commit,:last_indexed_at,:status,:acl,
-                    :last_indexed_at
-                )
-                ON CONFLICT(id) DO UPDATE SET
-                    version_from=CASE WHEN artifacts.sha256 IS DISTINCT FROM excluded.sha256
-                        THEN excluded.last_indexed_at
-                        ELSE coalesce(artifacts.version_from, artifacts.last_indexed_at) END,
-                    type=excluded.type,
-                    path=excluded.path,
-                    relative_path=excluded.relative_path,
-                    mime_type=excluded.mime_type,
-                    size_bytes=excluded.size_bytes,
-                    sha256=excluded.sha256,
-                    mtime=excluded.mtime,
-                    git_branch=excluded.git_branch,
-                    git_commit=excluded.git_commit,
-                    last_indexed_at=excluded.last_indexed_at,
-                    status=excluded.status,
-                    acl=excluded.acl""",
-                {"acl": None, **artifact},
-            )
-            if not fresh:
-                self.conn.execute("DELETE FROM chunks_fts WHERE artifact_id=?", (artifact["id"],))
-                self.conn.execute("DELETE FROM symbols WHERE artifact_id=?", (artifact["id"],))
-                self.conn.execute(
-                    "DELETE FROM artifact_terms WHERE artifact_id=?", (artifact["id"],)
-                )
-            if not chunks:
-                return
-            title = _basename(artifact["relative_path"] or artifact["path"])
-            path = artifact["relative_path"] or artifact["path"]
-            self.conn.executemany(
-                """INSERT INTO chunks(
-                    id,artifact_id,source_id,chunk_index,heading_path,start_line,
-                    end_line,text,text_hash,summary,token_estimate,page_start,page_end,version_from
-                )
-                VALUES(
-                    :id,:artifact_id,:source_id,:chunk_index,:heading_path,
-                    :start_line,:end_line,:text,:text_hash,:summary,:token_estimate,
-                    :page_start,:page_end,:version_from
-                )""",
-                [
-                    {
-                        "page_start": None,
-                        "page_end": None,
-                        **chunk,
-                        "version_from": kept.get(str(chunk["id"])),
-                    }
-                    for chunk in chunks
-                ],
-            )
-            self.conn.executemany(
-                """INSERT INTO chunks_fts(
-                    chunk_id,source_id,artifact_id,title,path,heading_path,text,
-                    workspace_id,kb_id
-                )
-                VALUES(?,?,?,?,?,?,?,pheasant_workspace_of_source(?),pheasant_kb_of_source(?))""",
-                [
-                    (
-                        chunk["id"],
-                        chunk["source_id"],
-                        chunk["artifact_id"],
-                        title,
-                        path,
-                        chunk.get("heading_path") or "",
-                        chunk["text"],
-                        chunk["source_id"],
-                        chunk["source_id"],
-                    )
-                    for chunk in chunks
-                ],
-            )
+        self.replace_documents([(artifact, chunks)], fresh=fresh, on_batch=on_batch)
+
+    def replace_documents(
+        self,
+        documents: list[document_writes.Document],
+        *,
+        fresh: bool = False,
+        on_batch: batches.OnBatch | None = None,
+    ) -> None:
+        document_writes.replace_chunks(self, documents, fresh=fresh, on_batch=on_batch)
 
     def replace_artifact_enrichment(
         self,
@@ -497,54 +432,10 @@ class StateStore:
         terms: list[dict[str, Any]],
         symbols: list[dict[str, Any]],
     ) -> None:
-        with self.conn:
-            self.conn.execute("DELETE FROM symbols WHERE artifact_id=?", (artifact_id,))
-            self.conn.execute("DELETE FROM artifact_terms WHERE artifact_id=?", (artifact_id,))
-            seen_terms: set[tuple[str, str, str]] = set()
-            term_rows: list[tuple[Any, ...]] = []
-            for index, term in enumerate(terms):
-                key = (
-                    term["node_id"],
-                    term["node_type"],
-                    term["normalized_term"],
-                )
-                if key in seen_terms:
-                    continue
-                seen_terms.add(key)
-                term_rows.append(
-                    (
-                        f"{artifact_id}:term:{index:04d}",
-                        artifact_id,
-                        source_id,
-                        term["node_id"],
-                        term["node_type"],
-                        term["term"],
-                        term["normalized_term"],
-                        float(term.get("weight") or 1.0),
-                        json.dumps(term.get("metadata") or {}, default=str),
-                    )
-                )
-            if term_rows:
-                self.conn.executemany(
-                    """INSERT INTO artifact_terms(
-                        id,artifact_id,source_id,node_id,node_type,term,
-                        normalized_term,weight,metadata_json
-                    )
-                    VALUES(?,?,?,?,?,?,?,?,?)""",
-                    term_rows,
-                )
-            if symbols:
-                self.conn.executemany(
-                    """INSERT INTO symbols(
-                        id,artifact_id,source_id,language,symbol_type,name,
-                        qualified_name,start_line,end_line,signature,docstring_summary
-                    )
-                    VALUES(
-                        :id,:artifact_id,:source_id,:language,:symbol_type,:name,
-                        :qualified_name,:start_line,:end_line,:signature,:docstring_summary
-                    )""",
-                    list(symbols),
-                )
+        self.replace_enrichments([(artifact_id, source_id, terms, symbols)])
+
+    def replace_enrichments(self, documents: list[document_writes.Enrichment]) -> None:
+        document_writes.replace_enrichment(self, documents)
 
     def mark_source_indexed(self, source_id: str, now: str, status: str = "healthy") -> None:
         self.conn.execute(

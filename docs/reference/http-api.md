@@ -65,6 +65,12 @@ grants anything:
 | POST | `/knowledge-bases/{id}/redact` | Withdraw `documents` of a `source` from every published version. |
 | POST | `/knowledge-bases/packs/keys/rotate` · `/keys/recovery` | Change the signing key; make the recovery key, shown once. A signed-in Admin. |
 | GET · POST · DELETE | `/knowledge-bases/packs/signers` | Trusted signers; trust one (`pack`, `fingerprint`) or stop trusting it (`/signers/{fingerprint}`). |
+| GET · POST | `/knowledge-bases/{id}/grants` | Who may [ask it](../how-to/serve-a-knowledge-base.md); serve it (`sources`, `mode` passages or answers, `per_minute`, `share`, `ends_at`, `person`, `keep_words`). `preview: true` only says what may be served. MCP `manage_knowledge_base` `grants`, `serve`. |
+| PATCH · DELETE | `/knowledge-bases/{id}/grants/{grant}` | Change or end a grant. Opening more needs a signed-in person. MCP `change_grant`, `end_grant`. |
+| POST | `/knowledge-bases/{id}/grants/{grant}/confirm` | Confirm the company that accepted, send a new invitation, or take over a paused grant. A signed-in person; HTTP only. |
+| POST | `/knowledge-bases/grants/inspect` · `/grants/accept` | Read an invitation; accept it (`invitation`, `name`; a signed-in Admin). MCP `inspect_pack`, `open_pack`. |
+| GET · POST | `/knowledge-bases/grants/requests` | Parts of yours someone wants to serve, and your answer (`grant`, `source`, `agree`; a signed-in person). MCP `manage_knowledge_base` `grant_requests` lists them. |
+| PATCH · DELETE | `/knowledge-bases/{id}/served` | On one served to you: `in_workspace_search`, `keep_words`; or stop using it. MCP `served_settings`, `leave_served`. |
 | GET | `/knowledge-bases/packs/address` | This region's pack address and signing fingerprint. |
 | PUT | `/sources/{name}/sharing` | Whether a source may leave in a pack or be served (`pack`, `serve`: `auto`, `yes`, `no`). |
 | POST | `/sources/{name}/attach` · `/attach/confirm` | Give a packed source its place here (`path`, `urls` or `connection`); remove what its first sync did not find. MCP `manage_knowledge_base` `attach_source`, `confirm_source`. |
@@ -476,7 +482,7 @@ See [Stress-test readiness](../stress-test-readiness.md).
 | GET / PUT | `/artifacts/settings` | The artifact settings in force (`enabled`, `auto_save`, `index_interval_seconds`, `yield_to_content`, `retention_days`, `retention_kinds`), and changes to them for every replica. MCP `get_artifact_settings` / `configure_artifacts`. |
 | POST | `/artifacts/delete` | Bulk delete by `ids` or `owner` / `conversation_id` / `kind` / `before`; `dry_run: true` lists what would go. MCP `delete_artifacts`. |
 | POST | `/artifacts/archive`, `/artifacts/restore` | Archive (out of the index, kept) or restore the same selection. MCP `archive_artifacts`. |
-| GET | `/artifacts/{id}` | One artifact with its contents (`payload`). `404 UNKNOWN_ARTIFACT` for an id that is gone or belongs to someone else. Same operation as MCP `get_artifact`. |
+| GET | `/artifacts/{id}` | One artifact with its contents (`payload`). `validity` is present when it quotes a served knowledge base: `state`, `checked_at`, `no_longer_provable`. `?recheck=true` checks the quotes now instead of when the last check is older than 15 minutes. `404 UNKNOWN_ARTIFACT` for an id that is gone or belongs to someone else. Same operation as MCP `get_artifact`. |
 | DELETE | `/artifacts/{id}` | Delete it, and remove its files from the index. Same operation as MCP `delete_artifact`. |
 | GET | `/artifacts/{id}/view` | The artifact as one pheasant-styled HTML page (its diagram drawn by the knowledge view, embedded), or with `?file=` one file: `mode=code` (highlighted source) or `mode=preview` (HTML running, Markdown rendered, SVG as a picture). `theme=light\|dark`. Sent with `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; ...`, and the same policy is the first thing in the page, so it runs its own inline scripts and fetches nothing. Same renderer as MCP `view_artifact`. |
 | GET | `/artifacts/{id}/export` | A file to save, sent as an attachment: `format=zip` (every file at its path, `README.md` and the HTML report), `html` or `markdown`; `?file=` for one file exactly as written. Same operation as MCP `export_artifact`. |

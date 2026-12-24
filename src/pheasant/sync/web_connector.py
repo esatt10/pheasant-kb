@@ -22,6 +22,7 @@ from pheasant.ingestion.pipeline import _match_any, utc_now, within_max_depth
 from pheasant.persistence import rescued_pages
 from pheasant.persistence.state_store import StateStore
 from pheasant.security.url_policy import require_public_urls
+from pheasant.sync import web_bundles
 from pheasant.sync.connectors import (
     FETCHABLE_SCHEMES,
     ConnectorItem,
@@ -37,6 +38,7 @@ from pheasant.sync.connectors import (
     source_request_headers,
 )
 from pheasant.sync.web_adapters import SiteAdapter, adapter_for
+from pheasant.sync.web_bundles import served_html as _served_html
 from pheasant.sync.web_discovery import PAGE_ATTEMPTS, Crawl, normalized
 from pheasant.sync.web_pacing import HostPacer
 
@@ -120,6 +122,8 @@ class WebCollectionConnector(SourceConnector):
         self._over_budget: set[str] = set()
         self._crawl: Crawl | None = None
         self._crawl_attempts: dict[str, float] = {}
+        self._bundles = web_bundles.Bundles(self)
+        self._unfinished: set[str] = set()
 
     def begin_sync(self, mode: str = "incremental") -> None:
         super().begin_sync(mode)
@@ -183,6 +187,8 @@ class WebCollectionConnector(SourceConnector):
                 self._crawl.inventory(self._pacer)
             urls.extend(sorted(self._crawl.pages, key=self._crawl.pages.__getitem__))
         items: list[ConnectorItem] = []
+        bundled: list[ConnectorItem] = []
+        self._bundles = web_bundles.Bundles(self)
         for index, url in enumerate(urls):
             if not is_fetchable_url(url):
                 logger.warning(
@@ -203,14 +209,62 @@ class WebCollectionConnector(SourceConnector):
                     self.source.include,
                 )
                 continue
-            items.append(_url_item(url, relative, adapter))
+            item = _url_item(url, relative, adapter)
+            if self._splits(url, adapter):
+                bundled.extend(self._bundles.list(item))
+                continue
+            items.append(item)
         ordered = sorted(_distinct_paths(items), key=self._last_checked)
         due = [item.uri for item in ordered if self._due(self._cached_validators(item.uri))]
         if self._crawl is not None and self.sync_mode != "full":
             self._over_budget = set(due[PAGE_ATTEMPTS:]) | self._pacer.plan(due[:PAGE_ATTEMPTS])
         elif self._crawl is None:
             self._over_budget = self._pacer.plan(due)
-        return ordered
+        kept = [item for item in bundled if self._allows_page(item)]
+        return [*kept, *ordered] if kept else ordered
+
+    def _splits(self, url: str, adapter: SiteAdapter | None) -> bool:
+        return (
+            self._crawl is None
+            and adapter is None
+            and self.sync_mode in {"incremental", "full", "repair"}
+            and web_bundles.is_bundle(url)
+            and url not in self._rescued_pages()
+        )
+
+    def _allows_page(self, item: ConnectorItem) -> bool:
+        return "bundle" not in item.metadata or not _match_any(
+            item.relative_path, self.source.exclude
+        )
+
+    def _fetch_page(self, url: str, cached: dict[str, Any]) -> dict[str, Any]:
+        self._pacer.admit(url)
+        try:
+            return _urlopen(
+                url,
+                headers=source_request_headers(self.source),
+                timeout=self.source.connector.request_timeout_seconds,
+                etag=cached.get("etag"),
+                last_modified=cached.get("last_modified"),
+            )
+        except HTTPError as exc:
+            if exc.code in (401, 403):
+                self.rescue_reasons[url] = f"http_{exc.code}"
+            raise
+
+    def _entry(self, cached: dict[str, Any], response: dict[str, Any]) -> dict[str, Any]:
+        digest = hashlib.sha256(response["content"]).hexdigest()
+        changed = cached.get("sha256") != digest
+        return {
+            "etag": response.get("etag"),
+            "last_modified": response["last_modified"],
+            "sha256": digest,
+            **self._schedule(
+                cached, changed=changed, max_age=_max_age(response.get("headers") or {})
+            ),
+            "status": 200,
+            "changed_at": _wall_clock() if changed else cached.get("changed_at"),
+        }
 
     def _last_checked(self, item: ConnectorItem) -> float:
         checked = self._cached_validators(item.uri).get("checked_at")
@@ -253,21 +307,26 @@ class WebCollectionConnector(SourceConnector):
 
     def read_item(self, item: ConnectorItem) -> ConnectorPayload:
         self._require_experimental_enabled()
+        if "bundle" in item.metadata:
+            return self._bundles.read(item)
+        whole = self._bundles.whole(item.uri)
         cached = self._cached_validators(item.uri)
         rescued = self._rescued_pages().get(item.uri)
         if rescued is not None:
             return self._rescued_payload(item, rescued, cached)
-        if not self._due(cached):
+        if whole is None and not self._due(cached):
             self._seen_validators[item.uri] = cached
             self.deferred += 1
             raise ItemNotModified(f"not due for revalidation: {item.uri}")
-        if item.uri in self._over_budget:
+        if whole is None and item.uri in self._over_budget:
             self._seen_validators[item.uri] = cached
             self.deferred += 1
             raise ItemNotModified(f"deferred to the next run (crawl budget): {item.uri}")
-        self.revalidated += 1
+        self.revalidated += whole is None
         adapter = self._adapter(item.uri)
-        if self._crawl is not None:
+        if whole is not None:
+            response = whole
+        elif self._crawl is not None:
             self._crawl_attempts[item.uri] = _wall_clock()
             response = self._crawl.fetch(
                 item.uri,
@@ -276,22 +335,11 @@ class WebCollectionConnector(SourceConnector):
                 last_modified=cached.get("last_modified"),
             )
         else:
-            self._pacer.admit(item.uri)
             if adapter is not None:
+                self._pacer.admit(item.uri)
                 response = adapter.fetch(item.uri, self._fetch, self._adapter_cache)
             else:
-                try:
-                    response = _urlopen(
-                        item.uri,
-                        headers=source_request_headers(self.source),
-                        timeout=self.source.connector.request_timeout_seconds,
-                        etag=cached.get("etag"),
-                        last_modified=cached.get("last_modified"),
-                    )
-                except HTTPError as exc:
-                    if exc.code in (401, 403):
-                        self.rescue_reasons[item.uri] = f"http_{exc.code}"
-                    raise
+                response = self._fetch_page(item.uri, cached)
         if response.get("not_modified"):
             self._seen_validators[item.uri] = {
                 **cached,
@@ -320,24 +368,14 @@ class WebCollectionConnector(SourceConnector):
                 self.source.name,
                 item.uri,
             )
-        digest = hashlib.sha256(content).hexdigest()
-        changed = cached.get("sha256") != digest
-        self._seen_validators[item.uri] = {
-            "etag": response.get("etag"),
-            "last_modified": response["last_modified"],
-            "sha256": digest,
-            **self._schedule(
-                cached, changed=changed, max_age=_max_age(response.get("headers") or {})
-            ),
-            "status": 200,
-            "changed_at": _wall_clock() if changed else cached.get("changed_at"),
-        }
+        entry = self._entry(cached, {**response, "content": content})
+        self._seen_validators[item.uri] = entry
         return ConnectorPayload(
             item=item,
             content=content,
             mime_type=response["mime_type"] or item.mime_type,
             size_bytes=len(content),
-            sha256=digest,
+            sha256=entry["sha256"],
             mtime=response["last_modified"],
             metadata={
                 "url": item.uri,
@@ -427,9 +465,13 @@ class WebCollectionConnector(SourceConnector):
         previous = (self._previous_cursor or {}).get("validators") or {}
         validators: dict[str, dict[str, Any]] = {}
         for item in items:
+            if "bundle" in item.metadata:
+                continue
             entry = self._seen_validators.get(item.uri) or previous.get(item.uri)
             if entry:
                 validators[item.uri] = entry
+        bundles, bundle_validators = self._bundles.checkpoint(self._unfinished)
+        validators.update(bundle_validators)
         if self._crawl is not None:
             prior = self._crawl.attempts
             self._crawl.attempts = {
@@ -443,6 +485,7 @@ class WebCollectionConnector(SourceConnector):
                 "last_url": urls[-1] if urls else None,
                 "validators": validators,
                 "robots": self._pacer.robots_state(),
+                **({"bundles": bundles} if bundles else {}),
                 **({"crawl": self._crawl.checkpoint()} if self._crawl else {}),
             },
             {
@@ -469,20 +512,21 @@ class WebCollectionConnector(SourceConnector):
             if item.identity in processed and item.uri in self._seen_validators
         }
         saved, self._seen_validators = self._seen_validators, finished
+        self._unfinished = {
+            item.metadata["bundle"]
+            for item in items
+            if "bundle" in item.metadata and item.identity not in processed
+        }
         try:
             return self.checkpoint_from_items(items)
         finally:
             self._seen_validators = saved
+            self._unfinished = set()
 
     def _cached_validators(self, url: str) -> dict[str, Any]:
         validators = (self._previous_cursor or {}).get("validators") or {}
         cached = validators.get(url)
         return cached if isinstance(cached, dict) else {}
-
-
-def _served_html(response: dict[str, Any]) -> bool:
-    mime = str(response.get("mime_type") or "").split(";", 1)[0].strip().lower()
-    return mime in {"text/html", "application/xhtml+xml"}
 
 
 def _max_age(headers: dict[str, Any]) -> float | None:

@@ -88,6 +88,10 @@ function label(entry: KnowledgeBaseEntry): string {
   if (entry.kind === "composed" || entry.composition_mode === "reference") {
     return `◇ ${name}`;
   }
+  if (entry.kind === "served") {
+    const by = entry.served?.by ? ` · served by ${entry.served.by}` : "";
+    return entry.served?.status === "active" ? `${name}${by}` : `${name} (${entry.served?.status ?? "ended"})`;
+  }
   const expires = entry.kind === "short" ? expiresIn(entry.expires_at) : null;
   const shown = entry.visibility && entry.visibility !== "everyone" ? `🔒 ${name}` : name;
   return expires ? `${shown} (expires ${expires})` : shown;

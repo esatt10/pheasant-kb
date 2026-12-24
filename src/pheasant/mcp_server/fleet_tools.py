@@ -86,9 +86,17 @@ class FleetTools:
         place: str | None = None,
         pack: dict[str, Any] | None = None,
     ) -> dict:
-        from pheasant.services import kb_access, kb_members, pack_attach, pack_versions
+        from pheasant.services import (
+            kb_access,
+            kb_members,
+            pack_attach,
+            pack_versions,
+            served_manage,
+        )
         from pheasant.services import knowledge_bases as kbs
 
+        if action in served_manage.ACTIONS:
+            return served_manage.manage(self.services, knowledge_base, action, dict(pack or {}))
         kb_id = self.services.knowledge_base(knowledge_base)
         actions = {
             "describe": lambda: kbs.describe(self.services, kb_id),
@@ -134,7 +142,8 @@ class FleetTools:
                 self.services, self.jobs, kb_id, action, source, dict(pack or {})
             )
         if action not in actions:
-            raise ValueError(f"action is one of {', '.join([*actions, *pack_versions.MANAGED])}")
+            known = [*actions, *pack_versions.MANAGED, *served_manage.ACTIONS]
+            raise ValueError(f"action is one of {', '.join(known)}")
         return {"knowledge_base": actions[action]()}
 
     def request_capacity(self, quantity: int = 1, reason: str = "", kind: str = "slots") -> dict:

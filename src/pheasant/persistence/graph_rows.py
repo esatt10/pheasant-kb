@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import commit_fence, graph_candidates
+from pheasant.persistence import batches, commit_fence, graph_candidates
 from pheasant.persistence.graph_codec import (
     _ZERO_FOLD,
     BATCH,
@@ -18,7 +18,6 @@ from pheasant.persistence.graph_codec import (
     _batched,
     _digest,
     _endpoint_clauses,
-    _pair_clauses,
     edge_attrs,
     edge_attrs_dict,
     edge_row,
@@ -50,6 +49,8 @@ logger = logging.getLogger(__name__)
 
 _NODE_READ = ("node_id", *PROMOTED_NODE_KEYS, "attrs")
 _EDGE_READ = (*EDGE_KEY, "source_id", "attrs")
+_NODE_WRITE = ("kb_id", "node_id", *PROMOTED_NODE_KEYS, "attrs", "digest")
+_EDGE_WRITE = ("kb_id", *EDGE_KEY, "source_id", "attrs", "digest")
 
 
 READ_AHEAD_KEYS = 32
@@ -164,11 +165,17 @@ class GraphRowStore:
                 out[str(row["node_id"])] = str(row["digest"])
 
     def _delete_edges(self, kb_id: str, pairs: set[tuple[str, str]], out: dict[Any, str]) -> None:
-        returning = f" RETURNING {', '.join(EDGE_KEY)}, digest"
-        for clause, group in _pair_clauses(kb_id, pairs):
-            for row in self.state.conn.execute(
-                f"DELETE FROM graph_edges WHERE {clause}{returning}", tuple(group)
-            ):
+        returning = ",".join(f"held.{column}" for column in (*EDGE_KEY, "digest"))
+        for batch in _batched(sorted(pairs)):
+            with planner_settings(enable_seqscan="off", enable_hashjoin="off"):
+                rows = self.state.conn.execute(
+                    "DELETE FROM graph_edges held "
+                    "USING unnest(?::text[],?::text[]) AS pair(source,target) "
+                    "WHERE held.kb_id=? AND held.source=pair.source AND held.target=pair.target "
+                    f"RETURNING {returning}",
+                    (*(list(side) for side in zip(*batch, strict=True)), kb_id),
+                )
+            for row in rows:
                 out[tuple(row[column] for column in EDGE_KEY)] = str(row["digest"])
 
     def _delete_edges_touching(self, kb_id: str, node_ids: list[str], out: dict[Any, str]) -> None:
@@ -180,20 +187,10 @@ class GraphRowStore:
                 out[tuple(row[column] for column in EDGE_KEY)] = str(row["digest"])
 
     def _insert_nodes(self, rows: list[tuple]) -> None:
-        columns = "kb_id,node_id,type,label,source_id,relative_path,artifact_id,attrs,digest"
-        placeholders = ",".join("?" * 9)
-        for batch in _batched(rows):
-            self.state.conn.executemany(
-                f"INSERT INTO graph_nodes({columns}) VALUES({placeholders})", batch
-            )
+        batches.bulk(self.state.conn, "graph_nodes", _NODE_WRITE, rows)
 
     def _insert_edges(self, rows: list[tuple]) -> None:
-        columns = "kb_id,source,target,type,seq,source_id,attrs,digest"
-        placeholders = ",".join("?" * 8)
-        for batch in _batched(rows):
-            self.state.conn.executemany(
-                f"INSERT INTO graph_edges({columns}) VALUES({placeholders})", batch
-            )
+        batches.bulk(self.state.conn, "graph_edges", _EDGE_WRITE, rows, types={"seq": "bigint"})
 
     def delete_source(self, kb_id: str, source_name: str) -> dict[str, int]:
         rows = self.state.rows(

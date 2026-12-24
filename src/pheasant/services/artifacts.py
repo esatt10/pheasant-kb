@@ -146,6 +146,11 @@ def _store(
         )
     if visibility_scope not in {"org", "user", "session"}:
         raise InvalidRequest("artifact scope must be org, user or session")
+    from pheasant.services import served_evidence
+
+    visibility_scope = served_evidence.scope_for(
+        context, served_evidence.names(payload), visibility_scope, who
+    )
     if visibility_scope != "org" and (not who or not context.config.security.acl_enforced):
         raise InvalidRequest("private saved artifacts require a writer and security.acl_enforced")
     if replaces:
@@ -366,6 +371,7 @@ def keep_composed(
         "files": parsed["files"],
         "not_covered": parsed.get("not_covered"),
         "citations": parsed.get("citations"),
+        "served": parsed.get("served"),
         "trace": trace_of(
             result, question=question, conversation_id=conversation_id, channel=channel
         ),
@@ -397,12 +403,14 @@ def _report_from_answer(answer: dict[str, Any], question: str) -> dict[str, Any]
                 "files": parsed["files"],
                 "not_covered": parsed.get("not_covered"),
                 "citations": parsed.get("citations"),
+                "served": parsed.get("served"),
                 "kind": "files",
             }
     return {
         "question": question,
         "answer": str(answer.get("answer") or ""),
         "citations": compact.get("citations"),
+        "served": compact.get("served"),
         "visual": answer.get("visual")
         if (answer.get("visual") or {}).get("status") == "ok"
         else None,
@@ -541,8 +549,17 @@ def _mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> Non
     mark_indexed(context, records)
 
 
-def get(context: ServiceContext, artifact_id: str, principal: str | None = None) -> dict[str, Any]:
+def get(
+    context: ServiceContext,
+    artifact_id: str,
+    principal: str | None = None,
+    *,
+    recheck: bool = False,
+) -> dict[str, Any]:
+    from pheasant.services import served_evidence
+
     record = _load(context, artifact_id, principal)
+    record = served_evidence.refresh(context, record, force=recheck)
     found = _with_payload(context, record)
     if record.get("kind") == "draft":
         from pheasant.services import drafts

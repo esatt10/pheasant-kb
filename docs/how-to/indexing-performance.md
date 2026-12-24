@@ -208,6 +208,39 @@ graph+manifest checkpoint was durably published. Before that boundary it
 restarts as full. This avoids repeating an entire large repository after a
 late provider failure without trusting an uncommitted partial manifest.
 
+One very large document, such as a site's `llms-full.txt`, is committed in
+pieces: its chunk rows first, then its graph in steps of about 1,000
+operations with the commit lock released between them, and its vectors in
+batches of 2,048. Another source's edit waits for one step rather than for
+the whole document. The document counts as indexed only when every piece is
+in; a sync stopped halfway reads it again and reuses the vectors it had
+already embedded. Measured on one core with a local database, a 3 MB file
+(2,390 chunks) went from 77 s and 5,856 statements to 39 s and 532, and a
+10 MB file (6,936 chunks) with 3 ms added to every statement took 135 s.
+Progress is repeated at least every few seconds while work moves, so the
+30-minute inactivity limit only ends a sync that is stuck.
+
+A web collection that lists an `llms-full.txt` does not index it as one
+document. Its pages are separate documents under
+`<host>/llms-full.txt/<page path>.md`, each citing its own URL, and a sync
+writes only the pages that changed or were added and removes the ones that
+left. A source indexed whole before switches to pages on its next sync. The
+first load reads and links every page; every later sync is far cheaper.
+Measured on a laptop without embeddings, with 142 MB in four sources syncing at
+once (7,346 pages, 105,021 chunks): first load 16.6 minutes, nothing changed
+5 s, one page edited in each source 22 s, 145 pages edited 41 s. To leave pages out, use `exclude`, for example
+`**/llms-full.txt/docs/en/api/java/**`. If the site answers with an error, an
+HTML page or less than half the pages it had, everything indexed is kept and
+the sync names the file as unreadable; run a `full` sync to accept a real cut.
+
+Every source saves its documents in groups of up to 32 documents, 500 chunks
+or one second, whichever comes first, and sooner when the next document is slow
+to arrive. A stopped sync drops the group it holds and the next sync reads it.
+What remains is mostly the database: adding a chunk to the search table costs
+about 2.3 ms, of which the BM25 index is 0.9, the `tsvector` GIN index 0.6 and
+the `tsvector` column 0.6. `storage.keep_tsvector_index: false` removes the GIN
+index when BM25 answers your searches.
+
 These boundaries adopt the useful parts of GitHub Blackbird's architecture:
 event-driven delta crawling, an ordered ingest stream, immutable index
 generations and later compaction. Pheasant keeps source/repository shards

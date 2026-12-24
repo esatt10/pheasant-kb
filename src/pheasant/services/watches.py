@@ -152,7 +152,9 @@ def _create_question(context: ServiceContext, request: WatchRequest, who: str) -
     if result is None:
         result = _answer(context, question, who, sources)
     fields = _answer_fields(result)
-    sources = sources or _sources_of(fields["citations"])
+    sources = sources or _sources_of(
+        [c for c in fields["citations"] if c.get("origin") != "served"]
+    )
     entries = evidence(context, question, who, sources)
     now = _now()
     payload = {

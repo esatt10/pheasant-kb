@@ -22,10 +22,11 @@ def wanted(request: Any) -> tuple[str, ...] | None:
 def visible(context: ServiceContext) -> list[str]:
     configured = context.config.knowledge_base_id
     rows = context.state.rows(
-        "SELECT l.kb_id, l.status, l.visibility, l.owner FROM knowledge_base_lifecycle l "
+        "SELECT l.kb_id, l.status, l.visibility, l.owner, l.workspace_id "
+        "FROM knowledge_base_lifecycle l "
         "WHERE l.kind<>'composed' ORDER BY l.kb_id"
     )
-    found = [configured]
+    found = [configured] if kb_scope.in_home_workspace() else []
     for raw in rows:
         row = dict(raw)
         name = str(row.get("kb_id") or "")

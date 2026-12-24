@@ -7,6 +7,7 @@ from pheasant.graph.enrichment import ARTIFACT_NODE_TYPES
 from pheasant.graph.media_links import MEDIA_NODE_TYPES, resolve_image_edges
 from pheasant.graph.reference_catalog import ReferenceCatalog
 from pheasant.graph.retraction import retract_resolutions
+from pheasant.telemetry.sync_trace import beat
 
 
 def cross_source(builder: Any) -> int:
@@ -57,6 +58,7 @@ def cross_source(builder: Any) -> int:
     ]
     graph.prefetch_pairs((edge.source, edge.target) for edge in changed)
     for edge in changed:
+        beat()
         builder.upsert_edge(edge.source, edge.target, edge.type, dict(edge.attrs))
     catalog.resolved = {
         key: attrs for key, attrs in catalog.resolved.items() if key[0] not in affected

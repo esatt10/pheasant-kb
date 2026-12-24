@@ -56,13 +56,15 @@ def test_the_default_store_answers_exactly_and_builds_nothing(tmp_path: Path) ->
 
 def test_a_resident_copy_returns_the_exact_top_k(tmp_path: Path) -> None:
     store = _store(tmp_path, resident=True)
+    store._resident.background = False
+    store.search(QUERIES[0], 1)
+    assert store._resident._snapshot is not None, "answered from disk, not from memory"
     for query in QUERIES:
         for k in (1, 10, 50):
             got = store.search(query, k)
             want = _exact(store, query, k)
             assert [cid for cid, _, _ in got] == [cid for cid, _ in want]
             assert np.allclose([s for _, s, _ in got], [s for _, s in want], atol=1e-5)
-    assert store._resident._snapshot is not None, "answered from disk, not from memory"
 
 
 def test_a_resident_copy_follows_the_table_version(tmp_path: Path) -> None:

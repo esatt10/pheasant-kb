@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Generator
 from typing import Any
 
 from pheasant.config.schema import PheasantConfig, SourceConfig
 from pheasant.extensions import extension_sources
 from pheasant.graph import document_structure, entity_registry
-from pheasant.graph.document_structure import chunk_node_id, heading_node_id  # noqa: F401
+from pheasant.graph.document_structure import STEP, chunk_node_id, heading_node_id  # noqa: F401
 from pheasant.graph.enrichment import (
     ArtifactEnrichment,
     CodeEnrichmentPass,
@@ -160,9 +161,34 @@ class GraphBuilder:
         source: SourceConfig,
         artifact: ParsedArtifact,
     ) -> ArtifactEnrichment:
+        steps = self.artifact_steps(source, artifact)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as finished:
+                return finished.value
+
+    def documents_steps(
+        self,
+        source: SourceConfig,
+        artifacts: list[ParsedArtifact],
+        enrichments: list[ArtifactEnrichment],
+    ) -> Generator[None, None, None]:
+        document_structure.prefetch_documents(self, source, artifacts, enrichments)
+        for artifact, enrichment in zip(artifacts, enrichments, strict=True):
+            yield
+            yield from self.artifact_steps(source, artifact, enrichment)
+
+    def artifact_steps(
+        self,
+        source: SourceConfig,
+        artifact: ParsedArtifact,
+        enrichment: ArtifactEnrichment | None = None,
+    ) -> Generator[None, None, ArtifactEnrichment]:
+        known = self.graph.has_node(artifact.id)
         source_node = self.add_source(source)
         parent_node = self.add_directory_chain(source, artifact.relative_path, artifact.git_branch)
-        enrichment = self.enrich_artifact(source, artifact)
+        enrichment = enrichment or self.enrich_artifact(source, artifact)
         plan = getattr(artifact, "chunk_plan", None)
         self.upsert_node(
             artifact.id,
@@ -190,9 +216,13 @@ class GraphBuilder:
         self.upsert_edge(source_node, artifact.id, "indexes", {"source_id": source.name})
         self.upsert_edge(parent_node, artifact.id, "contains", {"source_id": source.name})
         chunk_ids = [chunk_node_id(source.name, artifact.relative_path, c) for c in artifact.chunks]
-        document_structure.prefetch(self, source, artifact, chunk_ids)
+        yield from document_structure.prefetch(self, source, artifact, chunk_ids, known)
         current_chunks: set[str] = set(chunk_ids)
-        for chunk, chunk_id in zip(artifact.chunks, chunk_ids, strict=True):
+        for position, (chunk, chunk_id) in enumerate(
+            zip(artifact.chunks, chunk_ids, strict=True), start=1
+        ):
+            if position % STEP == 0:
+                yield
             self.upsert_node(
                 chunk_id,
                 "chunk",
@@ -214,10 +244,12 @@ class GraphBuilder:
                 },
             )
             self.upsert_edge(artifact.id, chunk_id, "has_chunk", {"source_id": source.name})
-        for current, following in zip(chunk_ids, chunk_ids[1:], strict=False):
-            self.upsert_edge(current, following, NEXT_CHUNK, {"source_id": source.name})
+        for position, current in enumerate(chunk_ids[:-1], start=1):
+            if position % STEP == 0:
+                yield
+            self.upsert_edge(current, chunk_ids[position], NEXT_CHUNK, {"source_id": source.name})
         drop_stale_chunks(self.graph, artifact.id, current_chunks)
-        self.add_headings(source, artifact, chunk_ids)
+        yield from document_structure.heading_steps(self, source, artifact, chunk_ids)
         if extension := extension_sources().get(source.type.value):
             from pheasant.graph.extension_provenance import attach
 
@@ -225,7 +257,8 @@ class GraphBuilder:
                 attach(self, artifact, extension.provenance)
         drop_embeds(self.graph, artifact.id)
         self._detached |= retract_stale_enrichment(self.graph, artifact.id, enrichment)
-        self.apply_enrichment(enrichment)
+        self._detached.difference_update(node.id for node in enrichment.nodes)
+        yield from self.enrichment_steps(enrichment)
         return enrichment
 
     def add_memory_edges(self, state: Any, max_targets: int | None = None) -> dict[str, Any]:
@@ -372,7 +405,12 @@ class GraphBuilder:
         artifact: ParsedArtifact,
         chunk_ids: list[str] | None = None,
     ) -> int:
-        return document_structure.add_headings(self, source, artifact, chunk_ids)
+        steps = document_structure.heading_steps(self, source, artifact, chunk_ids)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as finished:
+                return finished.value
 
     def enrich_artifact(
         self,
@@ -385,10 +423,26 @@ class GraphBuilder:
         return enrichment
 
     def apply_enrichment(self, enrichment: ArtifactEnrichment) -> None:
-        for node in enrichment.nodes:
-            self.upsert_node(node.id, node.type, node.label, node.attrs)
-        for edge in enrichment.edges:
-            self.upsert_edge(edge.source, edge.target, edge.type, edge.attrs)
+        for _step in self.enrichment_steps(enrichment):
+            pass
+
+    def enrichment_steps(self, enrichment: ArtifactEnrichment) -> Generator[None, None, None]:
+        rows = getattr(self.graph, "is_row_working_set", False)
+        for start in range(0, len(enrichment.nodes), STEP):
+            if start:
+                yield
+            nodes = enrichment.nodes[start : start + STEP]
+            if rows:
+                self.graph.prefetch_nodes([node.id for node in nodes])
+            for node in nodes:
+                self.upsert_node(node.id, node.type, node.label, node.attrs)
+        for start in range(0, len(enrichment.edges), STEP):
+            yield
+            edges = enrichment.edges[start : start + STEP]
+            if rows:
+                self.graph.prefetch_pairs((edge.source, edge.target) for edge in edges)
+            for edge in edges:
+                self.upsert_edge(edge.source, edge.target, edge.type, edge.attrs)
 
     def add_similarity_edges(
         self,

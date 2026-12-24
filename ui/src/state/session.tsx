@@ -548,7 +548,10 @@ export function historyFor(state: Pick<SessionState, "turns" | "contextFrom">): 
     .slice(state.contextFrom)
     .filter((turn) => turn.answer && !turn.error)
     .slice(-MAX_HISTORY_TURNS)
-    .map((turn) => ({ question: turn.question, answer: turn.answer?.answer ?? "" }));
+    .map((turn) => {
+      const quoted = (turn.answer?.citations ?? []).filter((citation) => citation.origin === "served" && citation.used);
+      return { question: turn.question, answer: turn.answer?.answer ?? "", ...(quoted.length ? { citations: quoted } : {}) };
+    });
 }
 
 function surfacedFrom(answer: ChatAnswer): string[] {

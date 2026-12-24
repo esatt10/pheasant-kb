@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 384 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 391 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -656,6 +656,22 @@ compares every one with the structure stripped, and
 each guard was seen failing without it. Re-indexing also removes sections a
 document no longer has. A region adopts it with a `full` sync.
 
+**A listed `llms-full.txt` is indexed as its pages** (`sync/web_bundles.py`),
+each at `<host>/.../llms-full.txt/<page path>.md` with the page's own URL, so an
+edit rewrites one page instead of the whole site. Page starts are read from the
+four real formats (front matter with `url:`, `# Title` then `Source:`, and, with
+neither, `---` before a `# Title` outside a code fence); only the bundle's own
+host counts, no byte is dropped, and a file with fewer than two pages is read
+whole. The checkpoint's `bundles` holds each page's sha256, so a 304 or a file
+not yet due lists its pages without a request and the engine skips them unread.
+A failed, HTML or less-than-half-size answer keeps every page and is reported
+unreadable (a `full` sync accepts a real shrink); a stopped pass records nothing
+for that file. An edit's cost follows the edit, not the region: a link is
+resolved through `enrichment.PathIndex` (paths by their last two parts) and
+`SimpleMultiDiGraph._in` finds a removed node's edges, where both used to scan
+everything held (145 edited pages of 7,348 went from 266 s to 49 s).
+`tests/test_web_bundles.py`, `tests/test_graph_scaling.py`.
+
 **Deletions are synced, not just additions.** An incremental sync removes
 what a complete listing no longer contains (`sync/vanished.py`, opt-in per
 connector through `complete_listing`), and re-indexing an edited file retracts
@@ -727,6 +743,58 @@ lock). On the hosted region an edit beside a full sync waited 124 s
 before this. `tests/test_row_writer.py` (every limited save at depth 1, same
 graph as the resident writer) and `tests/test_entity_registry.py` (statements
 flat in the mention count) each fail without their half.
+
+**Pasted media bytes are not prose.** `text_tidy.without_inline_data` cuts a
+`data:...;base64,` payload to its media type before chunking (one hosted source
+had 20% of its passages, and most of its entities, made of them), and
+`node_index` caps an entry at `BODY_BYTES`: PostgreSQL refuses a tsvector over
+1 MB, and one such node failed its whole batch on every sync.
+
+**A populated node index is only ever written by its delta, and the last save
+is batched too.** Linking a large source touched more than
+`_INDEX_REBUILD_THRESHOLD` nodes, so its final save rebuilt the index of every
+knowledge base in the region (about 500k rows, over ten minutes on prod) under
+the commit mutex, and the other sources' syncs read as stalled. The threshold
+now applies only to an empty index, and `_finalize_index_state` releases the
+mutex after linking and drains through `flush_source` before the last commit.
+
+**Rows go in as arrays, and embeddings never hold a commit.**
+`persistence/batches.bulk` writes passages, graph rows, terms and the node
+index as one `INSERT ... SELECT FROM unnest(...)` per 1,000 rows, and edges are
+deleted by a join on their pairs: a 4 MB document went from 48 s to 27 s
+(no embeddings; 142 MB over four sources, 111,883
+passages, took 19.4 minutes on a laptop, about 8 s per MB). The BM25 index is the floor,
+about 1.4 ms a passage and only 1.6x faster over parallel connections.
+`VectorIndexer` drains its queue on its own thread, so a throttled provider
+delays the end of a sync, not each document (`WAITING_ROWS` bounds it).
+
+**Documents are saved in groups** (`sync/page_batches.py`,
+`persistence/document_writes.py`): up to 32 documents, 500 chunks or 1 s, and at
+once when the next one is slow to prepare (`settled`). A group is one rows
+transaction, one graph pass with its nodes and pairs prefetched together
+(`document_structure.prefetch_documents`), one enrichment transaction, then the
+manifest. A stop drops the held group and takes it out of `processed`. A crash
+mid-group is safe because `pending_keys` orders documents before what they own
+and `graph_delta(only=)` saves an owned node with its document's edge, without
+which an edit after the crash orphaned the old chunk. 2,449 round trips for 95
+pages became 421; 142 MB went from 25.8 to 16.6 minutes.
+`tests/test_page_batches.py`.
+
+**A document is not one hold either** (`sync/graph_flush.add_artifact`,
+`GraphBuilder.artifact_steps`). An `llms-full.txt` of 12-72 MB is one document
+of tens of thousands of chunks, and on the hosted region four of them held
+the commit mutex for minutes each, reported nothing while they did, and were
+ended by the 30-minute inactivity limit, which also retired the writer the
+other lanes shared. Chunk rows are written before the mutex is taken, the
+graph side runs `STEP` (1,000) operations a hold and flushes between them, and
+the artifact's node is saved first so an interrupted document is re-read as a
+known one. Nodes and pairs are prefetched per step, and a document with no
+node yet reads nothing (`RowWorkingSet.assume_new`): 5,856 statements for a
+3 MB file became 532, and the longest silence 47 s became 7 s.
+`sync_trace.beat()` repeats the last progress line at most every 5 s from real
+work only (a flushed batch, a linked entity), and a sync waiting for the mutex
+beats only while its holder moves, so a stuck writer still times out. A
+timeout names what the sync was doing, never another source's warnings.
 
 **Every committed document has stage timings** (`persistence/document_timings.py`,
 `sync/doc_timing.py`, table `document_timings`, 14 days; `GET
@@ -2450,9 +2518,25 @@ operator provisions, the users decide.
   every kept version and is applied even when updates are manual. A pack
   keeping its own model has its own index (`search/pack_index.py`), and
   nothing writes its chunks to the region's (`VectorIndexer.hold(apart=True)`).
-  Serve and merge are not built. `tests/test_packs.py`,
+  Merge is not built. `tests/test_packs.py`,
   `tests/test_composed_packs.py`, `tests/test_pack_updates.py`,
   `tests/test_composed_pack_updates.py`.
+- **A served knowledge base is asked, never opened** (`services/served_gate.py`,
+  `served_projection.py`, `served_limits.py`, `served_grants.py` on the serving
+  side; `served_links.py`, `served.py`, `served_answer.py` on the asking one;
+  tables in `persistence/served_tables.py`; `/knowledge-bases/{id}/grants*`, MCP
+  `manage_knowledge_base`; `docs/how-to/serve-a-knowledge-base.md`).
+  `served_gate.cross` is the one crossing: it reads the grant fresh, binds the
+  serving workspace with no role, searches only the granted sources (no graph,
+  live, web or past), and returns records built from `projection.FIELDS`, never
+  a filtered internal hit. It runs on its own pool thread, so no transaction
+  names both workspaces, and a test fails if that path imports the vault, a
+  connector or the live arm. The asking side sends one text per turn, the
+  person's own words through `security/egress`, before anything is planned.
+  `kb_scope.resolve` refuses a link, so a new operation is closed to one until
+  it asks for it. Confirming and widening need a signed-in person
+  (`signed_in`). Only within one region so far. `tests/test_serving.py`,
+  `tests/test_serving_composed.py`, `tests/test_serving_edges.py`.
 - **A pooled knowledge base pays for what it holds, and searches only its own
   vectors** (`search/vector_scope.py`, `search/vector_resident.py`,
   `search/embedding_reuse.py`, `search/vector_location.py`,

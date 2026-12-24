@@ -77,9 +77,10 @@ class GraphStore:
         source: str | None = None,
         *,
         limit: int | None = None,
+        only: set[Any] | None = None,
     ) -> None:
         self._require_rows()
-        self._save_rows(kb_id, graph, source, limit)
+        self._save_rows(kb_id, graph, source, limit, only)
 
     def _save_rows(
         self,
@@ -87,8 +88,9 @@ class GraphStore:
         graph: SimpleMultiDiGraph,
         source: str | None = None,
         limit: int | None = None,
+        only: set[Any] | None = None,
     ) -> None:
-        delta = graph.graph_delta(source) if limit is None else graph.graph_delta(source, limit)
+        delta = graph.graph_delta(source, limit, only)
         self.rows.apply_delta(
             kb_id,
             node_upserts=delta["node_upserts"],
@@ -97,7 +99,7 @@ class GraphStore:
             edge_removals=delta["edge_removals"],
         )
         graph.clear_graph_delta(delta)
-        if limit is not None:
+        if limit is not None or only is not None:
             return
         metadata = self.rows.publish(kb_id)
         self._announce(kb_id, metadata)

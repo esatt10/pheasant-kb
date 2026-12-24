@@ -10,6 +10,8 @@ from pheasant.search.vector_group_commit import MAX_ROWS, GroupCommit
 if TYPE_CHECKING:
     from pheasant.search.vector_store import Embedder, VectorStore
 
+WAITING_ROWS = 100_000
+
 
 class VectorIndexer:
     def __init__(
@@ -167,7 +169,7 @@ class VectorIndexer:
                     if not mine & self._outstanding:
                         break
                     if self._pending:
-                        batch, self._pending = self._pending, []
+                        batch = self._take_batch()
                         break
                     self._state.wait()
             if batch is None:
@@ -239,13 +241,18 @@ class VectorIndexer:
             self._outstanding.difference_update(item["seq"] for item in batch)
             self._state.notify_all()
 
+    def _take_batch(self) -> list[dict[str, Any]]:
+        size = max(self.queue_size, MAX_ROWS)
+        batch, self._pending = self._pending[:size], self._pending[size:]
+        return batch
+
     def _submit_background(self, on_progress: Callable[[int], None] | None) -> None:
         with self._state:
-            while self._inflight and self._error is None:
+            while self._inflight and self._error is None and len(self._pending) > WAITING_ROWS:
                 self._state.wait()
-            if self._error is not None or not self._pending:
+            if self._inflight or self._error is not None or not self._pending:
                 return
-            batch, self._pending = self._pending, []
+            batch = self._take_batch()
             self._inflight += 1
             if self._executor is None:
                 self._executor = concurrent.futures.ThreadPoolExecutor(
@@ -265,7 +272,11 @@ class VectorIndexer:
         surface: str = "indexing",
     ) -> None:
         try:
-            self._embed_and_store(batch, on_progress, surface)
+            while batch:
+                self._embed_and_store(batch, on_progress, surface)
+                with self._state:
+                    more = len(self._pending) >= self.queue_size and self._error is None
+                    batch = self._take_batch() if more else []
         except BaseException as exc:  # noqa: BLE001 - re-raised on the caller's thread
             with self._state:
                 self._pending = batch + self._pending
@@ -299,6 +310,8 @@ class VectorIndexer:
             return self.store.delete(chunk_ids=stale)
 
     def reset(self) -> int:
+        with self._state:
+            self._pending = []
         self._wait_background(raise_error=False)
         with self._state:
             self._pending = []

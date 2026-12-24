@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "./form";
+import { setActiveKnowledgeBase } from "../api/client";
+import type { Home } from "../api/home";
 
 const TOAST_EVENT = "pheasant:toast";
 const TOAST_SECONDS = 9;
@@ -9,14 +11,20 @@ export interface ToastMessage {
   message: string;
   to?: string;
   linkLabel?: string;
+  home?: Home | null;
 }
 
 export function showToast(toast: ToastMessage): void {
   window.dispatchEvent(new CustomEvent<ToastMessage>(TOAST_EVENT, { detail: toast }));
 }
 
-export function artifactToast(artifactId: string, message = "Saved to Artifacts"): void {
-  showToast({ message, to: `/artifacts?artifact=${encodeURIComponent(artifactId)}`, linkLabel: "Open in Artifacts" });
+export function artifactToast(artifactId: string, message = "Saved to Artifacts", home: Home | null = null): void {
+  showToast({
+    message,
+    to: `/artifacts?artifact=${encodeURIComponent(artifactId)}`,
+    linkLabel: home ? `Open in ${home.name}` : "Open in Artifacts",
+    home,
+  });
 }
 
 export function ToastHost() {
@@ -36,7 +44,14 @@ export function ToastHost() {
     <div className="toast" role="status" aria-live="polite">
       <span className="toast__message">{toast.message}</span>
       {toast.to ? (
-        <Link className="toast__link" to={toast.to} onClick={() => setToast(null)}>
+        <Link
+          className="toast__link"
+          to={toast.to}
+          onClick={() => {
+            if (toast.home) setActiveKnowledgeBase(toast.home.configured ? null : toast.home.id);
+            setToast(null);
+          }}
+        >
           {toast.linkLabel ?? "Open"}
         </Link>
       ) : null}

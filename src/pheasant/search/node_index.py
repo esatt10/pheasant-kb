@@ -5,10 +5,13 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from pheasant.persistence import batches
 from pheasant.persistence.node_index_schema import POSTGRES_SCHEMA
 
 logger = logging.getLogger(__name__)
 
+
+BODY_BYTES = 250_000
 
 _UNSAFE = re.compile(r"[^\w\s]", re.UNICODE)
 
@@ -63,10 +66,11 @@ class NodeIndex:
                 "node_id TEXT PRIMARY KEY, source_id TEXT, body TEXT) ON COMMIT DROP"
             )
             for batch in _batched(nodes, 2000):
-                self.state.conn.executemany(
-                    "INSERT INTO pheasant_graph_nodes_stage(node_id, source_id, body) "
-                    "VALUES(?,?,?)",
-                    batch,
+                batches.bulk(
+                    self.state.conn,
+                    "pheasant_graph_nodes_stage",
+                    ("node_id", "source_id", "body"),
+                    [_fitted(row) for row in batch],
                 )
                 written += len(batch)
             self.state.conn.execute(
@@ -127,15 +131,16 @@ class NodeIndex:
                     f"DELETE FROM graph_nodes_fts WHERE node_id IN ({placeholders})",
                     tuple(batch),
                 )
-            for batch in _batched(iter(upserts), 2000):
-                self.state.conn.executemany(
-                    "INSERT INTO graph_nodes_fts(node_id, source_id, body) VALUES(?,?,?) "
-                    "ON CONFLICT(node_id) DO UPDATE SET "
-                    "source_id=excluded.source_id, body=excluded.body "
-                    "WHERE graph_nodes_fts.source_id IS DISTINCT FROM excluded.source_id "
-                    "OR graph_nodes_fts.body IS DISTINCT FROM excluded.body",
-                    batch,
-                )
+            batches.bulk(
+                self.state.conn,
+                "graph_nodes_fts",
+                ("node_id", "source_id", "body"),
+                list({row[0]: _fitted(row) for row in upserts}.values()),
+                conflict="ON CONFLICT(node_id) DO UPDATE SET "
+                "source_id=excluded.source_id, body=excluded.body "
+                "WHERE graph_nodes_fts.source_id IS DISTINCT FROM excluded.source_id "
+                "OR graph_nodes_fts.body IS DISTINCT FROM excluded.body",
+            )
         if upserts:
             self._populated = True
         return len(upserts)
@@ -193,6 +198,14 @@ class NodeIndex:
         if found:
             return found
         return found if self.still_populated() else None
+
+
+def _fitted(row: tuple[str, str, str]) -> tuple[str, str, str]:
+    node_id, source_id, body = row
+    if len(body) * 4 <= BODY_BYTES or len(encoded := body.encode()) <= BODY_BYTES:
+        return row
+    kept = encoded[:BODY_BYTES].decode(errors="ignore")
+    return node_id, source_id, kept.rsplit(None, 1)[0]
 
 
 def _batched(items: Iterable[Any], size: int) -> Iterable[list[Any]]:

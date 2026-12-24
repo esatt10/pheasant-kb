@@ -188,13 +188,54 @@ def _fence(code: str, language: str, _attrs: Any) -> str:
 _MARKDOWN.options["highlight"] = _fence
 
 
-def markdown_html(text: str, citations: set[int] | None = None) -> str:
+def markdown_html(
+    text: str, citations: set[int] | None = None, gone: frozenset[int] = frozenset()
+) -> str:
     if citations:
         from pheasant.services.artifact_evidence import remap
 
-        text = remap(str(text or ""), {str(n): f"[[{n}]](#source-{n})" for n in citations})
+        text = remap(
+            str(text or ""), {str(n): f"[{_mark(n, gone)}](#source-{n})" for n in citations}
+        )
     rendered = _MARKDOWN.render(str(text or ""))
     return rendered.replace("<pre><code", '<pre class="hl"><code')
+
+
+def _mark(number: Any, gone: frozenset[int]) -> str:
+    return f"[{number}, no longer provable]" if number in gone else f"[{number}]"
+
+
+def _gone(citations: list[dict[str, Any]]) -> frozenset[int]:
+    from pheasant.services import served_evidence
+
+    return frozenset(int(c["index"]) for c in citations if served_evidence.changed(c))
+
+
+def _place(citation: dict[str, Any]) -> str:
+    from pheasant.services import served_evidence
+
+    if served_evidence.is_served(citation):
+        return served_evidence.label(citation)
+    return f"{citation.get('source')} · {citation.get('path')}"
+
+
+def _note(citation: dict[str, Any]) -> str:
+    from pheasant.services import served_evidence
+
+    return served_evidence.note(citation)
+
+
+def _opens(citation: dict[str, Any]) -> str:
+    if citation.get("origin") == "served":
+        return ""
+    return f' data-source="{_esc(citation.get("source"))}" data-path="{_esc(citation.get("path"))}"'
+
+
+def _standing(payload: dict[str, Any]) -> str:
+    from pheasant.services import served_evidence
+
+    found = served_evidence.summary(payload)
+    return str(found["note"]) if found else ""
 
 
 def _page(title: str, body: str, *, theme: str | None = None, script: str = "") -> str:
@@ -233,11 +274,11 @@ def _sources(citations: list[dict[str, Any]]) -> str:
         return ""
     items = "".join(
         f'<li id="source-{_esc(c.get("index"))}" value="{_esc(c.get("index"))}">'
-        f'<a href="#evidence-{_esc(c.get("evidence_id") or c.get("index"))}" '
-        f'data-source="{_esc(c.get("source"))}" data-path="{_esc(c.get("path"))}">'
-        f"{_esc(c.get('source'))} · {_esc(c.get('path'))}</a>"
+        f'<a href="#evidence-{_esc(c.get("evidence_id") or c.get("index"))}"{_opens(c)}>'
+        f"{_esc(_place(c))}</a>"
         + (f" — {_esc(c.get('section'))}" if c.get("section") else "")
         + (f' <span class="muted">{_esc(_turns(c))}</span>' if c.get("turns") else "")
+        + (f'<br><span class="muted">{_esc(_note(c))}</span>' if _note(c) else "")
         + "</li>"
         for c in citations
         if c.get("index") is not None
@@ -328,11 +369,14 @@ def overview(artifact: dict[str, Any], *, theme: str | None = None) -> str:
     payload = normalize(artifact.get("payload") or {})
     citations = payload.get("citations") or []
     cited = {int(c["index"]) for c in citations if str(c.get("index", "")).isdigit()}
+    gone = _gone(citations)
     parts = [_header(artifact)]
+    if standing := _standing(payload):
+        parts.append(f'<p class="meta" role="status">{_esc(standing)}</p>')
     if artifact.get("kind") in ANSWER_KINDS:
-        parts.append(markdown_html(payload.get("answer") or "", cited))
+        parts.append(markdown_html(payload.get("answer") or "", cited, gone))
     elif payload.get("summary"):
-        parts.append(markdown_html(payload["summary"], cited))
+        parts.append(markdown_html(payload["summary"], cited, gone))
     visual, script = _visual(payload)
     script += """
 document.addEventListener('click', event => {
@@ -358,7 +402,7 @@ document.addEventListener('click', event => {
     if payload.get("not_covered"):
         parts.append(
             '<section class="gaps"><h2>Not covered by the sources</h2>'
-            f"{markdown_html(payload['not_covered'], cited)}</section>"
+            f"{markdown_html(payload['not_covered'], cited, gone)}</section>"
         )
     parts.append(_sources(citations))
     parts.append("<footer>Saved from pheasant.</footer>")
@@ -451,13 +495,16 @@ def markdown_export(artifact: dict[str, Any]) -> str:
     from pheasant.services.artifact_evidence import normalize, remap
 
     payload = normalize(artifact.get("payload") or {})
+    gone = _gone(payload.get("citations") or [])
     links = {
-        str(c["index"]): f"[[{c['index']}]](#evidence-{c['evidence_id']})"
+        str(c["index"]): f"[{_mark(c['index'], gone)}](#evidence-{c['evidence_id']})"
         for c in payload.get("citations") or []
     }
     parts = [f"# {artifact.get('title') or 'Artifact'}"]
     if payload.get("question"):
         parts.append(f"> {payload['question']}")
+    if standing := _standing(payload):
+        parts.append(f"*{standing}*")
     if artifact.get("kind") in ANSWER_KINDS:
         parts.append(remap(str(payload.get("answer") or ""), links))
     elif payload.get("summary"):
@@ -495,9 +542,10 @@ def markdown_export(artifact: dict[str, Any]) -> str:
         parts.append(
             "## Sources\n\n"
             + "\n".join(
-                f"{c.get('index')}. [{c.get('source')} · {c.get('path')}]"
+                f"{c.get('index')}. [{_place(c)}]"
                 f"(#evidence-{c.get('evidence_id')})"
                 + (f" — {c.get('section')}" if c.get("section") else "")
+                + (f". {_note(c)}" if _note(c) else "")
                 for c in citations
             )
         )
@@ -542,7 +590,8 @@ def zip_export(artifact: dict[str, Any]) -> bytes:
         for citation in normalize(payload).get("citations") or []:
             archive.writestr(
                 f"evidence/{citation['evidence_id']}.md",
-                f"# {citation.get('source')} · {citation.get('path')}\n\n"
+                f"# {_place(citation)}\n\n"
+                + (f"{_note(citation)}\n\n" if _note(citation) else "")
                 + str(citation.get("snapshot") or "Evidence is unavailable; consult the region."),
             )
         archive.writestr(f"{slug(str(artifact.get('title')))}.html", overview(artifact))

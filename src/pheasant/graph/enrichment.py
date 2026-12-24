@@ -278,6 +278,8 @@ class MarkdownDocumentEnrichmentPass:
                 extra={"alt": alt} if alt else None,
             )
         for target in _markdown_links(text):
+            if target.lower().startswith("data:"):
+                continue
             ref_type = "url" if target.startswith(("http://", "https://")) else "document_link"
             _add_external_reference(
                 enrichment,
@@ -368,11 +370,29 @@ class _ArtifactRef:
     relative_path: str
 
 
+class PathIndex(dict[str, list[_ArtifactRef]]):
+    _tails: dict[str, list[str]] | None = None
+
+    def ending(self, candidate: str) -> list[str]:
+        if self._tails is None:
+            self._tails = {}
+            for path in self:
+                parts = path.split("/")
+                for depth in (1, 2):
+                    if len(parts) >= depth:
+                        self._tails.setdefault("/".join(parts[-depth:]), []).append(path)
+        needle = "/" + candidate
+        tail = "/".join(candidate.split("/")[-2:])
+        return [
+            path for path in self._tails.get(tail, ()) if path == candidate or path.endswith(needle)
+        ]
+
+
 def resolve_cross_source_edges(
     nodes: list[tuple[str, dict[str, Any]]],
     edges: list[tuple[str, str, str, str | None]],
 ) -> list[EnrichmentEdge]:
-    by_path: dict[str, list[_ArtifactRef]] = {}
+    by_path = PathIndex()
     importer_path: dict[str, str] = {}
     for node_id, attrs in nodes:
         if attrs.get("type") not in ARTIFACT_NODE_TYPES:
@@ -505,11 +525,8 @@ def _match_suffix(
     direct = by_path.get(candidate)
     if direct:
         return direct
-    matches: list[_ArtifactRef] = []
-    needle = "/" + candidate
-    for path, refs in by_path.items():
-        if path == candidate or path.endswith(needle):
-            matches.extend(refs)
+    paths = by_path if isinstance(by_path, PathIndex) else PathIndex(by_path)
+    matches = [ref for path in paths.ending(candidate) for ref in paths[path]]
     matches.sort(key=lambda ref: (ref.source_id, ref.relative_path, ref.node_id))
     return matches
 

@@ -86,8 +86,9 @@ def _indexed_state(engine: SyncEngine) -> dict[str, object]:
 
 @pytest.mark.parametrize("workers", [1, 4], ids=["one-worker", "look-ahead"])
 def test_a_cancelled_sync_keeps_what_it_committed_and_the_next_pass_completes_it(
-    tmp_path: Path, workers: int
+    tmp_path: Path, workers: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("pheasant.sync.engine.PAGES", CANCEL_AT)
     corpus = _corpus(tmp_path)
     engine = SyncEngine(_config(tmp_path / "cancelled", corpus, workers=workers))
     try:

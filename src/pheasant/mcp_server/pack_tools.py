@@ -26,8 +26,10 @@ class PackTools:
         return packs.start_export(self.services, self.jobs, request)
 
     def inspect_pack(self, pack: str | None = None, content_base64: str | None = None) -> dict:
-        from pheasant.services import pack_open
+        from pheasant.services import pack_open, served_grants, served_manage
 
+        if served_manage.is_invitation(pack):
+            return served_grants.inspect(self.services, str(pack))
         return pack_open.inspect(self.services, pack, content_base64)
 
     def open_pack(
@@ -41,8 +43,10 @@ class PackTools:
         feed: str | None = None,
         updates: str = "auto",
     ) -> dict:
-        from pheasant.services import pack_open
+        from pheasant.services import pack_open, served_grants, served_manage
 
+        if served_manage.is_invitation(pack):
+            return served_grants.accept(self.services, pack, name)
         return pack_open.open_pack(
             self.services,
             self.jobs,

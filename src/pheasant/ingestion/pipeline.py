@@ -35,6 +35,7 @@ from pheasant.ingestion.taxonomy import (
     headings_for_source,
     max_depth_for_source,
 )
+from pheasant.ingestion.text_tidy import without_inline_data
 
 if TYPE_CHECKING:
     from pheasant.ingestion.captioner import Captioner
@@ -215,7 +216,7 @@ def _chunks_and_headings(
     source: SourceConfig, text: str, relative_path: str = ""
 ) -> tuple[list[TextChunk], list[SectionHeading], dict[str, Any] | None]:
     page_lines = _pages_of(text)
-    text = text.replace("\x00", "")
+    text = without_inline_data(text.replace("\x00", ""))
     text, line_offset = _strip_memory_frontmatter(source, text)
     plan = None
     if source.chunking.enabled and strategy_of(source) != "fixed":

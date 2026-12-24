@@ -147,6 +147,7 @@ class ResolvedCut:
     storage: str | None = None
     own_sources: tuple[str, ...] = ()
     unavailable: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()
     expression: dict[str, Any] | None = field(default=None, compare=False)
     _by_pair: dict[tuple[str, str], dict[str, Any]] = field(
         default_factory=dict, compare=False, repr=False
@@ -163,7 +164,7 @@ class ResolvedCut:
     def origins(self) -> tuple[str, ...]:
         found = {str(d["origin"]) for d in self.documents} | set(self.origins_named)
         found.discard(self.kb_id)
-        return tuple(sorted(found - set(self.unavailable)))
+        return tuple(sorted(found - set(self.unavailable) - set(self.links)))
 
     @property
     def allowed_artifacts(self) -> frozenset[str]:
@@ -299,8 +300,9 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
         except ValueError:
             raise UnknownKnowledgeBase(name) from None
     documents = admitted_documents(context, tuple(scope["documents"].get(name) or []))
-    from pheasant.services import composed_storage
+    from pheasant.services import composed_storage, served_links
 
+    named = _leaf_origins(service, actor, name)
     storage, own_sources, own = composed_storage.contents(context, actor, name)
     cut = ResolvedCut(
         kb_id=name,
@@ -311,7 +313,8 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
         unavailable=tuple(sorted(missing)),
         revision=scope.get("revision"),
         digest=_digest(documents, [scope.get("revision"), scope.get("revisions")]),
-        origins_named=_leaf_origins(service, actor, name),
+        origins_named=named,
+        links=tuple(n for n in named if served_links.find(context, n) and n not in missing),
         expression=_expression(service, actor, name),
     )
     _enforce_endpoint(cut)
@@ -480,6 +483,7 @@ def _entry(cut: ResolvedCut, label: str) -> dict[str, Any]:
         "lease_expires_at": cut.lease_expires_at,
         "origins": list(cut.origins),
         **({"unavailable": list(cut.unavailable)} if cut.unavailable else {}),
+        **({"served_parts": list(cut.links)} if cut.links else {}),
         "read_only": True,
     }
 

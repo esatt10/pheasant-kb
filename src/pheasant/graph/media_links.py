@@ -73,9 +73,15 @@ def resolve_image_edges(
     ext_nodes: dict[str, dict[str, Any]],
     edges: list[tuple[str, str]],
 ) -> list[Any]:
-    from pheasant.graph.enrichment import EnrichmentEdge, _ArtifactRef, _match_suffix, _norm_rel
+    from pheasant.graph.enrichment import (
+        EnrichmentEdge,
+        PathIndex,
+        _ArtifactRef,
+        _match_suffix,
+        _norm_rel,
+    )
 
-    by_path: dict[str, list[_ArtifactRef]] = {}
+    by_path = PathIndex()
     for node_id, attrs in media:
         rel, src = attrs.get("relative_path"), attrs.get("source_id")
         if rel and src:

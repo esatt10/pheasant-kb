@@ -49,7 +49,7 @@ def _candidates(citations: list[dict[str, Any]], max_pairs: int) -> list[dict[st
         if isinstance(c, dict)
         and c.get("chunk_id")
         and not c.get("memory")
-        and c.get("origin") not in {"attachment", "live"}
+        and c.get("origin") not in {"attachment", "live", "served"}
         and c.get("type") != "web_page"
     ]
     used = [c for c in usable if c.get("used")]

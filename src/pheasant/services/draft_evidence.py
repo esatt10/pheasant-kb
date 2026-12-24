@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from pheasant.drafts.document import passage_hash
-from pheasant.services import ServiceContext, kb_scope
+from pheasant.services import ServiceContext, kb_scope, served_evidence
 
 PASSAGE_CHARS = 4000
 PER_SECTION = 6
@@ -43,6 +43,8 @@ def readable_by(
     known: dict[tuple[str, str], bool] = {}
 
     def allowed(source: dict[str, Any]) -> bool:
+        if served_evidence.is_served(source):
+            return True
         key = (str(source.get("source") or ""), str(source.get("path") or ""))
         if key not in known:
             rows = _acl_rows(context, *key)
@@ -63,6 +65,8 @@ def _shareable(acl_json: str | None, scope: str) -> bool:
 
 def shared_with_all(context: ServiceContext, scope: str) -> Callable[[dict[str, Any]], bool]:
     def allowed(source: dict[str, Any]) -> bool:
+        if served_evidence.is_served(source):
+            return True
         rows = _acl_rows(context, source.get("source"), source.get("path"))
         return not rows or _shareable(rows[0]["acl"], scope)
 
@@ -83,7 +87,7 @@ def _stored_chunks(context: ServiceContext, chunk_ids: list[str]) -> dict[str, d
 
 
 def _from_hits(
-    context: ServiceContext, hits: list[dict[str, Any]], scope: str
+    context: ServiceContext, hits: list[dict[str, Any]], scope: str, *, fresh: bool = True
 ) -> tuple[list[dict[str, Any]], int]:
     wanted: list[tuple[dict[str, Any], str | None, str]] = []
     for hit in hits:
@@ -102,6 +106,13 @@ def _from_hits(
             withheld += 1
             continue
         text = str(row["text"] if row else preview).strip()[:PASSAGE_CHARS]
+        if served_evidence.is_served(hit):
+            if scope == "org" and served_evidence.personal(context, str(hit["knowledge_base"])):
+                withheld += 1
+            elif text and passage_hash(text) not in seen:
+                seen.add(passage_hash(text))
+                passages.append(served_evidence.draft_source(context, hit, text, fresh=fresh))
+            continue
         source = str((row or {}).get("source_id") or hit.get("source_id") or "")
         path = str((row or {}).get("relative_path") or hit.get("relative_path") or "")
         if not text or not (source and path):
@@ -186,8 +197,10 @@ def from_answer(
     groups: list[str] | None = None,
     scope: str = "org",
 ) -> list[dict[str, Any]]:
+    quoted = [c for c in answer.get("citations") or [] if served_evidence.is_served(c)]
+    quotes, _withheld = _from_hits(context, quoted, scope, fresh=False)
     if kb_scope.storing():
-        return []
+        return quotes
     hits = [
         {
             "chunk_id": citation.get("chunk_id"),
@@ -206,7 +219,7 @@ def from_answer(
     allowed = readable_by(context, principal, groups)
     kb_id = context.knowledge_base()
     configured = context.config.knowledge_base_id
-    return [
+    return quotes + [
         passage
         for passage in passages
         if allowed(passage) and kb_scope.owns(context.state, kb_id, passage["source"], configured)

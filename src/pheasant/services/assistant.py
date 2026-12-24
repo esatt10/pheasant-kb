@@ -116,10 +116,15 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     direct_search = _direct_search(context, request)
     if request.save is True and not direct_search:
         require_permission("artifacts.manage")
-    from pheasant.services import fluid_cut
+    from pheasant.services import fluid_cut, served
 
     union = None
-    if request.knowledge_bases or fluid_cut.involves_virtual(context, request.knowledge_base, None):
+    request, only_served = served.own_part(context, request)
+    if only_served:
+        pass
+    elif request.knowledge_bases or fluid_cut.involves_virtual(
+        context, request.knowledge_base, None
+    ):
         union = fluid_cut.union_for(
             context, request.knowledge_base, request.knowledge_bases, request.composition_v1
         )
@@ -168,8 +173,34 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         )
 
 
-@kb_scope.binds_request
 def answer(
+    context: ServiceContext, request: AnswerRequest, *, credential: Any = None, **given: Any
+) -> dict[str, Any]:
+    from pheasant.services import models, served, served_answer
+
+    started = time.perf_counter()
+    if served.any_links(context):
+        admit(context, request)
+    turn, asked = served.begin_answer(context, request)
+    if turn is None or not turn.alone:
+        return _answer_own(context, asked, credential=credential, turn=turn, **given)
+    env = given.get("env")
+    return served_answer.answer(
+        models.effective(context),
+        asked,
+        turn,
+        credential=credential,
+        env=env if env is not None else connection_environment(),
+        on_step=given.get("on_step"),
+        on_draft=given.get("on_draft"),
+        permit=given.get("permit"),
+        request_budget=given.get("request_budget"),
+        started=started,
+    )
+
+
+@kb_scope.binds_request
+def _answer_own(
     context: ServiceContext,
     request: AnswerRequest,
     *,
@@ -180,6 +211,7 @@ def answer(
     defer_visual: bool = False,
     permit: AnswerPermit | None = None,
     request_budget: Any = None,
+    turn: Any = None,
 ) -> dict[str, Any]:
     server_started = time.perf_counter()
     from pheasant.services import models as model_catalog
@@ -201,6 +233,7 @@ def answer(
             defer_visual=defer_visual,
             permit=permit,
             request_budget=request_budget,
+            turn=turn,
         )
     finally:
         past.close()
@@ -219,6 +252,7 @@ def _answer(
     defer_visual: bool,
     permit: AnswerPermit | None,
     request_budget: Any,
+    turn: Any = None,
 ) -> dict[str, Any]:
     from dataclasses import replace
 
@@ -250,6 +284,7 @@ def _answer(
         chat_commands,
         composed_storage,
         fluid_cut,
+        served,
     )
 
     union, kb_id, source_name, source_names, exclude_sources = fluid_cut.prepare_answer(
@@ -308,7 +343,7 @@ def _answer(
                     context, kb_id, request, asked, source_name, source_names, exclude_sources
                 )
             scope = (source_name, source_names, exclude_sources)
-            if direct_search or union is not None or past.instant is not None:
+            if direct_search or union is not None or past.instant is not None or turn is not None:
                 from pheasant.services.answer_reuse import Probe
 
                 probe = Probe(asked=asked)
@@ -322,6 +357,8 @@ def _answer(
                 if union is not None
                 else context.searcher
             )
+            if turn is not None:
+                search_engine = served.ServedSearcher(search_engine, turn)
             answer_kb = (
                 kb_id if union is not None else context.knowledge_base(request.knowledge_base)
             )
@@ -384,6 +421,8 @@ def _answer(
                 fluid_cut.verify_union(context, union)
                 payload["workspace_scope"] = union.describe()
             live_sources.report(payload, live)
+            if turn is not None:
+                served.finish_answer(payload, turn, union.names if union is not None else [kb_id])
             attachments.outcome(attached, payload)
             from pheasant.assistant.citation_targets import locate_all
 

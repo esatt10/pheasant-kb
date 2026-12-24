@@ -37,3 +37,15 @@ def _tidy(text: str) -> str:
     text = re.sub(r" ?\n ?", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
+
+
+_INLINE_DATA = re.compile(
+    r"(data:[\w.+-]+/[\w.+-]+)(?:;[\w.+-]+=[\w.+-]+)*;base64,[A-Za-z0-9+/=_-]{200,}",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def without_inline_data(text: str) -> str:
+    if ";base64," not in text and ";BASE64," not in text:
+        return text
+    return _INLINE_DATA.sub(r"\1", text)

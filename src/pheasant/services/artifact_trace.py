@@ -178,6 +178,7 @@ def thread_payload(
     from pheasant.services.artifact_files import kept_visual
 
     kept: list[dict[str, Any]] = []
+    served: set[str] = set()
     files: list[dict[str, Any]] = []
     visual: dict[str, Any] | None = None
     visual_turn: int | None = None
@@ -188,6 +189,7 @@ def thread_payload(
         answer = turn.get("answer") if isinstance(turn.get("answer"), dict) else {}
         compact = artifact_payload({**answer, "answer_mode": None}) if answer else {}
         turn_citations = compact.get("citations") or []
+        served.update(compact.get("served") or ())
         turn_files = []
         if (answer.get("route") or {}).get("intent") == "compose":
             for file in artifact_payload(answer).get("files") or []:
@@ -222,6 +224,7 @@ def thread_payload(
     payload = {
         "question": kept[0]["question"],
         "turns": kept,
+        "served": sorted(served),
         "files": files,
         "visual": visual,
         "visual_turn": visual_turn,

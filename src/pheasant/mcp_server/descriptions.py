@@ -475,19 +475,15 @@ TOOLS: dict[str, str] = {
     "export_source": (
         "Export every document of one source as a single file to keep.\n"
         "\n"
-        "path_prefix narrows it to one folder (everything beneath it) or one\n"
-        "file, as browse_source names them.\n"
+        "path_prefix narrows it to one folder or file, as browse_source names them.\n"
         "\n"
-        'format is "zip" (each document at its path under files/, its original\n'
-        "bytes while they are still the ones indexed, else the indexed text;\n"
-        'plus manifest.jsonl and a README), "jsonl" (one object per document:\n'
+        'format is "zip" (each document under files/, its original bytes or,\n'
+        "if they changed, the indexed text; plus manifest.jsonl and a README),\n"
+        '"jsonl" (one object per document:\n'
         'metadata, text, outline) or "parquet" (the same rows as one table).\n'
-        "include_chunks adds every chunk with its line span and heading path.\n"
-        'Returns filename, media_type, encoding ("base64" for zip and parquet,\n'
-        '"utf-8" for jsonl) and content. Paged by size: when has_more is true,\n'
-        "call again with offset=next_offset for the next part. The documents\n"
-        "are the ones list_documents lists; with security.acl_enforced on,\n"
-        "only those the principal may read."
+        "include_chunks adds each chunk's lines and heading path.\n"
+        "Returns filename, media_type, encoding (base64 or utf-8) and content. While\n"
+        "has_more is true, call again with offset=next_offset. Holds only documents you may read."
     ),
     "export_usage": (
         "The Admin page's usage measures as one file (Admin only).\n"
@@ -500,7 +496,7 @@ TOOLS: dict[str, str] = {
         "document (``encoding: utf-8``). Returns ``filename``, ``media_type``,\n"
         "``encoding``, ``content`` and ``bytes``: decode ``content`` and write it\n"
         "to ``filename``. Cost and spend amounts are null unless you operate the\n"
-        "region. Same operation as GET /usage/export."
+        "region."
     ),
     "export_usage_traces": (
         "The interaction ledger's rows behind the usage totals, as JSON lines (Admin "
@@ -512,8 +508,7 @@ TOOLS: dict[str, str] = {
         "``filename``, ``content`` (one JSON object per line, oldest first,\n"
         "attributes included: models, route, steps, tokens), ``rows`` and\n"
         "``has_more``: while it is true call again with ``offset=next_offset``\n"
-        "(2,000 rows a page). The same rows as GET /usage/traces/export and\n"
-        "GET /usage/sessions/{session}/export."
+        "(2,000 rows a page)."
     ),
     "extend_pilot_task": "Extend a live task and advance its generation.",
     "find_composition_evidence": (
@@ -524,10 +519,10 @@ TOOLS: dict[str, str] = {
         "\n"
         "Returns its listing entry plus payload: {question, summary, files:\n"
         "[{name, language, content}], not_covered, citations, answer (a\n"
-        "report's text)}. A host that renders MCP Apps shows it with file tabs,\n"
-        "each file as pheasant-coloured source or drawn (HTML runs sandboxed,\n"
-        "Markdown renders, SVG is a picture), and the whole artifact as one\n"
-        "report. Write the files out yourself from payload.files."
+        "report's text)}. A host that renders MCP Apps draws it.\n"
+        "Write the files out yourself from payload.files.\n"
+        "validity (served quotes only): no_longer_provable lists citations\n"
+        "whose source changed. recheck=true checks now."
     ),
     "get_artifact_settings": (
         "How this region keeps artifacts: auto_save, indexing schedule, retention.\n"
@@ -1022,7 +1017,11 @@ TOOLS: dict[str, str] = {
         "Packs, with ``pack`` as an object: versions; check, update_pack {pack, accept_worse},\n"
         "rollback {version}, keep_note {item}, follow {updates, feed, questions} on a mounted or\n"
         "subscribed; publish {recipients, ends_at, at_end, confirm} the next version; redact\n"
-        "{documents} of ``source`` from every version, everywhere."
+        "{documents} of ``source`` from every version, everywhere.\n"
+        "Serving (others may ask it), also in ``pack``: serve {sources, mode passages|answers,\n"
+        "per_minute, share, ends_at, person, preview}, confirmed by a person;\n"
+        "grants; change_grant and end_grant {grant}; grant_requests; served_settings\n"
+        "{in_workspace_search, keep_words}, leave_served on one served to you."
     ),
     "mark_unanswered": (
         "Mark that an answer did not answer its question (give the question or\n"
@@ -1033,20 +1032,21 @@ TOOLS: dict[str, str] = {
     ),
     "inspect_pack": (
         "Read a pack (its digest, or content_base64) without opening it: signer, contents, cost,\n"
-        "status and next step. An unknown signer is trusted by a signed-in Admin only."
+        "status and next step. Only a signed-in Admin can trust a signer. Also reads a serving\n"
+        "invitation."
     ),
     "open_pack": (
         "Open an inspected pack, by digest, as a new knowledge base. Returns a job; meaning\n"
         "search may catch up. ``mode``: copy (yours to edit), mount (read-only) or subscribe\n"
         "(read-only, kept current from ``feed``, ``updates`` auto or manual). ``index`` pack\n"
-        "keeps the pack's own embedding model."
+        "keeps the pack's own model. A signed-in Admin accepts an invitation."
     ),
     "offboarding": (
         "Withdraw or restore a person's access, and limit sessions (Admin).\n"
         "\n"
         "``list``: disabled people (by an Admin or the identity provider).\n"
-        "``disable``/``enable`` a ``person`` (sign-in address or object id):\n"
-        "disabling revokes every session, key and MCP token they hold.\n"
+        "``disable`` (revokes every session, key and token) or ``enable`` a\n"
+        "``person`` (sign-in address or object id).\n"
         "``sessions``: the session limits; with ``session_hours`` or\n"
         "``session_idle_minutes`` it shortens them (0 resets one)."
     ),

@@ -12,7 +12,6 @@ from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass, field, replace
-from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -101,6 +100,7 @@ from pheasant.sync.graph_events import notifier_from_config as graph_notifier_fr
 from pheasant.sync.graph_history import snapshot_after_sync
 from pheasant.sync.locks import SourceLease, source_lock
 from pheasant.sync.pacing import serve_yield
+from pheasant.sync.page_batches import PAGES, Page, PageBatches, settled
 from pheasant.sync.pdf_split import attach_fleet_pages, reads_locally
 from pheasant.sync.pipeline import beat_sources, default_interval, startup_sources
 from pheasant.sync.preparation import (  # noqa: F401 - re-exported for callers and tests
@@ -399,7 +399,8 @@ class SyncEngine:
             upserts, removals = self.graph_builder.graph.take_index_delta(source)
             if not upserts and not removals:
                 return 0
-            if len(upserts) + len(removals) > self._INDEX_REBUILD_THRESHOLD:
+            large = len(upserts) + len(removals) > self._INDEX_REBUILD_THRESHOLD
+            if large and not self.node_index.populated():
                 return self.rebuild_node_index()
             return self.node_index.apply(upserts, removals)
         except Exception as exc:  # pragma: no cover - cache maintenance
@@ -537,10 +538,10 @@ class SyncEngine:
         self.vectors.flush()
         return embedded
 
-    def heal_vectors(self, source_name: str) -> int:
+    def heal_vectors(self, source_name: str, report: Any = None) -> int:
         from pheasant.sync.supervision import heal_vectors
 
-        return heal_vectors(self, source_name)
+        return heal_vectors(self, source_name, report)
 
     def _graph_gap(self, source_name: str) -> bool:
         graph = self.graph_builder.graph
@@ -1036,6 +1037,7 @@ class SyncEngine:
         artifacts: dict[str, Any],
         git_metadata: tuple[str | None, str | None, bool] | None,
         items: list[ConnectorItem],
+        idle: Callable[[], None] | None = None,
     ):
         if not items:
             return
@@ -1120,6 +1122,7 @@ class SyncEngine:
                 remote_urls,
                 remote_token,
                 workers,
+                idle,
             )
             return
 
@@ -1178,7 +1181,7 @@ class SyncEngine:
                     head = pending.popleft()
                     if isinstance(head, Future):
                         in_flight -= 1
-                        head = head.result()
+                        head = settled(head, idle)
                     yield head
                     fill()
             finally:
@@ -1197,6 +1200,7 @@ class SyncEngine:
         remote_urls: list[str],
         remote_token: str,
         workers: int,
+        idle: Callable[[], None] | None = None,
     ):
         from pheasant.sync.worker_pool import WorkerPool
 
@@ -1266,7 +1270,7 @@ class SyncEngine:
                         break
                 try:
                     while pending:
-                        yield from pending.popleft().result()
+                        yield from settled(pending.popleft(), idle)
                         try:
                             batch = next(iterator)
                         except StopIteration:
@@ -1384,7 +1388,6 @@ class SyncEngine:
                 report("saving", total_items, total_items, "making the change searchable")
                 link_cut = reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
                 if offload:
-                    self.reconcile_node_index(source.name)
                     return pruned_vectors
             if enrich == "deferred":
                 if indexed:
@@ -1395,7 +1398,8 @@ class SyncEngine:
                 links_saved = enrich_passes.link(self, source.name, link_mode, inputs)
                 if pending_enrich and links_saved:
                     self.state.clear_fingerprint(dirty_scope)
-
+        graph_flush.flush_source(self, source.name)
+        with self._sync_mutex:
             report(
                 "saving",
                 total_items,
@@ -1416,7 +1420,6 @@ class SyncEngine:
             )
             if linking and links_saved:
                 reconcile.linked(self, source.name, link_cut)
-            self.reconcile_node_index(source.name)
             return pruned_vectors
 
     def apply_index_task(self, task: Any, *, on_progress: ProgressHook | None = None) -> SyncResult:
@@ -1651,7 +1654,7 @@ class SyncEngine:
                     raise
             if run.predecessor_died:
                 self.reconcile_node_index(source.name, missing=True)
-                self.heal_vectors(source.name)
+                self.heal_vectors(source.name, report)
             if (early := run.poll(force=True)) is not None:
                 return self._cancelled_before_reading(source.name, early, mode, "starting")
             connector = connector_for_source(source, self.state)
@@ -1734,16 +1737,12 @@ class SyncEngine:
             details_extra.update(
                 permissions.refresh(self.state, source.name, connector.connector_type, items)
             )
-            indexed = 0
             skipped = 0
             fetched = 0
             transfer_skipped = 0
             refused: list[tuple[str, str]] = []
             guard = GuardPass.for_source(self, source, connector)
             unreadable = ReadFailures(source.name)
-            embedded_chunks = 0
-            indexed_bytes = 0
-            changed_ids: set[str] = set()
             git_metadata = git_state(source.path) if source.type.value == "repository" else None
             if remote_state is not None:
                 indexed_commit = git_metadata[1] if git_metadata else None
@@ -1767,6 +1766,16 @@ class SyncEngine:
                     f"embedded {embedding_completed} changed chunk(s)",
                 )
 
+            batch = PageBatches(
+                self,
+                source,
+                manifest,
+                report,
+                total_items,
+                embedding_progress,
+                fresh=cleared,
+                pages=1 if slow_sync_s else PAGES,
+            )
             prepared_items = self._prepared_items(
                 connector,
                 source,
@@ -1774,6 +1783,7 @@ class SyncEngine:
                 dict(artifacts),
                 git_metadata,
                 items,
+                idle=lambda: batch.commit() if run.poll() is None else None,
             )
             processed: set[str] = set()
             stopped: list[SyncCancelled] = []
@@ -1797,9 +1807,9 @@ class SyncEngine:
                     position,
                     total_items,
                     item.relative_path,
-                    indexed=indexed,
+                    indexed=batch.indexed,
                     skipped=skipped,
-                    bytes_done=indexed_bytes,
+                    bytes_done=batch.indexed_bytes,
                     failed=len(unreadable),
                     **({"failures": item_failures} if item_failures else {}),
                 )
@@ -1809,8 +1819,6 @@ class SyncEngine:
                 if (parsed := guard.screen(parsed, artifacts)) is None:
                     continue
                 now = utc_now()
-                post_sync.note(self, source.name, parsed, item.metadata)
-
                 acl_raw = (item.metadata or {}).get("acl")
                 acl_kind = connector.connector_type
                 if getattr(source.type, "value", source.type) in {"memory", "artifact"}:
@@ -1869,84 +1877,44 @@ class SyncEngine:
                         position,
                         total_items,
                         "loading the knowledge graph",
-                        indexed=indexed,
+                        indexed=batch.indexed,
                         skipped=skipped,
-                        bytes_done=indexed_bytes,
+                        bytes_done=batch.indexed_bytes,
                     )
                 prepared_at = timings.stamp()
-                with self._sync_mutex:
-                    self._ensure_persisted_graph_loaded()
-                    report(
-                        "indexing",
-                        position,
-                        total_items,
-                        parsed.relative_path,
-                        indexed=indexed,
-                        skipped=skipped,
-                        bytes_done=indexed_bytes,
-                    )
-                    self.state.replace_artifact_chunks(artifact_row, chunk_rows, fresh=cleared)
-                    usage_meter.count(
-                        "chunks_indexed",
-                        len(chunk_rows),
-                        workspace=self._metered_workspace(source.name),
-                    )
-                    enrichment = self.graph_builder.add_artifact(source, parsed)
-                    self.state.replace_artifact_enrichment(
-                        parsed.id,
-                        parsed.source_id,
-                        enrichment.terms,
-                        enrichment.symbols,
-                    )
-                    artifacts[parsed.relative_path] = {
-                        "sha256": parsed.sha256,
-                        "artifact_id": parsed.id,
-                        "last_indexed_at": now,
-                        "git_branch": parsed.git_branch,
-                        "git_commit": parsed.git_commit,
-                    }
-                    changed_ids.add(parsed.id)
-                timings.committed(parsed.relative_path, prepared_at)
-                self._maybe_checkpoint(
-                    source.name,
-                    manifest,
-                    on_attempt=partial(
-                        report,
-                        "checkpointing",
-                        position,
-                        total_items,
-                        "saving indexed progress",
-                        indexed=indexed,
-                        skipped=skipped,
-                        bytes_done=indexed_bytes,
-                    ),
-                )
-                if self.vectors is not None:
-                    embedded_chunks += self.vectors.index_artifact(
-                        source.name,
-                        parsed.id,
-                        chunk_rows,
-                        on_progress=embedding_progress,
-                    )
-                from pheasant.sync.artifact_projection import publish_item
-
-                publish_item(self, source.name, parsed.relative_path, parsed.sha256, manifest)
-                indexed += 1
-                indexed_bytes += int(parsed.size_bytes or 0)
                 report(
-                    "committing",
+                    "indexing",
                     position,
                     total_items,
                     parsed.relative_path,
-                    indexed=indexed,
+                    indexed=batch.indexed,
                     skipped=skipped,
-                    bytes_done=indexed_bytes,
+                    bytes_done=batch.indexed_bytes,
+                )
+                batch.skipped = skipped
+                batch.add(
+                    Page(
+                        position,
+                        item.identity,
+                        parsed,
+                        item.metadata,
+                        artifact_row,
+                        chunk_rows,
+                        prepared_at,
+                    )
                 )
                 serve_yield()
                 if slow_sync_s:
                     time.sleep(slow_sync_s)
             if not stopped and (late := run.poll(force=True)) is not None:
                 stopped.append(late)
+            if not stopped:
+                batch.commit()
+                if (late := run.poll(force=True)) is not None:
+                    stopped.append(late)
+            processed -= batch.discard()
+            indexed, changed_ids = batch.indexed, batch.changed_ids
+            embedded_chunks = batch.embedded_chunks
             if stopped:
                 return finish_cancelled(
                     self,
@@ -1994,6 +1962,7 @@ class SyncEngine:
                 embedding_progress=embedding_progress,
                 enrich=enrich,
             )
+            self.reconcile_node_index(source.name)
             self.state.set_fingerprint(
                 SOURCE_SCOPE.format(name=source.name), fingerprint, utc_now()
             )

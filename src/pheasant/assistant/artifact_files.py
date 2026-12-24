@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 
 _FENCE = re.compile(r"```([^\n]*)\n(.*?)```", re.S)
@@ -42,6 +43,31 @@ EXTENSIONS = {
 
 def extension_for(language: str | None) -> str:
     return EXTENSIONS.get(str(language or "").strip().lower().split()[0] if language else "", "")
+
+
+def served_fields(citation: dict) -> dict:
+    if citation.get("origin") != "served":
+        return {}
+    passage = str(citation.get("passage") or citation.get("snippet") or "")[:4000]
+    kept = ("knowledge_base", "served_by", "part", "cite", "as_of", "read_at")
+    return {
+        "origin": "served",
+        **{key: citation[key] for key in kept if citation.get(key)},
+        "source": citation.get("knowledge_base") or citation.get("source"),
+        "revision": citation.get("cite") or hashlib.sha256(passage.encode()).hexdigest()[:16],
+        "passage": passage,
+    }
+
+
+def served_names(citations: list | None) -> list[str]:
+    return sorted(
+        {
+            str(citation.get("knowledge_base") or citation.get("source") or "")
+            for citation in citations or []
+            if isinstance(citation, dict) and citation.get("origin") == "served"
+        }
+        - {""}
+    )
 
 
 def artifact_payload(result: dict) -> dict:
@@ -87,10 +113,12 @@ def artifact_payload(result: dict) -> dict:
                     for k in ("chunk_id", "revision", "node_id", "start_line", "end_line")
                     if k in citation
                 },
+                **served_fields(citation),
             }
             for citation in result.get("citations") or []
             if not cited or str(citation.get("index")) in cited
         ],
+        "served": served_names(result.get("citations")),
         "trace": [
             {"step": step.get("name"), "detail": step.get("detail")}
             for step in result.get("steps") or []

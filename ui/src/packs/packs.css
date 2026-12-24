@@ -71,3 +71,14 @@
 .packs__publish {
   margin-top: calc(14px * var(--sp));
 }
+
+.packs__invite {
+  display: grid;
+  justify-items: start;
+  gap: calc(8px * var(--sp));
+  margin: calc(10px * var(--sp)) 0;
+}
+
+.packs__invite p {
+  margin: 0;
+}

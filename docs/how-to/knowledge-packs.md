@@ -6,6 +6,8 @@ knowledge base: search, Ask, the graph and every other page work on it.
 
 A pack is a file. Once it has left, it cannot be recalled.
 
+To let someone ask it without sending a copy, [serve it](serve-a-knowledge-base.md).
+
 ## Export
 
 **Workspace > Export pack**, or **Share** on a knowledge base in Knowledge

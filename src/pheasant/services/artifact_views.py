@@ -15,6 +15,12 @@ def _load(context: ServiceContext, artifact_id: str, principal: str | None):
     return load(context, artifact_id, principal)
 
 
+def _checked(context: ServiceContext, artifact_id: str, principal: str | None):
+    from pheasant.services import served_evidence
+
+    return served_evidence.refresh(context, _load(context, artifact_id, principal))
+
+
 @dataclass(frozen=True)
 class Rendered:
     content: str | bytes
@@ -31,7 +37,7 @@ def view(
     mode: str = "code",
     theme: str | None = None,
 ) -> Rendered:
-    record = _load(context, artifact_id, principal)
+    record = _checked(context, artifact_id, principal)
     if draft_exports.is_draft(record) and not file:
         page = draft_exports.page(context, record, principal, theme)
         return Rendered(page, "text/html", f"{render.slug(record['title'])}.html")
@@ -54,7 +60,7 @@ def export(
     format: str = "html",  # noqa: A002 - the public parameter's name
     file: str | None = None,
 ) -> Rendered:
-    record = _load(context, artifact_id, principal)
+    record = _checked(context, artifact_id, principal)
     if draft_exports.is_draft(record) and not file:
         return draft_exports.export(context, record, principal, format)
     name = render.slug(record["title"])

@@ -64,6 +64,10 @@ def index_page(record: dict[str, Any]) -> str:
                 label += f" — {citation['section']}"
             if citation.get("turns"):
                 label += f" (turn {', '.join(str(t) for t in citation['turns'])})"
+            if citation.get("origin") == "served":
+                label += (
+                    f" (read {str(citation.get('read_at') or '')[:10]}, may have changed since)"
+                )
             from pheasant.services.artifact_evidence import target as evidence_target
 
             target = evidence_target(citation)

@@ -114,6 +114,15 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       tone: "warn",
     });
   }
+  const missing = (answer.origins ?? []).filter((origin) => !origin.answered);
+  if (missing.length) {
+    chips.push({
+      key: "coverage",
+      label: missing.length === 1 ? `Without ${missing[0].knowledge_base}` : `Without ${missing.length} knowledge bases`,
+      title: missing.map((origin) => `${origin.knowledge_base}: ${origin.detail ?? "did not answer"}`).join(". "),
+      tone: "warn",
+    });
+  }
   const fresh = answer.freshness;
   const when = ago(fresh?.newest_visible_at, now);
   if (answer.as_of) {

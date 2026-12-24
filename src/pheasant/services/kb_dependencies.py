@@ -11,7 +11,23 @@ def name_taken(context: Any, kb_id: str) -> bool:
     if kb_id in (context.config.knowledge_base_id, context.config.knowledge_base_alias):
         return True
     held = context.state.rows("SELECT 1 FROM knowledge_bases WHERE id=?", (kb_id,))
+    held = held or context.state.rows("SELECT 1 FROM served_links WHERE name=?", (kb_id,))
     return bool(held) or fluid_cut.known_virtual_kb(context.state, kb_id)
+
+
+def impact(context: Any, conn: Any, kb_id: str, shared_owner: str | None = None) -> dict[str, Any]:
+    from pheasant.services.served_grants import served_elsewhere
+
+    found = _impact(conn, kb_id, shared_owner)
+    served = served_elsewhere(context.state, kb_id)
+    return {**found, "has_dependents": found["has_dependents"] or bool(served), "served_to": served}
+
+
+def refuse_unacknowledged(context: Any, conn: Any, kb_id: str) -> None:
+    from pheasant.services.kb_errors import DependentsAcknowledgementRequired
+
+    if impact(context, conn, kb_id)["has_dependents"]:
+        raise DependentsAcknowledgementRequired()
 
 
 def _impact(conn, kb_id, shared_owner=None):

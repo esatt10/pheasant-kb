@@ -65,6 +65,15 @@ def workspace_of_kb(context: Any, kb_id: str | None) -> str:
         row = kb_scope.lifecycle_row(context.state, kb_id)
     except Exception:
         row = None
+    if row is None:
+        from pheasant.services import served_links
+
+        if (link := served_links.row(context.state, kb_id)) is not None:
+            return str(link["workspace_id"])
+        from pheasant.services import fluid_cut
+
+        if fluid_cut.known_virtual_kb(context.state, kb_id):
+            return caller_workspace_or(context, default)
     if kb_scope.is_storage(row) and not kb_scope.names_storage(kb_id):
         return caller_workspace_or(context, default)
     return str((row or {}).get("workspace_id") or default)
@@ -240,7 +249,8 @@ def create(
             "is_default, created_at, created_by) VALUES(?,?,?,?,?,'active',0,?,?)",
             (workspace_id, name or workspace_id, tenant, home_kb, unit, _now(), actor or None),
         )
-        workspace_rls.ensure_partitions(context.state, [workspace_id])
+        with workspace_scope.system(), context.state.backend.schema_lock():
+            workspace_rls.ensure_partitions(context.state, [workspace_id])
     invalidate()
     _audit(context, "workspace.create", workspace_id, {"tenant_id": tenant, "home_kb": home_kb})
     return describe(context, workspace_id)

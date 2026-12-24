@@ -115,6 +115,32 @@ export function endLine(ends: string, atEnd?: string | null): string {
   return atEnd === "lock" ? `Ends ${day}, then it closes.` : `Ends ${day}, then the last version stays without updates.`;
 }
 
+const GRANT_STATUS: Record<string, string> = {
+  draft: "waiting for you",
+  invited: "invited",
+  expired: "invitation expired",
+  accepted: "accepted, waiting for you",
+  active: "confirmed",
+  paused: "paused",
+  ended: "ended",
+};
+
+export function grantStatus(status: string): string {
+  return GRANT_STATUS[status] ?? status;
+}
+
+export function grantLine(grant: {
+  mode: string;
+  sources: string[];
+  limits: { per_minute: number; share: number };
+  ends_at: string | null;
+  asked: { questions: number };
+}): string {
+  const what = grant.mode === "answers" ? "answers only" : "short passages";
+  const ends = grant.ends_at ? ` · until ${new Date(grant.ends_at).toLocaleDateString()}` : "";
+  return `${count(grant.sources.length, "source")} · ${what} · ${grant.limits.per_minute} a minute · ${count(grant.asked.questions, "question")} asked${ends}`;
+}
+
 export const OPEN_MODES = [
   { value: "copy", label: "Copy", says: "Yours to edit. It does not change when the publisher's does." },
   { value: "mount", label: "Mount", says: "Read-only, exactly as published. Your notes sit beside it." },

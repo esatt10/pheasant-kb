@@ -9,9 +9,10 @@ import socket
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 CHILD_ENV = "PHEASANT_SYNC_CHILD"
 ROLE_ENV = "PHEASANT_ROLE"
 SPAN_TYPE = "otel.span"
+BEAT_SECONDS = 5.0
 
 _CURRENT: contextvars.ContextVar[SyncTrace | None] = contextvars.ContextVar(
     "pheasant_sync_trace", default=None
@@ -43,6 +45,8 @@ class SyncTrace:
         self._phase_start = self.start
         self._stages: list[tuple[str, float, float]] = []
         self._measures: dict[str, float] = {}
+        self._again: Callable[[], None] | None = None
+        self.active = time.monotonic()
         self._token: contextvars.Token | None = None
         self._otel_token: Any = None
         from pheasant.telemetry.interactions import current_trace_flags
@@ -113,14 +117,25 @@ class SyncTrace:
             phase: str, current: int = 0, total: Any = None, detail: str = "", meta: Any = None
         ) -> None:
             self.phase(phase)
+            self.active = time.monotonic()
             if forward is None:
                 return
-            if wants_meta:
-                forward(phase, current, total, detail, meta or {})
-            else:
-                forward(phase, current, total, detail)
+            values = (phase, current, total, detail, *((meta or {},) if wants_meta else ()))
+            self._again = partial(forward, *values)
+            forward(*values)
 
         return traced
+
+    def beat(self) -> None:
+        now = time.monotonic()
+        if now - self.active < BEAT_SECONDS:
+            return
+        self.active = now
+        if self._again is not None:
+            try:
+                self._again()
+            except Exception:  # noqa: BLE001 - progress is never load-bearing
+                logger.debug("progress beat failed for %s", self.source_name, exc_info=True)
 
     def finish(
         self, status: str, attributes: dict[str, Any], error: str | None = None
@@ -211,6 +226,11 @@ def timed(name: str) -> Iterator[None]:
     finally:
         if (trace := _CURRENT.get()) is not None:
             trace.measure(name, time.monotonic() - started)
+
+
+def beat() -> None:
+    if (trace := _CURRENT.get()) is not None:
+        trace.beat()
 
 
 def current() -> SyncTrace | None:
