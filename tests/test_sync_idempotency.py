@@ -2168,3 +2168,50 @@ def test_a_rescued_pass_then_an_incremental_equals_a_full_sync(tmp_path: Path) -
     assert len(after_rescue) == 3
     assert again.indexed_artifacts == 0
     assert after_rescue == incremental == full
+
+
+def test_pasted_image_data_is_never_indexed_as_prose(tmp_path: Path) -> None:
+    import base64
+    import random
+
+    payload = base64.b64encode(random.Random(3).randbytes(60_000)).decode()
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "guide.md").write_text(
+        "# Guide\n\nRetention is ninety days.\n\n"
+        f"![chart](data:image/png;base64,{payload})\n\n"
+        f"[download](data:application/pdf;name=a.pdf;base64,{payload})\n\n"
+        "## After\n\nThe Audit Service keeps every record.\n"
+    )
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "inline",
+                "defaults": "standalone",
+                "state_path": str(tmp_path / "state"),
+                "workspace_root": str(workspace),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "sources": [
+                {
+                    "name": "docs",
+                    "type": "repository",
+                    "path": str(workspace),
+                    "include": ["**/*.md"],
+                }
+            ],
+        }
+    )
+    engine = SyncEngine(config)
+    try:
+        engine.sync_source("docs", "incremental")
+        rows = engine.state.rows("SELECT text, start_line, heading_path FROM chunks ORDER BY id")
+        text = "\n".join(str(row["text"]) for row in rows)
+        assert "ninety days" in text and "Audit Service keeps every record" in text
+        assert payload[:200] not in text and len(text) < 2_000
+        nodes = [
+            str(row["node_id"]) for row in engine.state.rows("SELECT node_id FROM graph_nodes")
+        ]
+        assert not [node for node in nodes if "data-" in node or "base64" in node], nodes
+    finally:
+        engine.close()

@@ -728,6 +728,12 @@ before this. `tests/test_row_writer.py` (every limited save at depth 1, same
 graph as the resident writer) and `tests/test_entity_registry.py` (statements
 flat in the mention count) each fail without their half.
 
+**Pasted media bytes are not prose.** `text_tidy.without_inline_data` cuts a
+`data:...;base64,` payload to its media type before chunking (one hosted source
+had 20% of its passages, and most of its entities, made of them), and
+`node_index` caps an entry at `BODY_BYTES`: PostgreSQL refuses a tsvector over
+1 MB, and one such node failed its whole batch on every sync.
+
 **A populated node index is only ever written by its delta, and the last save
 is batched too.** Linking a large source touched more than
 `_INDEX_REBUILD_THRESHOLD` nodes, so its final save rebuilt the index of every
@@ -740,7 +746,8 @@ mutex after linking and drains through `flush_source` before the last commit.
 `persistence/batches.bulk` writes passages, graph rows, terms and the node
 index as one `INSERT ... SELECT FROM unnest(...)` per 1,000 rows, and edges are
 deleted by a join on their pairs: a 4 MB document went from 48 s to 27 s
-(6 s per MB, linear to 12 MB, no embeddings). The BM25 index is the floor,
+(no embeddings; 142 MB over four sources, 111,883
+passages, took 19.4 minutes on a laptop, about 8 s per MB). The BM25 index is the floor,
 about 1.4 ms a passage and only 1.6x faster over parallel connections.
 `VectorIndexer` drains its queue on its own thread, so a throttled provider
 delays the end of a sync, not each document (`WAITING_ROWS` bounds it).

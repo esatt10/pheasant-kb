@@ -272,3 +272,16 @@ def test_a_clean_run_does_not_walk_the_graph_for_missing_rows(tmp_path, monkeypa
         assert not walked
     finally:
         engine.close()
+
+
+def test_one_oversized_node_does_not_lose_the_others(tmp_path, workspace_copy) -> None:
+    engine = SyncEngine(load_config(_render_config(tmp_path, workspace_copy)))
+    try:
+        huge = " ".join(f"w{number:07d}" for number in range(200_000))
+        rows = [("n:small", "docs", "retention policy"), ("n:huge", "docs", f"retention {huge}")]
+        assert engine.node_index.apply(rows, []) == 2
+        assert set(engine.node_index.candidates(["retention"]) or []) >= {"n:small", "n:huge"}
+        assert engine.node_index.replace_all(rows) == 2
+        assert engine.node_index.ids() == {"n:small", "n:huge"}
+    finally:
+        engine.close()

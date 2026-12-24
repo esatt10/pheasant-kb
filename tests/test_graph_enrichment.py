@@ -24,7 +24,7 @@ def test_pathological_enrichment_node_ids_are_bounded_and_deterministic() -> Non
     assert first != different
 
 
-def test_inline_video_bytes_are_kept_in_chunks_but_ignored_by_enrichment(
+def test_inline_video_bytes_are_neither_indexed_nor_enriched(
     workspace_copy: Path, sync_engine: object
 ) -> None:
     media = workspace_copy / "pheasant-repo" / "inline-video.md"
@@ -50,8 +50,8 @@ def test_inline_video_bytes_are_kept_in_chunks_but_ignored_by_enrichment(
         graph.nodes[target].get("reference") == "https://example.test/guide" for target in targets
     )
     chunks = sync_engine.state.rows("SELECT text FROM chunks WHERE artifact_id=?", (document_id,))
-    assert len(chunks) > 1
-    assert any("QXastUPla1" in chunk["text"] for chunk in chunks)
+    assert any("Compass Router" in chunk["text"] for chunk in chunks)
+    assert not any("QXastUPla1" in chunk["text"] for chunk in chunks)
 
 
 def test_full_sync_creates_enriched_graph_nodes_and_edges(

@@ -278,6 +278,8 @@ class MarkdownDocumentEnrichmentPass:
                 extra={"alt": alt} if alt else None,
             )
         for target in _markdown_links(text):
+            if target.lower().startswith("data:"):
+                continue
             ref_type = "url" if target.startswith(("http://", "https://")) else "document_link"
             _add_external_reference(
                 enrichment,

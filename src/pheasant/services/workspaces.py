@@ -249,7 +249,7 @@ def create(
             "is_default, created_at, created_by) VALUES(?,?,?,?,?,'active',0,?,?)",
             (workspace_id, name or workspace_id, tenant, home_kb, unit, _now(), actor or None),
         )
-        with context.state.backend.schema_lock():
+        with workspace_scope.system(), context.state.backend.schema_lock():
             workspace_rls.ensure_partitions(context.state, [workspace_id])
     invalidate()
     _audit(context, "workspace.create", workspace_id, {"tenant_id": tenant, "home_kb": home_kb})

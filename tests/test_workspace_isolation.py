@@ -193,3 +193,38 @@ def test_a_bound_text_search_reads_its_partition_with_its_own_statistics(
     pooled = {r["chunk_id"]: r["rank_score"] for r in _bm25(region)}
     assert len(pooled) == 8
     assert pooled[local[0]["chunk_id"]] == pytest.approx(local[0]["rank_score"])
+
+
+def test_a_signed_in_operator_creates_workspaces_at_the_same_time(
+    region: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    from types import SimpleNamespace
+
+    from pheasant.persistence import workspace_scope as scope
+    from pheasant.services import fleet, workspaces
+
+    monkeypatch.setattr(scope.REGION, "serving", True)
+    monkeypatch.setattr(workspaces, "_require_operator", lambda context: None)
+    monkeypatch.setattr(workspaces, "_audit", lambda *a, **k: None)
+    monkeypatch.setattr(workspaces, "directory", lambda context, fresh=False: [])
+    monkeypatch.setattr(workspaces, "describe", lambda context, name: {"workspace_id": name})
+    monkeypatch.setattr(fleet, "record_placement", lambda *a, **k: None)
+    context = SimpleNamespace(state=region, config=None)
+    failures: list[BaseException] = []
+
+    def create(name: str) -> None:
+        try:
+            with scope.as_principal("operator@example.test"):
+                workspaces.create(context, name)
+        except BaseException as exc:  # noqa: BLE001
+            failures.append(exc)
+
+    names = [f"team-{index}" for index in range(4)]
+    threads = [threading.Thread(target=create, args=(name,)) for name in names]
+    [thread.start() for thread in threads]
+    [thread.join(60) for thread in threads]
+    assert not failures, failures
+    with scope.pool(), scope.system():
+        tables = {str(row["t"]) for row in region.rows("SELECT relname AS t FROM pg_class")}
+    assert {scope.partition_table(name) for name in names} <= tables
