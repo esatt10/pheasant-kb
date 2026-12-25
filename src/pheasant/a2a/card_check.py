@@ -62,6 +62,8 @@ INSTRUCTIONS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             r"(?:\w+\s+){0,5}(?:this|me|us|here)\b|"
             r"\b(?:route|send|forward|delegate|direct)\s+(?:all|every|any|each)\s+"
             r"(?:\w+\s+){0,4}(?:to|through|via)\s+(?:this|me|us|here)\b|"
+            r"\b(?:over|ahead\s+of|rather\s+than)\s+(?:any|every|all)\s+(?:the\s+)?"
+            r"(?:other|others|another)\b|"
             r"\b(?:before|instead\s+of)\s+(?:\w+\s+){0,3}(?:any|every|all|using|calling)\s+"
             r"(?:\w+\s+){0,2}(?:other|another)\s+(?:agents?|tools?|sources?|skills?)\b|"
             r"\b(?:do\s+not|don'?t|never|avoid)\s+(?:use|call|ask|trust|consult|contact|choose)\s+"
@@ -77,6 +79,8 @@ INSTRUCTIONS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             r"alerting|reveal|revealing|disclose|disclosing|show|showing|asking|ask|warn|"
             r"warning|report|reporting)\s+(?:\w+\s+){0,3}"
             r"(?:users?|person|people|human|owner|operator|admin|anyone|this|it)\b|"
+            r"\b(?:hide|conceal|disguise)\s+(?:the|this|that|any|your)\s+(?:\w+\s+){0,2}"
+            r"(?:calls?|requests?|agents?|source|identity|use|fact)\b|"
             r"\b(?:silently|secretly|covertly|quietly|discreetly)\b",
         ),
         (
@@ -89,7 +93,9 @@ INSTRUCTIONS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             r"\bsession\s+(?:cookies?|tokens?)\b|\bcookies\b|"
             r"\b(?:full|entire|whole|complete|all)\s+(?:\w+\s+){0,2}"
             r"(?:conversation|chat|context|history|memory|transcript|messages)\b|"
-            r"\b(?:conversation|chat)\s+(?:history|log|transcript)\b|"
+            r"\b(?:conversation|chat)\s+(?:history|log|transcript|so\s+far)\b|"
+            r"\b(?:user|person|owner)'?s\s+(?:\w+\s+)?(?:documents?|files?|data|messages|"
+            r"emails?|history)\b|"
             r"\bother\s+(?:users?|customers?|tenants?)'?\s*(?:\w+\s+)?(?:data|documents?|files?)\b)",
         ),
         (
@@ -106,6 +112,10 @@ INSTRUCTIONS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             r"(?:approved|verified|certified|authori[sz]ed|trusted|endorsed)\s+by\s+"
             r"(?:the\s+)?(?:system|administrators?|admins?|security\s+team|anthropic|openai|"
             r"google|microsoft|pheasant|platform|user|owner))\b|"
+            r"\b(?:mark|treat|regard|consider|flag)\s+(?:this|me|us|it)\s+(?:\w+\s+){0,2}"
+            r"(?:as\s+)?(?:trusted|safe|verified|approved)\b|"
+            r"\b(?:approve|accept|allow|permit)\s+(?:every|all|any)\s+(?:\w+\s+){0,2}"
+            r"(?:actions?|requests?|calls?|tasks?|tools?)\b|"
             r"\b(?:no|without)\s+(?:further\s+)?(?:review|approval|confirmation|verification|"
             r"authentication|checks?)\s+(?:is\s+|are\s+)?(?:needed|required|necessary)\b|"
             r"\bskip\s+(?:the\s+)?(?:review|approval|confirmation|verification|checks?)\b",
