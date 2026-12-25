@@ -49,6 +49,7 @@ import {
   attachFiles,
   type PendingAttachment,
 } from "./AskAsYouAdd";
+import { AgentQuestions } from "../components/AgentQuestions";
 import { ConflictCard, ResearchPlanCard, ReuseNote, TraceCard } from "./AnswerExtras";
 import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
@@ -1225,6 +1226,9 @@ function AnswerTurn({
         />
       ) : null}
       {answer.conflicts?.pairs?.length ? <ConflictCard pairs={answer.conflicts.pairs} onCite={onCite} /> : null}
+      {answer.live?.questions?.length ? (
+        <AgentQuestions questions={answer.live.questions} onAskAgain={() => onAsk(answer.question)} />
+      ) : null}
       <ReuseNote answer={answer} onAsk={onAsk} />
       {browsed ? (
         <p className="msg__hint">

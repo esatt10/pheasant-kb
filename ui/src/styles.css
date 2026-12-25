@@ -6996,3 +6996,17 @@ select.text-input {
   .answer-settings .scope-pill { min-height: 44px; font-size: 14px; }
   .answer-settings :is(.scope-pill__open, .scope-pill__clear) { min-height: 44px; min-width: 24px; }
 }
+.agent-row {
+  display: grid;
+  gap: calc(6px * var(--sp));
+  padding: calc(10px * var(--sp)) 0;
+  border-top: 1px solid var(--border);
+}
+.agent-row p,
+.agent-row ul {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.agent-tasks {
+  overflow-x: auto;
+}

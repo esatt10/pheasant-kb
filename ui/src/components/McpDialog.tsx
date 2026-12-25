@@ -1,8 +1,10 @@
 import { Button, Select } from "./form";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { McpInfo } from "../api/types";
+import { A2AConnect } from "./A2AConnect";
 import { CopyLine } from "./CopyLine";
 
 function Profiles({ info }: { info: McpInfo }) {
@@ -189,18 +191,44 @@ function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
 
 export function McpDialog({ onClose }: { onClose: () => void }) {
   const info = useQuery({ queryKey: ["mcp-info"], queryFn: api.mcpInfo });
+  const [way, setWay] = useState<"mcp" | "a2a">("mcp");
+  const navigate = useNavigate();
 
   return (
     <div className="modal-scrim" onClick={onClose}>
       <div className="modal modal--wide" onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
-          <h2>Connect a coding agent</h2>
+          <h2>Connect an agent</h2>
           <Button variant="icon" onClick={onClose} aria-label="Close">
             ✕
           </Button>
         </header>
 
-        {info.isLoading ? (
+        <div className="tabs" role="tablist" aria-label="How the agent connects">
+          {(["mcp", "a2a"] as const).map((entry) => (
+            <Button
+              variant="plain"
+              key={entry}
+              type="button"
+              role="tab"
+              aria-selected={way === entry}
+              className={way === entry ? "tab active" : "tab"}
+              onClick={() => setWay(entry)}
+            >
+              {entry === "mcp" ? "MCP" : "A2A"}
+            </Button>
+          ))}
+        </div>
+
+        {way === "a2a" ? (
+          <A2AConnect
+            info={info.data}
+            onOpenAgents={() => {
+              onClose();
+              navigate("/admin?tab=agents");
+            }}
+          />
+        ) : info.isLoading ? (
           <p className="muted small">
             <span className="spinner" /> Loading…
           </p>
