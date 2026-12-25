@@ -18,6 +18,7 @@ truth. No secret is stored in YAML.
 | `docker-compose.scale.yml` | The generic fleet's compose file (`--scale indexer=1 --scale worker=4`). |
 | `docker-compose.web-search.yml`, `searxng/` | Optional free web search for [web research](../../docs/how-to/web-research.md): a SearXNG instance on the stack's network, with JSON answers enabled. |
 | `docker-compose.gtm.yml` | Optional [GTM extension and parser sidecar](../../docs/how-to/gtm-research.md#managed-gtm-collections) for the root stack. |
+| `docker-compose.public.yml`, `public/` | Optional [HTTPS address for a local stack](../../docs/how-to/public-address.md): an nginx gateway, a check that the API key is enforced, and a Tailscale Funnel container. |
 | `backup.sh`, `restore.sh` | pheasant-kb's `backup` and `restore` services. |
 | `init-secrets.sh` | pheasant-kb's `secrets-init`: generates the four tokens on first start. |
 | `foundry/` | The opt-in Azure AI Foundry overlay ([Foundry](../../docs/pheasant-kb/foundry.md)). |

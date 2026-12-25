@@ -34,6 +34,7 @@ stack as its reference.
 | **[Configure it](pheasant-kb/configure.md)** | Models, sources, host folders, retrieval, ingestion, and the features you can turn off |
 | **[Scale it](pheasant-kb/scale.md)** | Memory, CPU, storage, the vector store, workers and the indexer: which one is limited, and which number to move |
 | **[Operate it](pheasant-kb/operate.md)** | Status, upgrades, backups, token rotation and troubleshooting |
+| **[Give it a web address](how-to/public-address.md)** | One HTTPS address for a stack on your own machine, reachable from a phone or another computer with the API key |
 | **[Deploy it](deployment.md)** | The tiers, production on Azure Container Apps, the generic fleet file, sharding, probes and storage |
 
 ## Use it

@@ -1,0 +1,84 @@
+services:
+  api:
+    networks: [default, gateway]
+
+  secrets-init:
+    environment:
+      PHEASANT_API_TOKEN: ${PHEASANT_API_TOKEN:?set PHEASANT_API_TOKEN in .env to a long random string before giving this stack a public address}
+
+  gateway:
+    image: ${PHEASANT_GATEWAY_IMAGE:-docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: ${PHEASANT_GATEWAY_MEMORY:-128m}
+    cpus: ${PHEASANT_GATEWAY_CPUS:-0.5}
+    volumes:
+      - ./deploy/compose/public/gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [gateway, public]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/gateway-health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 4s
+      retries: 5
+      start_period: 5s
+
+  public-check:
+    image: ${PHEASANT_IMAGE:-ghcr.io/esatt10/pheasant:2.10.2}
+    restart: "no"
+    entrypoint: ["python", "-I", "/check.py"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PHEASANT_API_TOKEN_FILE: /run/pheasant/secrets/api-token
+    volumes:
+      - ./deploy/compose/public/check.py:/check.py:ro
+      - pheasant-secrets:/run/pheasant/secrets:ro
+    networks: [public]
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+  tailscale:
+    image: ${PHEASANT_TAILSCALE_IMAGE:-docker.io/tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4}
+    restart: unless-stopped
+    hostname: ${PHEASANT_PUBLIC_NAME:-pheasant}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: ${PHEASANT_TAILSCALE_MEMORY:-256m}
+    cpus: ${PHEASANT_TAILSCALE_CPUS:-1.0}
+    environment:
+      TS_HOSTNAME: ${PHEASANT_PUBLIC_NAME:-pheasant}
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_AUTH_ONCE: "true"
+      TS_USERSPACE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    volumes:
+      - ./deploy/compose/public/tailscale:/config:ro
+      - pheasant-tailscale:/var/lib/tailscale
+    networks: [public]
+    depends_on:
+      public-check:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9002/healthz >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+networks:
+  gateway:
+  public:
+
+volumes:
+  pheasant-tailscale:
