@@ -125,6 +125,11 @@ def test_sync_selected_asks_again_and_live_keeps_nothing(region, remote) -> None
     keep_it(region, "weekly", item)
     before = len(remote.asked)
     region["tools"].engine.sync_source("weekly", "incremental")
+    assert len(remote.asked) == before
+    region["state"].execute(
+        "UPDATE a2a_replies SET replied_at='2026-01-01T00:00:00Z' WHERE source_name=?", ("weekly",)
+    )
+    region["tools"].engine.sync_source("weekly", "incremental")
     assert len(remote.asked) == before + 1
     assert len(keep.kept(region["state"], "weekly")) == 1
 

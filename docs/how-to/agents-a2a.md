@@ -89,7 +89,8 @@ dated document that names the agent and holds the question it answered.
 It is asked once per answer, with the question as you wrote it. A plain search
 waits only as long as `search.live.timeout_seconds`; an answer, or a question
 that starts with its key, waits up to 30 seconds. The same question from the
-same person within 10 minutes reuses the reply.
+same person within 10 minutes reuses the reply, and so does a sync that
+refreshes kept ones.
 
 ### Its card is checked first
 

@@ -30,7 +30,6 @@ def _agent_reply(
             source,
             row["question"],
             timeout,
-            again=True,
             principal=row["principal"],
         )
     if row["state"] in a2a_agent.OUTCOMES:
