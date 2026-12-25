@@ -5,7 +5,7 @@ from typing import Any
 
 from pheasant.config.model import ModelMixin
 
-ADAPTERS = ("auto", "mcp", "api_search", "pheasant_region")
+ADAPTERS = ("auto", "mcp", "api_search", "pheasant_region", "a2a")
 MODES = ("live", "keep_cited", "sync_selected")
 DEFAULTS = ("include", "exclude")
 

@@ -30,7 +30,9 @@ class LiveConnector(SourceConnector):
         fresh = []
         for row in rows:
             try:
-                item = keep.fetch(self.state, self.region_config, self.source, row["item_id"])
+                item = keep.fetch(
+                    self.state, self.region_config, self.source, row["item_id"], again=True
+                )
                 kb_id = self.region_config.knowledge_base_id
                 keep.store(
                     self.state, kb_id, self.source.name, item, row.get("kept_by"), refresh=True

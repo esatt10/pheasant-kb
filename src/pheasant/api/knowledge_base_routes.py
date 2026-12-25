@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, unquote
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from pheasant.api import served_routes
+from pheasant.api import a2a_routes, served_routes
 from pheasant.registry.kb_names import KB_ID, owner_of
 from pheasant.services import kb_scope
 from pheasant.services import knowledge_bases as kb_service
@@ -283,7 +283,10 @@ class KnowledgeBaseBinding:
             return
         requested: str | None = None
         match = _PREFIX.match(path)
-        if match:
+        agent = a2a_routes.named_agent(path)
+        if agent is not None:
+            requested = self._published(agent)
+        elif match:
             requested = match.group(2)
             rest = (match.group(1) or "") + (match.group(3) or "/")
             scope = dict(scope)
@@ -329,6 +332,13 @@ class KnowledgeBaseBinding:
             kb_scope.unbind_home(home_token)
             kb_scope.unbind_capabilities(cap_token)
             kb_scope.unbind(token)
+
+    def _published(self, agent: str) -> str | None:
+        if agent == self.services.config.knowledge_base_id or not KB_ID.match(agent):
+            return None
+        row = kb_scope.lifecycle_row(self.services.state, agent)
+        held = row is not None and not kb_scope.is_storage(row) and row.get("status") != "purged"
+        return agent if held else None
 
     def _check(
         self,

@@ -49,6 +49,11 @@ class WorkspaceBinding:
             except Exception as error:
                 if getattr(error, "code", "") != "UNKNOWN_KNOWLEDGE_BASE":
                     raise
+                from pheasant.api import a2a_routes
+
+                if a2a_routes.named_agent(path) is not None:
+                    await self._refuse(scope, send, error, a2a_routes.refused_body())
+                    return
                 await self._refuse(scope, send, error)
                 return
         kb = kb_scope.requested() or kb_override
@@ -66,17 +71,22 @@ class WorkspaceBinding:
             workspace_scope.reset_scope(tokens)
 
     @staticmethod
-    async def _refuse(scope: dict, send: Any, error: Exception) -> None:
+    async def _refuse(
+        scope: dict, send: Any, error: Exception, shaped: bytes | None = None
+    ) -> None:
         if scope["type"] != "http":
             await send({"type": "websocket.close", "code": 4404})
             return
-        body = json.dumps(
-            {
-                "detail": str(error),
-                "code": getattr(error, "code", "INVALID_REQUEST"),
-                "retryable": False,
-            }
-        ).encode()
+        body = (
+            shaped
+            or json.dumps(
+                {
+                    "detail": str(error),
+                    "code": getattr(error, "code", "INVALID_REQUEST"),
+                    "retryable": False,
+                }
+            ).encode()
+        )
         await send(
             {
                 "type": "http.response.start",

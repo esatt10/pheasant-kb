@@ -132,6 +132,8 @@ class LiveQuery:
     calls: list[dict[str, Any]] = field(default_factory=list)
     max_turns: int = 1
     turn_seconds: float = 0.0
+    question: str | None = None
+    patient: bool = False
     _lock: Any = field(default_factory=threading.Lock, repr=False)
     _cache: dict[tuple[str, str, str, int], tuple[list[dict], dict]] = field(
         default_factory=dict, repr=False
@@ -139,6 +141,7 @@ class LiveQuery:
 
     def pace(self, depth: str | None) -> LiveQuery:
         self.max_turns, self.turn_seconds = PACES.get(str(depth or ""), PACES["search"])
+        self.patient = True
         return self
 
     def apply_profile(self, profile: str | None) -> LiveQuery:
@@ -147,6 +150,7 @@ class LiveQuery:
 
             self.turn_seconds = FAST_LIVE_SECONDS
             self.max_turns = 1
+            self.patient = False
         return self
 
     @property
@@ -209,7 +213,8 @@ class LiveQuery:
             for source in asking:
                 hits, entry = results[source.name]
                 if entry.get("outcome") in ("ok", "empty"):
-                    key = _cache_key(source.name, query, self._limit(source, max_results))
+                    asked = self._asked(source, query)
+                    key = _cache_key(source.name, asked, self._limit(source, max_results))
                     with self._lock:
                         self._cache[key] = (copy.deepcopy(hits), dict(entry))
         report = [results[name][1] for name in self.names]
@@ -238,17 +243,26 @@ class LiveQuery:
             entry["results"] += int(call.get("results") or 0)
             outcome = str(call.get("outcome"))
             entry["outcomes"][outcome] = entry["outcomes"].get(outcome, 0) + 1
-        return {
+        summary: dict[str, Any] = {
             "sources": [per.get(name) or {"name": name, "calls": 0} for name in self.names],
             "local": self.local,
             "calls": calls,
         }
+        asked = [call["question"] for call in calls if "question" in call]
+        questions = {question["id"]: question for question in asked}
+        if questions:
+            summary["questions"] = list(questions.values())
+        return summary
 
     def _limit(self, source: Any, max_results: int) -> int:
         settings = client.settings_of(source)
         return max(1, min(int(settings.max_results or self.settings.max_results), max_results))
 
+    def _asked(self, source: Any, query: str) -> str:
+        return (self.question or query) if client.adapter_of(source) == "a2a" else query
+
     def _cached(self, source: Any, query: str, max_results: int) -> tuple[list[dict], dict] | None:
+        query = self._asked(source, query)
         key = _cache_key(source.name, query, self._limit(source, max_results))
         with self._lock:
             held = self._cache.get(key)
@@ -259,8 +273,7 @@ class LiveQuery:
 
     def _longest(self, timeout: float) -> float:
         return max(
-            [float(client.settings_of(s).timeout_seconds or timeout) for s in self.sources]
-            or [timeout]
+            [client.timeout_of(s, timeout, patient=self.patient) for s in self.sources] or [timeout]
         )
 
     def _ask(
@@ -276,13 +289,15 @@ class LiveQuery:
         from pheasant import outbound
         from pheasant.security import egress
 
+        adapter = client.adapter_of(source)
+        if adapter == "a2a":
+            return self._agent(source, query, timeout)
         decision = egress.check(query, destination=f"live:{source.name}", public=False)
         if decision.held:
             if not decision.allowed:
                 raise client.LiveCallFailed("nothing left to send", outcome="held")
             query = decision.query
         settings = client.settings_of(source)
-        adapter = client.adapter_of(source)
 
         def ask(seconds: float) -> tuple[str, Any]:
             if adapter == "api_search":
@@ -331,11 +346,40 @@ class LiveQuery:
                 f"not called ({refused.reason})", outcome=refused.reason
             ) from refused
 
+    def _agent(self, source: Any, query: str, timeout: float) -> tuple[str, Any]:
+        from pheasant import outbound
+        from pheasant.federation import a2a_agent
+        from pheasant.registry.kb_names import owner_of
+
+        a2a_agent.sendable(source, query)
+        kb_id = owner_of(source.name, self.config.knowledge_base_id)
+
+        def ask(seconds: float) -> tuple[str, Any]:
+            row = a2a_agent.ask(self.state, kb_id, source, query, seconds)
+            return a2a_agent.TOOL, [a2a_agent.as_item(row)]
+
+        try:
+            return outbound.call(
+                f"live:{source.name}",
+                ask,
+                timeout=timeout,
+                retries=0,
+                transient=lambda e: getattr(e, "outcome", None) in TRANSIENT_OUTCOMES,
+            )
+        except outbound.OutboundRefused as refused:
+            raise client.LiveCallFailed(
+                f"not called ({refused.reason})", outcome=refused.reason
+            ) from refused
+
     def _one(self, source: Any, query: str, max_results: int) -> tuple[list[dict], dict]:
         from pheasant.telemetry.spans import span
 
         settings = client.settings_of(source)
-        timeout = float(settings.timeout_seconds or self.settings.timeout_seconds)
+        query = self._asked(source, query)
+        question: dict[str, Any] | None = None
+        timeout = client.timeout_of(
+            source, float(self.settings.timeout_seconds), patient=self.patient
+        )
         limit = self._limit(source, max_results)
         adapter = client.adapter_of(source)
         turns_allowed = max(1, int(self.max_turns or 1))
@@ -390,6 +434,7 @@ class LiveQuery:
                     cursor = next_cursor(result) if pages.get("argument") else None
                 except client.LiveCallFailed as exc:
                     turn_outcome, turn_error = exc.outcome, str(exc)
+                    question = getattr(exc, "question", None)
                 except Exception as exc:
                     turn_outcome = "error"
                     turn_error = str(exc).splitlines()[0][:300] if str(exc) else "error"
@@ -459,4 +504,6 @@ class LiveQuery:
             entry["trace_id"] = trace_id
         if error:
             entry["error"] = error
+        if question:
+            entry["question"] = question
         return hits, entry

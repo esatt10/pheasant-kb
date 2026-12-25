@@ -12,7 +12,7 @@ def caller_cache_scope() -> str:
     identity = current_identity()
     if identity is None:
         return "anon"
-    groups = ",".join(sorted(str(g) for g in (identity.groups or ())))
+    groups = ",".join(sorted(str(g) for g in (getattr(identity, "groups", None) or ())))
     return f"{identity.tenant_id}:{identity.principal}:{groups}"
 
 
@@ -32,7 +32,7 @@ def filter_live_hits(hits: list[dict[str, Any]], *, acl_check: bool = True) -> l
 
     identity = current_identity()
     principal = identity.principal if identity else None
-    groups = list(identity.groups or ()) if identity else []
+    groups = list(getattr(identity, "groups", None) or ()) if identity else []
     identities = principal_identities(principal, groups, None)
     kept = []
     for hit in hits:

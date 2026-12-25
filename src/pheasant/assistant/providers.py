@@ -98,8 +98,10 @@ _called_model: ContextVar[str | None] = ContextVar("pheasant_called_model", defa
 
 
 def note_model_call(model: str | None = None) -> None:
+    from pheasant import cancel_scope
     from pheasant.telemetry.spend import GUARD
 
+    cancel_scope.check()
     GUARD.check()
     _called_model.set(model)
     usage = _active_usage.get()

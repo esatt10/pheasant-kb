@@ -8,6 +8,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any, get_args, get_origin, get_type_hints
 
+from pheasant.config.a2a import A2ASettings
 from pheasant.config.artifact_learning import (
     MemoryFormationSettings as MemoryFormationSettings,
 )
@@ -228,6 +229,7 @@ class ServerSettings(ModelMixin):
     mcp: McpSettings = field(default_factory=McpSettings)
     api: ApiSettings = field(default_factory=ApiSettings)
     ui: UiSettings = field(default_factory=UiSettings)
+    a2a: A2ASettings = field(default_factory=A2ASettings)
 
 
 @dataclass

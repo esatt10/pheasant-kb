@@ -344,8 +344,10 @@ class OpenAISpecEmbedder:
         return vectors
 
     def _post_with_retry(self, request: Request) -> dict[str, Any]:
+        from pheasant import cancel_scope
         from pheasant.telemetry.spend import GUARD
 
+        cancel_scope.check()
         GUARD.check()
         delay = self.retry_backoff_seconds
         transient_attempt = 0

@@ -11,6 +11,10 @@ OUTCOMES = (
     "not_connected",
     "no_search_tool",
     "rate_limited",
+    "held",
+    "card_held",
+    "input_required",
+    "auth_required",
     "error",
 )
 

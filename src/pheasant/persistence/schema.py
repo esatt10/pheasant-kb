@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from pheasant.persistence.a2a_tables import A2A_SCHEMA
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.answer_tables import ANSWER_SCHEMA
 from pheasant.persistence.commit_fence import FENCE_SCHEMA
@@ -1144,7 +1145,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
-CORE_SCHEMA += PACK_SCHEMA + SERVED_SCHEMA
+CORE_SCHEMA += PACK_SCHEMA + SERVED_SCHEMA + A2A_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA
 CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA

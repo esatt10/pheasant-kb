@@ -10,6 +10,7 @@ from pheasant.config.schema import PheasantConfig
 from pheasant.extensions import installed_extensions
 from pheasant.graph.exporter import node_link
 from pheasant.mcp_server.access_tools import register_access_tools
+from pheasant.mcp_server.agent_tools import register_agent_tools
 from pheasant.mcp_server.answer_tools import register_answer_tools
 from pheasant.mcp_server.archive_tools import register_archive_tools
 from pheasant.mcp_server.assistant_tools import register_assistant_tools
@@ -645,6 +646,7 @@ def create_mcp_server(
     register_team_tools(mcp, tools, anticipated)
     register_source_url_tools(mcp, tools, anticipated)
     register_live_source_tools(mcp, tools, anticipated)
+    register_agent_tools(mcp, tools, anticipated)
     register_connection_tools(mcp, tools, anticipated)
     register_sync_control_tools(mcp, tools, anticipated)
     from pheasant.mcp_server.run_preview_tools import register_run_preview_tools

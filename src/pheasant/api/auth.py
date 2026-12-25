@@ -55,6 +55,12 @@ def _resource_metadata_url(base: str) -> str:
     return f"{base}/.well-known/oauth-protected-resource/mcp"
 
 
+def _names_its_caller(request: Any) -> bool:
+    return request.url.path == "/.well-known/agent-card.json" and bool(
+        request.headers.get("authorization")
+    )
+
+
 def install_guard(
     app: Any,
     service: IdentityService,
@@ -68,7 +74,7 @@ def install_guard(
         path = request.url.path
         if (
             path.startswith("/internal/")
-            or path.startswith("/.well-known/")
+            or (path.startswith("/.well-known/") and not _names_its_caller(request))
             or path in public_paths
             or path in AUTH_PUBLIC_PATHS
             or is_public_ui_request(request)

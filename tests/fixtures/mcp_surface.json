@@ -4353,6 +4353,103 @@
     },
     "name": "agent_searches"
    },
+   "agents": {
+    "description": "Agent to agent (A2A): publish this knowledge base as an agent, and the\nremote agents it may ask. action: status | publish | unpublish | tasks |\nadd | remove | review | ask | reply. publish: optional name and options\n(description, tags, examples); a private one is refused. add: name, address\n(the agent's URL or card URL), options (mode live|keep_cited|sync_selected,\nkey, connection). A card that fails its checks is held: review shows why,\ndecision approve | reject | recheck. ask: name, question. When the agent\nneeds more, agent_question holds its question: reply with question_id and\nanswer. Its @key in a question asks it inside an answer.",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "status",
+       "type": "string"
+      },
+      "address": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "answer": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "decision": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "options": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "question": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "question_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "agents"
+   },
    "apply_composition": {
     "description": "Apply an unchanged, actor-owned composition preview.",
     "inputSchema": {

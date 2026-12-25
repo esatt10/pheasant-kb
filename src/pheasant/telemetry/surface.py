@@ -80,6 +80,8 @@ def resolve_http(
         surface = Surface.INTERNAL
     elif path == "/mcp" or path.startswith("/mcp/"):
         surface = Surface.MCP
+    elif path == "/a2a" or path.startswith("/a2a/"):
+        surface = Surface.A2A
     elif claimed is Surface.UI:
         surface = Surface.UI if is_browser(headers, auth_method) else Surface.API
     elif claimed is not None and claimed is not Surface.INTERNAL:
