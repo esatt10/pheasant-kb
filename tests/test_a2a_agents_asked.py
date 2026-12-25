@@ -162,6 +162,7 @@ def test_a_question_back_is_an_http_status_then_an_answer(
         "/assistant/chat", json={"question": f"@{name} Which depot?"}, headers=headers
     )
     assert chat.json()["live"]["questions"][0]["id"] == question["id"]
+    assert chat.json()["answer"] == "Fleet Atlas needs something from you before it can answer."
     assert len(remote.asked) == 1
 
     other = region["client"].post(

@@ -3,7 +3,7 @@ import { request, type SettingScope } from "./client";
 export interface AgentEndpoints {
   card: string;
   jsonrpc: string;
-  rest: string;
+  http_json: string;
 }
 
 export interface AgentPublication {

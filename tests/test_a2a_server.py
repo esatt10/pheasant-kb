@@ -5,6 +5,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -408,6 +409,9 @@ def test_publishing_is_off_until_an_owner_turns_it_on(region) -> None:
     client = region["client"]
     status = client.get(f"/agents?knowledge_base={UNPUBLISHED}", headers=auth("ana", None)).json()
     assert status["published"]["published"] is False
+    assert set(status["published"]["endpoints"]) == {"card", "jsonrpc", "http_json"}
+    ui = Path(__file__).parents[1] / "ui" / "src" / "api" / "agents.ts"
+    assert all(f"  {name}: string;" in ui.read_text("utf-8") for name in ("jsonrpc", "http_json"))
     for who in ("bo", "dana"):
         refused = client.put(
             f"/agents/publication?knowledge_base={SHARED}", json={}, headers=auth(who, None)

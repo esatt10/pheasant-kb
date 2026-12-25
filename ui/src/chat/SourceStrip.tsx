@@ -88,7 +88,9 @@ export function SourceStrip({
                 ? (knowledge.subject ?? "knowledge artifact")
                 : citation.type === "web_page"
                   ? (citation.site ?? citation.title)
-                  : (citation.relative_path ?? citation.title)}
+                  : citation.origin === "live"
+                    ? (citation.title ?? citation.relative_path)
+                    : (citation.relative_path ?? citation.title)}
             </span>
             {knowledge ? (
               <span className="source-chip__memory" title={`asserted ${knowledge.asserted_at ?? "unknown"}`}>

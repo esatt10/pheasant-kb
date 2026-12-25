@@ -594,9 +594,15 @@ def answer_depth(request: Any, question: str) -> str:
 
 
 def report(payload: dict[str, Any], query: LiveQuery | None) -> None:
+    from pheasant.assistant.chat import NOTHING_FOUND
+
     summary = query.summary() if query is not None else None
     if summary is not None and isinstance(payload, dict):
         payload["live"] = summary
+        asked = summary.get("questions")
+        if asked and payload.get("answer") == NOTHING_FOUND:
+            names = ", ".join(str(question["agent"]) for question in asked)
+            payload["answer"] = f"{names} needs something from you before it can answer."
 
 
 def keyword_rows(context: ServiceContext, kb_id: str | None = None) -> list[dict[str, Any]]:

@@ -61,8 +61,8 @@ export function A2AConnect({ info, onOpenAgents }: { info: McpInfo | undefined; 
         <p className="muted small">JSON-RPC</p>
         <CopyLine command={state.endpoints.jsonrpc} />
         <p className="muted small">HTTP+JSON</p>
-        <CopyLine command={state.endpoints.rest} />
-        <p className="muted small">Every knowledge base you published, as one agent</p>
+        <CopyLine command={state.endpoints.http_json} />
+        <p className="muted small">Every published knowledge base the caller may open, as one agent</p>
         <CopyLine command={state.workspace_endpoints.card} />
       </div>
       <div className="section">

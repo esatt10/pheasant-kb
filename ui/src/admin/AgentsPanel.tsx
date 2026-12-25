@@ -105,7 +105,7 @@ function Published({
           <CopyLine command={state.endpoints.jsonrpc} />
           <p className="small">
             <strong>Who may call:</strong> {state.who_may_call}
-            {state.card_is_public ? " Anyone can read the card." : " The card is shown only to them."}
+            {state.card_is_public ? ". Anyone can read the card." : ". The card is shown only to them."}
           </p>
           <p className="small">
             <strong>Last 7 days:</strong> {weekLine(state.last_7_days)}
@@ -236,7 +236,7 @@ function Agent({ row, scope, onDone }: { row: AskedAgent; scope: SettingScope; o
         <span className={`pill ${pill.tone}`}>{pill.label}</span>
       </div>
       <p className="muted small">
-        <code>@{row.key}</code> · {row.endpoint}
+        <code>{row.key}</code> · {row.endpoint}
         {row.calls ? ` · ${row.calls.calls_24h} asked in the last day` : ""}
       </p>
       {row.description ? <p className="small">{row.description}</p> : null}

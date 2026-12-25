@@ -625,12 +625,15 @@ def build_prompt(
     return "\n".join(lines)
 
 
+NOTHING_FOUND = (
+    "Nothing in the indexed sources matches that question. "
+    "Add a source and sync it, or try different wording."
+)
+
+
 def extractive_answer(question: str, citations: list[dict], reason: str | None = None) -> str:
     if not citations:
-        return (
-            "Nothing in the indexed sources matches that question. "
-            "Add a source and sync it, or try different wording."
-        )
+        return NOTHING_FOUND
     if reason:
         opening = (
             f"The chat model could not be reached ({reason}), so here are the top "
