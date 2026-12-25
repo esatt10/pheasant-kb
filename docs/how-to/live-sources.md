@@ -26,7 +26,7 @@ region: every caller's question is asked with that one credential. `options`
 | Option | Default | Meaning |
 |---|---|---|
 | `mode` | `keep_cited` | `live`: asked at question time, nothing kept. `keep_cited`: as `live`, and a cited result can be kept. `sync_selected`: as `keep_cited`, and kept items are re-read on every sync of the source. |
-| `adapter` | `auto` | `mcp`, `api_search` (an HTTP GET whose URL holds `{query}`), or `auto` (`api_search` when the endpoint holds `{query}`). |
+| `adapter` | `auto` | `mcp`, `api_search` (an HTTP GET whose URL holds `{query}`), `a2a` ([another agent](agents-a2a.md#ask-another-agent)), or `auto` (`api_search` when the endpoint holds `{query}`, `a2a` when it names an agent card). |
 | `search_tool` / `fetch_tool` | picked | The tool that searches / reads one item whole. Unset, the read tool named like search (`search`, `query`, `find` …) / fetch (`fetch`, `get`, `read` …) is chosen. |
 | `tools` | all reads | An allow-list. A **write tool is never called**, whatever this says: a tool whose name holds a write verb (`create`, `delete`, `update`, `send` …) or whose MCP annotations say `destructiveHint` is refused (`federation/policy.py`). |
 | `arguments` | `{}` | Sent with every search call (a team id, a project key). |
@@ -119,7 +119,6 @@ settings call above.
 ## Not built yet
 
 - Per-person credentials: one connection per source serves every caller.
-- An agent adapter (asking another agent rather than a search tool) and an
-  MCP resources adapter.
+- An MCP resources adapter.
 
 An Exa Webset is not a live source: it is synced into the knowledge base as documents and tables. See [Exa](exa.md#6-link-a-webset).

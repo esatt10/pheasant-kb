@@ -2657,6 +2657,22 @@ operator provisions, the users decide.
   (GTM's checkpoint `cost`), and drawn by
   `ui/src/admin/CostSummary.tsx`. `tests/test_admin_telemetry.py`.
 
+**A knowledge base can be an A2A agent, and ask others** (`a2a/` the wire,
+`services/a2a_*`, `api/a2a_routes.py`, `api/agent_routes.py`,
+`federation/a2a_agent.py`; tables `a2a_*`; `/a2a/*`, `/agents*`, MCP `agents`,
+Admin -> Agents). Publishing is one row per knowledge base, off by default,
+never for a private one, and withdrawn when it turns private. One operation
+serves JSON-RPC and HTTP+JSON, 1.0 and (no version header) 0.3. A task is rows
+(`a2a_tasks`, `a2a_events`) run in the API process by a bounded pool, answered
+by `services.assistant.answer` with live sources, web and chat commands off, so
+a remote caller reaches the index only; an agent the caller may not open is the
+same 404 as an unknown one. A remote agent is a live source with adapter `a2a`:
+its card passes `a2a/card_check.py` and a judge with no tools
+(`assistant/card_judge.py`) or is held for the owner, the question passes the
+content guard, and it is asked once per answer. Push webhooks resolve and pin a
+public address on every delivery (`security/pinned_http.py`).
+`tests/test_a2a_*.py`, `docs/how-to/agents-a2a.md`.
+
 **Every cited passage can be opened where it is**
 (`assistant/citation_targets.py`). A passage reached through the graph arm is
 cited by its chunk *node* and carried neither `chunk_id` nor `relative_path`,

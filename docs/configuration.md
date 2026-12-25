@@ -394,6 +394,25 @@ both answer correctly. That property is pinned by a test.
 | `transports.streamable_http` | bool | `true` | Enables HTTP streaming MCP transport. |
 | `transports.sse` | bool | `false` | Enables SSE transport if your client requires it. |
 
+### A2A options (`server.a2a`)
+
+[Agents over A2A](how-to/agents-a2a.md). Nothing is published until an owner
+publishes a knowledge base.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | bool | `true` | Whether published knowledge bases answer at all. |
+| `public_url` | str | none | The address cards name. Unset, the sign-in's public address, else the request's. |
+| `max_running_tasks` | int | `8` | Tasks answered at once in each API process; the rest wait. |
+| `max_waiting_tasks` | int | `256` | Past it a new task is refused (retryable). |
+| `tasks_per_minute` | int | `60` | Messages one caller may send a minute. `0` is no limit. |
+| `task_retention_days` | int | `7` | How long a finished task can be read. |
+| `question_chars` | int | `4000` | Longest question; a longer one is `REJECTED`. |
+| `card_max_age_seconds` | int | `300` | `Cache-Control` on a card. |
+| `signing_key_env` | str | `PHEASANT_A2A_SIGNING_KEY` | Names the variable holding the PEM private key cards are signed with. Unset variable, unsigned cards. |
+| `push_timeout_seconds` | float | `10` | Per webhook delivery, 1 to 30. |
+| `push_attempts` | int | `3` | Deliveries tried per event, 1 to 10. |
+
 ### API/UI options
 
 | Key | Type | Default | Notes |
