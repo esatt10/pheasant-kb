@@ -572,7 +572,7 @@ class _QueueDrainer:
                     "status": result.status,
                 },
             )
-            if failed:
+            if failed and not result.details.get("paused"):
                 raise RuntimeError(result.details.get("error") or result.status)
             return result
 
@@ -630,7 +630,8 @@ class _QueueDrainer:
 
     def _run_lanes(self, queue, handle, worker, engine, owner, visibility, log) -> None:
         from pheasant.registry.kb_names import owner_of
-        from pheasant.sync.lanes import LaneScheduler, lane_count
+        from pheasant.sync import meaning
+        from pheasant.sync.lanes import LaneScheduler, first_load_size, lane_count
         from pheasant.sync.mutation_tasks import pending_work
         from pheasant.sync.queue import _keepalive
 
@@ -654,6 +655,7 @@ class _QueueDrainer:
             ),
             on_claim_failure=lambda exc, failures: _drain_failed(log, exc, failures),
             workspace_of=_workspace_lookup(engine.state, configured),
+            size_of=lambda source: first_load_size(engine.state, source),
         )
         log.info(
             "draining index queue in %d lanes (%d for live work only)",
@@ -662,6 +664,16 @@ class _QueueDrainer:
         )
         from pheasant.sync import link_recovery
 
+        ownership = getattr(queue, "ownership", None)
+        if ownership is not None:
+            worker.keep_writer(ownership.owner, start=False)
+            meaning.tend(
+                self._stop,
+                engine.state,
+                configured,
+                ownership.owner,
+                lambda: worker.keep_writer(ownership.owner),
+            )
         link_recovery.run(self.lanes, queue, worker, engine)
 
 

@@ -7,6 +7,7 @@ import { useActivity } from "../activity/ActivityProvider";
 import { activityDetail } from "../activity/details";
 import { IndexingTimings } from "../activity/IndexingTimings";
 import { IngestMonitor } from "../activity/IngestMonitor";
+import { LoadCard, LoadedDetails } from "../activity/LoadCard";
 import { SyncPreview } from "../activity/SyncPreview";
 import { caption, ORIGIN_LABEL, stateLabel, type ActivityItem, type ActivityListing } from "../activity/model";
 import { CancelSyncButton } from "../components/CancelSyncButton";
@@ -119,6 +120,7 @@ export function ActivityPage() {
             <h2 className="activity__group-title">Selected sync</h2>
             {!validReceipt ? <p>This sync belongs to a different knowledge base. Switch to it to view the receipt.</p> : selected ? <ul className="activity__list"><ActivityRow item={selected} /></ul> : exact.isLoading ? <p>Looking up this sync…</p> : <p>Could not find this sync. Its last status is unconfirmed; refresh or check Activity before starting another.</p>}
           </section> : null}
+          <LoadCard />
           {can("sources.manage") ? <SyncPreview onStarted={refresh} /> : null}
           <div className="activity__tools">
             <div className="chip-row" role="group" aria-label="Show">
@@ -295,6 +297,8 @@ function ActivityRow({ item, onClear, clearing, onChanged }: {
       ) : null}
       <div className="activity-row__caption small">{caption(item)}</div>
       {Detail ? <Detail item={item} onChanged={onChanged ?? (() => undefined)} /> : null}
+
+      {item.kind === "sync" && item.outcome === "succeeded" && item.source && !perSource ? <LoadedDetails source={item.source} /> : null}
 
       {perSource ? (
         <ul className="activity-row__sources">

@@ -404,7 +404,8 @@ class QuickAddRequest(BaseModel):
         json_schema_extra={"description": "One-field source creation: paste a path or URL and go."}
     )
 
-    target: str
+    target: str = ""
+    targets: list[str] = []
     name: str | None = None
     split: bool = False
     taxonomy: bool = False
@@ -4573,18 +4574,20 @@ def create_app(
     @app.post("/sources/quick-add")
     def quick_add(req: QuickAddRequest) -> dict:
         from pheasant.services.errors import InvalidRequest
-        from pheasant.services.quick_add import AddTargetRequest, add_targets
+        from pheasant.services.quick_add import AddTargetRequest, add_many, add_targets
 
         try:
-            registered = add_targets(
-                services,
-                AddTargetRequest(
-                    target=req.target,
-                    name=req.name,
-                    split=req.split,
-                    taxonomy=req.taxonomy,
-                    connection=req.connection,
-                ),
+            adding = AddTargetRequest(
+                target=req.target,
+                name=req.name,
+                split=req.split,
+                taxonomy=req.taxonomy,
+                connection=req.connection,
+            )
+            registered = (
+                add_many(services, adding, req.targets)
+                if req.targets
+                else add_targets(services, adding)
             )
         except ServiceError as exc:
             status = 400 if isinstance(exc, InvalidRequest) else exc.status
@@ -4615,9 +4618,10 @@ def create_app(
                     queued_tasks.extend(queued)
                     syncing.append(entry["name"])
         return {
-            "status": "registered",
+            "status": registered["status"],
             "sources": created,
             "extended": sorted(extended),
+            **({"refused": registered["refused"]} if req.targets else {}),
             "sync_results": results,
             "syncing": syncing,
             "job_ids": job_ids,

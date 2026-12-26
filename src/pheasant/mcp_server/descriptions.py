@@ -6,6 +6,7 @@ TOOLS: dict[str, str] = {
     "acknowledge_ingest": "Cross the index barrier for receipts whose artifacts now exist.",
     "add_source": (
         "Add a source from one string, the way the web UI's Add box does.\n"
+        "``targets`` takes several; only the ones listed in ``refused`` are not added.\n"
         "\n"
         "``target`` is a folder path, a repository URL (github.com, gitlab.com,\n"
         "dev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\n"
@@ -470,7 +471,8 @@ TOOLS: dict[str, str] = {
     "export_knowledge_base_pack": (
         "Export a knowledge base as one signed file. preview=true (default) only says what would\n"
         "leave and what stays; preview=false starts a job (wait_for_job), then GET\n"
-        "result.download. recipients (pack addresses) encrypts it. It cannot be recalled."
+        "result.download. recipients (pack addresses) encrypts it. It cannot be recalled.\n"
+        "meaning_behind lists passages without embeddings; wait_for_meaning waits for them."
     ),
     "export_source": (
         "Export every document of one source as a single file to keep.\n"
@@ -1092,7 +1094,10 @@ TOOLS: dict[str, str] = {
         "dropped, kept). Use it to test a setting against real content before\n"
         "anyone writes it into pheasant.yaml. Read-only — nothing is persisted."
     ),
-    "preview_sync_run": "Preview one source sync without starting it.",
+    "preview_sync_run": (
+        "Preview one source sync, or check addresses not added yet (``targets``).\n"
+        "Each address is readable, or has a reason and a fix; nothing starts."
+    ),
     "promote_artifact_candidate": (
         "Admit a reviewed proposal through the typed artifact write path."
     ),
@@ -1541,6 +1546,7 @@ TOOLS: dict[str, str] = {
     ),
     "wait_for_sync": (
         "Wait (up to 55 s) for a source's sync to finish, then say how it went.\n"
+        "``until``: words (does not wait for embeddings), meaning or links.\n"
         "\n"
         "Call after register_source, edit_source_urls, submit_documents +\n"
         "sync_source, or sync_source: on a fleet those only publish the sync,\n"
@@ -1558,6 +1564,7 @@ TOOLS: dict[str, str] = {
     ),
     "wait_for_visible": (
         "Wait (up to 55 s) until one write is searchable.\n"
+        "``until`` waits for its words, meaning or links.\n"
         "\n"
         "Pass the complete ``visibility.token`` from the write. Retry while\n"
         "``timed_out``. Only a searchable token can be used as search_context's\n"

@@ -56,14 +56,19 @@ from pheasant.sync import (
     attached,
     commit_mutex,
     enrich_passes,
+    failures,
+    file_order,
     follow_up,
     graph_flush,
     history_pass,
+    lanes,
     limits,
+    meaning,
     pack_switch,
     permissions,
     post_sync,
     reconcile,
+    unchanged,
     upkeep,
 )
 from pheasant.sync import doc_timing as timings
@@ -242,6 +247,8 @@ class SyncEngine:
         self.captioner = captioner_from_config(config) if initialize_indexing_components else None
         self.media_store = media_store_for_config(config)
         self._follow_ups: set[str] = set()
+        self.embeds_later = False
+        self.meaning: meaning.Catcher | None = None
         self.transcriber = (
             transcriber_from_config(config) if initialize_indexing_components else None
         )
@@ -1353,8 +1360,8 @@ class SyncEngine:
         embedding_progress: Callable[[int], None],
         enrich: str = "now",
     ) -> int:
-        if self.vectors is not None:
-            self.vectors.flush(on_progress=embedding_progress)
+        if self.vectors is not None and not meaning.later(self):
+            self.vectors.flush(on_progress=embedding_progress, source_id=source.name)
             report(
                 "embedding",
                 embedded_chunks,
@@ -1483,14 +1490,15 @@ class SyncEngine:
                 "Resuming interrupted full sync for %s as a content-addressed delta pass",
                 task.source_id,
             )
-        result = self.sync_source(
-            str(task.source_id),
-            "incremental" if resume_full else requested_mode,
-            max_depth=task.max_depth,
-            full_scan=task.full_scan,
-            on_progress=on_progress,
-            _resume_interrupted_full=resume_full,
-        )
+        with failures.queued(), unchanged.automatic(task):
+            result = self.sync_source(
+                str(task.source_id),
+                "incremental" if resume_full else requested_mode,
+                max_depth=task.max_depth,
+                full_scan=task.full_scan,
+                on_progress=on_progress,
+                _resume_interrupted_full=resume_full,
+            )
         if resume_full:
             self.state.execute(
                 "DELETE FROM sync_fingerprints WHERE scope=?",
@@ -1562,18 +1570,22 @@ class SyncEngine:
         ):
             embedding_selection.ensure_space(self)
             self._follow_ups.discard(source_name)
-            result = traced(
+            result = failures.contained(
+                self,
                 source_name,
-                mode,
-                on_progress,
-                lambda hook: self._sync_source(
+                lambda: traced(
                     source_name,
                     mode,
-                    max_depth=max_depth,
-                    full_scan=full_scan,
-                    on_progress=hook,
-                    _resume_interrupted_full=_resume_interrupted_full,
-                    enrich=enrich,
+                    on_progress,
+                    lambda hook: self._sync_source(
+                        source_name,
+                        mode,
+                        max_depth=max_depth,
+                        full_scan=full_scan,
+                        on_progress=hook,
+                        _resume_interrupted_full=_resume_interrupted_full,
+                        enrich=enrich,
+                    ),
                 ),
             )
             if source_name in self._follow_ups:
@@ -1620,6 +1632,7 @@ class SyncEngine:
         _follow_up: bool = False,
     ) -> SyncResult:
         report = _progress_reporter(on_progress, source_name)
+        failures.reading()
         if mode not in SYNC_MODES:
             raise ValueError(f"Unsupported sync mode: {mode}")
         source = self.config.effective_source(
@@ -1628,7 +1641,8 @@ class SyncEngine:
         if not source.sync.pipeline:
             logger.info("%s: sync skipped, its pipeline was deleted", source_name)
             return SyncResult(source_name, 0, 0, 0, 0, "skipped", {"reason": "pipeline deleted"})
-        if full := limits.blocks(self.config, self.state, mode, source_name):
+        waits = meaning.later(self)
+        if full := limits.blocks(self.config, self.state, mode, source_name, meaning_waits=waits):
             return SyncResult(source_name, 0, 0, 0, 0, "skipped", full)
         self._ensure_modal_handlers(source)
         fingerprint = source_fingerprint(source, self.config.ingestion.extractor, state=self.state)
@@ -1643,6 +1657,10 @@ class SyncEngine:
                 mode = "full"
             remote_state: dict[str, Any] | None = None
             if source.type.value == "repository":
+                if not run.predecessor_died and (
+                    held := unchanged.commit_held(self, source, mode, fingerprint)
+                ):
+                    return unchanged.finish(self, source, held, utc_now(), report)
                 from pheasant.targets import TargetError, refresh_managed_repository
 
                 report("fetching", 0, None, f"checking the remote for {source.name}")
@@ -1653,6 +1671,7 @@ class SyncEngine:
                     logger.error("Remote update failed for %s: %s", source.name, exc)
                     raise
             if run.predecessor_died:
+                failures.writing()
                 self.reconcile_node_index(source.name, missing=True)
                 self.heal_vectors(source.name, report)
             if (early := run.poll(force=True)) is not None:
@@ -1725,7 +1744,10 @@ class SyncEngine:
                 return self._cancelled_before_reading(source.name, early, mode, "listing")
             mode = attached.gentle(self, source.name, mode)
             cleared = mode == "full"
+            if source.type in FILESYSTEM_SOURCE_TYPES and (cleared or not artifacts):
+                items = file_order.useful_first(items)
             if cleared:
+                failures.writing()
                 graph_flush.clear_source(
                     self, source.name, FULL_RESUME_SCOPE.format(name=source.name)
                 )
@@ -1753,6 +1775,8 @@ class SyncEngine:
                     and indexed_commit == remote_state.get("remote_commit")
                 )
             total_items = len(items)
+            if cleared or not artifacts:
+                lanes.expect(self.state, source.name, total_items)
             report("preparing", 0, total_items, f"queued {total_items} item(s)")
             embedding_completed = 0
 
@@ -1937,6 +1961,7 @@ class SyncEngine:
                     details=details_extra,
                 )
             unreadable.require_some_read(total_items)
+            failures.writing()
             details_extra.update(unreadable.details())
             if rescue_details := getattr(connector, "rescue_details", None):
                 details_extra.update(rescue_details(items))
@@ -1987,6 +2012,8 @@ class SyncEngine:
             if remote_state is not None:
                 high_watermark["repository"] = remote_state
             connector.set_checkpoint(cursor, high_watermark, outcome)
+            if remote_state is not None:
+                unchanged.listed(self.state, source.name)
             self.state.mark_source_indexed(source.name, now, outcome)
             if self.vectors is not None:
                 details_extra.update(
@@ -1994,6 +2021,7 @@ class SyncEngine:
                         "embedded_chunks": embedded_chunks,
                         "pruned_vectors": pruned_vectors,
                         "reused_vectors": self.vectors.take_reused(source.name),
+                        **({"owed_chunks": batch.owed_chunks} if meaning.later(self) else {}),
                     }
                 )
             if (trace := _current_sync_trace()) is not None:

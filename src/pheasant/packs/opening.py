@@ -69,6 +69,18 @@ def embed_rest(engine: Any, kb_id: str, names: list[str], detail: dict[str, Any]
     set_status(engine.state, kb_id, behind if missing else READY, passages_waiting=missing)
 
 
+def caught_up(engine: Any, source_name: str) -> None:
+    kb_id = owner_of(source_name, engine.config.knowledge_base_id)
+    rows = engine.state.rows(
+        "SELECT detail_json FROM opened_packs WHERE kb_id=? AND status=?", (kb_id, CATCHING_UP)
+    )
+    if not rows:
+        return
+    names = list(json.loads(rows[0]["detail_json"] or "{}").get("sources") or [])
+    missing = lacking(engine, names)
+    set_status(engine.state, kb_id, CATCHING_UP if missing else READY, passages_waiting=missing)
+
+
 def lacking(engine: Any, names: list[str]) -> int:
     missing = 0
     for name in names:

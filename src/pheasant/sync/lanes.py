@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -17,6 +18,12 @@ BULK = "bulk"
 PRIORITIES = (LIVE, BULK)
 
 IDLE_WAIT_SECONDS = 0.5
+
+SMALL_ITEMS = 200
+UNKNOWN_ITEMS = 1_000_000
+AGED_SECONDS = 120.0
+EXPECTED_SCOPE = "source:{name}:expected_items"
+LISTED_ONE_BY_ONE = frozenset({"web_collection", "web", "api", "single_file"})
 
 
 def lane_count(config: Any) -> int:
@@ -36,6 +43,22 @@ def priority_of(task: Any) -> str:
     return LIVE
 
 
+def first_load_size(state: Any, source: str) -> int:
+    row = state.get_source(source)
+    if not row or row.get("last_indexed_at"):
+        return 0
+    expected = state.get_fingerprint(EXPECTED_SCOPE.format(name=source))
+    if expected is not None:
+        return int(expected)
+    if str(row.get("type") or "") in LISTED_ONE_BY_ONE:
+        return len(json.loads(row.get("config_json") or "{}").get("urls") or []) or 1
+    return UNKNOWN_ITEMS
+
+
+def expect(state: Any, source: str, items: int) -> None:
+    state.set_fingerprint(EXPECTED_SCOPE.format(name=source), str(int(items)), now_iso())
+
+
 def now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -50,6 +73,7 @@ class Waiting:
     claimed: float = field(default_factory=time.monotonic)
     hold: ExitStack = field(default_factory=ExitStack)
     workspace: str = ""
+    size: int = 0
 
 
 class LaneScheduler:
@@ -69,6 +93,7 @@ class LaneScheduler:
         extra_work: Callable[[], tuple[str, Callable[[], Any]] | None] | None = None,
         on_claim_failure: Callable[[BaseException, int], float] | None = None,
         workspace_of: Callable[[str], str] | None = None,
+        size_of: Callable[[str], int] | None = None,
     ) -> None:
         self.queue = queue
         self.handle = handle
@@ -88,6 +113,7 @@ class LaneScheduler:
         self.running: dict[str, Waiting] = {}
         self.turns: deque[str] = deque()
         self.workspace_of = workspace_of or (lambda kb: "")
+        self.size_of = size_of or (lambda source: 0)
         self.workspace_turns: deque[str] = deque()
         self.kb_turns: dict[str, deque[str]] = {}
         self.threads: list[threading.Thread] = []
@@ -123,13 +149,15 @@ class LaneScheduler:
     def admit(self, task: Any) -> Waiting:
         source = str(task.source_id)
         kb = self.kb_of(source)
+        priority, size = self._placed(task, source)
         item = Waiting(
             task=task,
             source=source,
             kb=kb,
-            priority=priority_of(task),
+            priority=priority,
             claimed_at=now_iso(),
             workspace=self._workspace(kb),
+            size=size,
         )
         timing = dict((task.payload or {}).get("_timing") or {})
         timing.setdefault("claimed_at", item.claimed_at)
@@ -141,6 +169,27 @@ class LaneScheduler:
             self._take_turn(item)
             self.cond.notify_all()
         return item
+
+    def _placed(self, task: Any, source: str) -> tuple[str, int]:
+        priority = priority_of(task)
+        payload = task.payload or {}
+        if payload.get("operation"):
+            return priority, 0
+        try:
+            size = int(self.size_of(source) or 0)
+        except Exception:  # noqa: BLE001 - an unknown size keeps its stated turn
+            logger.debug("size of %s unavailable", source, exc_info=True)
+            return priority, 0
+        if size > SMALL_ITEMS and payload.get("priority") not in PRIORITIES:
+            priority = BULK
+        return priority, size
+
+    @staticmethod
+    def _aged(item: Waiting) -> bool:
+        return time.monotonic() - item.claimed >= AGED_SECONDS
+
+    def _order(self, item: Waiting) -> tuple[int, float]:
+        return (0 if self._aged(item) else item.size, item.claimed)
 
     def _workspace(self, kb: str) -> str:
         try:
@@ -177,7 +226,7 @@ class LaneScheduler:
                     if kb in self.turns:
                         self.turns.remove(kb)
                         self.turns.append(kb)
-                    return min(by_kb[kb], key=lambda w: w.claimed)
+                    return min(by_kb[kb], key=self._order)
         return None
 
     def next(self) -> Waiting | None:
@@ -187,17 +236,16 @@ class LaneScheduler:
         heads = [
             fifo[0] for source, fifo in self.waiting.items() if fifo and source not in self.running
         ]
-        for priority in PRIORITIES:
-            if priority == BULK and bulk_running >= self.bulk_lanes:
-                continue
-            pool = [w for w in heads if w.priority == priority]
+        bulk = [w for w in heads if w.priority == BULK] if bulk_running < self.bulk_lanes else []
+        live = [w for w in heads if w.priority == LIVE]
+        for pool in ([w for w in bulk if self._aged(w)], live, bulk):
             if not pool:
                 continue
             fair = self._fair(pool)
             if fair is not None:
                 self.waiting[fair.source].popleft()
                 return fair
-            chosen = min(pool, key=lambda w: w.claimed)
+            chosen = min(pool, key=self._order)
             self.waiting[chosen.source].popleft()
             return chosen
         return None
@@ -375,6 +423,7 @@ def publish_sources(
     import hashlib
 
     from pheasant.sync.engine import SyncResult
+    from pheasant.sync.failures import not_paused
     from pheasant.sync.pipeline import beat_sources, default_interval
     from pheasant.sync.queue import IndexTask, queue_from_config
 
@@ -385,7 +434,7 @@ def publish_sources(
         return []
     results: list[Any] = []
     try:
-        sources = engine.enabled_sources()
+        sources = not_paused(engine.enabled_sources(), state)
         if names is not None:
             wanted = set(names)
             sources = [s for s in sources if s.name in wanted]

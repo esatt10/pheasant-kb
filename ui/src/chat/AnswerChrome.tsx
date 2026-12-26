@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { ChatAnswer } from "../api/types";
+import { Button } from "../components/form";
 import { howSummary, trustChips } from "./trustModel";
 
 function useNow(ms: number): number {
@@ -11,11 +12,11 @@ function useNow(ms: number): number {
   return now;
 }
 
-export function TrustLine({ answer }: { answer: ChatAnswer }) {
+export function TrustLine({ answer, onAgain }: { answer: ChatAnswer; onAgain?: () => void }) {
   const now = useNow(15_000);
   const chips = trustChips(answer, now);
   if (!chips.length) return null;
-  return (
+  const line = (
     <div className="trust-line" role="list" aria-label="How far to trust this answer">
       {chips.map((chip) => (
         <span
@@ -28,6 +29,13 @@ export function TrustLine({ answer }: { answer: ChatAnswer }) {
           {chip.label}
         </span>
       ))}
+    </div>
+  );
+  if (!answer.loading?.length || !onAgain) return line;
+  return (
+    <div className="trust-line">
+      {line}
+      <Button size="small" onClick={onAgain}>Ask again</Button>
     </div>
   );
 }

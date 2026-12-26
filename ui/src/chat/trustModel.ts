@@ -1,9 +1,10 @@
+import { loadingLabel } from "../activity/loadModel";
 import type { AnswerReceipt, ChatAnswer, Citation } from "../api/types";
 
 export type TrustTone = "plain" | "ok" | "warn" | "gap";
 
 export interface TrustChip {
-  key: "evidence" | "freshness" | "as_of" | "verified" | "disagreements" | "gap" | "index" | "coverage";
+  key: "evidence" | "freshness" | "as_of" | "verified" | "disagreements" | "gap" | "index" | "coverage" | "loading";
   label: string;
   title: string;
   tone: TrustTone;
@@ -103,6 +104,14 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       label: "Insufficient evidence",
       title: "The available evidence does not fully answer this question",
       tone: "gap",
+    });
+  }
+  if (answer.loading?.length) {
+    chips.push({
+      key: "loading",
+      label: loadingLabel(answer.loading),
+      title: `${answer.loading.map((item) => item.source).join(", ")} had not finished loading when this was answered. Ask again for a fuller answer.`,
+      tone: "warn",
     });
   }
   const behind = answer.coverage?.parts ?? [];

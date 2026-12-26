@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 397 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 403 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -824,6 +824,21 @@ successor (`tests/test_indexer_failover.py`). On NATS 2.11+ each consumer is a
 claimed nothing, found by running the suite on 2.11. The shipped stacks run
 2.11; CI and the test commands stay on 2.10, where the fence alone holds.
 Log-tier batches are keyed apart from index tasks. Prod runs one indexer.
+
+**Words, meaning and links finish separately** (`services/coverage.py`,
+`sync/meaning.py`, `sync/failures.py`, `services/address_check.py`). A sync
+commits text and owes its embeddings as a `reconcile_outbox` row of kind
+`meaning`, paid by the writer's `Catcher` one workspace at a time, so an
+embedding outage or spend cap never holds words. `coverage` and `waiting_for`
+ride activity items, the ingest monitor and both waits (`until`); searches and
+answers carry `loading` only while a searched source is unfinished. Three
+identical failures pause a source; first loads run smallest first with 120 s
+ageing (`sync/lanes.py`). Addresses are checked before they are added; one
+that does not answer in time is `unchecked`, never refused. The embedding
+client spreads indexing over the provider's `x-ratelimit-*` allowance, and a
+question never waits for it. The UI has one `LoadCard` for Sources, Activity
+and Ask. `tests/test_load_coverage.py`, `tests/test_meaning_catchup.py`,
+`tests/test_sync_failures.py`.
 
 **A write is "Received" until a reader confirms publication**
 (`services/visibility.py`; MCP `wait_for_visible`, `GET

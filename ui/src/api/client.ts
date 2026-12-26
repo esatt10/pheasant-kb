@@ -2,7 +2,10 @@ import { ambientSignal } from "./ambientSignal";
 import type { VisibilityToken } from "../activity/receipt";
 import { browserTraceparent } from "../telemetry";
 import type {
+  CheckedAddress,
   EntityCard,
+  LoadCoverage,
+  LoadReceipt,
   IngestMonitor,
   VisibilityAnswer,
   Watch,
@@ -656,8 +659,16 @@ export const api = {
       () => [] as BrowserJob[],
     ),
   sourceTypes: () => request<SourceTypeCatalog>("/sources/types"),
+  checkAddresses: (targets: string[], connection?: string) =>
+    request<{ addresses: CheckedAddress[]; readable: number }>("/activity/sync-preview", {
+      method: "POST", body: JSON.stringify({ targets, connection }),
+    }),
+  loadReceipt: (name: string) =>
+    request<{ receipt: LoadReceipt | null; coverage: LoadCoverage | null }>(
+      `/sources/${encodeURIComponent(name)}/wait${qs({ until: "words", timeout_seconds: 0 })}`),
   quickAdd: (body: {
-    target: string;
+    target?: string;
+    targets?: string[];
     name?: string;
     split?: boolean;
     sync_now?: boolean;

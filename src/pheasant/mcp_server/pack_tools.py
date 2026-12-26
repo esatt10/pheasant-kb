@@ -15,11 +15,15 @@ class PackTools:
         preview: bool = True,
         recipients: list[str] | None = None,
         onward: bool = False,
+        wait_for_meaning: bool = False,
     ) -> dict:
         from pheasant.services import packs
 
         request = packs.ExportRequest(
-            knowledge_base=knowledge_base, recipients=recipients or [], onward=onward
+            knowledge_base=knowledge_base,
+            recipients=recipients or [],
+            onward=onward,
+            wait_for_meaning=wait_for_meaning,
         )
         if preview:
             return packs.preview(self.services, request)
@@ -71,6 +75,7 @@ def register_pack_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         preview: bool = True,
         recipients: list[str] | None = None,
         onward: bool = False,
+        wait_for_meaning: bool = False,
     ) -> dict:
         return tools.export_knowledge_base_pack(knowledge_base, preview, recipients, onward)
 

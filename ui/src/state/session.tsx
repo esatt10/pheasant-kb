@@ -64,6 +64,7 @@ export interface SessionState {
   panelTab: PanelTab;
   artifactId: string | null;
   draftId: string | null;
+  draftInFront: boolean;
   draftCollapsed: boolean;
   selectedId: string | null;
   centerId: string | null;
@@ -116,6 +117,7 @@ const INITIAL: SessionState = {
   panelTab: DEFAULT_PANEL_TAB,
   artifactId: null,
   draftId: null,
+  draftInFront: false,
   draftCollapsed: false,
   selectedId: null,
   centerId: null,
@@ -171,6 +173,7 @@ export type SessionAction =
   | { type: "ask"; id: string; question: string; answerId?: string }
   | { type: "open-artifact"; id: string | null }
   | { type: "open-draft"; id: string | null }
+  | { type: "front-draft"; on: boolean }
   | { type: "toggle-draft-collapsed" }
   | { type: "answered"; id: string; answer: ChatAnswer }
   | { type: "ask-failed"; id: string; error: string }
@@ -269,7 +272,9 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         ? { ...state, artifactId: action.id }
         : { ...state, artifactId: null };
     case "open-draft":
-      return { ...state, draftId: action.id, draftCollapsed: false, ...(action.id ? { panelCollapsed: true } : {}) };
+      return { ...state, draftId: action.id, draftInFront: action.id !== null, draftCollapsed: false, ...(action.id ? { panelCollapsed: true } : {}) };
+    case "front-draft":
+      return state.draftInFront === action.on ? state : { ...state, draftInFront: action.on };
     case "toggle-draft-collapsed":
       return { ...state, draftCollapsed: !state.draftCollapsed };
     case "open-tab":
@@ -333,7 +338,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         centerId: surfaced[0] ?? state.centerId,
         focusIds: surfaced,
         showAll: false,
-        ...(firstAnswer && action.answer.draft ? { draftId: action.answer.draft.id, draftCollapsed: false, panelCollapsed: true } : {}),
+        ...(firstAnswer && action.answer.draft ? { draftId: action.answer.draft.id, draftInFront: true, draftCollapsed: false, panelCollapsed: true } : {}),
         ...(action.answer.artifact
           ? firstAnswer || state.artifactId === action.answer.artifact.id
             ? { artifactId: action.answer.artifact.id }
@@ -567,6 +572,7 @@ const STORAGE_KEY = "pheasant.workspace.v1";
 const PERSISTED_KEYS = [
   "artifactId",
   "draftId",
+  "draftInFront",
   "sourceFilter",
   "alsoSources",
   "pathScope",
@@ -611,6 +617,7 @@ function hydrate(): SessionState {
       panelTab: isPanelTab(saved.panelTab) ? saved.panelTab : INITIAL.panelTab,
       artifactId: typeof saved.artifactId === "string" ? saved.artifactId : null,
       draftId: typeof saved.draftId === "string" ? saved.draftId : null,
+      draftInFront: saved.draftInFront === true && typeof saved.draftId === "string",
       panelCollapsed: saved.panelCollapsed === true,
       workflow: saved.workflow ?? INITIAL.workflow,
       answerDepth: saved.answerDepth ?? INITIAL.answerDepth,

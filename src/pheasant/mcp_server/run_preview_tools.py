@@ -5,9 +5,23 @@ from pheasant.services import run_preview
 def register_run_preview_tools(mcp, tools, anticipated):
     @mcp.tool(description=TOOLS["preview_sync_run"])
     @anticipated
-    def preview_sync_run(knowledge_base: str, source_name: str, mode: str = "incremental") -> dict:
+    def preview_sync_run(
+        knowledge_base: str,
+        source_name: str = "",
+        mode: str = "incremental",
+        targets: list[str] | None = None,
+        connection: str | None = None,
+    ) -> dict:
         return run_preview.preview(
-            tools.services, run_preview.SyncPreviewRequest(source_name, knowledge_base, mode)
+            tools.services,
+            run_preview.SyncPreviewRequest(
+                source_name,
+                knowledge_base,
+                mode,
+                tuple(targets or ()),
+                connection,
+                bool(tools.services.config.security.allow_agent_private_urls),
+            ),
         )
 
     @mcp.tool(description=TOOLS["run_previewed_sync"])

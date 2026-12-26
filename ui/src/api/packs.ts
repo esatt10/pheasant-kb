@@ -12,6 +12,7 @@ export interface PackReport {
   next: NextStep | null;
   guard?: { checked: boolean; held: number | null };
   recall?: string;
+  meaning_behind?: { source: string; passages: number; reason: string | null }[];
 }
 
 export interface PackVersion {
@@ -164,6 +165,7 @@ export interface ExportOptions {
   recipients?: string[];
   vectors?: boolean;
   onward?: boolean;
+  wait_for_meaning?: boolean;
   licence?: string;
 }
 

@@ -285,6 +285,7 @@ def test_a_region_that_never_recorded_its_space_still_re_embeds_on_a_switch(regi
     assert client.post("/sync/notes", headers=ADMIN).status_code == 200
     _wait(lambda: engine.vectors is not None and engine.vectors.store.count() > 0)
     chunks = engine.vectors.store.count()
+    _wait(lambda: engine.state.get_fingerprint(EMBEDDING_SCOPE) is not None)
     engine.state.execute("DELETE FROM sync_fingerprints WHERE scope=?", (EMBEDDING_SCOPE,))
     assert engine.state.get_fingerprint(EMBEDDING_SCOPE) is None
 

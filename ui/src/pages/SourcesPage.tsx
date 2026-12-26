@@ -13,6 +13,7 @@ import { caption, stateLabel, type ActivityItem } from "../activity/model";
 import { AddSourceWizard } from "../sources/AddSourceWizard";
 import { useUiExtensions, type SourceUi } from "../extensions";
 import { TaxonomyOutline } from "../sources/TaxonomyOutline";
+import { LoadCard } from "../activity/LoadCard";
 import { QuickAdd } from "../components/QuickAdd";
 import { LiveSourcesPanel } from "../sources/LiveSources";
 import { ConnectionsPanel } from "../sources/Connections";
@@ -166,6 +167,7 @@ export function SourcesPage() {
 
       {composed && active.id ? <ComposedFrom id={active.id} /> : null}
       <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>
+      <LoadCard />
 
       {sources.isLoading && (
         <SkeletonRows label="Loading sources" />

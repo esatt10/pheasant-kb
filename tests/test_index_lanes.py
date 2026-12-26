@@ -457,3 +457,23 @@ def test_one_workspace_rotates_knowledge_bases_as_before() -> None:
     while (item := lanes.next()) is not None:
         order.append(item.source)
     assert order == ["a1~x", "a2~x", "b1~x", "a1~y"]
+
+
+def test_small_first_loads_go_ahead_of_large_ones() -> None:
+    lanes = _scheduler(_FakeQueue(), lambda task: None, lanes=4, live_lanes=1)
+    sizes = {"huge": 90_000, "repo": 3_000, "page": 1}
+    lanes.size_of = lambda source: sizes[source]
+    for source in ("huge", "repo", "page"):
+        lanes.admit(_task(source))
+    with lanes.cond:
+        order = [lanes.next().source for _ in range(3)]
+    assert order == ["page", "repo", "huge"]
+
+
+def test_a_large_load_that_has_waited_goes_ahead_of_new_live_work() -> None:
+    lanes = _scheduler(_FakeQueue(), lambda task: None, lanes=2, live_lanes=1)
+    lanes.size_of = lambda source: 90_000 if source == "huge" else 0
+    lanes.admit(_task("huge")).claimed -= 600
+    lanes.admit(_task("edit"))
+    with lanes.cond:
+        assert lanes.next().source == "huge"

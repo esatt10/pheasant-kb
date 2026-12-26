@@ -400,7 +400,7 @@ def finish_cancelled(
     )
     report("cancelling", len(processed), total_items, str(cancelled))
     if engine.vectors is not None:
-        engine.vectors.flush(on_progress=embedding_progress)
+        engine.vectors.flush(on_progress=embedding_progress, source_id=source.name)
     with engine._sync_mutex:
         if indexed:
             engine.flush_node_index()

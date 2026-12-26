@@ -14,6 +14,9 @@ import {
   briefValue,
   meterParts,
   meterText,
+  onLatest,
+  sectionText,
+  sentenceText,
   sentencesOf,
   type Draft,
   type DraftSection,
@@ -47,10 +50,24 @@ export function DraftPane({ id, sessionId, onBackToChat }: { id: string; session
     void queryClient.invalidateQueries({ queryKey: ["artifacts"] });
   };
   const refresh = () => void queryClient.invalidateQueries({ queryKey: key });
+  const reread = async () => {
+    await queryClient.cancelQueries({ queryKey: key });
+    const latest = await drafts.get(id);
+    queryClient.setQueryData(key, latest);
+    return latest;
+  };
 
   const fix = useMutation({
-    mutationFn: ({ sentence, ...body }: Fix & { sentence: string }) =>
-      drafts.fix(id, sentence, { ...body, expected_revision: query.data?.revision ?? 0, ...who }),
+    mutationFn: ({ sentence, ...body }: Fix & { sentence: string }) => {
+      const held = query.data as Draft;
+      return onLatest(
+        held,
+        (revision) => drafts.fix(id, sentence, { ...body, expected_revision: revision, ...who }),
+        reread,
+        (latest) => sentenceText(latest, sentence) === sentenceText(held, sentence),
+        "This sentence was changed somewhere else, so nothing was saved. The latest version is shown; make your change again.",
+      );
+    },
     onSuccess: (result: FixResult) => {
       setNote(result.note ?? null);
       refresh();
@@ -160,8 +177,18 @@ export function DraftPane({ id, sessionId, onBackToChat }: { id: string; session
             section={section}
             pending={act.isPending}
             onCancel={() => setEditingSection(null)}
-            onSave={(markdown) =>
-              act.mutate(() => drafts.section(id, section.id, markdown, draft.revision, who), { onSuccess: () => setEditingSection(null) })
+            onSave={(markdown, opened) =>
+              act.mutate(
+                () =>
+                  onLatest(
+                    draft,
+                    (revision) => drafts.section(id, section.id, markdown, revision, who),
+                    reread,
+                    (latest) => sectionText(latest, section.id) === opened,
+                    "This section was changed somewhere else, so nothing was saved. Your text is still here.",
+                  ),
+                { onSuccess: () => setEditingSection(null) },
+              )
             }
           />
         ) : pending ? (
@@ -386,16 +413,22 @@ function LevelSelect({ value, disabled, onChange }: { value: Latitude; disabled:
   );
 }
 
-function SectionEditor({ section, pending, onSave, onCancel }: { section: DraftSection; pending: boolean; onSave: (markdown: string) => void; onCancel: () => void }) {
+function SectionEditor({ section, pending, onSave, onCancel }: { section: DraftSection; pending: boolean; onSave: (markdown: string, opened: string) => void; onCancel: () => void }) {
   const [text, setText] = useState(section.markdown);
+  const [opened] = useState(section.markdown);
   return (
     <div className="draft-edit">
       <Field label={`Text of ${section.title}`} hint="Markdown. Write [1] to cite source 1. Only the sentences you change are checked again.">
         <TextArea autoFocus rows={Math.min(16, Math.max(5, text.split("\n").length + 2))} value={text} onChange={(event) => setText(event.target.value)} />
       </Field>
+      {section.markdown !== opened ? (
+        <p className="draft-note" role="status">
+          This section changed after you opened it. Saving replaces that change with your text. Cancel to see it.
+        </p>
+      ) : null}
       <FormActions>
-        <Button variant="primary" size="small" pending={pending} onClick={() => onSave(text)}>
-          Save section
+        <Button variant="primary" size="small" pending={pending} onClick={() => onSave(text, opened)}>
+          {section.markdown !== opened ? "Replace section" : "Save section"}
         </Button>
         <Button size="small" onClick={onCancel}>
           Cancel

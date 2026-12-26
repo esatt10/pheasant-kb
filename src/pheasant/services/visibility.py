@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pheasant.persistence import commit_fence, reconcile_outbox
-from pheasant.services import ServiceContext, kb_scope
+from pheasant.services import ServiceContext, coverage, kb_scope
 from pheasant.services.errors import InvalidRequest, ServiceError, SourceNotFound
 
 MAX_WAIT_SECONDS = 55.0
@@ -137,6 +137,7 @@ def wait_for_visible(
     *,
     knowledge_base: str | None = None,
     timeout_seconds: float = DEFAULT_WAIT_SECONDS,
+    until: str | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
@@ -145,11 +146,16 @@ def wait_for_visible(
     except (TypeError, ValueError) as exc:
         raise InvalidRequest("timeout_seconds must be a number of seconds") from exc
     budget = max(0.0, min(budget, MAX_WAIT_SECONDS))
+    stage = coverage.until(until)
     started = clock()
     while True:
         answer = status(context, token, knowledge_base)
         waited = clock() - started
         finished = answer["visible"] or answer["state"] in ("removed", "failed", "superseded")
+        if stage:
+            answer.update(coverage.one(context, parse(token).source_id), until=stage)
+            if answer["visible"]:
+                finished = coverage.reached(answer["coverage"], stage)
         if finished or waited >= budget:
             break
         sleep(min(POLL_SECONDS, max(0.0, budget - waited)))

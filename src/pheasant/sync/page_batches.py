@@ -7,7 +7,14 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
-from pheasant.sync import artifact_projection, doc_timing, graph_flush, post_sync
+from pheasant.sync import (
+    artifact_projection,
+    doc_timing,
+    failures,
+    graph_flush,
+    meaning,
+    post_sync,
+)
 from pheasant.telemetry.sync_trace import beat
 from pheasant.telemetry.usage import METER as usage_meter
 
@@ -47,6 +54,7 @@ class PageBatches:
     indexed: int = 0
     indexed_bytes: int = 0
     embedded_chunks: int = 0
+    owed_chunks: int = 0
     skipped: int = 0
     changed_ids: set[str] = field(default_factory=set)
     _held: list[Page] = field(default_factory=list)
@@ -87,6 +95,7 @@ class PageBatches:
         if not self._held:
             return
         pages, engine, source = self._held, self.engine, self.source
+        failures.writing()
         engine.state.replace_documents(
             [(page.artifact, page.chunks) for page in pages], fresh=self.fresh, on_batch=beat
         )
@@ -124,15 +133,25 @@ class PageBatches:
                 self._progress, "checkpointing", pages[-1], "saving indexed progress"
             ),
         )
+        aside = meaning.later(engine)
+        owed = 0
         for page in pages:
             parsed = page.parsed
             if engine.vectors is not None:
-                self.embedded_chunks += engine.vectors.index_artifact(
-                    source.name, parsed.id, page.chunks, on_progress=self.embedding_progress
+                embedded = engine.vectors.index_artifact(
+                    source.name,
+                    parsed.id,
+                    page.chunks,
+                    on_progress=self.embedding_progress,
+                    later=aside,
                 )
+                owed += embedded if aside else 0
+                self.embedded_chunks += 0 if aside else embedded
             artifact_projection.publish_item(
                 engine, source.name, parsed.relative_path, parsed.sha256, self.manifest
             )
             self.indexed += 1
             self.indexed_bytes += int(parsed.size_bytes or 0)
             self._progress("committing", page, parsed.relative_path)
+        self.owed_chunks += owed
+        meaning.owe(engine, source.name, owed)

@@ -204,7 +204,10 @@ def ensure_space(engine: Any) -> dict | None:
     try:
         if settled():
             return None
-        return engine.reconcile_embeddings()
+        from pheasant.sync.meaning import paused
+
+        with paused(engine):
+            return engine.reconcile_embeddings()
     finally:
         lease.release()
 

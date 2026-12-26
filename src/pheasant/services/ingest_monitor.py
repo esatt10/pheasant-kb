@@ -78,6 +78,7 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
                 ),
             }
         )
+    _cover(context, kb_id, rows)
     members = _members(context, owners)
     return {
         "knowledge_base": kb_id,
@@ -91,6 +92,20 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
         "renderer": renderer,
         "sources": rows,
     }
+
+
+def _cover(context: ServiceContext, kb_id: str, rows: list[dict[str, Any]]) -> None:
+    from pheasant.services import coverage
+    from pheasant.services.index_queue import queue_status
+
+    try:
+        queue = queue_status(context, kb_id, limit=500, with_depth=False)
+    except Exception:  # noqa: BLE001 - no queue to read, no place in it to name
+        logger.debug("ingest monitor could not read the queue", exc_info=True)
+        queue = None
+    found = coverage.of(context, (row["source"] for row in rows), queue=queue)
+    for row in rows:
+        row.update(found.get(row["source"]) or {"coverage": None, "waiting_for": None})
 
 
 def detection_for(context: ServiceContext, source: dict[str, Any]) -> dict[str, Any]:

@@ -20,6 +20,7 @@ from pheasant.security.identity import current_identity
 from pheasant.services import (
     ServiceContext,
     audit,
+    coverage,
     kb_scope,
     pack_approvals,
     pack_scope,
@@ -54,6 +55,7 @@ class ExportRequest:
     vectors: bool = True
     keep_access_lists: bool = False
     onward: bool = False
+    wait_for_meaning: bool = False
     licence: str | None = None
     publisher: str | None = None
     description: str | None = None
@@ -149,6 +151,7 @@ def preview(context: ServiceContext, request: ExportRequest) -> dict[str, Any]:
         )
     return {
         **_report(scope),
+        "meaning_behind": coverage.meaning_behind(context, scope.parts, request.vectors),
         "guard": {"checked": checked, "held": held if checked else None},
         "recall": "A pack is a file. Once it has left it cannot be recalled.",
     }
@@ -462,7 +465,13 @@ def _run(
         def progress(phase: str, done: int, total: int | None, detail: str = "") -> None:
             jobs.progress(job_id, phase=phase, current=done, total=total, detail=detail)
 
-        result = build(context, request, pair, folder, progress)
+        parts = _scope(context, request).parts
+        if request.wait_for_meaning and request.vectors:
+            coverage.settle(
+                context, parts, lambda left: progress("preparing", 0, None, f"{left:,} left")
+            )
+        behind = coverage.meaning_behind(context, parts, request.vectors)
+        result = {**build(context, request, pair, folder, progress), "meaning_behind": behind}
         jobs.finish(job_id, "succeeded", result=result)
     except Exception as exc:  # noqa: BLE001 - a background job reports, it cannot raise
         logger.warning("pack export %s failed", job_id, exc_info=True)

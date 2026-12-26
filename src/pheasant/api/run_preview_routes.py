@@ -8,12 +8,17 @@ from pheasant.services import run_preview
 
 
 class PreviewBody(BaseModel):
+    source_name: str = ""
+    knowledge_base: str | None = None
+    mode: str = "incremental"
+    targets: list[str] = []
+    connection: str | None = None
+
+
+class RunBody(BaseModel):
     source_name: str
     knowledge_base: str | None = None
     mode: str = "incremental"
-
-
-class RunBody(PreviewBody):
     preview_token: str
 
 

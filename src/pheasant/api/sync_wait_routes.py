@@ -14,18 +14,23 @@ def register_sync_wait_routes(app: FastAPI, *, services: Any) -> None:
             "Wait (up to 55 s) until nothing is outstanding for the source.\n"
             "\n"
             "``state`` is ``finished`` (``last_sync`` says how), ``running``,\n"
-            "``queued`` or ``not_started``; call again while ``timed_out``."
+            "``queued`` or ``not_started``; call again while ``timed_out``.\n"
+            "``until`` stops earlier or later: ``words``, ``meaning`` or ``links``."
         ),
     )
     def wait_for_sync(
         source_name: str,
         since: str | None = None,
         timeout_seconds: float = sync_wait.DEFAULT_WAIT_SECONDS,
+        until: str | None = None,
     ) -> dict:
         return sync_wait.wait_for_sync(
             services,
             sync_wait.WaitRequest(
-                source_name=source_name, since=since, timeout_seconds=timeout_seconds
+                source_name=source_name,
+                since=since,
+                timeout_seconds=timeout_seconds,
+                until=until,
             ),
         )
 
@@ -43,5 +48,8 @@ def register_sync_wait_routes(app: FastAPI, *, services: Any) -> None:
     def wait_for_visible(
         token: str,
         timeout_seconds: float = visibility.DEFAULT_WAIT_SECONDS,
+        until: str | None = None,
     ) -> dict:
-        return visibility.wait_for_visible(services, token, timeout_seconds=timeout_seconds)
+        return visibility.wait_for_visible(
+            services, token, timeout_seconds=timeout_seconds, until=until
+        )

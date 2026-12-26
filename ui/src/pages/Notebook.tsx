@@ -126,7 +126,7 @@ export function Notebook() {
 
   const narrow = useMediaQuery("(max-width: 1180px)");
   const compact = useMediaQuery("(max-width: 860px)");
-  const [mobileTab, setMobileTab] = useState<MobileTab>(() => (state.browser.open && state.browser.source ? "taxonomy" : "chat"));
+  const [mobileTab, setMobileTab] = useState<MobileTab>(() => (state.draftInFront && state.draftId ? "draft" : state.browser.open && state.browser.source ? "taxonomy" : "chat"));
   const [taxonomyFull, setTaxonomyFull] = useState(false);
   const navigate = useNavigate();
 
@@ -191,6 +191,9 @@ export function Notebook() {
     lastDraftId.current = draftId;
     setMobileTab(draftId ? "draft" : "chat");
   }, [draftId]);
+  useEffect(() => {
+    if (compact) dispatch({ type: "front-draft", on: mobileTab === "draft" });
+  }, [compact, dispatch, mobileTab]);
   useEffect(() => {
     const show = () => setMobileTab("draft");
     window.addEventListener(SHOW_DRAFT_EVENT, show);
@@ -453,7 +456,18 @@ export function Notebook() {
                   </section>
                 }
               >
-                <DraftPane id={draftId} sessionId={sessionId} onBackToChat={compact ? () => setMobileTab("chat") : undefined} />
+                <DraftPane
+                  id={draftId}
+                  sessionId={sessionId}
+                  onBackToChat={
+                    compact
+                      ? () => {
+                          setMobileTab("chat");
+                          dispatch({ type: "front-draft", on: false });
+                        }
+                      : undefined
+                  }
+                />
               </Suspense>
             </TileScope>,
             hosts.draft,

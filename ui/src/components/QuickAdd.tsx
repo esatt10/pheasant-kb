@@ -1,7 +1,8 @@
-import { Button, Checkbox, TextInput } from "./form";
-import { useState } from "react";
+import { Button, Checkbox, TextArea, TextInput } from "./form";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { AddressCheck, addressesIn, canAdd } from "./AddressCheck";
 import { CopyLine } from "./CopyLine";
 import { UploadDrop } from "./UploadDrop";
 import { SourceSignIn } from "../sources/Connections";
@@ -24,11 +25,28 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
     () => typeof window === "undefined" || !window.matchMedia("(max-width: 859px)").matches,
   );
 
+  const list = addressesIn(target);
+  const several = list.length > 1;
+  const [settled, setSettled] = useState(target);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(target), 600);
+    return () => window.clearTimeout(timer);
+  }, [target]);
+  const asked = addressesIn(settled);
+  const check = useQuery({
+    queryKey: ["address-check", asked, connection],
+    queryFn: () => api.checkAddresses(asked, connection ?? undefined),
+    enabled: asked.length > 0 && !split && !asked.some((one) => /[*?]/.test(one)),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const checked = settled === target ? check.data?.addresses ?? [] : [];
+
   const add = useMutation({
     mutationFn: () =>
       api.quickAdd({
-        target: target.trim(),
-        name: split ? undefined : name.trim() || undefined,
+        ...(several && !split ? { targets: list } : { target: target.trim() }),
+        name: split || several ? undefined : name.trim() || undefined,
         split,
         sync_now: true,
         wait: false,
@@ -38,15 +56,15 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
       for (const token of data.visibility ?? []) {
         if (token?.source_id) trackWrite({ label: `Add ${token.source_id}`, source: token.source_id, token });
       }
-      setTarget("");
+      setTarget((data.refused ?? []).map((one) => one.address).join("\n"));
       setName("");
       setSplit(false);
       setConnection(null);
-      onAdded();
+      if (!data.refused?.length || data.sources.length) onAdded();
     },
   });
 
-  const looksLikePath = /^([a-zA-Z]:[\\/]|[\\/~])/.test(target.trim());
+  const looksLikePath = !several && /^([a-zA-Z]:[\\/]|[\\/~])/.test(target.trim());
   const hostPath = useQuery({
     queryKey: ["host-path", target.trim()],
     queryFn: () => api.hostPath(target.trim()),
@@ -55,7 +73,7 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
     staleTime: 30_000,
   });
   const remedy = hostPath.data?.status === "not_mounted" ? hostPath.data.remedy : null;
-  const preview = inferTarget(target);
+  const preview = several ? null : inferTarget(target);
 
   return (
     <div className={inline ? "quick-add-inline" : "modal-scrim"} onClick={inline ? undefined : onClose}>
@@ -72,9 +90,9 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
 
         <div className="form-grid">
           <label className="field">
-            <span>Paste a path, URL, glob or connector</span>
-            <TextInput
-             
+            <span>Paste one or more paths, URLs, globs or connectors, one per line</span>
+            <TextArea
+              rows={several ? Math.min(8, list.length + 1) : 1}
               autoFocus={!inline}
               spellCheck={false}
               placeholder="/workspace/notes  ·  https://github.com/owner/repo  ·  gdrive:"
@@ -84,10 +102,20 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
                 if (!event.target.value.trim()) setConnection(null);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && target.trim() && !add.isPending) add.mutate();
+                if (event.key !== "Enter" || event.shiftKey || several) return;
+                event.preventDefault();
+                if (target.trim() && !add.isPending) add.mutate();
               }}
             />
           </label>
+
+          <AddressCheck
+            checking={check.isFetching || settled !== target}
+            found={checked}
+            onSignIn={(address) => setTarget(address)}
+            onRetry={() => void check.refetch()}
+            onRemove={(address) => setTarget(list.filter((one) => one !== address).join("\n"))}
+          />
 
           {preview && !split && (
             <label className="field">
@@ -196,9 +224,9 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
           <Button variant="primary"
             data-permission="sources.manage"
             onClick={() => add.mutate()}
-            disabled={!target.trim() || add.isPending}
+            disabled={!target.trim() || add.isPending || !canAdd(checked)}
           >
-            {add.isPending ? "Registering…" : "Add and index"}
+            {add.isPending ? "Registering…" : several ? `Add ${checked.length ? checked.filter((one) => one.readable).length : list.length} sources` : "Add and index"}
           </Button>
         </div>
       </div>

@@ -88,28 +88,31 @@ class ConnectionTools:
     def add_source(  # noqa: PLR0913 - one argument per field
         self,
         knowledge_base: str,
-        target: str,
+        target: str = "",
         connection: str | None = None,
         name: str | None = None,
         split: bool = False,
         taxonomy: bool = False,
         sync_now: bool = True,
+        targets: list[str] | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
-        from pheasant.services.quick_add import AddTargetRequest, add_targets
+        from pheasant.services.quick_add import AddTargetRequest, add_many, add_targets
 
-        result = add_targets(
-            self.services,
-            AddTargetRequest(
-                target=target,
-                name=name,
-                split=split,
-                taxonomy=taxonomy,
-                connection=connection,
-                actor="mcp",
-                transport="mcp",
-            ),
+        adding = AddTargetRequest(
+            target=target,
+            name=name,
+            split=split,
+            taxonomy=taxonomy,
+            connection=connection,
+            actor="mcp",
+            transport="mcp",
         )
+        if targets:
+            private = bool(self.config.security.allow_agent_private_urls)
+            result = add_many(self.services, adding, targets, allow_private=private)
+        else:
+            result = add_targets(self.services, adding)
         syncs = []
         indexing = self.services.indexing
         if sync_now and indexing is not None:
@@ -158,11 +161,14 @@ def register_connection_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @anticipated
     def add_source(
         knowledge_base: str,
-        target: str,
+        target: str = "",
         connection: str | None = None,
         name: str | None = None,
         split: bool = False,
         taxonomy: bool = False,
         sync_now: bool = True,
+        targets: list[str] | None = None,
     ) -> dict:
-        return tools.add_source(knowledge_base, target, connection, name, split, taxonomy, sync_now)
+        return tools.add_source(
+            knowledge_base, target, connection, name, split, taxonomy, sync_now, targets
+        )

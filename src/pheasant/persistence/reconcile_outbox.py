@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 MAX_CHANGED = 2000
+
+MEANING = "meaning"
+MEANING_SEQ = -1
 
 
 def _now() -> str:
@@ -54,7 +58,7 @@ def complete(state: Any, kb_id: str, source_id: str, upto: int | None = None) ->
         commit_fence.check(state)
         cursor = state.conn.execute(
             "UPDATE reconcile_outbox SET done_at=? WHERE kb_id=? AND source_id=?"
-            f" AND done_at IS NULL{clause}",
+            f" AND kind='links' AND done_at IS NULL{clause}",
             tuple(params),
         )
     return int(getattr(cursor, "rowcount", 0) or 0)
@@ -63,7 +67,7 @@ def complete(state: Any, kb_id: str, source_id: str, upto: int | None = None) ->
 def owed(state: Any, kb_id: str, source_id: str) -> list[dict[str, Any]]:
     rows = state.rows(
         "SELECT seq, payload_json, created_at FROM reconcile_outbox"
-        " WHERE kb_id=? AND source_id=? AND done_at IS NULL ORDER BY seq",
+        " WHERE kb_id=? AND source_id=? AND kind='links' AND done_at IS NULL ORDER BY seq",
         (kb_id, source_id),
     )
     return [
@@ -76,7 +80,7 @@ def lag(state: Any, kb_id: str) -> dict[str, Any]:
     try:
         rows = state.rows(
             "SELECT source_id, COUNT(*) AS n, MIN(created_at) AS oldest FROM reconcile_outbox"
-            " WHERE kb_id=? AND done_at IS NULL GROUP BY source_id",
+            " WHERE kb_id=? AND kind='links' AND done_at IS NULL GROUP BY source_id",
             (kb_id,),
         )
     except Exception:  # noqa: BLE001 - a region before the table owes nothing
@@ -91,3 +95,115 @@ def lag(state: Any, kb_id: str) -> dict[str, Any]:
         "oldest_seconds": round(age, 1) if age is not None else None,
         "sources": sorted(str(r["source_id"]) for r in rows),
     }
+
+
+def owe_meaning(state: Any, kb_id: str, source_id: str, partition: int, passages: int) -> None:
+    if passages <= 0:
+        return
+    body = {"rev": uuid.uuid4().hex, "left": int(passages), "blocked": None}
+    with state.conn:
+        state.conn.execute(
+            "INSERT INTO reconcile_outbox"
+            "(kb_id,source_id,seq,partition,payload_json,created_at,kind) VALUES(?,?,?,?,?,?,?)"
+            " ON CONFLICT(kb_id,source_id,seq) DO UPDATE SET"
+            " partition=excluded.partition, done_at=NULL,"
+            " created_at=CASE WHEN reconcile_outbox.done_at IS NULL"
+            " THEN reconcile_outbox.created_at ELSE excluded.created_at END,"
+            " payload_json=CASE WHEN reconcile_outbox.done_at IS NULL THEN"
+            " (reconcile_outbox.payload_json::jsonb || jsonb_build_object('rev', ?::text,"
+            " 'left', (reconcile_outbox.payload_json::jsonb->>'left')::bigint + ?::bigint))::text"
+            " ELSE excluded.payload_json END",
+            (
+                kb_id,
+                source_id,
+                MEANING_SEQ,
+                int(partition),
+                json.dumps(body),
+                _now(),
+                MEANING,
+                body["rev"],
+                int(passages),
+            ),
+        )
+
+
+def _meaning_row(row: Any) -> dict[str, Any]:
+    return {
+        "source_id": str(row["source_id"]),
+        "since": row["created_at"],
+        **json.loads(row["payload_json"]),
+    }
+
+
+def meaning_owed(
+    state: Any, kb_id: str, *, owner: str | None = None, source_id: str | None = None
+) -> list[dict[str, Any]]:
+    join, clause = "", ""
+    params: list[Any] = [kb_id, MEANING]
+    if owner is not None:
+        join = " JOIN partition_epoch p ON p.partition=o.partition"
+        clause += " AND p.owner=?"
+        params.append(owner)
+    if source_id is not None:
+        clause += " AND o.source_id=?"
+        params.append(source_id)
+    try:
+        rows = state.rows(
+            f"SELECT o.source_id, o.created_at, o.payload_json FROM reconcile_outbox o{join}"
+            f" WHERE o.kb_id=? AND o.kind=? AND o.done_at IS NULL{clause} ORDER BY o.source_id",
+            tuple(params),
+        )
+    except Exception:  # noqa: BLE001 - a region before the column owes nothing
+        return []
+    return [_meaning_row(row) for row in rows]
+
+
+def note_meaning(
+    state: Any, kb_id: str, source_id: str, *, done: int = 0, blocked: str | None = None
+) -> None:
+    state.execute(
+        "UPDATE reconcile_outbox SET payload_json=(payload_json::jsonb || jsonb_build_object("
+        "'left', GREATEST(0, (payload_json::jsonb->>'left')::bigint - ?::bigint),"
+        " 'blocked', ?::text))::text"
+        " WHERE kb_id=? AND source_id=? AND seq=? AND kind=? AND done_at IS NULL",
+        (int(done), blocked, kb_id, source_id, MEANING_SEQ, MEANING),
+    )
+
+
+def count_meaning(state: Any, kb_id: str, source_id: str, rev: str, left: int) -> None:
+    state.execute(
+        "UPDATE reconcile_outbox SET payload_json=(payload_json::jsonb ||"
+        " jsonb_build_object('left', ?::bigint))::text"
+        " WHERE kb_id=? AND source_id=? AND seq=? AND kind=? AND done_at IS NULL"
+        " AND payload_json::jsonb->>'rev'=?",
+        (int(left), kb_id, source_id, MEANING_SEQ, MEANING, rev),
+    )
+
+
+def finish_meaning(
+    state: Any, kb_id: str, source_id: str, rev: str, lance_version: int | None
+) -> bool:
+    now = _now()
+    with state.conn:
+        cursor = state.conn.execute(
+            "UPDATE reconcile_outbox SET done_at=? WHERE kb_id=? AND source_id=? AND seq=?"
+            " AND kind=? AND done_at IS NULL AND payload_json::jsonb->>'rev'=?",
+            (now, kb_id, source_id, MEANING_SEQ, MEANING, rev),
+        )
+        settled = bool(int(getattr(cursor, "rowcount", 0) or 0))
+        if settled and lance_version is not None:
+            state.conn.execute(
+                "UPDATE source_watermark SET lance_version=GREATEST("
+                "COALESCE(lance_version, 0), ?) WHERE kb_id=? AND source_id=?",
+                (int(lance_version), kb_id, source_id),
+            )
+    return settled
+
+
+def want_first(state: Any, kb_id: str, source_id: str, chunk_ids: list[str]) -> None:
+    state.execute(
+        "UPDATE reconcile_outbox SET payload_json=(payload_json::jsonb ||"
+        " jsonb_build_object('first', ?::jsonb))::text"
+        " WHERE kb_id=? AND source_id=? AND seq=? AND kind=? AND done_at IS NULL",
+        (json.dumps(chunk_ids), kb_id, source_id, MEANING_SEQ, MEANING),
+    )
