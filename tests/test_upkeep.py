@@ -270,7 +270,7 @@ def test_the_latest_event_of_a_quiet_source_stays(world: World) -> None:
     assert world.state.rows("SELECT COUNT(*) AS n FROM sync_events")[0]["n"] == 1
 
 
-def test_history_keeps_the_newest_seven_days_and_four_weeks(world: World) -> None:
+def test_history_keeps_the_newest_three_days_and_two_weeks(world: World) -> None:
     folder = world.graphs / world.config.knowledge_base_id
     folder.mkdir(parents=True)
     for day in range(120):
@@ -286,7 +286,7 @@ def test_history_keeps_the_newest_seven_days_and_four_weeks(world: World) -> Non
     for _ in range(4):
         caretaker.round()
     left = GraphStore(world.graphs).list_snapshots(folder.name)
-    assert len(left) == 12
+    assert len(left) == 6
     assert max(before) in left
 
 

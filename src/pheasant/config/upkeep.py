@@ -28,8 +28,8 @@ class UpkeepSettings(ModelMixin):
     preview_days: int = 7
     sync_event_days: int = 14
     link_repair_days: int = 7
-    history_daily: int = 7
-    history_weekly: int = 4
+    history_daily: int = 3
+    history_weekly: int = 2
     stuck_minutes: float = 10.0
     repair_tries: int = 3
     restart_when_stuck: bool = False

@@ -86,7 +86,7 @@ storage:
   graph_format: rows
   # zstd-compressed timestamped graph history snapshots, materialized from the
   # rows (graphs/<kb_id>/graph.<utc-ts>.json.zst). Throttled by the interval;
-  # upkeep keeps the newest, 7 daily and 4 weekly; max_state_size_gb adds a size
+  # upkeep keeps the newest, 3 daily and 2 weekly; max_state_size_gb adds a size
   # limit (0: none).
   graph_snapshots: true
   graph_snapshot_interval_seconds: 900

@@ -231,7 +231,7 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
         Tidy(
             "history",
             "Older copies of the links history",
-            "past the newest, 7 daily and 4 weekly copies that are kept",
+            "past the newest, daily and weekly copies that are kept",
             *history,
         ),
         Tidy(

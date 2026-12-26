@@ -12,7 +12,7 @@ Look at it in **Admin → Health** (the badge in the top bar opens it),
 
 | What | When | How |
 |---|---|---|
-| Older graph history copies | past the newest, 7 daily and 4 weekly | by itself |
+| Older graph history copies | past the newest, 3 daily and 2 weekly | by itself |
 | Unfinished temporary files | a day after the work stopped | by itself |
 | Sync events | after 14 days, once counted per day in `sync_event_days` | by itself |
 | Finished link repairs | after 7 days | by itself |

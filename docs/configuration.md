@@ -454,7 +454,7 @@ file once at boot and renames it `*.migrated`; nothing is deleted.
 | `graph_snapshot_interval_seconds` | integer | `900` | Graph snapshot cadence. |
 | `graph_path` | absolute path | `/state/graphs` | Directory for graph snapshots. |
 | `manifest_path` | absolute path | `/state/manifests` | Directory for source manifests. Connector checkpoints are rows in the database. |
-| `max_state_size_gb` | integer | `0` | Graph history limit, in GB. `0` keeps the 12-copy rule (`upkeep`) and no size limit; the newest copy always stays. |
+| `max_state_size_gb` | integer | `0` | Graph history limit, in GB. `0` keeps the 6-copy rule (`upkeep`) and no size limit; the newest copy always stays. |
 | `knowledge_base_limit_gb` | number | none | A ceiling on indexed content: the sizes of the documents held, summed. At it, a sync that would add content is skipped (`reason: knowledge base full`) and submitted content is refused with `507 KNOWLEDGE_BASE_FULL`; nothing held is evicted. Room returns when content is removed or the limit is raised. Unset: no ceiling. See [Hosted regions](how-to/hosted-regions.md#a-size-limit). |
 | `compression.enabled` | bool | `true` (example) | Optional compression toggle for persisted artifacts. |
 | `compression.algorithm` | string | `zstd` (example) | Compression codec name. |
@@ -1268,7 +1268,7 @@ See [Upkeep](how-to/upkeep.md).
 | `preview_days` | integer | `7` | How long an existing installation only previews. |
 | `sync_event_days` | integer | `14` | Days of sync events kept in detail. |
 | `link_repair_days` | integer | `7` | Days a finished link repair is kept. |
-| `history_daily`, `history_weekly` | integer | `7`, `4` | Graph history copies kept beside the newest. |
+| `history_daily`, `history_weekly` | integer | `3`, `2` | Graph history copies kept beside the newest. |
 | `stuck_minutes` | number | `10` | When a claimed request with nothing running counts as stuck. |
 | `repair_tries` | integer | `3` | Tries a day before a person is asked. |
 | `restart_when_stuck` | bool | `false` (`true` in pheasant-kb) | End a frozen process so its supervisor starts it again. |

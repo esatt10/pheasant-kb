@@ -154,7 +154,7 @@ def build_sections() -> list[Section]:
                 ),
                 Question(
                     key="storage.max_state_size_gb",
-                    prompt="Limit the links history to this many GB (0 keeps 12 copies)",
+                    prompt="Limit the links history to this many GB (0 keeps 6 copies)",
                     kind="float",
                     advanced=True,
                 ),

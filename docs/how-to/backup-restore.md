@@ -49,7 +49,7 @@ under `/state`), materialized from the rows on a separate publisher so a
 snapshot can never block a commit or be half written. They are:
 
 - **Throttled** by `storage.graph_snapshot_interval_seconds` (900 s by default).
-- **Bounded** by [Upkeep](upkeep.md): the newest, 7 daily and 4 weekly copies
+- **Bounded** by [Upkeep](upkeep.md): the newest, 3 daily and 2 weekly copies
   are kept. `storage.max_state_size_gb` can add a size limit, oldest first.
 
 ```yaml

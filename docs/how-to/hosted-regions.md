@@ -427,7 +427,7 @@ instead.
 
 It is not `storage.max_state_size_gb`, which bounds the graph's snapshot
 history by evicting the oldest snapshot (`0`, the default, leaves it to
-[Upkeep](upkeep.md)'s 12 copies).
+[Upkeep](upkeep.md)'s 6 copies).
 
 ## Several knowledge bases
 

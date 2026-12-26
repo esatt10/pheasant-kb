@@ -265,7 +265,7 @@ TABLES: dict[str, Kept] = {
 }
 
 FOLDERS: dict[str, Kept] = {
-    "state/graphs": Kept("links history", WORKING, "the newest, 7 daily and 4 weekly copies"),
+    "state/graphs": Kept("links history", WORKING, "the newest and a few daily and weekly copies"),
     "state/vectors": Kept("search", DERIVED, "vectors leave with their passage"),
     "state/media": Kept("documents", HELD, "unused images and pages, held 14 days"),
     "state/sources": Kept("documents", HELD, "copies of removed repositories, held 14 days"),
