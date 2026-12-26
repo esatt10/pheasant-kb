@@ -26,13 +26,15 @@ def ask(client, headers, address: str, *parts: dict[str, Any], **more: Any) -> d
             **more,
         }
     }
-    answer = client.post(f"{address}/v1/message:send", json=body, headers=headers)
+    answer = client.post(
+        f"{address}/v1/message:send", json=body, headers={**headers, "A2A-Version": "1.0"}
+    )
     return {"status": answer.status_code, **answer.json()}
 
 
 def rows_of(task: dict[str, Any]) -> dict[str, Any]:
     assert task["task"]["status"]["state"] == "TASK_STATE_COMPLETED", task
-    return task["task"]["artifacts"][0]["parts"][0]["data"]["data"]
+    return task["task"]["artifacts"][0]["parts"][0]["data"]
 
 
 def undated(text: str) -> str:
