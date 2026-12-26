@@ -11,7 +11,14 @@ import pytest
 pytest.importorskip("cryptography")
 pytest.importorskip("pheasant_capture")
 
-from tests.test_ai_history import exchange, get, send, switch_on, visible  # noqa: E402
+from tests.test_ai_history import (  # noqa: E402
+    _system_reads,  # noqa: F401
+    exchange,
+    get,
+    send,
+    switch_on,
+    visible,
+)
 from tests.test_private_visibility import region  # noqa: E402, F401
 
 T0 = time.time() - 7200.0
