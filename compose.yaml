@@ -281,12 +281,15 @@ services:
         PGUSER: pheasant
         PGPASSWORD: ${POSTGRES_PASSWORD:-pheasant}
         PGDATABASE: pheasant
+        PHEASANT_BACKUP_PASSPHRASE: ${PHEASANT_BACKUP_PASSPHRASE:-}
+      PHEASANT_IMAGE: ${PHEASANT_IMAGE:-ghcr.io/esatt10/pheasant:2.11.3}
       PHEASANT_BACKUP_STATE_EXCLUDE: ${PHEASANT_BACKUP_STATE_EXCLUDE:-}
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - ./deploy/compose/backup.sh:/scripts/backup.sh:ro
+      - *kb-config
       - ${PHEASANT_BACKUP_PATH:-./backups}:/backups
       - pheasant-state:/state:ro
       - pheasant-memory:/memory:ro

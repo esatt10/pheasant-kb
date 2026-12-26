@@ -46,6 +46,7 @@ from pheasant.config.knowledge_bases import KnowledgeBaseSettings
 from pheasant.config.live_sources import LiveSearchSettings, LiveSourceSettings
 from pheasant.config.model import ModelMixin
 from pheasant.config.models import ModelsSettings
+from pheasant.config.outbound import OutboundSettings
 from pheasant.config.retired import resolve_source_type
 from pheasant.config.sharing import PackSourceSettings, SourceSharingSettings
 from pheasant.config.upkeep import UpkeepSettings
@@ -581,6 +582,7 @@ class SecuritySettings(ModelMixin):
     entra: EntraSettings = field(default_factory=EntraSettings)
     service_identity: ServiceIdentitySettings = field(default_factory=ServiceIdentitySettings)
     connections: ConnectionSettings = field(default_factory=ConnectionSettings)
+    outbound: OutboundSettings = field(default_factory=OutboundSettings)
     allow_user_selected_source_paths: bool = True
     allow_agent_private_urls: bool = False
     read_only_sources: bool = True

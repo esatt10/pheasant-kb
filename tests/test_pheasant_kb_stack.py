@@ -269,7 +269,10 @@ needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 
 FAKE_PG = {
     "pg_dump": (
-        'for a in "$@"; do case "$a" in --file=*) cp "$FAKE_DB" "${a#--file=}";; esac; done\n'
+        '[ "$1" = --version ] && { echo pg_dump 17; exit 0; }\n'
+        'for a in "$@"; do case "$a" in --file=*) cp "$FAKE_DB" "${a#--file=}"; exit 0;;'
+        " esac; done\n"
+        'cat "$FAKE_DB"\n'
     ),
     "pg_restore": (
         'for a in "$@"; do case "$a" in --list) list=1;;'
@@ -445,6 +448,37 @@ def test_restore_into_an_empty_stack_needs_no_force(region: dict[str, Path]) -> 
     assert "timescaledb" not in used and "_timescaledb_catalog" not in used
     assert "TABLE public chunks" in used and "TABLE DATA public chunks" in used
     assert "leaving out 3 TimescaleDB extension entries" in out.stdout
+
+
+@needs_bash
+@pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
+def test_an_encrypted_backup_opens_only_with_its_passphrase(region: dict[str, Path]) -> None:
+    config = region["bin"].parent / "pheasant.yaml"
+    config.write_text("pheasant: {name: region-a}\n", encoding="utf-8")
+    out = _run(
+        "backup.sh", region, PHEASANT_BACKUP_PASSPHRASE="orchard gate", CONFIG_FILE=str(config)
+    )
+    assert out.returncode == 0, out.stderr
+    [folder] = list(region["backups"].iterdir())
+    held = {path.name: path.read_bytes() for path in folder.iterdir()}
+    assert {"db.pgdump.gpg", "state.tar.gz.gpg", "secrets.tar.gz.gpg", "config.yaml.gpg"} <= set(
+        held
+    )
+    assert not [name for name, data in held.items() if b"rows-v1" in data or b"region-a" in data]
+    region["db"].write_text("rows-v2\n", encoding="utf-8")
+    for passphrase, said in (("", "is encrypted"), ("wrong", "does not open")):
+        refused = _run(
+            "restore.sh", region, folder.name, "--force", PHEASANT_BACKUP_PASSPHRASE=passphrase
+        )
+        assert refused.returncode == 1 and said in refused.stderr
+        assert region["db"].read_text() == "rows-v2\n"
+        assert not list(region["state"].glob(".replaced-*"))
+    restored = _run(
+        "restore.sh", region, folder.name, "--force", PHEASANT_BACKUP_PASSPHRASE="orchard gate"
+    )
+    assert restored.returncode == 0, restored.stderr
+    assert region["db"].read_text() == "rows-v1\n"
+    assert "restored in" in restored.stdout and "artifacts: 12 of 12 rows" in restored.stdout
 
 
 def test_backup_and_restore_are_on_demand_only() -> None:

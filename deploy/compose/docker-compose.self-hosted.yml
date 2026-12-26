@@ -1,0 +1,27 @@
+x-local-models: &local-models
+  PHEASANT_LOCAL_MODEL_KEY: ${PHEASANT_LOCAL_MODEL_KEY:-local}
+  OPENAI_API_KEY: ""
+  GITHUB_TOKEN: ""
+  GH_TOKEN: ""
+
+services:
+  api:
+    environment: *local-models
+    networks: [default, entry]
+
+  graph:
+    environment: *local-models
+
+  indexer:
+    environment: *local-models
+
+  logger:
+    environment: *local-models
+
+  db-init:
+    environment: *local-models
+
+networks:
+  default:
+    internal: true
+  entry: {}

@@ -25,7 +25,9 @@ if [ -z "$name" ]; then
     exit 2
 fi
 source_dir="$BACKUPS/$(basename "$name")"
-if [ ! -f "$source_dir/SHA256SUMS" ] || [ ! -f "$source_dir/db.pgdump" ]; then
+sealed=""
+[ -f "$source_dir/db.pgdump.gpg" ] && sealed=".gpg"
+if [ ! -f "$source_dir/SHA256SUMS" ] || [ ! -f "$source_dir/db.pgdump$sealed" ]; then
     echo "pheasant-kb: $source_dir is not a pheasant-kb backup (no SHA256SUMS or db.pgdump)" >&2
     exit 1
 fi
@@ -35,8 +37,39 @@ if [ -n "$newest_bin" ]; then
     PATH="$newest_bin:$PATH"
 fi
 
+vault="$(mktemp -d)"
+chmod 0700 "$vault"
+toc="$vault/toc"
+trap 'rm -rf "$vault"' EXIT
+started="$(date +%s)"
+if [ -n "$sealed" ]; then
+    if [ -z "${PHEASANT_BACKUP_PASSPHRASE:-}" ]; then
+        echo "pheasant-kb: $name is encrypted; set PHEASANT_BACKUP_PASSPHRASE to the one it was made with" >&2
+        exit 1
+    fi
+    (umask 077 && printf '%s' "$PHEASANT_BACKUP_PASSPHRASE" > "$vault/passphrase")
+    export GNUPGHOME="$vault"
+fi
+
+opened() {
+    if [ -n "$sealed" ]; then
+        gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$vault/passphrase" \
+            --decrypt "$source_dir/$1.gpg"
+    else
+        cat "$source_dir/$1"
+    fi
+}
+
 echo "pheasant-kb: verifying $name"
 (cd "$source_dir" && sha256sum --check --quiet SHA256SUMS)
+dump="$source_dir/db.pgdump"
+if [ -n "$sealed" ]; then
+    dump="$vault/db.pgdump"
+    if ! (umask 077 && opened db.pgdump > "$dump"); then
+        echo "pheasant-kb: refusing: the passphrase does not open $name; nothing was changed" >&2
+        exit 1
+    fi
+fi
 
 running=""
 for service in $SERVICES; do
@@ -87,9 +120,7 @@ if [ -n "$populated" ]; then
 fi
 
 echo "pheasant-kb: restoring the database"
-toc="$(mktemp)"
-trap 'rm -f "$toc" "$toc.keep"' EXIT
-pg_restore --list "$source_dir/db.pgdump" > "$toc"
+pg_restore --list "$dump" > "$toc"
 grep -vE '(EXTENSION (- )?timescaledb(_toolkit)?( |$))|( (_timescaledb_[a-z_]+|timescaledb_[a-z_]+|toolkit_experimental) )' \
     "$toc" > "$toc.keep" || true
 skipped="$(( $(grep -c . "$toc") - $(grep -c . "$toc.keep") ))"
@@ -97,19 +128,19 @@ if [ "$skipped" -gt 0 ]; then
     echo "pheasant-kb: leaving out $skipped TimescaleDB extension entries (not pheasant data)"
 fi
 pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error \
-    --use-list="$toc.keep" --dbname="${PGDATABASE:-pheasant}" "$source_dir/db.pgdump"
+    --use-list="$toc.keep" --dbname="${PGDATABASE:-pheasant}" "$dump"
 psql --quiet --command "ANALYZE" >/dev/null
 
 unpack() {
-    if [ -f "$source_dir/$1.tar.gz" ]; then
+    if [ -f "$source_dir/$1.tar.gz$sealed" ]; then
         echo "pheasant-kb: restoring $2"
         mkdir -p "$2"
-        tar -xzf "$source_dir/$1.tar.gz" -C "$2"
+        opened "$1.tar.gz" | tar -xz -C "$2"
     fi
 }
 unpack state "$STATE"
 unpack memory "$MEMORY"
-if [ -f "$source_dir/secrets.tar.gz" ]; then
+if [ -f "$source_dir/secrets.tar.gz$sealed" ]; then
     (umask 077 && unpack secrets "$SECRETS")
     if [ -f "$SECRETS/worker-token" ]; then
         mkdir -p "$WORKER_SECRET"
@@ -134,5 +165,22 @@ if [ -n "${keep:-}" ]; then
     chown -R "$owner" "$keep" 2>/dev/null || true
 fi
 
+differs=""
+for table in artifacts chunks graph_nodes graph_edges sources; do
+    expected="$(sed -n "s/^rows_$table=//p" "$source_dir/backup.txt" 2>/dev/null || true)"
+    [ -n "$expected" ] || continue
+    found="$(psql --tuples-only --no-align --command "SELECT count(*) FROM $table" 2>/dev/null || true)"
+    echo "pheasant-kb: $table: $found of $expected rows"
+    [ "$found" = "$expected" ] || differs="$differs $table"
+done
+if [ -n "$differs" ]; then
+    echo "pheasant-kb: WARNING: these tables do not hold what the backup counted:$differs" >&2
+fi
+image="$(sed -n 's/^pheasant_image=//p' "$source_dir/backup.txt" 2>/dev/null || true)"
+[ -n "$image" ] && echo "pheasant-kb: made with $image"
+if [ -f "$source_dir/config.yaml$sealed" ]; then
+    echo "pheasant-kb: the configuration it ran with is config.yaml$sealed in the backup folder"
+fi
+echo "pheasant-kb: restored in $(($(date +%s) - started)) seconds"
 echo "pheasant-kb: restored $name. Start the stack: docker compose up -d"
 echo "pheasant-kb: a token set in .env replaces the restored one on start."

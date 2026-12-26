@@ -1316,9 +1316,11 @@ def _engine(
     from pheasant.config.loader import load_config
     from pheasant.persistence.paths import StatePaths
     from pheasant.persistence.state_store import StateStore
+    from pheasant.security import destinations
     from pheasant.sync.engine import SyncEngine
 
     cfg = load_config(config_path)
+    destinations.enforce(cfg)
     paths = StatePaths.from_config(cfg)
     paths.ensure()
     state = StateStore.from_config(cfg)
@@ -1961,8 +1963,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Cap the result set (0 removes the cap). Applied around your statement.",
     )
     from pheasant.extensions import installed_extensions
+    from pheasant.security import destinations
 
-    commands = {}
+    destinations.configure(
+        sub.add_parser("egress", help="list every outside address this config would call")
+    )
+    commands = {"egress": destinations.run}
     for extension in installed_extensions():
         for command in extension.commands:
             command.configure(sub.add_parser(command.name, help=command.help))
