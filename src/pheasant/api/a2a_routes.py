@@ -139,9 +139,10 @@ class Adapter:
             message = p.incoming(params)
             identity = getattr(request.state, "identity", None)
             client = getattr(identity, "client_name", "") or request.headers.get("user-agent") or ""
-            run = await run_in_threadpool(
-                a2a_tasks.send, services, endpoint, message, binding=binding, client=client
-            )
+            with a2a_tasks.arriving():
+                run = await run_in_threadpool(
+                    a2a_tasks.send, services, endpoint, message, binding=binding, client=client
+                )
             if operation == p.STREAM:
                 first = run.events[0][0] if run.events else 0
                 return a2a_stream.events(services, run.task["id"], run=run, after=first - 1)

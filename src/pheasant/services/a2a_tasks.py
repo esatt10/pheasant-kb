@@ -6,8 +6,9 @@ import secrets
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -32,6 +33,7 @@ PAGE, MAX_PAGE = 50, 100
 STALE_SECONDS = 180.0
 BEAT_SECONDS = 20.0
 PERMIT_WAIT_SECONDS = 300.0
+ARRIVALS_FIRST_SECONDS = 1.5
 ASK = "What would you like to know?"
 
 
@@ -45,6 +47,7 @@ class Run:
     listeners: list[Callable[[], None]] = field(default_factory=list)
     lock: threading.RLock = field(default_factory=threading.RLock)
     started: float = field(default_factory=time.monotonic)
+    first_event_ms: float | None = None
     done: bool = False
 
     @property
@@ -55,7 +58,27 @@ class Run:
 _RUNS: dict[str, Run] = {}
 _RUNS_LOCK = threading.Lock()
 _POOL: ThreadPoolExecutor | None = None
-_WAITING = 0
+_ARRIVALS = threading.Condition()
+_ARRIVING = 0
+
+
+@contextmanager
+def arriving() -> Iterator[None]:
+    global _ARRIVING
+    with _ARRIVALS:
+        _ARRIVING += 1
+    try:
+        yield
+    finally:
+        with _ARRIVALS:
+            _ARRIVING -= 1
+            if not _ARRIVING:
+                _ARRIVALS.notify_all()
+
+
+def _arrivals_first() -> None:
+    with _ARRIVALS:
+        _ARRIVALS.wait_for(lambda: not _ARRIVING, ARRIVALS_FIRST_SECONDS)
 
 
 def _pool(context: ServiceContext) -> ThreadPoolExecutor:
@@ -259,9 +282,7 @@ def send(
     if message.push:
         a2a_push.create(context, task_id, principal, message.push)
     _publish(context, run, {"task": _copy(task)})
-    store.add_cost(
-        context.state, task_id, first_event_ms=round((time.monotonic() - run.started) * 1000, 1)
-    )
+    run.first_event_ms = round((time.monotonic() - run.started) * 1000, 1)
     _begin(context, run, message, kb_ids, refusal)
     return run
 
@@ -382,6 +403,7 @@ def _work(context: ServiceContext, run: Run, kb_ids: list[str], depth: Any) -> N
     from pheasant.telemetry import usage as metering
     from pheasant.telemetry.job_rows import observing
 
+    _arrivals_first()
     task_id = run.task["id"]
     event = _row_event(run)
     started = time.monotonic()
@@ -404,7 +426,12 @@ def _work(context: ServiceContext, run: Run, kb_ids: list[str], depth: Any) -> N
         finally:
             beat.set()
             try:
-                store.add_cost(context.state, task_id, **_spent(spent, started))
+                store.add_cost(
+                    context.state,
+                    task_id,
+                    first_event_ms=run.first_event_ms,
+                    **_spent(spent, started),
+                )
             finally:
                 with _RUNS_LOCK:
                     _RUNS.pop(task_id, None)

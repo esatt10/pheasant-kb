@@ -618,3 +618,21 @@ def test_the_switch_turns_the_whole_surface_off(region, monkeypatch) -> None:
     monkeypatch.setattr(region["config"].server.a2a, "enabled", False)
     assert region["client"].get(f"/a2a/{SHARED}/.well-known/agent-card.json").status_code == 404
     assert ask(region, SHARED, QUESTION)["error"]["data"][0]["reason"] == "AGENT_NOT_FOUND"
+
+
+def test_answers_wait_for_arrivals_to_be_acknowledged_first(monkeypatch) -> None:
+    from threading import Event, Thread
+
+    from pheasant.services import a2a_tasks
+
+    monkeypatch.setattr(a2a_tasks, "ARRIVALS_FIRST_SECONDS", 30.0)
+    answering = Event()
+    with a2a_tasks.arriving():
+        worker = Thread(target=lambda: (a2a_tasks._arrivals_first(), answering.set()))
+        worker.start()
+        assert not answering.wait(0.2)
+    assert answering.wait(5)
+    worker.join()
+    monkeypatch.setattr(a2a_tasks, "ARRIVALS_FIRST_SECONDS", 0.05)
+    with a2a_tasks.arriving():
+        a2a_tasks._arrivals_first()

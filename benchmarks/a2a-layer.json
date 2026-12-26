@@ -1,0 +1,79 @@
+{
+  "measured": "2026-12-25",
+  "where": "Linux container on an 8-core laptop that was also running another stack; one API process, no chat model",
+  "script": "scripts/benchmark_a2a.py",
+  "runs": [
+    {
+      "overhead": {
+        "ask": {
+          "n": 40,
+          "p50_ms": 31.9,
+          "p95_ms": 97.0,
+          "max_ms": 99.7
+        },
+        "a2a": {
+          "n": 40,
+          "p50_ms": 53.9,
+          "p95_ms": 111.4,
+          "max_ms": 229.8
+        },
+        "added_p50_ms": 23.7,
+        "added_p95_ms": 14.4
+      },
+      "load": {
+        "at_once": 50,
+        "tasks": 50,
+        "errors": [],
+        "first_event": {
+          "n": 50,
+          "p50_ms": 677.1,
+          "p95_ms": 876.4,
+          "max_ms": 910.6
+        },
+        "whole_task": {
+          "n": 50,
+          "p50_ms": 2725.4,
+          "p95_ms": 3696.6,
+          "max_ms": 3743.3
+        },
+        "seconds": 3.8
+      }
+    },
+    {
+      "overhead": {
+        "ask": {
+          "n": 40,
+          "p50_ms": 34.5,
+          "p95_ms": 78.9,
+          "max_ms": 103.8
+        },
+        "a2a": {
+          "n": 40,
+          "p50_ms": 60.5,
+          "p95_ms": 127.0,
+          "max_ms": 179.3
+        },
+        "added_p50_ms": 25.2,
+        "added_p95_ms": 48.1
+      },
+      "load": {
+        "at_once": 50,
+        "tasks": 50,
+        "errors": [],
+        "first_event": {
+          "n": 50,
+          "p50_ms": 506.9,
+          "p95_ms": 728.4,
+          "max_ms": 747.7
+        },
+        "whole_task": {
+          "n": 50,
+          "p50_ms": 2534.6,
+          "p95_ms": 3760.9,
+          "max_ms": 3793.6
+        },
+        "seconds": 3.9
+      }
+    }
+  ]
+}
