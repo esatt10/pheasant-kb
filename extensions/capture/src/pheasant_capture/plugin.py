@@ -193,6 +193,7 @@ def extension() -> Extension:
         search_within=search_within,
         passage_labels=passage_labels,
         owner_agent=OwnerAgent(),
+        private_operations=("/ai-history", "ai_history", "get_context_channel"),
         chat_commands=(
             ChatCommand(
                 "history",

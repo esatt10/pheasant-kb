@@ -31,6 +31,16 @@ def _words(payload: Mapping[str, Any]) -> str:
     return "\n".join(parts)
 
 
+def _named_private(operation: str) -> bool:
+    from pheasant.extensions import extension_private_operations
+
+    named = operation.removeprefix("/api")
+    return any(
+        named == own or (own.startswith("/") and named.startswith(f"{own}/"))
+        for own in extension_private_operations()
+    )
+
+
 def applies(state: Any, payload: Mapping[str, Any]) -> bool:
     from pheasant.extensions import extension_chat_commands, search_filters
 
@@ -50,7 +60,7 @@ def applies(state: Any, payload: Mapping[str, Any]) -> bool:
 
 def withhold(state: Any, event: InteractionEvent, payload: Mapping[str, Any]) -> None:
     try:
-        if applies(state, payload):
+        if _named_private(str(event.operation or "")) or applies(state, payload):
             event.attributes["private_text"] = True
     except Exception:  # noqa: BLE001 - a doubt keeps the words out of the ledger
         event.attributes["private_text"] = True

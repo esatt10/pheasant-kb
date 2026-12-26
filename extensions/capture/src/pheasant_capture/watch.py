@@ -170,7 +170,7 @@ def _trail(args: Any, folder: Path) -> int:
 
 
 def run(args: Any) -> int:
-    if args.capture_command == "agents":
+    if getattr(args, "capture_command", None) == "agents":
         from pheasant_capture.ai_history import agents
 
         return agents.run(args)

@@ -73,10 +73,12 @@ def visible(region: dict[str, Any], who: str = "dana") -> None:
         rows = region["state"].rows(
             "SELECT (SELECT COUNT(*) FROM ai_turns t JOIN ai_conversations c USING(conversation_id)"
             " WHERE t.source_id=? AND c.held_until IS NULL) AS turns,"
-            " (SELECT COUNT(*) FROM artifacts WHERE source_id=?) AS docs",
-            (source, source),
+            " (SELECT COUNT(*) FROM artifacts WHERE source_id=?) AS docs,"
+            " (SELECT COUNT(DISTINCT f.artifact_id) FROM chunks_fts f"
+            " JOIN artifacts a ON a.id=f.artifact_id WHERE a.source_id=?) AS searchable",
+            (source, source, source),
         )
-        if rows and rows[0]["turns"] == rows[0]["docs"]:
+        if rows and rows[0]["turns"] == rows[0]["docs"] == rows[0]["searchable"]:
             return
         time.sleep(0.3)
     raise AssertionError(f"not indexed: {dict(rows[0])}")

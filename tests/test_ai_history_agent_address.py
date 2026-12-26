@@ -156,3 +156,9 @@ def test_questions_about_your_history_leave_no_words_in_the_ledger() -> None:
         buffer.record(event)
         kept.append((event.query_text, "steps" in event.attributes))
     assert kept == [(None, False), (None, False), ("how do lanes work", True)]
+    for operation in ("/ai-history/channels/ch_1", "ai_history", "get_context_channel", "/sources"):
+        event = InteractionEvent(kb_id="kb", operation=operation)
+        event.attributes["action"] = {"name": "Divorce papers"}
+        private_text.withhold(state, event, {"name": "Divorce papers"})
+        buffer.record(event)
+        assert ("action" in event.attributes) == (operation == "/sources"), operation

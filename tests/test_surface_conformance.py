@@ -650,6 +650,7 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     public.discard("page_snapshot")
     public.discard("snapshot_path")
     public.discard("export_source_file")
+    public.discard("parquet_of")
     public.discard("classify")
     public.discard("clean_directory")
     public.discard("guard_masked")

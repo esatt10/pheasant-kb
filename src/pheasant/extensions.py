@@ -136,6 +136,7 @@ class Extension:
     search_within: Callable[[Any, Mapping[str, Any]], Any] | None = None
     passage_labels: Callable[[Any, list[dict[str, Any]]], None] | None = None
     owner_agent: Any = None
+    private_operations: tuple[str, ...] = ()
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None
     search_arms: Mapping[str, Callable[[Any, str, int], list[dict[str, Any]]]] = field(
@@ -229,9 +230,10 @@ def with_search_filters(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     @wraps(fn)
     def call(*args: Any, **kwargs: Any) -> Any:
-        given = {f.name: kwargs.pop(f.name, None) for f in offered}
+        held = dict(call.__signature__.bind(*args, **kwargs).arguments)
+        given = {f.name: held.pop(f.name, None) for f in offered}
         chosen = {k: v for k, v in given.items() if v not in (None, "", [])}
-        return fn(*args, **kwargs, **({"filters": chosen} if chosen else {}))
+        return fn(**held, **({"filters": chosen} if chosen else {}))
 
     call.__signature__ = signature.replace(parameters=[*kept, *added])
     call.__annotations__ = {
@@ -347,6 +349,11 @@ def owner_agent(context: Any, endpoint: str) -> tuple[Any, dict[str, Any]] | Non
 @cache
 def extension_ui_routes() -> frozenset[str]:
     return frozenset(path for extension in installed_extensions() for path in extension.ui_routes)
+
+
+@cache
+def extension_private_operations() -> tuple[str, ...]:
+    return tuple(o for extension in installed_extensions() for o in extension.private_operations)
 
 
 @cache

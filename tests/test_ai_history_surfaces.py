@@ -85,6 +85,22 @@ def test_one_question_has_one_answer_on_every_surface(region: dict[str, Any]) ->
         assert agent == web, (view, given)
 
 
+def test_a_search_takes_a_channel_over_mcp(region: dict[str, Any]) -> None:
+    client, dana = region["client"], region["dana"]
+    chosen = filled(region)
+    visible(region)
+    assert chosen["agent_card"] is None
+    home = get(client, dana, "")["knowledge_base"]
+    asked = {"knowledge_base": home, "query": "parser rule kept"}
+    assert told(client, dana, "search_context", asked)["results"] is not None
+    found = told(client, dana, "search_context", {**asked, "channel": "harbour"})["results"]
+    assert found and all(h["attribution"]["voice"] for h in found)
+    said = told(client, dana, "search_context", {**asked, "channel": "harbour", "voices": ["you"]})[
+        "results"
+    ]
+    assert said and {h["attribution"]["voice"] for h in said} == {"you"}
+
+
 def test_a_channel_reads_the_same_over_mcp_and_http(region: dict[str, Any]) -> None:
     client, dana = region["client"], region["dana"]
     filled(region)
@@ -228,7 +244,8 @@ def test_without_the_extension_nothing_of_it_is_offered(monkeypatch: pytest.Monk
 
     kept = tuple(e for e in extensions.installed_extensions() if e.id != "capture")
     monkeypatch.setattr(extensions, "installed_extensions", lambda: kept)
-    monkeypatch.setattr(extensions, "search_filters", extensions.search_filters.__wrapped__)
+    for name in ("search_filters", "extension_ui_routes"):
+        monkeypatch.setattr(extensions, name, getattr(extensions, name).__wrapped__)
     assert extensions.search_filters() == ()
     assert extensions.take_search_filters({"query": "q", "channel": "x"}) == {
         "query": "q",

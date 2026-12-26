@@ -530,6 +530,7 @@ class InteractionBuffer:
             redact(event, enabled=self.redact_text or private)
             if private:
                 _drop_steps(event)
+                event.attributes.pop("action", None)
             with self._lock:
                 overflow = len(self._events) >= self._capacity
                 if overflow:
