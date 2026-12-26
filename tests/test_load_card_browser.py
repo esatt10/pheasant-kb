@@ -9,6 +9,9 @@ JARGON = ("claimed", "chunk", "lane", "partition")
 
 def _listing(coverage: dict[str, Any], waiting: dict[str, Any] | None) -> Any:
     def answer(route: Any) -> None:
+        if route.request.resource_type != "fetch":
+            route.continue_()
+            return
         real = route.fetch()
         body = real.json()
         for item in body.get("items") or []:

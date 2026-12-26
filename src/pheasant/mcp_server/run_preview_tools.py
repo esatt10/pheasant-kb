@@ -20,7 +20,7 @@ def register_run_preview_tools(mcp, tools, anticipated):
                 mode,
                 tuple(targets or ()),
                 connection,
-                bool(tools.config.security.allow_agent_private_urls),
+                bool(tools.services.config.security.allow_agent_private_urls),
             ),
         )
 

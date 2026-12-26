@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -125,20 +126,17 @@ def test_only_unreadable_addresses_are_refused(region: Any, tmp_path: Path) -> N
     assert lanes.first_load_size(region.engine.state, "more") == 1
 
 
-def test_files_are_counted_without_reading_them(tmp_path: Path) -> None:
-    from pheasant.targets import ResolvedTarget
-
-    remote = _repository(tmp_path / "origin")
-    target = ResolvedTarget("r", "repository", "/x", "", clone_url=remote, clone_path="/x")
+def test_files_are_counted_without_reading_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from pheasant import targets
 
-    original = targets.validate_clone_url
-    targets.validate_clone_url = lambda url: url
-    try:
-        targets.reachable(target, timeout=20)
-        paths = targets.listed_files(target, tmp_path / "bare", timeout=20)
-    finally:
-        targets.validate_clone_url = original
+    monkeypatch.setattr(targets, "validate_clone_url", lambda url: url)
+    monkeypatch.setattr(targets, "_git_env", lambda url: dict(os.environ))
+    remote = _repository(tmp_path / "origin")
+    target = targets.ResolvedTarget("r", "repository", "/x", "", clone_url=remote, clone_path="/x")
+    targets.reachable(target, timeout=20)
+    paths = targets.listed_files(target, tmp_path / "bare", timeout=20)
     assert sorted(paths) == ["README.md", "logo.bin"]
     assert [path for path in paths if address_check._indexed(path)] == ["README.md"]
 
