@@ -62,6 +62,7 @@ def commit_held(engine: Any, source: Any, mode: str, fingerprint: str) -> str | 
     ref = str(held.get("tracking_ref") or "")
     if not held.get("fresh") or not commit or not ref.startswith("refs/remotes/origin/"):
         return None
+    from pheasant.connections import for_source
     from pheasant.targets import TargetError, managed_target, remote_head
 
     target = managed_target(source)
@@ -69,7 +70,8 @@ def commit_held(engine: Any, source: Any, mode: str, fingerprint: str) -> str | 
         return None
     branch = "refs/heads/" + ref.removeprefix("refs/remotes/origin/")
     try:
-        found = remote_head(target, branch)
+        with for_source(source):
+            found = remote_head(target, branch)
     except TargetError:
         return None
     return str(commit) if found == commit else None

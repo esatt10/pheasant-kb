@@ -33,6 +33,7 @@ class WorkspaceBinding:
             return
         path = str(scope.get("path") or "")
         kb_override: str | None = None
+        company_caller = False
         principal: str | None
         if _INTERNAL.match(path):
             named = _header(scope, HEADER)
@@ -47,6 +48,7 @@ class WorkspaceBinding:
                 workspace, kb_override = workspace_service.for_request(
                     self.services, kb_scope.requested()
                 )
+                company_caller = workspace_service.is_company_caller(self.services)
             except WorkspaceDirectoryUnavailable as error:
                 await self._refuse(scope, send, error)
                 return
@@ -62,7 +64,7 @@ class WorkspaceBinding:
                 return
         kb = kb_scope.requested() or kb_override
         tokens = workspace_scope.set_scope(workspace, kb)
-        asked = workspace_scope.bind_request(workspace)
+        asked = workspace_scope.bind_request(workspace, company_caller=company_caller)
         tenant = workspace_scope.bind_tenant(workspace_service.tenant_of(self.services, workspace))
         kb_token = kb_scope.bind(kb_override) if kb_override else None
         principal_token = workspace_scope.bind_principal(principal)

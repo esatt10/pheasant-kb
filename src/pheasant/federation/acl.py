@@ -73,13 +73,14 @@ def resolve_delegated_headers(source: Any) -> dict[str, str]:
             "no personal connection configured for this live source", outcome="auth_required"
         )
     try:
-        meta, secret = connections.named(name)
-        owner = str((meta or {}).get("owner_principal") or (meta or {}).get("created_by") or "")
+        with connections.for_source(source):
+            held, secret = connections.named(name)
+            token = connections.resolve.token(held, secret)
+        owner = str(held.created_by or "")
         if owner and owner.lower() != identity.principal.lower():
             raise client.LiveCallFailed(
                 f"connect your own {source.name} account to query it", outcome="auth_required"
             )
-        token = str((secret or {}).get("token") or (secret or {}).get("access_token") or "")
         if not token:
             raise client.LiveCallFailed(
                 "personal connection missing access token", outcome="auth_required"

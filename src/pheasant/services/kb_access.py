@@ -102,7 +102,12 @@ def _entry(context: ServiceContext, kb: dict[str, Any], configured: bool) -> dic
 def _people(context: ServiceContext, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     configured = context.config.knowledge_base_id
     roles: dict[str, str] = {}
+    from pheasant.services.access import in_reach, reachable_tenants
+
+    reach = reachable_tenants(context)
     for row in access_grants.rows(context.state, configured):
+        if not in_reach(reach, str(row["tenant_id"] or "")):
+            continue
         if row["kind"] == access_grants.USER and row.get("email"):
             roles[str(row["email"]).lower()] = str(row.get("role") or "")
     names: set[str] = set(roles)

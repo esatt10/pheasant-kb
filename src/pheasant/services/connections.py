@@ -277,7 +277,6 @@ def check(context: ServiceContext, name: str) -> dict[str, Any]:
 
 def remove(context: ServiceContext, name: str, *, force: bool = False) -> dict[str, Any]:
     _require_admin()
-    _require_admin()
     _row(context, name)
     used = _used_by(context, name)
     if used and not force:

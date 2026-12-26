@@ -341,7 +341,7 @@ class SyncEngine:
         self._loaded_graph_generation = value
 
     def serving_graph(self) -> Any:
-        if self._loads_persisted_graph:
+        if self._loads_persisted_graph and not workspace_scope.REGION.enforced:
             return self.graph_builder.graph
         return self.graph_store.serving_graph(self.config.knowledge_base_id)
 
@@ -1664,11 +1664,13 @@ class SyncEngine:
                     held := unchanged.commit_held(self, source, mode, fingerprint)
                 ):
                     return unchanged.finish(self, source, held, utc_now(), report)
+                from pheasant.connections import for_source
                 from pheasant.targets import TargetError, refresh_managed_repository
 
                 report("fetching", 0, None, f"checking the remote for {source.name}")
                 try:
-                    remote_state = refresh_managed_repository(source)
+                    with for_source(source):
+                        remote_state = refresh_managed_repository(source)
                 except TargetError as exc:
                     self.state.mark_source_status(source.name, "remote_error")
                     logger.error("Remote update failed for %s: %s", source.name, exc)

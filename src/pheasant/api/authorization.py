@@ -8,6 +8,7 @@ from starlette.responses import JSONResponse
 
 from pheasant.extensions import extension_permissions
 from pheasant.security.authorization import PermissionDenied, require_permission
+from pheasant.security.operations import require_operator_reach
 from pheasant.security.permissions import HTTP_PERMISSIONS
 
 
@@ -31,6 +32,7 @@ def install_authorization(app: Any) -> None:
                     permission = permissions.get((scope["method"], template), "unclassified")
                     try:
                         require_permission(permission)
+                        require_operator_reach("http", (scope["method"], template))
                     except PermissionDenied as exc:
                         await JSONResponse({"detail": str(exc), **exc.as_dict()}, status_code=403)(
                             scope, receive, send

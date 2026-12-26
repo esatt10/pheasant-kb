@@ -19,6 +19,7 @@ from pheasant.job_snapshots import (
     SNAPSHOT_HEARTBEAT_SECONDS,
     STALL_AFTER_SECONDS,
 )
+from pheasant.persistence import job_scope, workspace_scope
 from pheasant.telemetry.interactions import current_modality, inject_traceparent
 
 TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
@@ -258,6 +259,8 @@ class Job:
     log: deque[str] = field(default_factory=lambda: deque(maxlen=LOG_TAIL))
     sources: dict[str, SourceProgress] = field(default_factory=dict)
     origin: str | None = None
+    workspace_id: str | None = None
+    initiator: str | None = None
 
     def source_record(self, name: str) -> SourceProgress:
         record = self.sources.get(name)
@@ -308,6 +311,7 @@ class JobRegistry:
         kb_id: str = "",
         retention_days: int = 30,
     ) -> None:
+        self._state = state
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
         self._order: list[str] = []
@@ -349,6 +353,8 @@ class JobRegistry:
             status="running",
             started_at=utc_now(),
             origin=origin or current_modality(),
+            workspace_id=job_scope.owner_of(targets, self._state),
+            initiator=workspace_scope.accountable_principal(),
         )
         for target in targets:
             job.source_record(target)
@@ -441,7 +447,8 @@ class JobRegistry:
     def get(self, job_id: str) -> dict[str, Any] | None:
         from pheasant.job_publication import lookup
 
-        return lookup(self, job_id)
+        found = lookup(self, job_id)
+        return found if job_scope.readable(found) else None
 
     def list(self, *, active_only: bool = False, limit: int = 50) -> list[dict[str, Any]]:
         with self._lock:
@@ -450,11 +457,12 @@ class JobRegistry:
                 for job_id in self._order
                 if job_id in self._jobs
             }
+        local = {key: row for key, row in local.items() if job_scope.readable(row)}
         from pheasant.job_publication import merge_visible, shared_listing
 
         shared = shared_listing(self._shared, limit)
         merged = merge_visible(self._shared, local, shared)
-        records = list(merged.values())
+        records = [record for record in merged.values() if job_scope.readable(record)]
         if active_only:
             records = [record for record in records if bool(record.get("active"))]
         active = sorted(
@@ -564,6 +572,11 @@ class JobRegistry:
         }
 
     def clear(self, job_id: str | None = None) -> int:
+        if job_id is None and job_scope.reader() is not None:
+            mine = [row["id"] for row in self.list(limit=self._max_records) if not row["active"]]
+            return sum(self.clear(str(identifier)) for identifier in mine)
+        if job_id is not None and job_scope.reader() is not None and self.get(job_id) is None:
+            return 0
         removed_ids: set[str] = set()
         with self._lock:
             selected = [job_id] if job_id is not None else list(self._order)

@@ -122,6 +122,10 @@ def speaks_for_region(context: Any) -> bool:
     return identity is None or not identity.is_person or is_operator(context.config)
 
 
+def is_company_caller(context: Any) -> bool:
+    return not speaks_for_region(context) and is_pooled(context)
+
+
 def _home_tenants(context: Any) -> set[str]:
     from pheasant.services.local_account import TENANT
 

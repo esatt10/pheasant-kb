@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 
+from pheasant.persistence import workspace_scope
 from pheasant.services import push_capture
 from pheasant.services.errors import SourceNotFound
 
@@ -20,6 +21,10 @@ def register_push_routes(app: FastAPI, *, services: Any) -> None:
         if validation_token is not None:
             return PlainTextResponse(validation_token, status_code=200)
         body = await request.body()
+        if workspace_scope.is_company_caller() and not services.state.rows(
+            "SELECT 1 AS one FROM sources WHERE name=?", (source_name,)
+        ):
+            raise HTTPException(status_code=404, detail=f"Unknown source: {source_name}")
         headers = dict(request.headers)
         provider = (
             "gdrive"
