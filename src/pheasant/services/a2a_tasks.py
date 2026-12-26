@@ -49,6 +49,8 @@ class Run:
     started: float = field(default_factory=time.monotonic)
     first_event_ms: float | None = None
     done: bool = False
+    asked: dict[str, Any] | None = None
+    agent: Any = None
 
     @property
     def state(self) -> str:
@@ -106,9 +108,12 @@ def _knowledge_bases(
     context: ServiceContext, endpoint: str, metadata: dict[str, Any]
 ) -> tuple[list[str], str | None]:
     if endpoint != a2a_publish.WORKSPACE:
-        if a2a_publish.publication(context, endpoint) is None:
+        if a2a_publish.publication(context, endpoint) is not None:
+            return [endpoint], None
+        owned_agent = a2a_publish.owner_agent(context, endpoint)
+        if owned_agent is None:
             raise p.AgentNotFound("no agent answers at this address")
-        return [endpoint], None
+        return [owned_agent[1]["knowledge_base"]], None
     rows = a2a_publish.published_for_caller(context)
     if not rows:
         raise p.AgentNotFound("no agent answers at this address")
@@ -134,7 +139,10 @@ def require_agent(context: ServiceContext, endpoint: str) -> None:
             context
         ):
             raise p.AgentNotFound("no agent answers at this address")
-    elif a2a_publish.publication(context, endpoint) is None:
+    elif (
+        a2a_publish.publication(context, endpoint) is None
+        and a2a_publish.owner_agent(context, endpoint) is None
+    ):
         raise p.AgentNotFound("no agent answers at this address")
 
 
@@ -265,7 +273,7 @@ def send(
         "endpoint": endpoint,
         "kb_id": kb_ids[0] if len(kb_ids) == 1 else endpoint,
         "workspace_id": workspaces.workspace_of_kb(
-            context, None if endpoint == a2a_publish.WORKSPACE else endpoint
+            context, None if endpoint == a2a_publish.WORKSPACE else kb_ids[0]
         )
         if endpoint != a2a_publish.WORKSPACE
         else workspaces.caller_workspace_or(context, workspaces.default_workspace(context)),
@@ -343,10 +351,15 @@ def _begin(
 ) -> None:
     question = run.row["question"]
     limit = int(a2a_publish.settings(context).question_chars)
+    served = a2a_publish.owner_agent(context, run.row["endpoint"])
+    if served is not None:
+        run.agent = served[0]
+        run.asked = run.agent.structured(message)
+        refusal = refusal or run.agent.refusal(message)
     if refusal:
         _move(context, run, p.REJECTED, refusal)
         return
-    if not a2a_answer.plain(question):
+    if run.asked is None and not a2a_answer.plain(question):
         _move(context, run, p.INPUT_REQUIRED, ASK)
         return
     if len(question) > limit:
@@ -389,6 +402,8 @@ def _row_event(run: Run) -> Any:
     event.session_id = run.task["contextId"][:200]
     event.attributes["kind"] = "question"
     event.attributes["knowledge_base"] = run.row["kb_id"]
+    if run.agent is not None:
+        event.attributes["private_text"] = True
     event.attributes["a2a"] = {
         "task_id": run.task["id"],
         "endpoint": run.row["endpoint"],
@@ -484,6 +499,9 @@ def _answer(
     from pheasant.services import assistant, usage_traces
 
     task = run.task
+    if run.asked is not None:
+        _rows(context, run, spent, started)
+        return
     past = store.context_rows(
         context.state, run.row["principal"], task["contextId"], a2a_answer.MAX_HISTORY
     )
@@ -533,6 +551,31 @@ def _answer(
     finally:
         if permit is not None:
             permit.release()
+    _complete(context, run, artifact, spent, started)
+
+
+def _rows(context: ServiceContext, run: Run, spent: Any, started: float) -> None:
+    if not _move(context, run, p.WORKING, "Reading your AI history"):
+        return
+    try:
+        found = run.agent.read(context, run.asked)
+    except ServiceError as exc:
+        failed = exc.retryable or exc.status >= 500
+        _move(context, run, p.FAILED if failed else p.REJECTED, str(exc))
+        return
+    artifact = {
+        "artifactId": f"rows-{run.task['id']}",
+        "name": str(run.asked["view"]),
+        "description": "The same rows the HTTP address returns",
+        "parts": [p.data_part(found, kind=str(run.asked["view"]))],
+    }
+    _complete(context, run, artifact, spent, started)
+
+
+def _complete(
+    context: ServiceContext, run: Run, artifact: dict[str, Any], spent: Any, started: float
+) -> None:
+    task = run.task
     if run.stop.is_set():
         return
     with run.lock:
@@ -587,6 +630,19 @@ def cancel(context: ServiceContext, endpoint: str, task_id: str | None) -> dict[
             raise p.TaskNotCancelable("this task has already ended", taskId=row["task_id"])
         return now["task"]
     return _copy(run.task)
+
+
+def stop(context: ServiceContext, task_id: str, why: str) -> None:
+    store.request_cancel(context.state, task_id)
+    run = running(task_id)
+    if run is None:
+        row = store.task_row(context.state, task_id)
+        if row is None:
+            return
+        run = Run(task=row["task"], row=row)
+        run.seq = store.next_seq(context.state, task_id)
+    run.stop.set(caller(), "canceled")
+    _move(context, run, p.CANCELED, why)
 
 
 def _token(row: dict[str, Any]) -> str:
@@ -699,6 +755,8 @@ def recent(
         item = {name: row[name] for name in names}
         item["surface"] = "a2a"
         item["knowledge_base"] = row["kb_id"]
+        if row["endpoint"] not in (row["kb_id"], a2a_publish.WORKSPACE):
+            continue
         if priced:
             item["cost_micros"] = row["cost_micros"]
         shown.append(item)

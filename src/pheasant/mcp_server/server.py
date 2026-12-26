@@ -821,8 +821,11 @@ def _observed(buffer: Any, operation: str, kwargs: dict[str, Any], run: Any) -> 
             if identity.client_name and not event.client_id:
                 event.client_id = identity.client_name
         from pheasant.mcp_server.observation import describe
+        from pheasant.services import private_text
 
         describe(event, operation, kwargs)
+        if buffer is not None:
+            private_text.withhold(buffer.state, event, kwargs)
         event.criteria = {
             key: value
             for key, value in kwargs.items()

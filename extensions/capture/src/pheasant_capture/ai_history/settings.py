@@ -105,7 +105,10 @@ def _checked(patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def view(value: dict[str, Any]) -> dict[str, Any]:
-    return {name: value[name] for name in DEFAULTS}
+    out = {name: value[name] for name in DEFAULTS}
+    on = value["agent_address"] and value.get("address_id")
+    out["agent_card"] = f"/a2a/{value['address_id']}/.well-known/agent-card.json" if on else None
+    return out
 
 
 def get(context: ServiceContext) -> dict[str, Any]:
@@ -116,7 +119,7 @@ def get(context: ServiceContext) -> dict[str, Any]:
 def put(context: ServiceContext, patch: dict[str, Any]) -> dict[str, Any]:
     require_permission("knowledge.use")
     from pheasant.services import audit
-    from pheasant_capture.ai_history import bundle, home
+    from pheasant_capture.ai_history import agent_address, bundle, home
 
     principal = _principal()
     checked = _checked(dict(patch or {}))
@@ -135,6 +138,8 @@ def put(context: ServiceContext, patch: dict[str, Any]) -> dict[str, Any]:
             after[name] = value
     if any(after["products"].values()) and not after.get("source"):
         after.update(home.ensure(context, principal))
+    if after["agent_address"] and not after.get("address_id"):
+        after["address_id"] = agent_address.new_address()
     changed = sorted(k for k in DEFAULTS if before.get(k) != after.get(k))
     save(context.state, principal, after)
     if changed:

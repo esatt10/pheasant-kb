@@ -1,9 +1,50 @@
-from pheasant.extensions import Command, Extension, SearchFilter, Skill, SourceContribution
+from pheasant.extensions import (
+    ChatCommand,
+    Command,
+    Extension,
+    SearchFilter,
+    Skill,
+    SourceContribution,
+)
 from pheasant_capture.permissions import AGENT_TOOLS, HTTP, MCP
 from pheasant_capture.schema import MIGRATIONS, PRIVATE_TABLES
 from pheasant_capture.upkeep import UPKEEP
 
 UI_ROUTES = ("/captures", "/trail", "/agent-research", "/ai-history")
+
+
+class OwnerAgent:
+    def serves(self, context, endpoint):
+        from pheasant_capture.ai_history import agent_address
+
+        return agent_address.serves(context, endpoint)
+
+    def structured(self, message):
+        from pheasant_capture.ai_history import agent_address
+
+        return agent_address.structured(message)
+
+    def refusal(self, message):
+        from pheasant_capture.ai_history import agent_address
+
+        return agent_address.refusal(message)
+
+    def read(self, context, asked):
+        from pheasant_capture.ai_history import agent_address
+
+        return agent_address.read(context, asked)
+
+
+def history_question(context, text):
+    from pheasant_capture.ai_history.command import redirect
+
+    return redirect(context, text)
+
+
+def history_command(context, request):
+    from pheasant_capture.ai_history.command import run
+
+    return run(context, request)
 
 
 def register_http(app, services):
@@ -142,4 +183,15 @@ def extension() -> Extension:
         search_filters=SEARCH_FILTERS,
         search_within=search_within,
         passage_labels=passage_labels,
+        owner_agent=OwnerAgent(),
+        chat_commands=(
+            ChatCommand(
+                "history",
+                "Search your conversations with AI products, private to you",
+                "@history what did I decide about the parser?",
+                history_command,
+                private=True,
+                redirect=history_question,
+            ),
+        ),
     )

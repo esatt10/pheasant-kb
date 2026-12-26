@@ -508,7 +508,9 @@ class InteractionBuffer:
         interval_seconds: float = 5.0,
         max_answer_chars: int | None = None,
         redact_text: bool = False,
+        state: Any = None,
     ) -> None:
+        self.state = state
         self._sink = sink
         self.max_answer_chars = max_answer_chars
         self.redact_text = bool(redact_text)
@@ -524,7 +526,10 @@ class InteractionBuffer:
         try:
             if self.max_answer_chars is not None:
                 cap_answer(event, max_chars=int(self.max_answer_chars))
-            redact(event, enabled=self.redact_text)
+            private = bool(event.attributes.pop("private_text", False))
+            redact(event, enabled=self.redact_text or private)
+            if private:
+                _drop_steps(event)
             with self._lock:
                 overflow = len(self._events) >= self._capacity
                 if overflow:
@@ -772,6 +777,15 @@ def _annotate_span(event: InteractionEvent) -> None:
         span.set_status(ot_trace.Status(ot_trace.StatusCode.ERROR, event.status))
 
 
+def _drop_steps(event: InteractionEvent) -> None:
+    kept = {k: v for k, v in event.attributes.items() if k not in ("steps", "action", "error")}
+    if isinstance(kept.get("answer"), dict):
+        kept["answer"] = {k: v for k, v in kept["answer"].items() if k != "steps"}
+    event.attributes = kept
+    event.criteria = {}
+    event.result_paths = []
+
+
 def redact(event: InteractionEvent, *, enabled: bool) -> InteractionEvent:
     if enabled and (event.query_text is not None or event.answer_text is not None):
         event.query_text = None
@@ -808,8 +822,9 @@ def child_event(parent: InteractionEvent, operation: str) -> InteractionEvent:
         parent_span_id=parent.span_id,
         started_at=_iso(utc_now()),
     )
-    if "tenant_id" in parent.attributes:
-        child.attributes["tenant_id"] = parent.attributes["tenant_id"]
+    for name in ("tenant_id", "private_text"):
+        if name in parent.attributes:
+            child.attributes[name] = parent.attributes[name]
     return child
 
 

@@ -1,9 +1,24 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from pheasant.services import ServiceContext, draft_chat
+
+_FIRST = re.compile(r"\s*@([a-z][a-z0-9-]{1,30})\b[:,]?\s*(.*)", re.I | re.S)
+
+
+def redirected(context: ServiceContext, request: Any) -> Any:
+    from pheasant.extensions import extension_chat_commands
+
+    found = _FIRST.match(request.question or "")
+    held = extension_chat_commands().get(found.group(1).lower()) if found else None
+    if held is None or held[1].redirect is None or not found.group(2).strip():
+        return request
+    moved = held[1].redirect(context, found.group(2).strip())
+    return replace(request, **moved) if moved else request
 
 
 def commander(context: ServiceContext, request: Any) -> Callable[[str, str], dict]:

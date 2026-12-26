@@ -259,8 +259,9 @@ def _answer(
     from dataclasses import replace
 
     from pheasant.security.authorization import scoped_principal
-    from pheasant.services import history
+    from pheasant.services import chat_commands, history
 
+    request = chat_commands.redirected(context, request)
     direct_search = _direct_search(context, request)
     principal, groups = scoped_principal(request.principal, request.principal_groups)
     request = replace(request, principal=principal, principal_groups=groups)
@@ -283,7 +284,6 @@ def _answer(
     from pheasant.services import (
         answer_extras,
         artifacts,
-        chat_commands,
         composed_storage,
         fluid_cut,
         served,

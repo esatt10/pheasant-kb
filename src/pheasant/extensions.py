@@ -59,6 +59,8 @@ class ChatCommand:
     example: str
     run: Callable[[Any, ChatCommandRequest], Mapping[str, Any]]
     aliases: tuple[str, ...] = ()
+    private: bool = False
+    redirect: Callable[[Any, str], Mapping[str, Any] | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -330,6 +332,16 @@ def extension_chat_commands() -> dict[str, tuple[str, ChatCommand]]:
         for command in extension.chat_commands
         for name in (command.name, *command.aliases)
     }
+
+
+def owner_agent(context: Any, endpoint: str) -> tuple[Any, dict[str, Any]] | None:
+    for extension in installed_extensions():
+        if extension.owner_agent is None:
+            continue
+        found = extension.owner_agent.serves(context, endpoint)
+        if found is not None:
+            return extension.owner_agent, found
+    return None
 
 
 @cache
