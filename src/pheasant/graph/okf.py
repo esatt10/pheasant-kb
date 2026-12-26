@@ -22,7 +22,7 @@ from pheasant.graph.okf_detect import (  # noqa: F401 - re-exported for callers
     _within,
     detect_bundles,
 )
-from pheasant.ingestion.okf import INDEX_FILENAME, LOG_FILENAME
+from pheasant.ingestion.okf import INDEX_FILENAME, LOG_FILENAME, at_least, current_trust_tier
 from pheasant.ingestion.pipeline import utc_now
 
 logger = logging.getLogger(__name__)
@@ -257,6 +257,7 @@ class _BundlePlanner:
         self._edge_index: dict[tuple[str, str, str], int] = {}
         self._node_ids: set[str] = set()
         self.broken_links = 0
+        self.strict = at_least(bundle.okf_version, 0, 3)
         self.report: dict[str, Any] = {}
 
     def plan(self, members: list[SourceArtifact]) -> None:
@@ -307,7 +308,7 @@ class _BundlePlanner:
         self._supersedes(concepts)
         self._nearest_index_edges(members, reserved)
 
-        trust = Counter(str(a.okf.get("trust_tier") or "unverified") for a in concepts)
+        trust = Counter(str(self._trust(a.okf) or "unverified") for a in concepts)
         status = Counter(str(a.okf.get("status") or "stable") for a in concepts)
         computations = sum(1 for a in concepts if a.okf.get("computation"))
         label = posixpath.basename(self.bundle.root) or self.source_name
@@ -322,6 +323,7 @@ class _BundlePlanner:
             "attested_computations": computations,
             "tag_count": len(tag_counts),
             "broken_links": self.broken_links,
+            **self._about(reserved),
         }
         self.nodes.insert(
             0,
@@ -346,7 +348,7 @@ class _BundlePlanner:
             {
                 "concept_id": concept_id,
                 "status": okf.get("status"),
-                "trust_tier": okf.get("trust_tier"),
+                "trust_tier": self._trust(okf),
             },
         )
         for tag in okf.get("tags") or []:
@@ -392,6 +394,16 @@ class _BundlePlanner:
             if key == "executor" and isinstance(value, dict):
                 attrs["receipt"] = value.get("receipt") or []
             self._edge(artifact.node_id, target_id, edge_type, attrs)
+
+    def _about(self, reserved: list[SourceArtifact]) -> dict[str, Any]:
+        for artifact in reserved:
+            if posixpath.dirname(_norm(artifact.relative_path)) == self.bundle.root:
+                if about := (artifact.okf or {}).get("about"):
+                    return {f"bundle_{k}": v for k, v in about.items()}
+        return {}
+
+    def _trust(self, okf: dict[str, Any]) -> Any:
+        return current_trust_tier(okf) if self.strict else okf.get("trust_tier")
 
     def _index_edges(self, artifact: SourceArtifact) -> None:
         path = _norm(artifact.relative_path)
@@ -453,6 +465,11 @@ class _BundlePlanner:
             okf = artifact.okf or {}
             if okf.get("status") != "deprecated":
                 continue
+            named = okf.get("superseded_by")
+            moved = self._resolve(str(named), _norm(artifact.relative_path)) if named else None
+            if moved is not None and moved.node_id in by_node:
+                self._edge(moved.node_id, artifact.node_id, "supersedes", {"rule": "superseded_by"})
+                continue
             successors: set[str] = set()
             for link in okf.get("links") or []:
                 target = self._resolve(link["target"], _norm(artifact.relative_path))
@@ -482,10 +499,9 @@ class _BundlePlanner:
         if cleaned.startswith("/"):
             candidates = [posixpath.join(root, cleaned.lstrip("/"))]
         else:
-            candidates = [
-                posixpath.join(posixpath.dirname(document), cleaned),
-                posixpath.join(root, cleaned),
-            ]
+            candidates = [posixpath.join(posixpath.dirname(document), cleaned)]
+            if not self.strict:
+                candidates.append(posixpath.join(root, cleaned))
         for candidate in candidates:
             normalized = _norm(posixpath.normpath(candidate)) if candidate else ""
             if normalized in {"", "."}:

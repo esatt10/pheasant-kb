@@ -147,6 +147,8 @@ class Conversation:
     calls: list[ToolCall] = field(default_factory=list)
     sittings: list[float] = field(default_factory=list)
     gone: str | None = None
+    same_as: str | None = None
+    known: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

@@ -231,7 +231,9 @@ class Writer:
         )
 
     def conversation(self, talk: Conversation) -> Row | None:
-        conversation_id = model.conversation_id(self.principal, self.batch.product, talk.native_id)
+        conversation_id = talk.same_as or model.conversation_id(
+            self.principal, self.batch.product, talk.native_id
+        )
         if self._was_forgotten("conversation", conversation_id):
             self.forgotten += len(talk.turns)
             return None
@@ -396,6 +398,8 @@ class Talk:
         self.w.turns += written
         self._calls()
         self._sessions()
+        if written and int(self.held["exchanges"]) and self.w.batch.route != "hooks":
+            self._renumber()
         if written or self.count != int(self.held["exchanges"]):
             self.w.conn().execute(
                 "UPDATE ai_conversations SET exchanges=?, turns=turns+?,"
@@ -441,6 +445,9 @@ class Talk:
             said = self._hash(turn)
             if turn_id in known:
                 self.w.duplicates += 1
+            elif turn.key in self.talk.known:
+                self.w.duplicates += 1
+                self._seen(self.talk.known[turn.key])
             elif gone and (
                 model.digest(turn_id) in gone
                 or not gone.isdisjoint(model.said_digests(self.id, said, turn.at))
@@ -483,6 +490,52 @@ class Talk:
             )
             return True
         return False
+
+    def _seen(self, turn_id: str) -> None:
+        route = self.w.batch.route
+        self.w.conn().execute(
+            "UPDATE ai_turns SET seen_json=(seen_json::jsonb || to_jsonb(?::text))::text"
+            " WHERE turn_id=? AND NOT seen_json::jsonb @> to_jsonb(?::text)",
+            (route, turn_id, route),
+        )
+
+    def _renumber(self) -> None:
+        moved = {
+            int(r["old"]): int(r["new"])
+            for r in rows(
+                self.w.state,
+                "SELECT MIN(exchange) AS old,"
+                " row_number() OVER (ORDER BY MIN(at), MIN(seq)) AS new"
+                " FROM ai_turns WHERE conversation_id=? GROUP BY exchange_key",
+                (self.id,),
+            )
+        }
+        if all(old == new for old, new in moved.items()):
+            return
+        self.w.conn().execute(
+            "UPDATE ai_turns t SET exchange=n.new FROM (SELECT exchange_key,"
+            " row_number() OVER (ORDER BY MIN(at), MIN(seq)) AS new FROM ai_turns"
+            " WHERE conversation_id=? GROUP BY exchange_key) n"
+            " WHERE t.conversation_id=? AND t.exchange_key=n.exchange_key AND t.exchange<>n.new",
+            (self.id, self.id),
+        )
+        for span in rows(
+            self.w.state,
+            "SELECT * FROM ai_topic_spans WHERE conversation_id=? AND set_by='you'",
+            (self.id,),
+        ):
+            first = moved.get(int(span["first_exchange"]), int(span["first_exchange"]))
+            last = moved.get(int(span["last_exchange"]), int(span["last_exchange"]))
+            self.w.conn().execute(
+                "UPDATE ai_topic_spans SET first_exchange=?, last_exchange=? WHERE span_id=?",
+                (min(first, last), max(first, last), span["span_id"]),
+            )
+        self.w.conn().execute(
+            "DELETE FROM ai_topic_spans WHERE conversation_id=? AND set_by<>'you'", (self.id,)
+        )
+        self.w.conn().execute(
+            "UPDATE ai_conversations SET topics_at=0 WHERE conversation_id=?", (self.id,)
+        )
 
     def _latest(self) -> str:
         if self.latest_key is None:

@@ -114,7 +114,7 @@ def freshness(
     status = str(okf.get("status") or "stable") if okf else None
     stale_after = okf.get("stale_after")
     expiry = _parse_time(stale_after)
-    past = bool(expiry and now >= expiry)
+    past = bool(now >= expiry if expiry else stale_after)
     reviewed = _last_reviewed(okf)
     stated = edge.get("stated_date")
     newer = bool(stated and reviewed and stated > reviewed[:10])

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 import yaml
@@ -48,6 +49,7 @@ _KNOWN_KEYS = frozenset(
         "executor",
         "attester",
         "okf_version",
+        "superseded_by",
     }
 )
 
@@ -135,6 +137,8 @@ def _parse_concept(frontmatter: dict[str, Any], body: str) -> dict[str, Any]:
             "attester": _resource_block(frontmatter.get("attester")),
             "inline": bool(re.search(r"(?mi)^#{1,6}\s+computation\s*$", body)),
         }
+    if successor := _text(frontmatter.get("superseded_by")):
+        result["superseded_by"] = successor
     extensions = {
         str(key): _bounded(value)
         for key, value in frontmatter.items()
@@ -173,12 +177,22 @@ def _parse_index(
             break
     if version is None and not entries:
         return None
-    return {
+    index: dict[str, Any] = {
         "role": "index",
         "parser": OKF_PARSER_VERSION,
         "okf_version": version,
         "entries": entries,
     }
+    if at_least(version, 0, 3):
+        about = {k: _text((frontmatter or {}).get(k)) for k in ("title", "description", "license")}
+        if any(about.values()):
+            index["about"] = {k: v for k, v in about.items() if v}
+    return index
+
+
+def at_least(version: Any, major: int, minor: int) -> bool:
+    found = re.match(r"^\s*(\d+)\.(\d+)", str(version or ""))
+    return bool(found) and (int(found[1]), int(found[2])) >= (major, minor)
 
 
 def _parse_log(body: str) -> dict[str, Any] | None:
@@ -230,6 +244,28 @@ def trust_tier(verified: list[dict[str, str | None]]) -> str:
     if any(str(entry.get("by") or "").startswith("human:") for entry in verified):
         return "human-reviewed"
     return "machine-confirmed"
+
+
+def moment(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    dated = re.fullmatch(r"\d{4}-\d{2}-\d{2}", text)
+    try:
+        found = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if found.tzinfo is None:
+        return found.replace(tzinfo=UTC) if dated else None
+    return found
+
+
+def current_trust_tier(okf: dict[str, Any]) -> str:
+    changed = moment((okf.get("generated") or {}).get("at"))
+    current = []
+    for event in okf.get("verified") or []:
+        at = moment(event.get("at"))
+        if at is not None and (changed is None or at >= changed):
+            current.append(event)
+    return trust_tier(current)
 
 
 def _generated(frontmatter: dict[str, Any]) -> dict[str, str | None] | None:
