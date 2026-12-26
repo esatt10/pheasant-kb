@@ -58,12 +58,23 @@ else
     pg_dump --format=custom --no-owner --file="$work/db.pgdump"
 fi
 
+copied() {
+    local dir="$1" code=0
+    shift
+    tar -cz -C "$dir" --anchored --exclude='./.replaced-*' "$@" . || code=$?
+    if [ "$code" = 1 ]; then
+        echo "pheasant-kb: $dir changed during the copy; run a repair sync after restoring" >&2
+        return 0
+    fi
+    return "$code"
+}
+
 archive() {
     local name="$1" dir="$2"
     shift 2
     if [ -d "$dir" ]; then
         echo "pheasant-kb: archiving $dir"
-        tar -cz -C "$dir" --anchored --exclude='./.replaced-*' "$@" . | seal "$name.tar.gz"
+        copied "$dir" "$@" | seal "$name.tar.gz"
     fi
 }
 skip=()

@@ -377,6 +377,21 @@ def test_a_backup_leaves_out_the_state_folders_it_is_told_to(region: dict[str, P
     assert not [path for path in held if path.startswith(("./pgdata17", "./slots"))]
 
 
+@needs_bash
+@pytest.mark.parametrize(("code", "kept"), [(1, True), (2, False)])
+def test_a_copy_of_a_moving_folder_is_kept_and_a_failed_one_is_not(
+    region: dict[str, Path], code: int, kept: bool
+) -> None:
+    real = shutil.which("tar")
+    stand_in = region["bin"] / "tar"
+    stand_in.write_text(f'#!/bin/bash\n{real} "$@"\nexit {code}\n', encoding="utf-8")
+    stand_in.chmod(0o755)
+    out = _run("backup.sh", region)
+    assert (out.returncode == 0) is kept
+    assert ("changed during the copy" in out.stderr) is kept
+    assert bool(list(region["backups"].glob("pheasant-kb-*"))) is kept
+
+
 def test_a_hosted_regions_credential_key_can_be_brought_to_the_stack() -> None:
     stack = yaml.safe_load(STACK.read_text(encoding="utf-8"))
     environment = stack["services"]["secrets-init"]["environment"]
