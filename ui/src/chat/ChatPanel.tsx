@@ -57,6 +57,7 @@ import { SourceStrip, citedFile, openable } from "./SourceStrip";
 import type { OpenFile } from "../state/browserNavigation";
 import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
+import { LoadCard } from "../activity/LoadCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
 import { dayLabel, settingsLabel, today, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
 import { useCaptureAttach } from "./captureAttach";
@@ -907,6 +908,7 @@ export function ChatPanel({
       </div>
 
       <div className="chat__composer">
+        <LoadCard only={scopedSources ?? (sourceFilter ? [sourceFilter] : undefined)} />
         <KeywordReference
           keywords={keywords}
           draft={draft}
@@ -1150,7 +1152,7 @@ function AnswerTurn({
   const canDraw = answer.citations.length > 0;
   return (
     <div className="msg">
-      <TrustLine answer={answer} />
+      <TrustLine answer={answer} onAgain={question ? () => onAsk(question) : undefined} />
       <div className="msg__answer">
         {listing && answer.inventory ? (
           <>

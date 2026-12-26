@@ -7010,3 +7010,74 @@ select.text-input {
 .agent-tasks {
   overflow-x: auto;
 }
+
+.load-card {
+  display: grid;
+  gap: calc(10px * var(--sp));
+  margin-bottom: calc(16px * var(--sp));
+  padding: calc(14px * var(--sp));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-sunken);
+  min-width: 0;
+}
+
+.load-card p {
+  margin: 0;
+}
+
+.load-card__headline,
+.load-card__wait,
+.load-card__receipt,
+.address-check__address {
+  overflow-wrap: anywhere;
+}
+
+.load-card__stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: calc(10px * var(--sp));
+  margin: 0;
+}
+
+.load-card__stage dt {
+  color: var(--text-soft);
+  font-size: max(12px, calc(12px * var(--fs)));
+}
+
+.load-card__stage dd {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.load-card__stage progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.load-card__done,
+.address-check__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8px * var(--sp));
+}
+
+.load-card__receipt,
+.address-check__text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.address-check ul {
+  display: grid;
+  gap: calc(8px * var(--sp));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.address-check__text {
+  display: grid;
+}

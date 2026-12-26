@@ -953,6 +953,7 @@ export interface AnswerOrigin {
 }
 
 export interface ChatAnswer {
+  loading?: LoadingSource[];
   origins?: AnswerOrigin[];
   coverage?: SearchCoverage;
   as_of?: AsOf;
@@ -1203,7 +1204,66 @@ export interface McpKnowledgeBaseUrls {
   profiles?: Record<string, { this_knowledge_base: string; workspace: string }>;
 }
 
+export interface LoadStage {
+  state: "ready" | "loading" | "waiting" | "paused" | "off";
+  percent: number | null;
+  documents?: number | null;
+  of?: number | null;
+  left?: number;
+  remaining_seconds?: { low: number; high: number } | null;
+  slow?: boolean;
+}
+
+export interface LoadCoverage {
+  words: LoadStage;
+  meaning: LoadStage;
+  links: LoadStage;
+}
+
+export interface LoadWait {
+  reason: string;
+  source: string | null;
+  detail: string;
+  cause?: string;
+  fix?: string;
+}
+
+export interface LoadingSource {
+  source: string;
+  coverage: LoadCoverage;
+  waiting_for: LoadWait | null;
+}
+
+export interface LoadReceipt {
+  documents: number;
+  passages: number;
+  left_out: number;
+  left_out_sample: { path?: string | null; error?: string | null }[];
+  words_seconds: number | null;
+  meaning_seconds: number | null;
+  cost_at_most: number | null;
+}
+
+export interface CheckedAddress {
+  address: string;
+  readable: boolean;
+  unchecked?: boolean;
+  reason: string | null;
+  message: string | null;
+  fix: "sign_in" | "edit" | "retry" | null;
+  name?: string | null;
+  type?: string | null;
+  files: number | null;
+  estimate: {
+    passages: number;
+    words_seconds: { low: number; high: number };
+    meaning_seconds: { low: number; high: number } | null;
+    cost: { meaning: number | null };
+  } | null;
+}
+
 export interface QuickAddResponse {
+  refused?: CheckedAddress[];
   status: string;
   sources: { name: string; type: string; path: string; description?: string }[];
   sync_results: SyncResult[];

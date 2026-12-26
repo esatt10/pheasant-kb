@@ -40,6 +40,7 @@ class ExportBody(BaseModel):
     vectors: bool = True
     keep_access_lists: bool = False
     onward: bool = False
+    wait_for_meaning: bool = False
     licence: str | None = None
     publisher: str | None = None
     description: str | None = None

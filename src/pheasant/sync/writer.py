@@ -391,7 +391,7 @@ def serve(path: str, slots: int = 1, owner: str | None = None) -> None:
     def retire() -> None:
         with state:
             running["retiring"] = True
-        if engine.meaning is not None:
+        if getattr(engine, "meaning", None) is not None:
             engine.meaning.stop(0)
 
     def emit(event: dict) -> None:
@@ -514,7 +514,7 @@ def serve(path: str, slots: int = 1, owner: str | None = None) -> None:
             executor.submit(copy_context().run, handle, request)
     finally:
         executor.shutdown(wait=True)
-        if engine.meaning is not None:
+        if getattr(engine, "meaning", None) is not None:
             engine.meaning.stop()
         engine.close()
 

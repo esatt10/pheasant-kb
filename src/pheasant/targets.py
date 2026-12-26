@@ -589,6 +589,46 @@ def remote_head(target: ResolvedTarget, ref: str) -> str | None:
     return None
 
 
+def _remote_git(target: ResolvedTarget, args: list[str], timeout: float) -> str:
+    clone_url = validate_clone_url(target.clone_url or "")
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=_git_env(clone_url),
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TargetError(f"{clone_url} timed out after {timeout:.0f}s") from exc
+    if result.returncode != 0:
+        raise TargetError((result.stderr or result.stdout or "git command failed").strip())
+    return result.stdout
+
+
+@_signed_by_target
+def reachable(target: ResolvedTarget, *, timeout: float) -> None:
+    clone_url = validate_clone_url(target.clone_url or "")
+    ref = target.clone_ref or "HEAD"
+    if not _remote_git(target, ["ls-remote", "--", clone_url, ref], timeout).strip():
+        raise TargetError(f"remote branch {ref} not found in {clone_url}")
+
+
+@_signed_by_target
+def listed_files(target: ResolvedTarget, folder: Path, *, timeout: float) -> list[str]:
+    clone_url = validate_clone_url(target.clone_url or "")
+    branch = ["--branch", target.clone_ref] if target.clone_ref else []
+    shallow = ["clone", "--quiet", "--bare", "--depth", "1", "--no-tags", "--filter=blob:none"]
+    _remote_git(target, [*shallow, *branch, "--", clone_url, str(folder)], timeout)
+    inside = Path(target.path).relative_to(target.clone_path or target.path).as_posix()
+    only = [] if inside == "." else ["--", inside]
+    listing = ["--git-dir", str(folder), "ls-tree", "-r", "-z", "--name-only", "HEAD", *only]
+    return [path for path in _remote_git(target, listing, timeout).split("\0") if path]
+
+
 def refresh_managed_repository(source: SourceConfig) -> dict[str, object] | None:
     target = managed_target(source)
     if target is None:

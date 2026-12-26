@@ -121,6 +121,7 @@ def list_activity(
     if active_only:
         items = [item for item in items if item["active"]]
     items = items[:bounded]
+    _cover(context, items, queue)
     counts = dict.fromkeys(STATES, 0)
     for item in items:
         counts[item["state"]] += 1
@@ -139,6 +140,20 @@ def list_activity(
         "unavailable": unavailable,
         "version": version(items),
     }
+
+
+def _cover(context: ServiceContext, items: list[dict[str, Any]], queue: dict[str, Any]) -> None:
+    from pheasant.services import coverage
+
+    try:
+        found = coverage.of(context, (item.get("source") for item in items), queue=queue)
+    except Exception:  # noqa: BLE001 - what is loading beside each item, never the list
+        logger.warning("could not measure how far the listed sources are", exc_info=True)
+        found = {}
+    for item in items:
+        held = found.get(str(item.get("source") or "")) or {}
+        item["coverage"] = held.get("coverage")
+        item["waiting_for"] = held.get("waiting_for")
 
 
 def clear_extension_activity(

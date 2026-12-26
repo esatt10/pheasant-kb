@@ -14,7 +14,8 @@ export function ExportPackDialog({ knowledgeBase, name, onClose }: { knowledgeBa
   const [jobId, setJobId] = useState<string | null>(null);
   const job = useJob(jobId);
   const recipients = recipient.split(/\s+/).filter(Boolean);
-  const options: ExportOptions = { recipients, onward };
+  const [waitForMeaning, setWaitForMeaning] = useState(false);
+  const options: ExportOptions = { recipients, onward, wait_for_meaning: waitForMeaning };
   const key = ["pack-preview", knowledgeBase, recipients.join(" "), onward];
   const preview = useQuery({ queryKey: key, queryFn: () => packs.preview(knowledgeBase, options), retry: false });
   const versions = useQuery({ queryKey: ["packs", knowledgeBase], queryFn: () => packs.versions(knowledgeBase), retry: false });
@@ -67,6 +68,15 @@ export function ExportPackDialog({ knowledgeBase, name, onClose }: { knowledgeBa
                   <Button size="small" pending={ask.isPending} onClick={() => ask.mutate()}>Ask their owners</Button>
                 ) : null}
               </section>
+            ) : null}
+            {report.meaning_behind?.length ? (
+              <>
+                <p>
+                  {count(report.meaning_behind.reduce((sum, part) => sum + part.passages, 0), "passage")} from{" "}
+                  {report.meaning_behind.map((part) => part.source).join(", ")} can't be matched by meaning yet. They leave with words only.
+                </p>
+                <Checkbox checked={waitForMeaning} onChange={(event) => setWaitForMeaning(event.target.checked)} label="Wait until they are ready, then export" />
+              </>
             ) : null}
             {report.next ? <p className="muted small">{nextLine(report.next)}</p> : null}
           </>

@@ -180,6 +180,7 @@ def _transport(request: Request, timeout: float) -> bytes:
             connection.close()
         else:
             _checkin(key, connection)
+        _ANSWERED.headers = response.headers
         if response.status >= 400:
             fp = io.BytesIO(body)
             url, status, reason = request.full_url, response.status, response.reason
@@ -224,6 +225,48 @@ def _reset_after_seconds(header: str | None) -> float | None:
     return sum(float(value) * multipliers[unit.lower()] for value, unit in parts)
 
 
+_ANSWERED = threading.local()
+TOKENS_PER_BYTE = 0.3
+
+
+def _limit_headers() -> dict[str, float]:
+    headers = getattr(_ANSWERED, "headers", None)
+    found: dict[str, float] = {}
+    for kind in ("requests", "tokens"):
+        for part in ("limit", "remaining"):
+            try:
+                found[f"{part}_{kind}"] = float(headers.get(f"x-ratelimit-{part}-{kind}"))
+            except (AttributeError, TypeError, ValueError):
+                continue
+    return found
+
+
+class _Allowance:
+    def __init__(self) -> None:
+        self.limit = 0.0
+        self.left = 0.0
+        self.at = 0.0
+
+    def available(self, now: float) -> float:
+        return min(self.limit, self.left + (now - self.at) * self.limit / 60.0)
+
+    def wait(self, amount: float, now: float) -> float:
+        if not self.limit:
+            return 0.0
+        short = min(amount, self.limit) - self.available(now)
+        return short * 60.0 / self.limit if short > 0 else 0.0
+
+    def spend(self, amount: float, now: float) -> None:
+        if self.limit:
+            self.left, self.at = self.available(now) - amount, now
+
+    def observe(self, limit: float | None, left: float | None, now: float) -> None:
+        if not limit or left is None:
+            return
+        held = self.available(now) if self.limit else left
+        self.limit, self.left, self.at = limit, min(left, held), now
+
+
 class _AdaptiveRateGate:
     def __init__(self) -> None:
         self._condition = threading.Condition()
@@ -232,6 +275,8 @@ class _AdaptiveRateGate:
         self._active = 0
         self._successes = 0
         self._blocked_until = 0.0
+        self._tokens = _Allowance()
+        self._requests = _Allowance()
         self.rate_limit_events = 0
         self.throttle_seconds = 0.0
 
@@ -241,19 +286,33 @@ class _AdaptiveRateGate:
             self._limit = self._ceiling
             self._condition.notify_all()
 
-    def acquire(self, timeout: float | None = None) -> None:
+    def observe(self, limits: dict[str, float]) -> None:
+        with self._condition:
+            now = time.monotonic()
+            for kind, allowance in (("tokens", self._tokens), ("requests", self._requests)):
+                allowance.observe(limits.get(f"limit_{kind}"), limits.get(f"remaining_{kind}"), now)
+
+    def acquire(self, timeout: float | None = None, tokens: float = 0.0) -> None:
+        from pheasant import cancel_scope
+
         request_deadline = time.monotonic() + timeout if timeout is not None else None
         while True:
+            cancel_scope.check()
             with self._condition:
                 now = time.monotonic()
                 request_remaining = None if request_deadline is None else request_deadline - now
                 if request_remaining is not None and request_remaining <= 0:
                     raise TimeoutError("embedding rate gate exceeded the request deadline")
                 cooldown = self._blocked_until - now
+                if tokens:
+                    refill = max(self._tokens.wait(tokens, now), self._requests.wait(1, now))
+                    cooldown = max(cooldown, refill)
                 if cooldown <= 0 and self._active < self._limit:
                     self._active += 1
+                    self._tokens.spend(tokens, now)
+                    self._requests.spend(1, now)
                     return
-                wait = cooldown if cooldown > 0 else 0.1
+                wait = min(cooldown, 0.5) if cooldown > 0 else 0.1
                 if request_remaining is not None:
                     wait = min(wait, request_remaining)
                 self._condition.wait(timeout=max(0.001, wait))
@@ -359,7 +418,7 @@ class OpenAISpecEmbedder:
         def sleep_with_budget(seconds: float) -> None:
             remaining = remaining_seconds()
             if remaining is None:
-                time.sleep(seconds)
+                cancel_scope.sleep(seconds)
                 return
             if remaining <= 0:
                 raise DeadlineExceeded("assistant request deadline exceeded")
@@ -373,7 +432,12 @@ class OpenAISpecEmbedder:
             if remaining is not None and remaining <= 0:
                 raise DeadlineExceeded("assistant request deadline exceeded")
             try:
-                self._rate_gate.acquire(timeout=remaining)
+                self._rate_gate.acquire(
+                    timeout=remaining,
+                    tokens=0.0
+                    if remaining is not None
+                    else len(request.data or b"") * TOKENS_PER_BYTE,
+                )
             except TimeoutError as exc:
                 if remaining_seconds() is not None and (remaining_seconds() or 0) <= 0:
                     raise DeadlineExceeded("assistant request deadline exceeded") from exc
@@ -384,6 +448,7 @@ class OpenAISpecEmbedder:
                     raise DeadlineExceeded("assistant request deadline exceeded")
                 timeout = self.timeout if remaining is None else min(self.timeout, remaining)
                 _record_embedding_provider_request()
+                _ANSWERED.headers = None
                 payload = json.loads(_transport(request, timeout).decode("utf-8"))
                 if remaining_seconds() is not None and (remaining_seconds() or 0) <= 0:
                     raise DeadlineExceeded("assistant request deadline exceeded")
@@ -457,6 +522,7 @@ class OpenAISpecEmbedder:
                 raise
             else:
                 self._rate_gate.succeeded()
+                self._rate_gate.observe(_limit_headers())
                 reported = payload.get("usage") if isinstance(payload, dict) else None
                 if isinstance(reported, dict):
                     from pheasant.telemetry.usage import EMBEDDING, METER

@@ -39,6 +39,7 @@ class SyncControlTools(SyncPipelineTools, RegionTools):
         source_name: str,
         since: str | None = None,
         timeout_seconds: float = 30.0,
+        until: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import sync_wait
@@ -50,6 +51,7 @@ class SyncControlTools(SyncPipelineTools, RegionTools):
                 knowledge_base=knowledge_base,
                 since=since,
                 timeout_seconds=timeout_seconds,
+                until=until,
             ),
         )
 
@@ -58,12 +60,17 @@ class SyncControlTools(SyncPipelineTools, RegionTools):
         knowledge_base: str,
         token: str,
         timeout_seconds: float = 30.0,
+        until: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import visibility
 
         return visibility.wait_for_visible(
-            self.services, token, knowledge_base=knowledge_base, timeout_seconds=timeout_seconds
+            self.services,
+            token,
+            knowledge_base=knowledge_base,
+            timeout_seconds=timeout_seconds,
+            until=until,
         )
 
 
@@ -85,8 +92,9 @@ def register_sync_control_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         source_name: str,
         since: str | None = None,
         timeout_seconds: float = 30.0,
+        until: str | None = None,
     ) -> dict:
-        return tools.wait_for_sync(knowledge_base, source_name, since, timeout_seconds)
+        return tools.wait_for_sync(knowledge_base, source_name, since, timeout_seconds, until)
 
     @mcp.tool(description=TOOLS["wait_for_visible"])
     @anticipated
@@ -94,5 +102,6 @@ def register_sync_control_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         knowledge_base: str,
         token: str,
         timeout_seconds: float = 30.0,
+        until: str | None = None,
     ) -> dict:
-        return tools.wait_for_visible(knowledge_base, token, timeout_seconds)
+        return tools.wait_for_visible(knowledge_base, token, timeout_seconds, until)

@@ -44,6 +44,43 @@ def _audit(context: ServiceContext, request: AddTargetRequest, source: str, kind
     )
 
 
+def add_many(
+    context: ServiceContext, request: AddTargetRequest, targets: list[str], **checks: Any
+) -> dict[str, Any]:
+    from dataclasses import replace
+
+    from pheasant.services import address_check
+    from pheasant.services.errors import ServiceError
+    from pheasant.sync.lanes import expect
+
+    added: dict[str, dict[str, Any]] = {}
+    extended: set[str] = set()
+    refused: list[dict[str, Any]] = []
+    found = address_check.check(context, targets, connection=request.connection, **checks)
+    for one in found:
+        if not one["readable"]:
+            refused.append(one)
+            continue
+        try:
+            done = add_targets(context, replace(request, target=one["address"], name=None))
+        except ServiceError as exc:
+            detail = {"readable": False, "reason": "invalid", "message": str(exc), "fix": "edit"}
+            refused.append({**one, **detail})
+            continue
+        extended.update(set(done["extended"]) - set(added))
+        for source in done["sources"]:
+            added[source["name"]] = source
+            if one["files"] and source["name"] not in extended:
+                expect(context.state, source["name"], one["files"])
+    return {
+        "status": "registered" if added else "refused",
+        "knowledge_base": context.knowledge_base(request.knowledge_base),
+        "sources": list(added.values()),
+        "extended": sorted(extended),
+        "refused": refused,
+    }
+
+
 def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str, Any]:
     from pheasant.security.authorization import require_permission
 

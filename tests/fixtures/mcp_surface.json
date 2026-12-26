@@ -36,7 +36,7 @@
     "name": "add_page"
    },
    "add_source": {
-    "description": "Add a source from one string, the way the web UI's Add box does.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
+    "description": "Add a source from one string, the way the web UI's Add box does.\n``targets`` takes several; only the ones listed in ``refused`` are not added.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
     "inputSchema": {
      "properties": {
       "connection": {
@@ -73,7 +73,22 @@
        "type": "boolean"
       },
       "target": {
+       "default": "",
        "type": "string"
+      },
+      "targets": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "taxonomy": {
        "default": false,
@@ -81,8 +96,7 @@
       }
      },
      "required": [
-      "knowledge_base",
-      "target"
+      "knowledge_base"
      ],
      "type": "object"
     },
@@ -3932,7 +3946,7 @@
     "name": "wait_for_job"
    },
    "wait_for_sync": {
-    "description": "Wait (up to 55 s) for a source's sync to finish, then say how it went.\n\nCall after register_source, edit_source_urls, submit_documents +\nsync_source, or sync_source: on a fleet those only publish the sync,\nand a job can read ``succeeded`` before anything is indexed. Pass\n``since`` -- the source's ``last_indexed_at`` from describe_source\nbefore the write, or the time you made it -- so a sync that finished\nearlier does not count.\n\n``state`` is ``finished``, ``running`` or ``queued`` (call again while\n``timed_out`` is true), or ``not_started`` (start one with\nsync_source). When finished, compare ``documents`` with what you added:\n``health.percent`` is the share of the source that reads (status\n``degraded`` only when at most half does), and ``last_sync.unreadable``\nnames what could not be read, with the error.",
+    "description": "Wait (up to 55 s) for a source's sync to finish, then say how it went.\n``until``: words (does not wait for embeddings), meaning or links.\n\nCall after register_source, edit_source_urls, submit_documents +\nsync_source, or sync_source: on a fleet those only publish the sync,\nand a job can read ``succeeded`` before anything is indexed. Pass\n``since`` -- the source's ``last_indexed_at`` from describe_source\nbefore the write, or the time you made it -- so a sync that finished\nearlier does not count.\n\n``state`` is ``finished``, ``running`` or ``queued`` (call again while\n``timed_out`` is true), or ``not_started`` (start one with\nsync_source). When finished, compare ``documents`` with what you added:\n``health.percent`` is the share of the source that reads (status\n``degraded`` only when at most half does), and ``last_sync.unreadable``\nnames what could not be read, with the error.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -3955,6 +3969,17 @@
       "timeout_seconds": {
        "default": 30.0,
        "type": "number"
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -3966,7 +3991,7 @@
     "name": "wait_for_sync"
    },
    "wait_for_visible": {
-    "description": "Wait (up to 55 s) until one write is searchable.\n\nPass the complete ``visibility.token`` from the write. Retry while\n``timed_out``. Only a searchable token can be used as search_context's\n``visible_after``. Removal ends with ``state=removed`` and ``visible=false``.\nCheck for failed or superseded operations before continuing.",
+    "description": "Wait (up to 55 s) until one write is searchable.\n``until`` waits for its words, meaning or links.\n\nPass the complete ``visibility.token`` from the write. Retry while\n``timed_out``. Only a searchable token can be used as search_context's\n``visible_after``. Removal ends with ``state=removed`` and ``visible=false``.\nCheck for failed or superseded operations before continuing.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -3978,6 +4003,17 @@
       },
       "token": {
        "type": "string"
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -4167,7 +4203,7 @@
     "name": "add_past_pages"
    },
    "add_source": {
-    "description": "Add a source from one string, the way the web UI's Add box does.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
+    "description": "Add a source from one string, the way the web UI's Add box does.\n``targets`` takes several; only the ones listed in ``refused`` are not added.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
     "inputSchema": {
      "properties": {
       "connection": {
@@ -4204,7 +4240,22 @@
        "type": "boolean"
       },
       "target": {
+       "default": "",
        "type": "string"
+      },
+      "targets": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "taxonomy": {
        "default": false,
@@ -4212,8 +4263,7 @@
       }
      },
      "required": [
-      "knowledge_base",
-      "target"
+      "knowledge_base"
      ],
      "type": "object"
     },
@@ -7701,7 +7751,7 @@
     "name": "export_draft"
    },
    "export_knowledge_base_pack": {
-    "description": "Export a knowledge base as one signed file. preview=true (default) only says what would\nleave and what stays; preview=false starts a job (wait_for_job), then GET\nresult.download. recipients (pack addresses) encrypts it. It cannot be recalled.",
+    "description": "Export a knowledge base as one signed file. preview=true (default) only says what would\nleave and what stays; preview=false starts a job (wait_for_job), then GET\nresult.download. recipients (pack addresses) encrypts it. It cannot be recalled.\nmeaning_behind lists passages without embeddings; wait_for_meaning waits for them.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -7728,6 +7778,10 @@
         }
        ],
        "default": null
+      },
+      "wait_for_meaning": {
+       "default": false,
+       "type": "boolean"
       }
      },
      "required": [
@@ -12514,9 +12568,20 @@
     "name": "preview_retrieval"
    },
    "preview_sync_run": {
-    "description": "Preview one source sync without starting it.",
+    "description": "Preview one source sync, or check addresses not added yet (``targets``).\nEach address is readable, or has a reason and a fix; nothing starts.",
     "inputSchema": {
      "properties": {
+      "connection": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "knowledge_base": {
        "type": "string"
       },
@@ -12525,12 +12590,26 @@
        "type": "string"
       },
       "source_name": {
+       "default": "",
        "type": "string"
+      },
+      "targets": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
-      "knowledge_base",
-      "source_name"
+      "knowledge_base"
      ],
      "type": "object"
     },
@@ -17071,7 +17150,7 @@
     "name": "wait_for_job"
    },
    "wait_for_sync": {
-    "description": "Wait (up to 55 s) for a source's sync to finish, then say how it went.\n\nCall after register_source, edit_source_urls, submit_documents +\nsync_source, or sync_source: on a fleet those only publish the sync,\nand a job can read ``succeeded`` before anything is indexed. Pass\n``since`` -- the source's ``last_indexed_at`` from describe_source\nbefore the write, or the time you made it -- so a sync that finished\nearlier does not count.\n\n``state`` is ``finished``, ``running`` or ``queued`` (call again while\n``timed_out`` is true), or ``not_started`` (start one with\nsync_source). When finished, compare ``documents`` with what you added:\n``health.percent`` is the share of the source that reads (status\n``degraded`` only when at most half does), and ``last_sync.unreadable``\nnames what could not be read, with the error.",
+    "description": "Wait (up to 55 s) for a source's sync to finish, then say how it went.\n``until``: words (does not wait for embeddings), meaning or links.\n\nCall after register_source, edit_source_urls, submit_documents +\nsync_source, or sync_source: on a fleet those only publish the sync,\nand a job can read ``succeeded`` before anything is indexed. Pass\n``since`` -- the source's ``last_indexed_at`` from describe_source\nbefore the write, or the time you made it -- so a sync that finished\nearlier does not count.\n\n``state`` is ``finished``, ``running`` or ``queued`` (call again while\n``timed_out`` is true), or ``not_started`` (start one with\nsync_source). When finished, compare ``documents`` with what you added:\n``health.percent`` is the share of the source that reads (status\n``degraded`` only when at most half does), and ``last_sync.unreadable``\nnames what could not be read, with the error.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -17094,6 +17173,17 @@
       "timeout_seconds": {
        "default": 30.0,
        "type": "number"
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -17105,7 +17195,7 @@
     "name": "wait_for_sync"
    },
    "wait_for_visible": {
-    "description": "Wait (up to 55 s) until one write is searchable.\n\nPass the complete ``visibility.token`` from the write. Retry while\n``timed_out``. Only a searchable token can be used as search_context's\n``visible_after``. Removal ends with ``state=removed`` and ``visible=false``.\nCheck for failed or superseded operations before continuing.",
+    "description": "Wait (up to 55 s) until one write is searchable.\n``until`` waits for its words, meaning or links.\n\nPass the complete ``visibility.token`` from the write. Retry while\n``timed_out``. Only a searchable token can be used as search_context's\n``visible_after``. Removal ends with ``state=removed`` and ``visible=false``.\nCheck for failed or superseded operations before continuing.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -17117,6 +17207,17 @@
       },
       "token": {
        "type": "string"
+      },
+      "until": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [

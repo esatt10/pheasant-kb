@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.extensions import extension_sources
-from pheasant.services import ServiceContext, kb_scope
+from pheasant.services import ServiceContext, coverage, kb_scope
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.sync.queue import INFLIGHT, PENDING
 
@@ -16,6 +16,11 @@ DEFAULT_WAIT_SECONDS = 30.0
 POLL_SECONDS = 2.0
 UNREADABLE_SAMPLE = 5
 NOT_STARTED_GRACE_SECONDS = 6.0
+NEXT_READY = {
+    "words": "Its text can be searched by words now; matching by meaning may still be catching up.",
+    "meaning": "Its text can be searched by words and by meaning now.",
+    "links": "Its text can be searched and its links to other sources are drawn.",
+}
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,7 @@ class WaitRequest:
     knowledge_base: str | None = None
     since: str | None = None
     timeout_seconds: float = DEFAULT_WAIT_SECONDS
+    until: str | None = None
 
 
 def wait_for_sync(
@@ -44,16 +50,29 @@ def wait_for_sync(
         raise InvalidRequest("timeout_seconds must be a number of seconds") from exc
     budget = max(0.0, min(budget, MAX_WAIT_SECONDS))
     since = _instant(request.since) if request.since else None
+    until = coverage.until(request.until)
 
     started = clock()
     while True:
         observed = _observe(context, kb_id, name, since)
         waited = clock() - started
-        settled = observed["state"] == "finished" or (
-            observed["state"] == "not_started" and waited >= min(budget, NOT_STARTED_GRACE_SECONDS)
+        indexed = observed.pop("indexed")
+        idle = observed["state"] == "not_started" and waited >= min(
+            budget, NOT_STARTED_GRACE_SECONDS
         )
-        if settled or waited >= budget:
-            return _outcome(context, observed, waited)
+        there = observed["state"] == "finished"
+        held: dict[str, Any] = {}
+        if until:
+            held = coverage.one(context, name)
+            there = indexed and coverage.reached(held["coverage"], until)
+        if there or idle or waited >= budget:
+            answer = _outcome(context, observed, waited)
+            if until:
+                answer.update(held, until=until, timed_out=not (there or idle))
+                answer["receipt"] = coverage.load_receipt(context, name) if there else None
+                if there:
+                    answer["next"] = NEXT_READY[until]
+            return answer
         sleep(min(POLL_SECONDS, max(0.0, budget - waited)))
 
 
@@ -134,6 +153,7 @@ def _observe(
         "knowledge_base": kb_id,
         "source_name": name,
         "state": state,
+        "indexed": finished_since,
         "status": row.get("last_status"),
         "last_indexed_at": last_indexed_at,
         "since": since,

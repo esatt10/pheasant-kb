@@ -220,7 +220,7 @@ def _search_own(context: ServiceContext, request: SearchRequest) -> dict[str, An
         return workspace_search.run(context, request)
     kb_id = context.knowledge_base(request.knowledge_base)
     models.follow(context)
-    from pheasant.services import agentic_web, live_sources, pack_coverage
+    from pheasant.services import agentic_web, coverage, live_sources, pack_coverage
 
     request, live = live_sources.for_search(context, kb_id, request)
 
@@ -236,6 +236,14 @@ def _search_own(context: ServiceContext, request: SearchRequest) -> dict[str, An
     with metering.METER.timed(metering.SEARCH), reading_at_least(floor):
         payload = _search(context, request, kb_id, snapshot, live)
     pack_coverage.attach(payload, pack_coverage.block(context.state, [kb_id]))
+    coverage.attach(
+        context,
+        payload,
+        kb_id,
+        [request.source_name] if request.source_name else request.source_names or None,
+        request.exclude_sources or (),
+        payload.get("results") or [],
+    )
     return agentic_web.finish_search(payload, web)
 
 
@@ -521,9 +529,10 @@ def _search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[
         payload["criteria"] = criteria.criteria_block()
     if expansion_block is not None:
         payload["expansion"] = expansion_block
-    from pheasant.services import pack_coverage
+    from pheasant.services import coverage, pack_coverage
 
     pack_coverage.attach(payload, pack_coverage.block(context.state, [kb_id]))
+    coverage.attach(context, payload, kb_id, hits=merged)
     live_runs = [p["live"] for p in answered.values() if p.get("live")]
     if live_runs:
         payload["live"] = live_runs

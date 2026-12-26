@@ -1,3 +1,5 @@
+import type { LoadCoverage, LoadWait } from "../api/types";
+
 export const STATES = ["requested", "waiting", "claimed", "running", "stalled", "attention", "done"] as const;
 export type ActivityState = (typeof STATES)[number];
 export type ActivityOutcome = "succeeded" | "failed" | "cancelled" | "dead" | "published" | "partial";
@@ -68,6 +70,8 @@ export interface ActivityItem {
   attention?: ActivityAttention | null;
   attempts?: number | null;
   max_attempts?: number | null;
+  coverage?: LoadCoverage | null;
+  waiting_for?: LoadWait | null;
 }
 
 export interface ActivityListing {

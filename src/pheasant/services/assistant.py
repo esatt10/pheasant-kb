@@ -409,8 +409,11 @@ def _answer(
                 live=live,
                 **({"complete_search": True} if request.complete_search else {}),
             )
-            from pheasant.services import pack_coverage
+            from pheasant.services import coverage, pack_coverage
 
+            if past.instant is None:
+                only = [source_name] if source_name else source_names or None
+                coverage.attach(context, payload, kb_id, only, exclude_sources or ())
             pack_coverage.attach(
                 payload,
                 pack_coverage.block(context.state, [kb_id])

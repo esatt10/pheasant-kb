@@ -119,6 +119,31 @@ because on a fleet a job reads `succeeded` as soon as a task is published.
 `tests/test_receipt_browser.py` feeds the UI false answers in a real browser
 to hold that.
 
+## Words, meaning and links
+
+A source loads in three stages, reported as `coverage` on each `GET /activity`
+item and `GET /ingest/monitor` source:
+
+| Stage | Ready when |
+|---|---|
+| `words` | its text is committed; a search by words finds it |
+| `meaning` | every passage has its embedding (`off` with embeddings off) |
+| `links` | its links to other sources are drawn |
+
+Embeddings are owed as a `reconcile_outbox` row and written after the text,
+one workspace at a time, so they survive a restart and never hold a sync open.
+A missing key or a spend limit pauses `meaning` only. An indexer scaled to
+zero continues them when it next wakes.
+
+`waiting_for` names the `reason` (another load, a retry, the spend limit, three
+identical failures) and the `source` it waits behind. Search and answers carry
+`loading` while a source they searched is unfinished, and
+`until=words|meaning|links` on either wait stops at one stage.
+
+A source that fails three times the same way pauses until it is synced by hand
+or its settings change. Small first loads run before large ones; a load that
+has waited two minutes is no longer overtaken.
+
 ## Vector group commit
 
 Background embedding batches commit to LanceDB in groups: up to 2,048 rows,
