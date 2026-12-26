@@ -19,6 +19,7 @@ from typing import Any
 
 from pheasant.sync.cancellation import SUPERVISOR_ENV
 from pheasant.telemetry.sync_trace import CHILD_ENV
+from pheasant.upkeep import pressure
 
 logger = logging.getLogger(__name__)
 _sessions: dict[str, Session] = {}
@@ -351,7 +352,7 @@ class Session:
                 self.pending.pop(rid, None)
                 self.active -= 1
                 child.active -= 1
-                self._settle(child, retire)
+                self._settle(child, retire or pressure.last_step() >= 4)
                 self.cond.notify_all()
 
     def _settle(self, child: _Child, retire: bool) -> None:

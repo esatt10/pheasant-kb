@@ -123,6 +123,7 @@ from pheasant.sync.fingerprint import EMBEDDING_SCOPE, embedding_fingerprint
 from pheasant.sync.remote_worker import ResultCache
 from pheasant.sync.web_connector import registration_connector
 from pheasant.telemetry import metrics
+from pheasant.upkeep import pressure
 from pheasant.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -626,6 +627,7 @@ LIVE_APPLICABLE_SECTIONS: dict[str, bool] = {
     "fleet": False,
     "knowledge_bases": True,
     "storage": False,
+    "upkeep": False,
     "server": False,
     "pheasant": False,
 }
@@ -895,7 +897,7 @@ def create_app(
         landing=landing,
         indexing=Indexing(
             local=role_policy.indexes_locally,
-            start_sync=lambda name: _start_sync_receipt(name),
+            start_sync=lambda name, mode="incremental": _start_sync_receipt(name, mode),
             remove_documents=lambda name: {
                 "queued_tasks": _publish_background_sync(
                     [name], "incremental", task_payload={"operation": "prune_documents"}
@@ -1052,6 +1054,8 @@ def create_app(
     app.state.config = config
     app.state.state = state
     app.state.engine = engine
+    app.state.services = services
+    pressure.configure(resolved_config_path)
     app.state.serving_graph = serving_graph
     app.state.config_path = resolved_config_path
     app.state.session_keys = SessionKeyStore(config.assistant.session_key_ttl_minutes)

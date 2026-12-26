@@ -9,6 +9,7 @@ from pheasant.ingestion.pipeline import utc_now
 from pheasant.persistence.graph_store import GraphStore
 from pheasant.persistence.snapshot_stream import SnapshotCancelled, write_snapshot
 from pheasant.persistence.state_store import StateStore
+from pheasant.upkeep import pressure
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,8 @@ class HistoryPublisher:
         try:
             now = utc_now()
             files = GraphStore(paths.graphs)
-            if snapshot_due(files, kb, now, storage.graph_snapshot_interval_seconds):
+            every = storage.graph_snapshot_interval_seconds
+            if pressure.paused(config) is None and snapshot_due(files, kb, now, every):
                 state = StateStore.from_config(config)
                 store = GraphStore(paths.graphs, state=state, graph_format="rows")
                 path = write_snapshot(store, kb, now, self._cancelled)

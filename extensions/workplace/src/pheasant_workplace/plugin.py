@@ -1,6 +1,7 @@
 from pheasant.extensions import Extension
 from pheasant_workplace.permissions import HTTP, MCP, PUBLIC
 from pheasant_workplace.schema import MIGRATIONS
+from pheasant_workplace.upkeep import UPKEEP
 
 DELIVERY_ROLES = frozenset({"all", "api"})
 
@@ -37,4 +38,5 @@ def extension() -> Extension:
         ui_routes=("/workplace",),
         public_paths=PUBLIC,
         background=background,
+        upkeep=UPKEEP,
     )

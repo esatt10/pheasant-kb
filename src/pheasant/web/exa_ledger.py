@@ -1,22 +1,16 @@
 from __future__ import annotations
 
 import logging
-import threading
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pheasant.persistence import cache_key, exa_calls
+from pheasant.persistence import exa_calls
 from pheasant.telemetry import usage as metering
 from pheasant.telemetry.metrics import REGISTRY
 from pheasant.web.exa import ExaCall
 
 logger = logging.getLogger(__name__)
-
-PRUNE_SECONDS = 3600.0
-_PRUNED: dict[Any, float] = {}
-_PRUNE_LOCK = threading.Lock()
 
 
 def _identity() -> tuple[str, str]:
@@ -29,13 +23,7 @@ def _identity() -> tuple[str, str]:
     return (identity.principal or ""), tenant
 
 
-def _prune(state: Any, log_days: int) -> None:
-    now = time.monotonic()
-    with _PRUNE_LOCK:
-        last = _PRUNED.get(cache_key.of(state))
-        if last is not None and now - last < PRUNE_SECONDS:
-            return
-        _PRUNED[cache_key.of(state)] = now
+def prune(state: Any, log_days: int) -> None:
     before = (datetime.now(UTC).date() - timedelta(days=max(1, int(log_days)))).isoformat()
     exa_calls.prune(state, before)
 
@@ -50,7 +38,6 @@ def recorder(
     caller: str = "",
     redacted: bool = False,
     key_owner: str = "workspace",
-    log_days: int = 180,
 ) -> Callable[[ExaCall], None]:
     def record(call: ExaCall) -> None:
         principal, tenant = _identity()
@@ -100,10 +87,6 @@ def recorder(
                 )
         except Exception:  # noqa: BLE001 - metering never fails the search
             logger.warning("could not meter an Exa call", exc_info=True)
-        try:
-            _prune(state, log_days)
-        except Exception:  # noqa: BLE001 - the next hour prunes again
-            logger.warning("could not prune the Exa call log", exc_info=True)
 
     return record
 
@@ -137,7 +120,6 @@ def client(
             connection=connection,
             caller=caller,
             redacted=redacted,
-            log_days=settings.exa_log_days,
         ),
         user_identifier=hashlib.sha256(f"pheasant:{workspace}".encode()).hexdigest()[:32],
     )

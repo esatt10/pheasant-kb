@@ -45,7 +45,6 @@ class _Writer:
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self.dropped = 0
-        self._pruned_at: datetime | None = None
 
     def add(self, state: Any, row: tuple) -> None:
         with self._lock:
@@ -75,20 +74,12 @@ class _Writer:
                 written += 1
             except Exception:
                 logger.warning("could not record a live source call", exc_info=True)
-        if pending:
-            self._prune(pending[-1][0])
         return written
 
-    def _prune(self, state: Any) -> None:
-        now = datetime.now(UTC)
-        if self._pruned_at and now - self._pruned_at < timedelta(hours=1):
-            return
-        self._pruned_at = now
-        cutoff = (now - timedelta(days=RETENTION_DAYS)).isoformat(timespec="seconds")
-        try:
-            state.execute("DELETE FROM live_calls WHERE started_at < ?", (cutoff,))
-        except Exception:
-            logger.debug("could not prune live_calls", exc_info=True)
+
+def prune(state: Any) -> None:
+    cutoff = (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat(timespec="seconds")
+    state.execute("DELETE FROM live_calls WHERE started_at < ?", (cutoff,))
 
 
 WRITER = _Writer()

@@ -1,6 +1,7 @@
 from pheasant.extensions import Command, Extension, Skill
 from pheasant_capture.permissions import AGENT_TOOLS, HTTP, MCP
 from pheasant_capture.schema import MIGRATIONS, PRIVATE_TABLES
+from pheasant_capture.upkeep import UPKEEP
 
 UI_ROUTES = ("/captures", "/trail", "/agent-research")
 
@@ -62,28 +63,12 @@ def trail_arm(context, query, limit):
     return search_arm(context, query, limit)
 
 
-class _Beats:
-    def __init__(self, beats):
-        self.beats = beats
-
-    def start(self):
-        for beat in self.beats:
-            beat.start()
-
-    def stop(self):
-        for beat in self.beats:
-            beat.stop()
-
-
 def background(context):
     from pheasant_capture.rescue import RescueBeat
-    from pheasant_capture.trail import background as beat
 
-    trail = beat(context)
-    if trail is None:
+    if not getattr(context, "indexes_locally", False):
         return None
-    rescue = RescueBeat(context.engine.state, context.config.knowledge_base_id)
-    return _Beats([trail, rescue])
+    return RescueBeat(context.engine.state, context.config.knowledge_base_id)
 
 
 def extension() -> Extension:
@@ -116,4 +101,5 @@ def extension() -> Extension:
         hit_annotations=hit_annotations,
         search_arms={"trail": trail_arm},
         background=background,
+        upkeep=UPKEEP,
     )

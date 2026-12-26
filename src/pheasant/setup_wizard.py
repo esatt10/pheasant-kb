@@ -154,8 +154,38 @@ def build_sections() -> list[Section]:
                 ),
                 Question(
                     key="storage.max_state_size_gb",
-                    prompt="Cap total snapshot size (GB)",
+                    prompt="Limit the links history to this many GB (0 keeps 12 copies)",
                     kind="float",
+                    advanced=True,
+                ),
+            ],
+        ),
+        Section(
+            id="upkeep",
+            title="Upkeep",
+            blurb=(
+                "Watches disk and memory, clears what can be rebuilt, sets unused files "
+                "aside where they can be restored, and repairs stuck work. Documents, "
+                "notes and saved work are never removed."
+            ),
+            covers=("upkeep",),
+            questions=[
+                Question(
+                    key="upkeep.enabled",
+                    prompt="Let Pheasant tidy up after itself?",
+                    kind="bool",
+                    advanced=True,
+                ),
+                Question(
+                    key="upkeep.hold_days",
+                    prompt="Days an unused file can be restored",
+                    kind="int",
+                    advanced=True,
+                ),
+                Question(
+                    key="upkeep.restart_when_stuck",
+                    prompt="Let a frozen service end itself so Docker restarts it?",
+                    kind="bool",
                     advanced=True,
                 ),
             ],

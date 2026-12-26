@@ -32,6 +32,13 @@ def check_answer_id(answer_id: str | None) -> str | None:
     return answer_id
 
 
+def sweep(state: Any) -> None:
+    state.execute(
+        "DELETE FROM answer_streams WHERE created_at < ?",
+        (_stamp(_now() - timedelta(seconds=RETENTION_SECONDS)),),
+    )
+
+
 class AnswerRecorder:
     def __init__(self, context: ServiceContext, answer_id: str, owner: str | None) -> None:
         self.state = context.state
@@ -42,10 +49,6 @@ class AnswerRecorder:
         self._working = True
         self._answered = False
         now = _now()
-        self._write(
-            "DELETE FROM answer_streams WHERE created_at < ?",
-            (_stamp(now - timedelta(seconds=RETENTION_SECONDS)),),
-        )
         self._write(
             "INSERT INTO answer_streams(answer_id, kb_id, owner, status, steps_json, "
             "answer_json, error, created_at, updated_at) VALUES(?,?,?,?,?,NULL,NULL,?,?) "

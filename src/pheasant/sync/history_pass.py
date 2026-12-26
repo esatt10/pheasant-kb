@@ -1,19 +1,14 @@
 from __future__ import annotations
 
 import logging
-import threading
-import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pheasant.persistence import cache_key, document_history, time_travel
+from pheasant.persistence import document_history, time_travel
 
 logger = logging.getLogger(__name__)
 
 SWEEP_BATCH = 500
-PRUNE_SECONDS = 3600.0
-_PRUNED: dict[Any, float] = {}
-_LOCK = threading.Lock()
 
 
 def finish(engine: Any, source_name: str, mode: str, guard: Any) -> None:
@@ -26,7 +21,6 @@ def finish(engine: Any, source_name: str, mode: str, guard: Any) -> None:
         wanted = None if mode == "full" else sorted(guard.masked_ids | guard.held_ids)
         if wanted is None or wanted:
             sweep(engine, source_name, screen, wanted)
-    prune(state, getattr(engine.config.storage, "history", None))
 
 
 def sweep(engine: Any, source_name: str, scanner: Any, artifact_ids: list[str] | None) -> int:
@@ -74,15 +68,4 @@ def prune(state: Any, settings: Any) -> int:
     keep_days = getattr(settings, "keep_days", None)
     if not keep_days:
         return 0
-    now = time.monotonic()
-    key = cache_key.of(state)
-    with _LOCK:
-        last = _PRUNED.get(key)
-        if last is not None and now - last < PRUNE_SECONDS:
-            return 0
-        _PRUNED[key] = now
-    try:
-        return document_history.prune(state, cutoff(int(keep_days)))
-    except Exception:  # noqa: BLE001 - the next hour prunes again
-        logger.warning("could not prune past document versions", exc_info=True)
-        return 0
+    return document_history.prune(state, cutoff(int(keep_days)))

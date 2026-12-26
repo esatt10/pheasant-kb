@@ -7,7 +7,6 @@ from typing import Any
 
 from pheasant.services import ServiceContext
 from pheasant.services.errors import EvidenceUnknown
-from pheasant.services.watch_notices import prune_notices
 from pheasant.services.watches import (
     ACTIVE,
     ANONYMOUS,
@@ -332,7 +331,6 @@ def runner(context: ServiceContext, *, watches: bool = True) -> Any:
 
     def consumer(changes: list[Any]) -> None:
         consume(context, changes)
-        prune_notices(context)
 
     if watches:
         feed.register(CONSUMER, consumer)

@@ -55,3 +55,20 @@ def prune_vectors(engine: Any, source_name: str, *, changed: bool) -> int:
     pruned = later(engine, lambda: engine.vectors.prune_source(source_name, live))
     verified.add(source_name)
     return pruned or 0
+
+
+def mend(engine: Any, source_name: str) -> int:
+    state = engine.state
+    state.execute(
+        "DELETE FROM chunks_fts WHERE source_id=? AND NOT EXISTS "
+        "(SELECT 1 FROM artifacts a WHERE a.id=chunks_fts.artifact_id)",
+        (source_name,),
+    )
+    rows = state.execute_returning(
+        "UPDATE artifacts SET status='needs_repair' WHERE source_id=? AND status='indexed' "
+        "AND id IN (SELECT a.id FROM artifacts a WHERE a.source_id=? AND "
+        "(SELECT COUNT(*) FROM chunks c WHERE c.artifact_id=a.id) <> "
+        "(SELECT COUNT(*) FROM chunks_fts f WHERE f.artifact_id=a.id)) RETURNING id",
+        (source_name, source_name),
+    )
+    return len(rows)

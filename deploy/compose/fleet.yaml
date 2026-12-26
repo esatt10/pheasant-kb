@@ -37,7 +37,11 @@ storage:
   checkpoint_mtbf_seconds: 86400
   graph_checkpoint_max_seconds: 300
   compression: zstd
-  max_state_size_gb: 250
+  max_state_size_gb: 0
+upkeep:
+  enabled: true
+  hold_days: 14
+  restart_when_stuck: true
 search:
   default_mode: hybrid
   max_results_default: 100

@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import threading
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -30,7 +29,6 @@ MAX_BATCH = 500
 MAX_TEXT = 20_000
 MAX_LIST = 500
 RETENTION_DAYS = 14
-BEAT_SECONDS = 3600.0
 DEFAULT_SETTINGS: dict[str, Any] = {
     "collectors": {name: False for name in COLLECTORS},
     "folders": [],
@@ -843,31 +841,3 @@ def prune(state: Any, now: float | None = None) -> int:
             " (SELECT 1 FROM trail_events e WHERE e.session_id=trail_sessions.session_id)"
         )
     return removed
-
-
-class TrailBeat:
-    def __init__(self, state: Any, interval: float = BEAT_SECONDS) -> None:
-        self.state = state
-        self.interval = interval
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-
-    def start(self) -> None:
-        self._thread = threading.Thread(target=self._run, name="trail-retention", daemon=True)
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
-
-    def _run(self) -> None:
-        while not self._stop.wait(self.interval):
-            try:
-                prune(self.state)
-            except Exception:  # noqa: BLE001 - the next beat tries again
-                continue
-
-
-def background(context: Any) -> TrailBeat | None:
-    if not getattr(context, "indexes_locally", False):
-        return None
-    return TrailBeat(context.engine.state)

@@ -13,9 +13,7 @@ from pheasant.services import (
     pack_attach,
     pack_keys,
     pack_open,
-    pack_publish,
     pack_trust,
-    pack_updates,
     pack_versions,
     packs,
     portability,
@@ -120,12 +118,6 @@ def _request(kb_id: str, body: ExportBody) -> packs.ExportRequest:
 
 def register_pack_routes(app: FastAPI, *, services: Any) -> None:
     register_served_routes(app, services=services)
-    app.state.scheduler_upkeep = [
-        *getattr(app.state, "scheduler_upkeep", []),
-        lambda: pack_open.beat(services),
-        lambda: pack_publish.beat(services),
-        lambda: pack_updates.beat(services, app.state.jobs),
-    ]
 
     @app.put(
         "/sources/{name}/sharing",

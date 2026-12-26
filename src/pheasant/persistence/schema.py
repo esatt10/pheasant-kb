@@ -17,6 +17,7 @@ from pheasant.persistence.pack_tables import PACK_SCHEMA
 from pheasant.persistence.served_tables import SERVED_SCHEMA
 from pheasant.persistence.sql import Dialect
 from pheasant.persistence.team_schema import TEAM_SCHEMA
+from pheasant.persistence.upkeep_tables import SCHEMA as UPKEEP_SCHEMA
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
 from pheasant.persistence.watch_tables import WATCH_SCHEMA
 
@@ -1148,7 +1149,7 @@ CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA 
 CORE_SCHEMA += PACK_SCHEMA + SERVED_SCHEMA + A2A_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA
-CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA
+CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA + UPKEEP_SCHEMA
 
 POSTGRES_EXTRAS = """\
 CREATE TABLE IF NOT EXISTS chunks_fts (

@@ -49,6 +49,7 @@ from pheasant.services.artifact_views import (  # noqa: F401 - the module's publ
     view,
 )
 from pheasant.services.errors import ArtifactNotFound, InvalidRequest, ServiceError
+from pheasant.services.size_guard import require_disk
 
 logger = logging.getLogger(__name__)
 
@@ -419,6 +420,7 @@ def _report_from_answer(answer: dict[str, Any], question: str) -> dict[str, Any]
 
 
 def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
+    require_disk(context)
     from pheasant.services.artifact_trace import channel_of, thread_payload, trace_of
 
     who = owner(request.principal)

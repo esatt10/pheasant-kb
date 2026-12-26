@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import random
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -141,11 +140,13 @@ def record(state: Any, rows: Iterable[dict[str, Any]]) -> int:
         "ON CONFLICT(id) DO NOTHING",
         batch,
     )
-    if random.random() < 0.02:  # noqa: S311 - a pruning cadence, not a secret
-        cutoff = (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat()
-        state.conn.execute("DELETE FROM document_timings WHERE committed_at < ?", (cutoff,))
     state.conn.commit()
     return len(batch)
+
+
+def prune(state: Any) -> None:
+    cutoff = (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat()
+    state.execute("DELETE FROM document_timings WHERE committed_at < ?", (cutoff,))
 
 
 def summary(

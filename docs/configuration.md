@@ -60,8 +60,9 @@ standalone is selected:
 | `storage.pool_size` | `16` | `10` |
 | `storage.graph_checkpoint_seconds` | `120` | `60` |
 | `storage.graph_checkpoint_max_seconds` | `300` | `1800` |
-| `storage.max_state_size_gb` | `250` | `10` |
+| `storage.max_state_size_gb` | `0` | `0` |
 | `storage.row_security` | `true` | `false` |
+| `upkeep.restart_when_stuck` | `true` | `false` |
 | `search.max_results_default` | `100` | `10` |
 | `search.embeddings.enabled` | `true` | `false` |
 | `search.embeddings.dimensions` | `1536` | unset |
@@ -453,7 +454,7 @@ file once at boot and renames it `*.migrated`; nothing is deleted.
 | `graph_snapshot_interval_seconds` | integer | `900` | Graph snapshot cadence. |
 | `graph_path` | absolute path | `/state/graphs` | Directory for graph snapshots. |
 | `manifest_path` | absolute path | `/state/manifests` | Directory for source manifests. Connector checkpoints are rows in the database. |
-| `max_state_size_gb` | integer | `10` | Soft state budget for cleanup/policy logic. |
+| `max_state_size_gb` | integer | `0` | Graph history limit, in GB. `0` keeps the 12-copy rule (`upkeep`) and no size limit; the newest copy always stays. |
 | `knowledge_base_limit_gb` | number | none | A ceiling on indexed content: the sizes of the documents held, summed. At it, a sync that would add content is skipped (`reason: knowledge base full`) and submitted content is refused with `507 KNOWLEDGE_BASE_FULL`; nothing held is evicted. Room returns when content is removed or the limit is raised. Unset: no ceiling. See [Hosted regions](how-to/hosted-regions.md#a-size-limit). |
 | `compression.enabled` | bool | `true` (example) | Optional compression toggle for persisted artifacts. |
 | `compression.algorithm` | string | `zstd` (example) | Compression codec name. |

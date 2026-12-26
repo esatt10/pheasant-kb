@@ -14,6 +14,7 @@ LAYERS: dict[str, int] = {
     "mcp_server": 3,
     "cli": 3,
     "services": 2,
+    "upkeep": 1,
     "assistant": 2,
     "readiness": 2,
     "assistant/catalog": 1,

@@ -97,6 +97,8 @@ def _read(store: RunStore, run_id: str) -> tuple[dict, dict]:
 
 def status(store: RunStore, run_id: str) -> dict:
     row, run = _read(store, run_id)
+    if run.get("status") and run.get("compact"):
+        return run["status"]
     if run.get("version") != workflow.CHECKPOINT_VERSION:
         return {"run_id": run_id, "phase": "security_upgrade_required"}
     phase = run["phase"]
@@ -139,6 +141,8 @@ def status(store: RunStore, run_id: str) -> dict:
 
 def report(store: RunStore, run_id: str, *, evidence: bool = False) -> dict:
     row, run = _read(store, run_id)
+    if run.get("report") and run.get("compact"):
+        return run["report"]
     _require_current(run)
     profile = workflow.profile(run)
     packet = {
