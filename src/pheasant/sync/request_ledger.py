@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pheasant.persistence import workspace_scope
+
 logger = logging.getLogger(__name__)
 
 QUEUED = "queued"
@@ -44,6 +46,7 @@ def request_id_of(task: Any) -> str | None:
     return str(value) if value else None
 
 
+@workspace_scope.system()
 def record(state: Any, task: Any) -> str | None:
     if state is None or not tracked(task):
         return None
@@ -71,6 +74,7 @@ def record(state: Any, task: Any) -> str | None:
     return request_id
 
 
+@workspace_scope.system()
 def discard(state: Any, request_id: str | None) -> None:
     if state is None or not request_id:
         return
@@ -99,6 +103,7 @@ class Admission:
 RUN = Admission("run")
 
 
+@workspace_scope.system()
 def admit(state: Any, task: Any, owner: str) -> Admission:
     request_id = request_id_of(task)
     if state is None or not request_id or not tracked(task):
@@ -137,6 +142,7 @@ def admit(state: Any, task: Any, owner: str) -> Admission:
     return Admission("run", request_id)
 
 
+@workspace_scope.system()
 def fold(state: Any, task: Any, request_id: str) -> int:
     try:
         return len(
@@ -159,6 +165,7 @@ def fold(state: Any, task: Any, request_id: str) -> int:
         return 0
 
 
+@workspace_scope.system()
 def close(state: Any, request_id: str | None, final: str, *, outcome: str | None = None) -> None:
     if state is None or not request_id:
         return
@@ -172,6 +179,7 @@ def close(state: Any, request_id: str | None, final: str, *, outcome: str | None
         logger.debug("could not close sync request %s", request_id, exc_info=True)
 
 
+@workspace_scope.system()
 def release(state: Any, request_id: str | None, *, dead: bool) -> None:
     if state is None or not request_id:
         return
@@ -184,6 +192,7 @@ def release(state: Any, request_id: str | None, *, dead: bool) -> None:
         logger.debug("could not release sync request %s", request_id, exc_info=True)
 
 
+@workspace_scope.system()
 def cancel_of(state: Any, request_id: str | None) -> dict[str, Any] | None:
     if state is None or not request_id:
         return None
@@ -255,6 +264,7 @@ def open_requests(
     ]
 
 
+@workspace_scope.system()
 def prune(state: Any, *, now: datetime | None = None) -> int:
     moment = now or _now()
     expired = state.execute_returning(
