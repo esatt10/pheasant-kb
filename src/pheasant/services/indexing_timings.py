@@ -70,7 +70,7 @@ def freshness(context: ServiceContext, citations: list[dict[str, Any]]) -> dict[
     if not citations:
         return None
     used = [c for c in citations if c.get("used") is not False]
-    found = _visible(context, used) or _visible(context, citations)
+    found = visible_at(context, used) or visible_at(context, citations)
     if not found:
         live = sum(1 for c in citations if c.get("web") or _is_url(c.get("relative_path")))
         return {
@@ -96,7 +96,7 @@ def _is_url(value: Any) -> bool:
     return str(value or "").startswith(("http://", "https://"))
 
 
-def _visible(context: ServiceContext, citations: list[dict[str, Any]]) -> dict[tuple, str]:
+def visible_at(context: ServiceContext, citations: list[dict[str, Any]]) -> dict[tuple, str]:
     pairs = set()
     for citation in citations:
         source = citation.get("source_id") or citation.get("source")

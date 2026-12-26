@@ -11,7 +11,35 @@ from pheasant.federation.hits import item_text, items_of, kept_path, to_hit
 relative_path = kept_path
 
 
-def fetch(state: Any, config: Any, source: Any, item_id: str) -> dict[str, Any]:
+def _agent_reply(
+    state: Any, config: Any, source: Any, item_id: str, timeout: float, *, again: bool
+) -> dict[str, Any]:
+    from pheasant.federation import a2a_agent
+    from pheasant.persistence import a2a_agents
+    from pheasant.registry.kb_names import owner_of
+
+    row = a2a_agents.reply(state, source.name, item_id)
+    if row is None or (not again and row["principal"] != a2a_agent.caller()):
+        raise client.LiveCallFailed(f"{item_id} was not found", outcome="empty")
+    if again:
+        a2a_agent.sendable(source, row["question"])
+        kb_id = owner_of(source.name, config.knowledge_base_id)
+        row = a2a_agent.ask(
+            state,
+            kb_id,
+            source,
+            row["question"],
+            timeout,
+            principal=row["principal"],
+        )
+    if row["state"] in a2a_agent.OUTCOMES:
+        raise a2a_agent.AgentAsked(a2a_agent.as_question(source, row))
+    return a2a_agent.as_kept(row)
+
+
+def fetch(
+    state: Any, config: Any, source: Any, item_id: str, *, again: bool = False
+) -> dict[str, Any]:
     from pheasant.federation.arm import fetch_tool, search_arguments, search_tool
     from pheasant.telemetry.spans import span
 
@@ -20,6 +48,9 @@ def fetch(state: Any, config: Any, source: Any, item_id: str) -> dict[str, Any]:
     )
     started = time.monotonic()
     outcome, error, tool_name, found = "ok", None, None, None
+    agent = client.adapter_of(source) == "a2a"
+    if agent:
+        timeout = client.timeout_of(source, timeout, patient=True)
     with span(
         "pheasant.live.call",
         kind="CLIENT",
@@ -27,7 +58,10 @@ def fetch(state: Any, config: Any, source: Any, item_id: str) -> dict[str, Any]:
     ):
         trace_id, span_id = telemetry.ids()
         try:
-            if client.adapter_of(source) == "mcp":
+            if agent:
+                tool_name = "SendMessage" if again else "reply"
+                found = _agent_reply(state, config, source, item_id, timeout, again=again)
+            elif client.adapter_of(source) == "mcp":
                 tool = fetch_tool(source, timeout)
                 if tool is not None:
                     tool_name = tool["name"]
@@ -80,6 +114,8 @@ def fetch(state: Any, config: Any, source: Any, item_id: str) -> dict[str, Any]:
     )
     if found is None:
         raise client.LiveCallFailed(error or "not found", outcome=outcome)
+    if agent:
+        return found
     hit = to_hit(
         source.name, found, 0, content_field=getattr(source.connector, "api_content_field", None)
     )

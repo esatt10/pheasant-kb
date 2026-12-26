@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import base64
 import json
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
+from pheasant.mcp_server import agent_tools
 from pheasant.mcp_server.compose_tools import ComposeTools
 from pheasant.mcp_server.descriptions import RESOURCES, TOOLS
 from pheasant.mcp_server.research_tools import ResearchTools
@@ -219,8 +220,6 @@ def register_assistant_tools(
 
     register_artifact_tools(mcp, tools, anticipated, anticipated_resource)
 
-    @mcp.tool(meta=app_meta(), description=TOOLS["ask_knowledge_base"])
-    @anticipated
     def ask_knowledge_base(  # noqa: PLR0913 - mirrors the HTTP surface
         knowledge_base: str,
         question: str,
@@ -256,8 +255,10 @@ def register_assistant_tools(
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
         as_of: str | None = None,
+        ctx: agent_tools.Context = None,
     ) -> dict:
-        return tools.ask_knowledge_base(
+        answer = partial(
+            tools.ask_knowledge_base,
             knowledge_base,
             question,
             workflow=workflow,
@@ -293,6 +294,18 @@ def register_assistant_tools(
             composition_v1=composition_v1,
             as_of=as_of,
         )
+        return agent_tools.with_questions(
+            ctx,
+            answer,
+            lambda found, said: tools.agents(
+                knowledge_base, "reply", question_id=found, answer=said
+            ),
+            agent_tools.in_answer,
+        )
+
+    mcp.tool(meta=app_meta(), description=TOOLS["ask_knowledge_base"])(
+        anticipated(ask_knowledge_base)
+    )
 
     @mcp.tool(meta=app_meta(), description=TOOLS["create_visual"])
     @anticipated

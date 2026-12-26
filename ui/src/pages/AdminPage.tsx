@@ -3,6 +3,7 @@ import { Button, Select } from "../components/form";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { AccessPanel } from "../admin/AccessPanel";
+import { AgentsPanel } from "../admin/AgentsPanel";
 import { AnswersPanel } from "../admin/AnswersPanel";
 import { AuditPanel } from "../admin/AuditPanel";
 import { ContentGuardPanel } from "../admin/ContentGuardPanel";
@@ -34,6 +35,7 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
   { id: "web", label: "Web research", permission: "settings.manage" },
   { id: "web-search", label: "Web search", permission: "security.manage" },
   { id: "answers", label: "Answers", permission: "settings.manage" },
+  { id: "agents", label: "Agents", permission: "sources.manage" },
   { id: "guard", label: "Content guard", permission: "settings.manage" },
   { id: "config", label: "Configuration", permission: "settings.manage" },
   { id: "fleet", label: "Knowledge bases", permission: "security.manage" },
@@ -89,7 +91,7 @@ export function AdminPage() {
           ))}
         </div>
       </header>
-      <ScopeBar section={section} knowledgeBase={scopeKb} onChange={setScopeKb} />
+      {current.id === "agents" ? null : <ScopeBar section={section} knowledgeBase={scopeKb} onChange={setScopeKb} />}
       <ErrorBoundary key={current.id} label="this Admin tab">
         {current.id === "access" ? <AccessPanel /> : null}
         {current.id === "models" ? <ModelsPanel /> : null}
@@ -99,6 +101,9 @@ export function AdminPage() {
         {current.id === "web" ? <WebResearchPanel scope={scope} /> : null}
         {current.id === "web-search" ? <WebSearchPanel /> : null}
         {current.id === "answers" ? <AnswersPanel scope={scope} /> : null}
+        {current.id === "agents" ? (
+          <AgentsPanel key={scopeKb ?? ""} knowledgeBase={scopeKb} onChange={setScopeKb} />
+        ) : null}
         {current.id === "guard" ? <ContentGuardPanel scope={scope} /> : null}
         {current.id === "config" ? (
           <Suspense fallback={<span className="spinner" />}>

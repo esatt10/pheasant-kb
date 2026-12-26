@@ -1,3 +1,4 @@
+import type { AgentQuestion } from "./agents";
 import type { VisibilityToken } from "../activity/receipt";
 
 export type { VisibilityAnswer, VisibilityToken } from "../activity/receipt";
@@ -481,7 +482,7 @@ export interface PastPages {
 export interface LiveSourceRow {
   name: string;
   key: string;
-  adapter: "mcp" | "http";
+  adapter: "mcp" | "http" | "a2a";
   mode: "live" | "keep_cited" | "sync_selected";
   endpoint: string | null;
   connection: string | null;
@@ -958,6 +959,7 @@ export interface ChatAnswer {
   termination_reason?: string;
   insufficient_evidence?: boolean;
   research_plan?: ResearchPlan;
+  live?: { questions?: AgentQuestion[] };
   conflicts?: { mode: string; checked: number; judged: number; reused: number; pairs: EvidenceConflict[]; skipped?: string };
   reuse?: { hit: boolean; age_seconds?: number; reused_answer_id?: string; sources?: number; kept_as?: string };
   receipt?: AnswerReceipt;

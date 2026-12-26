@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.agent_tools import AgentTools
 from pheasant.mcp_server.descriptions import TOOLS
 
 ACTIONS = ("list", "describe", "add", "test", "keep", "forget", "settings", "on", "off")
 
 
-class LiveSourceTools:
+class LiveSourceTools(AgentTools):
     services: Any
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:  # pragma: no cover

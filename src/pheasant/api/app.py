@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict
 
+from pheasant.api.a2a_routes import is_public_card, register_a2a_routes
 from pheasant.api.access_routes import register_access_routes
 from pheasant.api.activity_routes import register_activity_routes
 from pheasant.api.answer_routes import register_answer_routes
@@ -1280,6 +1281,8 @@ def create_app(
         )
 
         def is_public_ui_request(request: Request) -> bool:
+            if is_public_card(request):
+                return True
             if request.method != "GET" or not getattr(request.app.state, "ui_dist", None):
                 return False
             path = request.url.path
@@ -1357,6 +1360,7 @@ def create_app(
                 "detail": payload["error"],
                 "code": payload["code"],
                 "retryable": payload["retryable"],
+                **({"agent_question": q} if (q := payload.get("agent_question")) else {}),
             },
             headers=headers,
         )
@@ -4637,6 +4641,7 @@ def create_app(
     )
     register_knowledge_base_routes(app, services=services, remove_source=remove_source)
     register_pack_routes(app, services=services)
+    register_a2a_routes(app, services=services, remove_source=remove_source)
 
     if mcp_asgi_app is not None:
 

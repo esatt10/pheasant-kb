@@ -230,7 +230,7 @@ def brief(context: ServiceContext, source: Any) -> dict[str, Any]:
     from pheasant.registry.kb_names import local_name
 
     live = client.settings_of(source)
-    return {
+    row = {
         "name": local_name(source.name),
         "key": f"@{key_of(source)}",
         "adapter": client.adapter_of(source),
@@ -239,6 +239,11 @@ def brief(context: ServiceContext, source: Any) -> dict[str, Any]:
         "connection": source.connector.connection,
         "description": source.description,
     }
+    if row["adapter"] == "a2a":
+        from pheasant.services import a2a_sources
+
+        row["agent"] = a2a_sources.card_state(context, source)
+    return row
 
 
 def list_all(context: ServiceContext, kb_id: str | None = None) -> dict[str, Any]:
@@ -300,6 +305,10 @@ def _probe(source: Any, current: LiveSearchSettings) -> dict[str, Any]:
 
     timeout = float(client.settings_of(source).timeout_seconds or current.timeout_seconds) * 4
     adapter = client.adapter_of(source)
+    if adapter == "a2a":
+        from pheasant.services import a2a_sources
+
+        return a2a_sources.probe(source, timeout)
     if adapter == "api_search":
         return {"adapter": adapter, "reachable": True, "search_tool": "GET", "tools": []}
     try:
@@ -389,11 +398,17 @@ def register(
             "live": options,
         }
     )
-    probed = _probe(source, settings(context)) if probe else None
+    agent = client.adapter_of(source) == "a2a"
+    probed = _probe(source, settings(context)) if probe and not agent else None
     if probed is not None and not probed.get("search_tool"):
         raise InvalidRequest(
             f"{endpoint} offers no read tool that searches; name one with live.search_tool"
         )
+    if client.adapter_of(source) == "a2a":
+        from pheasant.services import a2a_sources
+
+        checked = a2a_sources.admit(context, kb, source)
+        source.description = description or checked["about"]
     SourceRegistry(context.config, context.state).register_source(source)
     context.config.sources[:] = [s for s in context.config.sources if s.name != qualified]
     context.config.sources.append(source)
@@ -426,7 +441,9 @@ def keep_item(
     try:
         item = keep.fetch(context.state, context.config, source, str(item_id))
     except client.LiveCallFailed as exc:
-        raise LiveSourceUnavailable(source.name, str(exc)) from exc
+        from pheasant.services import a2a_sources
+
+        raise a2a_sources.refusal(source, exc) from exc
     keep.store(context.state, kb, source.name, item, actor, refresh=mode == "sync_selected")
     sync = _indexing(context).start_sync(source.name)
     return {
@@ -526,7 +543,9 @@ def plan(
     chosen = [s for s in chosen if s.name not in excluded and local_name(s.name) not in excluded]
     if not chosen and live != "only":
         return None
-    return LiveQuery(chosen, current, context.state, context.config, local=live != "only")
+    query = LiveQuery(chosen, current, context.state, context.config, local=live != "only")
+    query.patient = bool(keyed_sources)
+    return query
 
 
 def for_answer(
@@ -554,6 +573,7 @@ def for_answer(
     )
     if query is not None:
         query.pace(answer_depth(request, question))
+        query.question = question
     from pheasant.services import agentic_web
 
     return (
@@ -574,9 +594,15 @@ def answer_depth(request: Any, question: str) -> str:
 
 
 def report(payload: dict[str, Any], query: LiveQuery | None) -> None:
+    from pheasant.assistant.chat import NOTHING_FOUND
+
     summary = query.summary() if query is not None else None
     if summary is not None and isinstance(payload, dict):
         payload["live"] = summary
+        asked = summary.get("questions")
+        if asked and payload.get("answer") == NOTHING_FOUND:
+            names = ", ".join(str(question["agent"]) for question in asked)
+            payload["answer"] = f"{names} needs something from you before it can answer."
 
 
 def keyword_rows(context: ServiceContext, kb_id: str | None = None) -> list[dict[str, Any]]:

@@ -52,6 +52,10 @@ def after_kb_change(context: ServiceContext, kb_id: str, old: str, new: str) -> 
     private_scope.restamp(context.state, source_ids=list(sources))
     if old == "private" and new != "private":
         _thaw(context, kb_id)
+    if new == "private":
+        from pheasant.services import a2a_publish
+
+        a2a_publish.withdraw(context, kb_id, "made private")
     audit.record(
         context.state,
         "knowledge_base.visibility_changed",

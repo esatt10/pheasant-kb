@@ -15,6 +15,7 @@ from pheasant.persistence import (
     document_writes,
     retired_tables,
 )
+from pheasant.persistence.a2a_tables import REQUIRED_COLUMNS as A2A_REQUIRED_COLUMNS
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
@@ -224,6 +225,7 @@ class StateStore:
                 **GUARD_REQUIRED_COLUMNS,
                 **PACK_REQUIRED_COLUMNS,
                 **SERVED_REQUIRED_COLUMNS,
+                **A2A_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
                 **EXA_REQUIRED_COLUMNS,
                 **document_history.REQUIRED_COLUMNS,

@@ -46,6 +46,8 @@ def item_text(item: Any, field: str | None = None) -> str:
         return item[:ITEM_CHARS]
     if not isinstance(item, dict):
         return json.dumps(item, default=str)[:ITEM_CHARS]
+    if item.get("text_only"):
+        return str(item.get("text") or "")[:ITEM_CHARS]
     body = str(item.get(field) or "") if field else ""
     if not body:
         body = _first(item, TEXT_FIELDS)

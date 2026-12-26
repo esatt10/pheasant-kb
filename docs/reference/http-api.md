@@ -227,6 +227,27 @@ and its hits carry `origin: "live"`. See [live sources](../how-to/live-sources.m
 | POST | `/live-sources/{name}/forget` | Stop keeping one (`item_id`); the next sync removes it. |
 | GET / PUT | `/live-sources/settings` | Read or change `search.live` at runtime (`enabled`, `default`, `timeout_seconds`, `max_results`, `calls_per_minute`); PUT needs `settings.manage`. A search naming a live source while it is off is a 409 `LIVE_SOURCES_OFF`. |
 
+### Agents (A2A)
+
+See [agents](../how-to/agents-a2a.md). `/agents*` manages both halves and takes
+`knowledge_base`; the `/a2a` routes are the protocol itself, and their errors
+are A2A's.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/agents` | How this knowledge base is published, the agents it asks, and questions waiting for you. |
+| PUT / DELETE | `/agents/publication` | Publish it or change its card (`name`, `description`, `tags`, `examples`); unpublish it. 409 `A2A_NOT_PUBLISHABLE` for a private one. |
+| GET | `/agents/tasks` | Tasks other agents started: caller, state, tokens, time and, for an operator, cost. |
+| POST | `/agents` | Add an agent: `name`, `address`, optional `mode`, `key`, `connection`, `description`. |
+| GET / DELETE | `/agents/{name}` | Its card and what the checks found; remove it. |
+| POST | `/agents/{name}/review` | `decision`: `approve`, `reject` or `recheck` its card. |
+| POST | `/agents/{name}/ask` | Ask it directly (`question`). 409 `AGENT_INPUT_REQUIRED` and 424 `AGENT_AUTH_REQUIRED` carry `agent_question`; 422 `AGENT_QUESTION_HELD` when the content guard held the question. |
+| GET / POST | `/agents/questions`, `/agents/questions/{id}` | Questions agents are waiting on you for; reply with `answer`. |
+| GET | `/.well-known/agent-card.json`, `/a2a/{agent}/.well-known/agent-card.json` | The workspace's card; one agent's card. |
+| POST | `/a2a/{agent}` | JSON-RPC: `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask` and the push notification methods, or their 0.3 names. |
+| * | `/a2a/{agent}/v1/...` | The same operations as HTTP+JSON (`/message:send`, `/message:stream`, `/tasks/{id}`, `/tasks/{id}:cancel`, ...). |
+| GET | `/.well-known/a2a-jwks.json` | The public key signed cards verify against. |
+
 ### The `artifacts` argument
 
 `POST /search`, `/search/batch` and `/assistant/chat` accept `artifacts`, the

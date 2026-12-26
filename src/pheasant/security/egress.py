@@ -59,8 +59,9 @@ def check(
     outbound: bool = True,
     allowed_terms: set[str] | None = None,
     policy: Policy | None = None,
+    limit: int = MAX_QUERY_CHARS,
 ) -> EgressDecision:
-    text = " ".join((query or "").split())[:MAX_QUERY_CHARS]
+    text = " ".join((query or "").split())[:limit]
     if not outbound:
         return EgressDecision(False, destination, "", "private")
     if not text:

@@ -52,7 +52,21 @@ def adapter_of(source: Any) -> str:
     adapter = getattr(settings, "adapter", "auto") or "auto"
     if adapter != "auto":
         return adapter
-    return "api_search" if "{query}" in endpoint_of(source) else "mcp"
+    endpoint = endpoint_of(source)
+    if endpoint.endswith("/.well-known/agent-card.json"):
+        return "a2a"
+    return "api_search" if "{query}" in endpoint else "mcp"
+
+
+def timeout_of(source: Any, default: float, *, patient: bool = False) -> float:
+    given = settings_of(source).timeout_seconds
+    if given:
+        return float(given)
+    if patient and adapter_of(source) == "a2a":
+        from pheasant.federation.a2a_agent import PATIENCE_SECONDS
+
+        return max(PATIENCE_SECONDS, float(default))
+    return float(default)
 
 
 def endpoint_of(source: Any) -> str:

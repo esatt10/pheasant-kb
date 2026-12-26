@@ -993,6 +993,17 @@ TOOLS: dict[str, str] = {
         "state (active or paused, with why), watchers, and when it was last\n"
         "checked and changed. state filters on active or paused."
     ),
+    "agents": (
+        "Agent to agent (A2A): publish this knowledge base as an agent, and the\n"
+        "remote agents it may ask. action: status | publish | unpublish | tasks |\n"
+        "add | remove | review | ask | reply. publish: optional name and options\n"
+        "(description, tags, examples); a private one is refused. add: name, address\n"
+        "(the agent's URL or card URL), options (mode live|keep_cited|sync_selected,\n"
+        "key, connection). A card that fails its checks is held: review shows why,\n"
+        "decision approve | reject | recheck. ask: name, question. When the agent\n"
+        "needs more, agent_question holds its question: reply with question_id and\n"
+        "answer. Its @key in a question asks it inside an answer."
+    ),
     "live_sources": (
         "Live sources: systems (an MCP server, a search API) asked at question\n"
         "time. action: list | describe | add | test | keep | forget | settings |\n"
@@ -1739,6 +1750,7 @@ FACADE_SUMMARIES: dict[str, str] = {
     "list_watch_changes": "",
     "list_watch_notices": "",
     "list_watches": "",
+    "agents": "",
     "live_sources": "",
     "manage_knowledge_base": "",
     "mark_unanswered": "",
