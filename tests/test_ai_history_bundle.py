@@ -93,6 +93,7 @@ def test_topics_are_suggested_and_yours_stay(region) -> None:
     assert [(int(s["first_exchange"]), int(s["last_exchange"])) for s in own] == [(1, 2)]
     after = get(client, dana, "/topics")["items"]
     assert {t["name"] for t in after} >= {"Boats"} and len(after) == 2
+    assert after == get(client, dana, "/topics", since="1990-01-01")["items"]
     visible(region)
 
 

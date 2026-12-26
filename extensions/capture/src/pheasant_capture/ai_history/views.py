@@ -23,6 +23,22 @@ JOINED = (
     " FROM ai_turns t JOIN ai_conversations c ON c.conversation_id=t.conversation_id"
     " JOIN ai_groups g ON g.group_id=c.group_id"
 )
+SPAN_TURNS = (
+    f"{JOINED} JOIN ai_topic_spans sp ON sp.conversation_id=t.conversation_id"
+    " AND t.exchange BETWEEN sp.first_exchange AND sp.last_exchange"
+)
+COUNTED = "COUNT(DISTINCT (t.conversation_id, t.exchange))"
+SPAN_ONLY = (
+    " FROM ai_conversations c JOIN ai_groups g ON g.group_id=c.group_id"
+    " JOIN ai_topic_spans sp ON sp.conversation_id=c.conversation_id"
+    " AND sp.last_exchange>=sp.first_exchange AND sp.first_exchange<=c.exchanges"
+)
+SPANNED = "SUM(LEAST(sp.last_exchange, c.exchanges) - GREATEST(sp.first_exchange, 1) + 1)"
+SPAN_NEWEST = (
+    "CASE WHEN sp.last_exchange>=c.exchanges THEN c.last_at ELSE (SELECT t.at FROM ai_turns t"
+    " WHERE t.conversation_id=sp.conversation_id AND t.exchange BETWEEN sp.first_exchange"
+    " AND sp.last_exchange ORDER BY t.at DESC, t.turn_id DESC LIMIT 1) END"
+)
 
 
 @dataclass(frozen=True)
@@ -573,18 +589,25 @@ def topics(
     principal = _principal()
     scope = Scope(context.state, principal, given)
     size = page_size(limit)
-    clauses, params = scope.turns()
+    given_turns = scope.session or scope.given.voice
+    if given_turns or scope.since is not None or scope.until is not None:
+        clauses, params = scope.turns()
+        source, newest, exchanges = SPAN_TURNS, "MAX(t.at)", COUNTED
+    else:
+        clauses, params = scope.conversations()
+        source, newest, exchanges = SPAN_ONLY, f"MAX({SPAN_NEWEST})", SPANNED
+        if scope.topic:
+            clauses.append("sp.topic_id=?")
+            params.append(scope.topic)
     after, more = "", []
     if mark := decode(cursor, 2):
-        after, more = "HAVING (MAX(t.at), tp.topic_id) < (?::float8, ?)", mark
+        after, more = f"HAVING ({newest}, tp.topic_id) < (?::float8, ?)", mark
     found = rows(
         context.state,
         "SELECT tp.topic_id, tp.name, tp.name_set_by, tp.aliases_json, tp.state, tp.revision,"
-        " MAX(t.at) AS newest, COUNT(DISTINCT (t.conversation_id, t.exchange)) AS exchanges,"
-        " COUNT(DISTINCT t.conversation_id) AS conversations, BOOL_OR(sp.set_by='you') AS yours"
-        f"{JOINED} JOIN ai_topic_spans sp ON sp.conversation_id=t.conversation_id"
-        " AND t.exchange BETWEEN sp.first_exchange AND sp.last_exchange"
-        " JOIN ai_topics tp ON tp.topic_id=sp.topic_id AND tp.joined_into IS NULL"
+        f" {newest} AS newest, {exchanges} AS exchanges,"
+        " COUNT(DISTINCT c.conversation_id) AS conversations"
+        f"{source} JOIN ai_topics tp ON tp.topic_id=sp.topic_id AND tp.joined_into IS NULL"
         f" WHERE {' AND '.join(clauses)} GROUP BY tp.topic_id {after}"
         " ORDER BY newest DESC, tp.topic_id DESC LIMIT ?",
         (*params, *more, size + 1),
