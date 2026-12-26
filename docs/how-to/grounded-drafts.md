@@ -82,6 +82,11 @@ the document there. From the same place you can trim it to its source, find
 support, keep it as yours, edit it or remove it. **Undo** takes back any of
 these. Editing a sentence checks only that sentence.
 
+A draft stays open across a page refresh, on a phone too, and **Open draft** in
+Artifacts brings it back. If it was changed somewhere else while you had it open,
+your edit is still saved as long as nobody touched the same section or sentence.
+If somebody did, nothing is saved and pheasant asks before replacing their text.
+
 The numbers in the pane are the draft's own source numbers, which stay put while
 you edit. Exported files number the sources they cite from 1, in reading order.
 

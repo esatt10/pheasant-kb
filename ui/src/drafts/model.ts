@@ -266,6 +266,32 @@ export interface OutlineRow {
   job?: string;
 }
 
+export function sectionText(draft: Draft, id: string): string | undefined {
+  return draft.sections.find((section) => section.id === id)?.markdown;
+}
+
+export function sentenceText(draft: Draft, id: string): string | undefined {
+  const found = sentencesOf(draft).find((sentence) => sentence.id === id);
+  return found && `${(found.cells ?? [found.text]).join(" | ")} ${found.citations.join(",")}`;
+}
+
+export async function onLatest<T>(
+  held: Draft,
+  run: (revision: number) => Promise<T>,
+  reread: () => Promise<Draft>,
+  unchanged: (latest: Draft) => boolean,
+  otherwise: string,
+): Promise<T> {
+  try {
+    return await run(held.revision);
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "DRAFT_CHANGED") throw error;
+    const latest = await reread();
+    if (!unchanged(latest)) throw new Error(otherwise);
+    return run(latest.revision);
+  }
+}
+
 export function moved<T>(rows: readonly T[], from: number, by: -1 | 1): T[] {
   const to = from + by;
   if (to < 0 || to >= rows.length) return [...rows];
