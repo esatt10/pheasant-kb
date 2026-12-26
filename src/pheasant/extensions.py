@@ -217,7 +217,7 @@ def take_search_filters(data: Any) -> Any:
 
 
 def with_search_filters(fn: Callable[..., Any]) -> Callable[..., Any]:
-    signature = inspect.signature(fn)
+    signature = inspect.signature(fn, eval_str=True)
     kept = [p for p in signature.parameters.values() if p.name != "filters"]
     offered = search_filters()
     added = [
@@ -235,8 +235,8 @@ def with_search_filters(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     call.__signature__ = signature.replace(parameters=[*kept, *added])
     call.__annotations__ = {
-        **{k: v for k, v in fn.__annotations__.items() if k != "filters"},
-        **{f.name: f.annotation for f in offered},
+        **{p.name: p.annotation for p in call.__signature__.parameters.values()},
+        "return": signature.return_annotation,
     }
     return call
 

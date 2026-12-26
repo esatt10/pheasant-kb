@@ -1,5 +1,6 @@
 import { Button } from "../components/form";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Citation } from "../api/types";
@@ -133,6 +134,9 @@ export function SourceStrip({
             {section ? <span className="source-chip__section">{section}</span> : null}
             <span className="source-chip__section">{detection?.last_provider_check_at ? "source checked" : "check unknown"}</span>
           </Button>
+          {citation.attribution?.open?.startsWith("/") ? (
+            <Link className="small" to={citation.attribution.open}>Open the conversation</Link>
+          ) : null}
           {citation.origin === "live" ? <LiveActions citation={citation} /> : null}
           {web ? (
             <a

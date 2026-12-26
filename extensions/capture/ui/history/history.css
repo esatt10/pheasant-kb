@@ -23,7 +23,7 @@
 .aih-line__who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .aih-line__text { white-space: pre-wrap; }
 .aih-event .aih-line__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.aih-voice { font-size: 13px; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 99px; padding: 1px 10px; white-space: nowrap; color: var(--text-soft); }
+.aih-voice { font-size: 12px; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 99px; padding: 1px 10px; white-space: nowrap; color: var(--text-soft); }
 .aih-voice--you { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
 .aih-voice--assistant { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .aih-voice--other { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
@@ -69,4 +69,6 @@
   .aih-filters select { flex: 1 1 140px; max-width: none; min-height: 44px; }
   .aih__tab { min-height: 44px; display: inline-flex; align-items: center; }
   .aih .btn { min-height: 44px; }
+  .capture-hub .aih button[role="switch"] { min-height: 0; }
+  .aih__bar > .pill { margin-bottom: 8px; }
 }

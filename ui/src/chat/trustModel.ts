@@ -13,6 +13,7 @@ export interface TrustChip {
 export const MOBILE_TRUST_CHIPS = 4;
 
 export function captureLabel(citation: Citation): string | null {
+  if (citation.attribution) return citation.attribution.label;
   if (citation.highlight) return "your highlight";
   if (citation.origin === "added") return "you added this";
   if (citation.origin === "trail" && citation.capture?.captured_at) {

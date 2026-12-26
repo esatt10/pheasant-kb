@@ -29,6 +29,9 @@ def mark(context: ServiceContext, turn_id: str, given: str, note: str = "") -> d
     )
     if row is None:
         raise HistoryNotFound("line", turn_id)
+    before = store.one(
+        context.state, "SELECT record_id FROM ai_turn_marks WHERE turn_id=?", (turn_id,)
+    )
     record_id = None
     if given == "confirm":
         if row["voice"] != "assistant":
@@ -60,7 +63,28 @@ def mark(context: ServiceContext, turn_id: str, given: str, note: str = "") -> d
             made_by=principal,
             conversation_id=row["conversation_id"],
         )
+    if before and before["record_id"] and before["record_id"] != record_id:
+        erase_records(context, principal, [str(before["record_id"])])
     return {"turn": turn_id, "mark": MARKS[given], "record": record_id}
+
+
+def records_of(state: Any, turn_ids: list[str]) -> list[str]:
+    clause, params = state.dialect.in_clause("turn_id", turn_ids)
+    return [
+        str(r["record_id"])
+        for r in store.rows(
+            state,
+            f"SELECT record_id FROM ai_turn_marks WHERE record_id IS NOT NULL AND {clause}",
+            tuple(params),
+        )
+    ]
+
+
+def erase_records(context: ServiceContext, principal: str, record_ids: list[str]) -> None:
+    from pheasant.services import artifact_records
+
+    for record_id in record_ids:
+        artifact_records.erase(context, record_id, principal)
 
 
 def _record(context: ServiceContext, principal: str, row: dict[str, Any], note: str) -> str:

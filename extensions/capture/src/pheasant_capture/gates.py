@@ -23,6 +23,12 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "private": ("localhost", "127.0.0.1", "*.local", "*.internal"),
     "sign_in": ("login.*", "*.login.*", "accounts.*", "signin.*", "auth.*"),
 }
+CHAT_SITES = (
+    "claude.ai",
+    "chatgpt.com",
+    "chat.openai.com",
+    "gemini.google.com",
+)
 DEFAULT_PRESETS = ("banking", "health", "mail", "private", "sign_in")
 STOP = frozenset(
     "a an and are as at be by for from has have how i in is it its of on or that the this to "
@@ -65,6 +71,8 @@ def _host_matches(host: str, pattern: str) -> bool:
 
 def never_collect(url: str, settings: dict[str, Any]) -> str | None:
     host = host_of(url)
+    if any(host == site or host.endswith("." + site) for site in CHAT_SITES):
+        return "chat_site"
     lowered = url.lower()
     for rule in settings.get("never_collect") or ():
         rule = str(rule).strip().lower()

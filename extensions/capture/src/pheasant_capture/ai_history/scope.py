@@ -117,6 +117,7 @@ def attribution(row: dict[str, Any]) -> dict[str, Any]:
         "conversation": row["conversation_id"],
         "turn": row["turn_id"],
         "exchange": int(row["exchange"]),
+        "open": f"/ai-history?open={row['conversation_id']}&turn={row['turn_id']}",
         "may_be_pasted": pasted,
     }
 

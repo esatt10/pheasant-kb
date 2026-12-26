@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from pheasant.services.errors import InvalidRequest
@@ -7,6 +8,8 @@ from pheasant_capture.ai_history import context, edits, settings, views
 from pheasant_capture.ai_history.views import Filters
 from pheasant_capture.descriptions import TOOLS
 
+VIEW_URI = "ui://pheasant/ai-history.html"
+VIEW_MIME = "text/html;profile=mcp-app"
 FORGET = "/ai-history/products?forget=1"
 
 
@@ -29,7 +32,20 @@ def act(services: Any, action: str, change: dict[str, Any]) -> dict[str, Any]:
 
 
 def register_history_tools(mcp: Any, services: Any, anticipated: Any) -> None:
-    @mcp.tool(description=TOOLS["ai_history"])
+    @mcp.resource(
+        VIEW_URI,
+        name="pheasant-ai-history",
+        description="Shows your AI history timeline, private to you.",
+        mime_type=VIEW_MIME,
+        meta={"ui": {"prefersBorder": True, "csp": {"connectDomains": [], "resourceDomains": []}}},
+    )
+    def history_view() -> str:
+        return (Path(__file__).parent / "history_view.html").read_text(encoding="utf-8")
+
+    @mcp.tool(
+        meta={"ui": {"resourceUri": VIEW_URI}, "ui/resourceUri": VIEW_URI},
+        description=TOOLS["ai_history"],
+    )
     @anticipated
     def ai_history(
         view: str = "timeline",

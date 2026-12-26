@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI history</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1f1c17; --muted: #57524a; --line: #e3ded3; --soft: #eef0e7; --accent: #46512f; }
+  :root[data-theme="dark"] { --bg: #191713; --fg: #ece7dd; --muted: #bcb4a6; --line: #47423a; --soft: #23271a; --accent: #bfc99c; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { padding: 10px 14px 12px; overflow-wrap: anywhere; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 14px 0 2px; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  p { margin: 2px 0; }
+  .meta { color: var(--muted); font-size: 12.5px; }
+  .said { display: inline-block; font-size: 12px; font-weight: 600; border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; margin-right: 6px; }
+  .said.you { background: var(--soft); color: var(--accent); }
+  .text { white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+</style>
+</head>
+<body>
+<main id="root"><p class="meta">Waiting for your AI history…</p></main>
+<script>
+(() => {
+  "use strict";
+  const root = document.getElementById("root");
+  const NAMES = { channels: "Channels", topics: "Topics", sessions: "Sessions", products: "Products" };
+  let initialized = false;
+  const send = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const ready = () => {
+    if (initialized) return;
+    initialized = true;
+    send({ method: "ui/notifications/initialized", params: {} });
+  };
+  const theme = (context) => {
+    if (context && (context.theme === "dark" || context.theme === "light")) document.documentElement.dataset.theme = context.theme;
+  };
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+    if (message.id === 1) {
+      theme(message.result && message.result.hostContext);
+      ready();
+    }
+    if (message.method === "ui/notifications/host-context-changed") theme(message.params);
+    if (message.method === "ui/notifications/tool-result") show(payloadOf(message.params || {}));
+  });
+  send({ id: 1, method: "ui/initialize", params: {
+    protocolVersion: "2026-01-26",
+    clientInfo: { name: "pheasant-ai-history", version: "1" },
+    appCapabilities: { availableDisplayModes: ["inline"] },
+  } });
+  new ResizeObserver(() => {
+    const box = root.getBoundingClientRect();
+    send({ method: "ui/notifications/size-changed", params: { width: Math.ceil(box.width), height: Math.ceil(box.bottom + 8) } });
+  }).observe(root);
+
+  function payloadOf(result) {
+    const held = result.structuredContent;
+    if (held && typeof held === "object") return held.result && typeof held.result === "object" ? held.result : held;
+    for (const block of result.content || []) {
+      if (block.type === "text") { try { return JSON.parse(block.text); } catch (_) { return {}; } }
+    }
+    return {};
+  }
+  function el(tag, name, ...children) {
+    const node = document.createElement(tag);
+    if (name) node.className = name;
+    for (const child of children) if (child !== null && child !== undefined && child !== "") node.append(child);
+    return node;
+  }
+  const day = (at) => new Date(at).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+  function row(item) {
+    if (item.kind === "turn") {
+      const where = [item.channel && item.channel.name, item.conversation && item.conversation.title].filter(Boolean).join(" · ");
+      return el("li", "",
+        el("p", "meta", el("span", `said ${item.voice}`, item.said), `${clock(item.at)} · ${item.speaker}`),
+        el("p", "text", item.text), el("p", "meta", where));
+    }
+    if (item.kind === "change") {
+      const name = String((item.after || {}).name || (item.before || {}).name || "");
+      return el("li", "", el("p", "", `${item.made_by} ${item.action} a ${item.object}${name ? `: ${name}` : ""}`), el("p", "meta", clock(item.at)));
+    }
+    const newest = item.newest_at || item.started_at;
+    return el("li", "", el("p", "", item.name || (item.conversation && item.conversation.title) || ""),
+      el("p", "meta", [item.product_name, item.state, item.says, newest ? `newest ${day(newest)}` : ""].filter(Boolean).join(" · ")));
+  }
+  function show(payload) {
+    const items = payload.items || payload.products || payload.turns;
+    if (!Array.isArray(items)) return root.replaceChildren(el("p", "meta", payload.says || "Done."));
+    const out = [el("h1", "", payload.title || NAMES[payload.view] || "Timeline"), el("p", "meta", "Private to you")];
+    let last = null;
+    let list = el("ol", "");
+    for (const item of items) {
+      if (item.at && day(item.at) !== last) {
+        last = day(item.at);
+        list = el("ol", "");
+        out.push(el("h2", "", last));
+      }
+      if (!list.isConnected && !out.includes(list)) out.push(list);
+      list.append(row(item));
+    }
+    if (items.length === 0) out.push(el("p", "meta", "Nothing here."));
+    if (payload.next) out.push(el("p", "meta", "There is more. Ask for the next page."));
+    root.replaceChildren(...out);
+  }
+})();
+</script>
+</body>
+</html>

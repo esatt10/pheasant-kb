@@ -6,7 +6,7 @@ from typing import Any
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
-from pheasant_capture.ai_history import model, removal, settings, store
+from pheasant_capture.ai_history import marks, model, removal, settings, store
 from pheasant_capture.ai_history.errors import HistoryOff
 from pheasant_capture.ai_history.matching import said_digest
 from pheasant_capture.ai_history.store import rows
@@ -74,6 +74,7 @@ def forget(
         counts = _counts(turns, talks)
         if preview:
             return {"would_remove": counts, "filters": named, "all": everything}
+        confirmed = marks.records_of(state, [str(t["turn_id"]) for t in turns])
         batch = model.make_id("fg", principal, time.time())
         if whole:
             _remember(conn, principal, chosen, batch, "conversation", map(model.digest, talks))
@@ -126,6 +127,7 @@ def forget(
     removed = removal.take_out(
         context, principal, chosen, [(t["conversation_id"], t["turn_id"]) for t in turns]
     )
+    marks.erase_records(context, principal, confirmed)
     from pheasant.services import audit
     from pheasant_capture.ai_history import agent_address, bundle
 

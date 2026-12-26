@@ -16,6 +16,7 @@ from pheasant.sync import archived
 
 RECORD_WRITE = "record"
 RECORD_ARCHIVE = "record_archive"
+ERASED = "erased"
 ARTIFACTS = "artifacts"
 EARLY_TASKS: ContextVar[tuple[dict, ...]] = ContextVar("artifact_early_tasks", default=())
 
@@ -45,7 +46,9 @@ def _apply_record(engine: Any, task: dict) -> str | None:
             if not path.exists():
                 write_record_file(path, payload["content"])
             return source.name
-        if path.exists():
+        if payload.get("content") == ERASED:
+            path.unlink(missing_ok=True)
+        elif path.exists():
             os.replace(path, path.parent / (path.name + ".archived"))
         return None
 

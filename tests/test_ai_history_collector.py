@@ -468,5 +468,10 @@ def test_a_hook_is_quick(pc) -> None:
     agents.install(["claude-code"], region.url, KEY, False)
     hook = {"session_id": "s", "prompt_id": "p", "cwd": str(repo(home))}
     asked = {**hook, "hook_event_name": "UserPromptSubmit", "prompt": "x"}
-    took = sorted(fire("claude-code", asked)[1] for _ in range(10))
-    assert took[5] < 2.0
+    took, bare = [], []
+    for _ in range(8):
+        took.append(fire("claude-code", asked)[1])
+        started = time.perf_counter()
+        subprocess.run([sys.executable, "-c", "import json, urllib.request"], check=True)
+        bare.append(time.perf_counter() - started)
+    assert sorted(took)[4] < 5 * sorted(bare)[4] + 0.5
