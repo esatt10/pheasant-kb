@@ -128,7 +128,7 @@ def test_a_preview_then_apply_on_both_surfaces(region: Region) -> None:
     tools = PheasantTools(region.config)
     kb = region.config.knowledge_base_id
     assert tools.region_upkeep(kb)["to_hold"][0]["bytes"] == shown["to_hold"][0]["bytes"]
-    with pytest.raises(PersonNeeded, match="/admin/health"):
+    with pytest.raises(PersonNeeded, match="tab=health"):
         tools.region_upkeep(kb, "apply")
     refused = region.client.post("/region/upkeep/run", json={"apply": True})
     assert refused.status_code == 400

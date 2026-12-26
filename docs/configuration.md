@@ -1251,6 +1251,36 @@ the shipped manifests now set. See
 shard into several regions.
 
 
+## `upkeep` (tidying, holds, repairs)
+
+See [Upkeep](how-to/upkeep.md).
+
+| Key | Type | Default | Purpose |
+|---|---|---|---|
+| `enabled` | bool | `true` | Measure, tidy, hold and repair. Off, only the time limits that existed before Upkeep run. |
+| `measure_seconds` | number | `300` | How often memory, disk and storage are measured. |
+| `round_seconds` | number | `900` | How often a round runs. |
+| `round_budget_seconds` | number | `60` | The most time one round spends clearing and moving. |
+| `turn_seconds` | number | `2` | One knowledge base's turn within a round. |
+| `batch_ms` | number | `200` | The target time for one removal batch. |
+| `hold_days` | integer | `14` | How long an unused file is held before it is removed. |
+| `unused_hours` | number | `24` | The least time between the two checks that find a file unused. |
+| `preview_days` | integer | `7` | How long an existing installation only previews. |
+| `sync_event_days` | integer | `14` | Days of sync events kept in detail. |
+| `link_repair_days` | integer | `7` | Days a finished link repair is kept. |
+| `history_daily`, `history_weekly` | integer | `7`, `4` | Graph history copies kept beside the newest. |
+| `stuck_minutes` | number | `10` | When a claimed request with nothing running counts as stuck. |
+| `repair_tries` | integer | `3` | Tries a day before a person is asked. |
+| `restart_when_stuck` | bool | `false` (`true` in pheasant-kb) | End a frozen process so its supervisor starts it again. |
+| `restarts_per_hour` | integer | `3` | The most of those restarts in an hour. |
+| `memory_percent` | number | `85` | Container memory at which loading eases off. |
+| `disk.tidy_percent`, `disk.pause_percent`, `disk.refuse_percent` | number | `80`, `90`, `95` | The disk levels. |
+| `disk.refuse_free_gb` | number | `5` | Free space below which new content is refused. |
+| `disk.lift_points` | number | `5` | How far below its start a level lifts. |
+| `disk.days_left` | integer | `14` | Tidy early when 80% is this many days away. |
+
+---
+
 ## `security`
 
 | Key | Type | Example | Notes |
@@ -1567,7 +1597,7 @@ policy** — never files, never chunked, never indexed, never returned by a
 search. A UI session's chat does not become knowledge because it was observed;
 only an admission crosses that line.
 
-The Admin page's **Telemetry** tab (`GET /telemetry`, MCP `get_telemetry_status`)
+The **Telemetry** part of Admin → Health (`GET /telemetry`, MCP `get_telemetry_status`)
 shows what this block resolves to on the server that answered: each destination
 and whether it is connected, the sampling ratio and log export, the signals the
 region and its extensions emit, and KQL to find them. Application Insights counts

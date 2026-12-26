@@ -2069,6 +2069,97 @@ export interface RegionStatus {
   typical_seconds: number;
   message: string;
   served_by: "api" | "wake_gate";
+  health?: "healthy" | "tidying" | "needs_you";
+  health_label?: string;
+  health_message?: string;
+  pressure?: { kind: "disk" | "memory"; level: string; message: string } | null;
+  needs?: HealthNeed[];
+  memory?: HealthMemory;
+  memory_limits?: MemoryLimits | null;
+  disks?: HealthDisk[];
+  storage?: { kind: string; label: string; bytes: number; count: number | null; next_leaves_at?: string }[];
+  stuck?: { count: number; oldest_at: string | null };
+  measured_at?: string | null;
+  repairs?: { kind: string; label: string; count: number; last_at: string | null; detail?: string }[];
+}
+
+export interface HealthNeed {
+  id: string;
+  kind: "service" | "disk" | "memory_limits" | "repair" | "upkeep";
+  title: string;
+  detail: string;
+  repairs?: string[];
+}
+
+export interface HealthMemory {
+  used_bytes?: number | null;
+  limit_bytes?: number | null;
+  machine_bytes?: number;
+  machine_used_bytes?: number;
+  easing: number;
+  easing_detail?: string | null;
+}
+
+export interface MemoryLimits {
+  limits_bytes: number;
+  machine_bytes: number;
+  percent: number;
+  too_high: boolean;
+  settings: Record<string, string> | null;
+  too_small?: string;
+}
+
+export interface HealthDisk {
+  kind: string;
+  label: string;
+  total_bytes: number;
+  free_bytes: number;
+  percent: number;
+  level: "ok" | "tidy" | "pause" | "refuse";
+  days_to_tidy_level?: number | null;
+}
+
+export interface UpkeepHeldItem {
+  id: string;
+  rule: string;
+  label: string;
+  bytes: number;
+  reason: string;
+  state: string;
+  remove_after: string | null;
+  knowledge_base: string | null;
+}
+
+export interface Upkeep {
+  enabled: boolean;
+  preview_until: string | null;
+  rules: { id: string; label: string; when: string; action: string }[];
+  kept: { owner: string; kind: string; rule: string; stores: number }[];
+  held: UpkeepHeldItem[];
+  held_bytes: number;
+  restored: UpkeepHeldItem[];
+  receipts: { id: string; at: string; actor: string; action: string; rule?: string; label?: string; count?: number; bytes?: number; reason?: string }[];
+  can_apply: boolean;
+}
+
+export interface UpkeepPreview {
+  id: string;
+  message: string;
+  goes_now: { id: string; label: string; reason: string; count: number; bytes: number }[];
+  to_hold: UpkeepHeldItem[];
+  frees_now_bytes: number;
+  holds_bytes: number;
+  hold_days: number;
+  your_call: { knowledge_base: string; bytes: number; documents: number }[];
+  problems: { id: string; label: string }[];
+}
+
+export interface UpkeepRun {
+  applied: boolean;
+  changed?: boolean;
+  freed_bytes?: number;
+  held?: number;
+  held_bytes?: number;
 }
 
 export type QueueTaskState =

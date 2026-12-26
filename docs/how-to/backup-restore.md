@@ -49,15 +49,15 @@ under `/state`), materialized from the rows on a separate publisher so a
 snapshot can never block a commit or be half written. They are:
 
 - **Throttled** by `storage.graph_snapshot_interval_seconds` (900 s by default).
-- **Bounded** by `storage.max_state_size_gb`: past the cap the oldest snapshots
-  are evicted first. Nothing else under `/state` is ever evicted.
+- **Bounded** by [Upkeep](upkeep.md): the newest, 7 daily and 4 weekly copies
+  are kept. `storage.max_state_size_gb` can add a size limit, oldest first.
 
 ```yaml
 storage:
   graph_snapshots: true
   graph_snapshot_interval_seconds: 900
   compression: zstd
-  max_state_size_gb: 10
+  max_state_size_gb: 0
 ```
 
 Snapshots are point-in-time history; a backup is the portable copy you take off

@@ -56,6 +56,9 @@ import type {
   IndexingTimings,
   ReadyStatus,
   RegionStatus,
+  Upkeep,
+  UpkeepPreview,
+  UpkeepRun,
   InventoryPage,
   InventoryListingPage,
   BrowseResponse,
@@ -287,6 +290,7 @@ const POLLED_PATHS = new Set([
   "/overview",
   "/knowledge-base/overview",
   "/region/status",
+  "/region/upkeep",
   "/ready",
   "/health",
   "/sources",
@@ -599,6 +603,22 @@ export const api = {
     }
     return (body.region ?? body) as RegionStatus;
   },
+  upkeep: () => request<Upkeep>("/region/upkeep"),
+  previewUpkeep: () => request<UpkeepPreview>("/region/upkeep/run", { method: "POST", body: "{}" }),
+  applyUpkeep: (previewId: string) =>
+    request<UpkeepRun>("/region/upkeep/run", {
+      method: "POST",
+      body: JSON.stringify({ apply: true, preview_id: previewId }),
+    }),
+  restoreHeld: (id: string) =>
+    request<{ state: string }>(`/region/upkeep/holds/${encodeURIComponent(id)}/restore`, { method: "POST" }),
+  removeHeld: (id: string) =>
+    request<{ state: string }>(`/region/upkeep/holds/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  decideRepairs: (repairs: string[], choice: "again" | "drop") =>
+    request<{ changed: string[] }>("/region/upkeep/repairs", {
+      method: "POST",
+      body: JSON.stringify({ repairs, choice }),
+    }),
   indexQueue: () => request<IndexQueueStatus>("/queue"),
   indexingTimings: (hours = 24, recent = 20) =>
     request<IndexingTimings>(`/indexing/timings?hours=${hours}&recent=${recent}`),

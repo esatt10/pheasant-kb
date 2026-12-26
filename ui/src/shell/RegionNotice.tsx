@@ -6,6 +6,7 @@ import { Button } from "../components/form";
 import { Icon } from "./Icon";
 import { dismissedStill, longestWait, noticeKey, queuedSyncs } from "./queueNotice";
 import { useActivity } from "../activity/ActivityProvider";
+import { usePermissions } from "../state/permissions";
 
 const DISMISSED_KEY = "pheasant.queue-notice.dismissed";
 
@@ -20,6 +21,7 @@ function readDismissed(): string | null {
 export function RegionNotice() {
   const [dismissed, setDismissed] = useState(readDismissed);
   const { items, connection, refusal } = useActivity();
+  const { can } = usePermissions();
   const streamDown = connection === "offline" || connection === "connecting";
   const ready = useReady(streamDown);
   const notReady = ready.data?.status === "not_ready";
@@ -78,6 +80,16 @@ export function RegionNotice() {
         <span>
           <b>Region {readiness.status.replace("_", " ")}.</b> {text}
         </span>
+      </div>
+    );
+  }
+
+  if (wake?.pressure) {
+    return (
+      <div className={`region-banner region-banner--${wake.pressure.level === "refuse" ? "error" : "warn"}`} role="status">
+        <span className="region-banner__dot" />
+        <span>{wake.pressure.message}</span>
+        {can("security.manage") ? <Link to="/admin?tab=health">See Health</Link> : null}
       </div>
     );
   }

@@ -3,6 +3,8 @@ import { api } from "../api/client";
 import type { IndexQueueStatus, QueueTask, ReadyStatus, RegionStatus } from "../api/types";
 import { pollWhile } from "../api/polling";
 
+const HEALTH_POLL_MS = 7000;
+
 export function useIndexQueue() {
   return useQuery({
     queryKey: ["index-queue"],
@@ -28,7 +30,7 @@ export function useRegionStatus(urgent = false) {
     queryKey: ["region-status"],
     queryFn: api.regionStatus,
     retry: false,
-    refetchInterval: pollWhile<RegionStatus | null>((data) => (!urgent && regionSettled(data) ? false : 3000)),
+    refetchInterval: pollWhile<RegionStatus | null>((data) => (!urgent && regionSettled(data) ? HEALTH_POLL_MS : 3000)),
     refetchIntervalInBackground: false,
   });
 }

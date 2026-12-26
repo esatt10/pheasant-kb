@@ -31,7 +31,7 @@ WORDS = {HEALTHY: "Healthy", TIDYING: "Tidying", NEEDS_YOU: "Needs you"}
 CACHE_SECONDS = 5.0
 READ_SECONDS = 0.15
 APPLY_WAIT_SECONDS = 25.0
-LINK = "/admin/health"
+LINK = "/admin?tab=health"
 
 _cache: dict[str, Any] = {"at": 0.0, "value": None}
 
@@ -345,7 +345,8 @@ def _largest(context: ServiceContext) -> list[dict[str, Any]]:
             "documents": int(row["documents"]),
         }
         for row in rows
-        if _sees(context, str(row["kb"]), True)
+        if str(row["kb"]) != context.config.knowledge_base_id
+        and _sees(context, str(row["kb"]), True)
     ][:3]
 
 

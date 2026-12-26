@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 404 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 408 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -4580,6 +4580,24 @@ they stay for the lesson, not as a description of the code.
 - **Synapse region spec:** `docs/SYNAPSE_INTEGRATION.md`
 - **Deployment:** `docs/deployment.md`, `deploy/kubernetes/`
 
+
+### Upkeep
+
+One caretaker per installation tidies, holds, repairs and reports (`upkeep/`,
+`services/upkeep.py`; `GET /region/upkeep`, `/region/upkeep/run`, `/holds/*`,
+`/repairs`, MCP `region_upkeep`, Admin -> Health; `docs/how-to/upkeep.md`).
+**A new table or folder owes an entry in `upkeep/registry.py`** (owner, kind,
+rule); an extension declares its own through `Extension.upkeep`.
+`tests/test_upkeep_registry.py` fails on a missing one. Do not add a second
+beat, prune or sweep: add a rule or a task. `sync/scheduler.py` only syncs.
+An unused file is seen twice a day apart, then moved to `.pheasant-held/`
+beside where it was for 14 days, and restoring is a rename. Only a person
+removes documents, sources, notes and saved work; audit, usage and feedback
+rows have no removal path. An installation with documents previews for a week.
+`upkeep/pressure.py` is the one answer to "is there room": lanes, batches,
+exports, history and writes (507 `DISK_FULL`) ask it. `deployment/watchdog.py`
+ends a process whose own `/health` stops answering. Tests get a roomy fake
+machine from `conftest._roomy_machine`.
 
 ### Artifact transition
 

@@ -45,6 +45,7 @@ stack as its reference.
 | Get longer answers, follow-ups and diagrams | [Answers, conversations and visuals](how-to/conversations-and-visuals.md) |
 | Answer from the web when the sources fall short | [Web research](how-to/web-research.md) |
 | Ask what the knowledge base held on a past date | [Time travel](how-to/time-travel.md) |
+| Keep the disk and memory in hand, restore a held file | [Upkeep](how-to/upkeep.md) |
 | Send a knowledge base to someone as one file | [Knowledge packs](how-to/knowledge-packs.md) |
 | Let another company ask a knowledge base | [Serve a knowledge base](how-to/serve-a-knowledge-base.md) |
 | Search with Exa, cap and log its spend, link Websets | [Exa](how-to/exa.md) |

@@ -207,8 +207,10 @@ def test_deleting_the_knowledge_base_takes_its_things_with_it_after_a_wait(
     region.state.execute(
         "UPDATE knowledge_base_lifecycle SET purge_after=? WHERE kb_id='launch'", (past,)
     )
-    for upkeep in region.app.state.scheduler_upkeep:
-        upkeep()
+    from pheasant.services import upkeep_rules
+
+    keeper = upkeep_rules.caretaker(region.app.state, region.app.state.config)
+    next(task for task in keeper.tasks if task.id == "knowledge_bases").run()
     assert _row(region, "launch")["status"] == "purged"
     assert not region.state.rows("SELECT 1 FROM saved_artifacts WHERE kb_id='launch'")
 

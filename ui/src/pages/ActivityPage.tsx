@@ -8,6 +8,8 @@ import { activityDetail } from "../activity/details";
 import { IndexingTimings } from "../activity/IndexingTimings";
 import { IngestMonitor } from "../activity/IngestMonitor";
 import { LoadCard, LoadedDetails } from "../activity/LoadCard";
+import { NeedCard } from "../admin/health/NeedCard";
+import { useRegionStatus } from "../hooks/useRegion";
 import { SyncPreview } from "../activity/SyncPreview";
 import { caption, ORIGIN_LABEL, stateLabel, type ActivityItem, type ActivityListing } from "../activity/model";
 import { CancelSyncButton } from "../components/CancelSyncButton";
@@ -43,6 +45,9 @@ export function ActivityPage() {
   const active = items.filter((item) => item.active);
   const finished = items.filter((item) => !item.active && item.state !== "attention");
   const attention = items.filter(needsAttention);
+  const region = useRegionStatus();
+  const needs = region.data?.needs ?? [];
+  const upkeepShown = needs.length > 0 && filter !== "active";
   const shown = useMemo(() => {
     const pick = filter === "active" ? active : filter === "attention" ? attention : items;
     return {
@@ -126,7 +131,7 @@ export function ActivityPage() {
             <div className="chip-row" role="group" aria-label="Show">
               <FilterChip value="all" current={filter} onPick={setFilter} label="All" count={items.length} />
               <FilterChip value="active" current={filter} onPick={setFilter} label="Running" count={active.length} />
-              <FilterChip value="attention" current={filter} onPick={setFilter} label="Needs attention" count={attention.length} />
+              <FilterChip value="attention" current={filter} onPick={setFilter} label="Needs attention" count={attention.length + needs.length} />
             </div>
             <span className="activity__connection muted small" role="status">
               {connection === "live" ? "Live" : connection === "polling" ? "Updating every few seconds" : connection === "offline" ? "Can't reach the server" : "Connecting…"}
@@ -168,9 +173,14 @@ export function ActivityPage() {
             </section>
           ) : null}
 
-          {shown.waiting.length ? (
+          {shown.waiting.length || upkeepShown ? (
             <section className="activity__group" aria-label="Needs attention">
               <h2 className="activity__group-title">Needs attention</h2>
+              {upkeepShown ? (
+                <ul className="hl-needs">
+                  {needs.map((need) => <NeedCard key={need.id} need={need} limits={region.data?.memory_limits} />)}
+                </ul>
+              ) : null}
               <ul className="activity__list">
                 {shown.waiting.map((item) => (
                   <ActivityRow
@@ -203,7 +213,7 @@ export function ActivityPage() {
 
           {listing === null && !items.length && connection !== "offline" && connection !== "refused" ? (
             <SkeletonRows label="Loading activity" />
-          ) : !shown.active.length && !shown.waiting.length && !shown.finished.length && !transfers.length ? (
+          ) : !shown.active.length && !shown.waiting.length && !upkeepShown && !shown.finished.length && !transfers.length ? (
             <div className="activity__empty">
               <p>{filter === "all" ? "Nothing has run yet." : "Nothing here right now."}</p>
               <p className="muted small">
