@@ -60,6 +60,7 @@ STATEMENTS = tuple(
           match_hash TEXT NOT NULL, masked_json TEXT NOT NULL DEFAULT '[]',
           route TEXT NOT NULL, reader TEXT NOT NULL, schema TEXT NOT NULL,
           seen_json TEXT NOT NULL DEFAULT '[]', aside BIGINT NOT NULL DEFAULT 0,
+          used BIGINT NOT NULL DEFAULT 0,
           artifact_id TEXT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS idx_ai_turns_time"
         " ON ai_turns(principal, at DESC, turn_id DESC)",

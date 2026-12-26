@@ -13,7 +13,7 @@ from typing import Any
 from pheasant.security.authorization import background_target, require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
-from pheasant_capture.ai_history import ingest, model, removal, settings, store
+from pheasant_capture.ai_history import bundle, ingest, model, removal, settings, store
 from pheasant_capture.ai_history.errors import HistoryNotFound, HistoryOff, ImportHeld
 from pheasant_capture.ai_history.matching import Matcher
 from pheasant_capture.ai_history.model import Batch, Conversation, Group, ToolCall, Turn
@@ -108,6 +108,8 @@ def add(
     except OSError as exc:
         raise InvalidRequest("I can't read this file") from exc
     try:
+        if bundle.finds(export):
+            return _bundle(context, principal, chosen, export, import_id, keep=keep)
         reader = reader_of(export, product)
         batch = Batch(reader.PRODUCT, ROUTE, reader.READER)
         reader.read(batch, export)
@@ -137,6 +139,37 @@ def add(
         store.insert(conn, "ai_imports", [row])
     if keep and not held_back:
         return keep_import(context, import_id, wait=wait)
+    return view(_row(context, principal, import_id))
+
+
+def _bundle(
+    context: ServiceContext,
+    principal: str,
+    chosen: dict[str, Any],
+    export: Export,
+    import_id: str,
+    *,
+    keep: bool,
+) -> dict[str, Any]:
+    counts, payload = bundle.preview(context.state, principal, export)
+    row = {
+        "import_id": import_id,
+        **store.owned(principal, str(chosen["source"])),
+        "product": bundle.PRODUCT,
+        "reader": f"bundle/{model.SCHEMA}",
+        "state": "preview" if payload else "held",
+        "digest": import_id,
+        "name": "AI history bundle",
+        "complete": 0,
+        "counts_json": json.dumps(counts, sort_keys=True),
+        "payload": payload,
+        "created_at": time.time(),
+    }
+    with context.state.conn as conn:
+        conn.execute("DELETE FROM ai_imports WHERE import_id=?", (import_id,))
+        store.insert(conn, "ai_imports", [row])
+    if keep and payload:
+        return keep_import(context, import_id)
     return view(_row(context, principal, import_id))
 
 
@@ -218,7 +251,7 @@ def view(row: dict[str, Any] | None) -> dict[str, Any]:
         raise HistoryNotFound("import", "")
     counts = json.loads(row["counts_json"])
     counts.pop("beat", None)
-    name = model.PRODUCTS[str(row["product"])]
+    name = {**model.PRODUCTS, bundle.PRODUCT: "saved"}[str(row["product"])]
     odd = ", ".join(list(counts.get("unknown_fields") or {})[:5])
     says = {
         "preview": f"{counts['conversations']} {name} conversations, {counts['new']} of them new. "
@@ -267,7 +300,9 @@ def discard(context: ServiceContext, import_id: str) -> dict[str, Any]:
     return {"discarded": bool(done.rowcount)}
 
 
-def keep_import(context: ServiceContext, import_id: str, *, wait: bool = False) -> dict[str, Any]:
+def keep_import(
+    context: ServiceContext, import_id: str, *, wait: bool = False, take_names: bool = False
+) -> dict[str, Any]:
     require_permission("knowledge.use")
     principal = _principal()
     held = _row(context, principal, import_id)
@@ -280,6 +315,8 @@ def keep_import(context: ServiceContext, import_id: str, *, wait: bool = False) 
     if held["payload"] is None:
         raise InvalidRequest("send the file again; its preview has expired")
     _progress(context, held, "storing")
+    if held["product"] == bundle.PRODUCT:
+        return _keep_bundle(context, principal, held, take_names)
     if wait:
         _store(context, principal, held)
     else:
@@ -289,6 +326,25 @@ def keep_import(context: ServiceContext, import_id: str, *, wait: bool = False) 
             daemon=True,
         ).start()
     return view(_row(context, principal, import_id))
+
+
+def _keep_bundle(
+    context: ServiceContext, principal: str, held: dict[str, Any], take_names: bool
+) -> dict[str, Any]:
+    from pheasant_capture.service import _start_sync
+
+    chosen = settings.load(context.state, principal)
+    try:
+        told = bundle.put_back(
+            context, principal, chosen, bytes(held["payload"]), take_names=take_names
+        )
+    except Exception:
+        _progress(context, held, "failed")
+        raise
+    _progress(context, held, "stored", **told)
+    if told["stored"]:
+        _start_sync(context, str(chosen["knowledge_base"]), str(chosen["source"]))
+    return view(_row(context, principal, held["import_id"]))
 
 
 def _progress(context: ServiceContext, held: dict[str, Any], state: str, **more: Any) -> None:

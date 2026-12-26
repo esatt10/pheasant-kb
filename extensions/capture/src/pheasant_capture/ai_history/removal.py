@@ -36,8 +36,13 @@ def take_out(
         }
         for conversation, turn in turns
     ]
-    with context.state.conn:
-        store.insert(context.state.conn, "archived_documents", items)
+    ids = [i["artifact_id"] for i in items]
+    one, params = context.state.dialect.in_clause("a_document", ids)
+    two, more = context.state.dialect.in_clause("b_document", ids)
+    with context.state.conn as conn:
+        store.insert(conn, "archived_documents", items)
+        conn.execute(f"DELETE FROM evidence_stances WHERE {one} OR {two}", (*params, *more))
+        conn.execute("DELETE FROM answer_reuse WHERE sources LIKE ?", (f"%|{source}|%",))
     with (
         workspace_scope.pool(),
         kb_scope.bound_owner(context.state, kb_id),

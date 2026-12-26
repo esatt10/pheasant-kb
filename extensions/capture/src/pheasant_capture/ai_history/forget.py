@@ -127,7 +127,9 @@ def forget(
         context, principal, chosen, [(t["conversation_id"], t["turn_id"]) for t in turns]
     )
     from pheasant.services import audit
+    from pheasant_capture.ai_history import bundle
 
+    bundle.drop_folder(context.config, principal)
     audit.record(
         state,
         "ai_history.forgot",

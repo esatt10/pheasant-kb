@@ -136,6 +136,7 @@ def read(context: ServiceContext, request: Request) -> dict[str, Any]:
             title = "Lines that match" if request.query else "Newest lines"
             parts.append(f"## {title}\n" + "\n\n".join(lines))
     out["exchanges"] = found
+    _count_used(context.state, principal, [f["id"] for f in found if f["voice"] == "assistant"])
     out["text"] = "\n\n".join(p for p in parts if p)
     out["tokens"] = tokens(out["text"])
     return out
@@ -152,6 +153,14 @@ KEPT_FIELDS = (
     "conversation",
     "channel",
 )
+
+
+def _count_used(state: Any, principal: str, ids: list[str]) -> None:
+    if ids:
+        clause, params = state.dialect.in_clause("turn_id", ids)
+        state.execute(
+            f"UPDATE ai_turns SET used=used+1 WHERE principal=? AND {clause}", (principal, *params)
+        )
 
 
 def _voiced(scope: Scope, voices: list[str] | None) -> Scope:

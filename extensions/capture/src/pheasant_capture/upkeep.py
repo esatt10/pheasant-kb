@@ -11,12 +11,25 @@ def _kept(kind: str, rule: str, *names: str) -> dict[str, Kept]:
 
 def tasks(caretaker: Any) -> list[Task]:
     from pheasant_capture import browser_pages, trail
+    from pheasant_capture.ai_history import bundle, topics
     from pheasant_capture.ai_history import upkeep as history
 
     return [
         Task("trail", "Reading trail", lambda: trail.prune(caretaker.state), 3600.0),
         Task("browser_jobs", "Pages for the browser", lambda: browser_pages.sweep(caretaker.state)),
         Task("ai_history", "AI history", lambda: history.sweep(caretaker.state), 3600.0),
+        Task(
+            "ai_history_topics",
+            "AI history topics",
+            lambda: topics.sweep(caretaker.state, caretaker.config),
+            86400.0,
+        ),
+        Task(
+            "ai_history_bundle",
+            "AI history folder",
+            lambda: bundle.nightly(caretaker.state, caretaker.config),
+            86400.0,
+        ),
     ]
 
 
@@ -58,6 +71,11 @@ UPKEEP = ExtensionUpkeep(
         **_kept(PERSON, "hashes that keep a forgotten conversation from returning", "ai_forgotten"),
         **_kept(WORKING, "one row per person and product, rewritten in place", "ai_products"),
         **_kept(WORKING, "an unfinished import goes after a day", "ai_imports"),
+    },
+    folders={
+        "exports/ai-history": Kept(
+            "capture", PERSON, "written over nightly; leaves when its owner forgets or clears it"
+        )
     },
     tasks=tasks,
 )

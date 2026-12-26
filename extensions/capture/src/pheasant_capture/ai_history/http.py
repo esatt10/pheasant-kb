@@ -1,13 +1,24 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
+from starlette.background import BackgroundTask
 
+from pheasant_capture.ai_history import (
+    bundle,
+    edits,
+    forget,
+    imports,
+    marks,
+    patterns,
+    settings,
+    views,
+)
 from pheasant_capture.ai_history import context as brief
-from pheasant_capture.ai_history import edits, forget, imports, marks, settings, views
 from pheasant_capture.ai_history.errors import HistoryChanged
 from pheasant_capture.ai_history.views import Filters
 
@@ -116,6 +127,35 @@ def register_history_routes(app: FastAPI, *, services: Any) -> None:
     def keep_apart(body: Suggestion) -> dict:
         return edits.keep_apart(services, body.id)
 
+    def file(path: Path, name: str, kind: str) -> FileResponse:
+        return FileResponse(
+            path,
+            media_type=kind,
+            filename=name,
+            headers={"Cache-Control": "no-store"},
+            background=BackgroundTask(path.unlink, missing_ok=True),
+        )
+
+    @app.get("/ai-history/bundle", description="Everything as one OKF 0.3 folder, zipped.")
+    def ai_history_bundle() -> FileResponse:
+        return file(bundle.taken_out(services), "ai-history.zip", "application/zip")
+
+    @app.get("/ai-history/parquet", description="Every line as one Parquet file.")
+    def ai_history_parquet() -> FileResponse:
+        kind = "application/vnd.apache.parquet"
+        return file(patterns.parquet(services), "ai-history.parquet", kind)
+
+    @app.get("/ai-history/patterns", description="Exchanges by product, and what repeats.")
+    def ai_history_patterns(
+        channel: str | None = None,
+        topic: str | None = None,
+        product: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> dict:
+        given = Filters(channel=channel, topic=topic, product=product, since=since, until=until)
+        return patterns.read(services, given)
+
     @app.get("/ai-history/imports", description="Your imports and their state.")
     def ai_history_imports() -> dict:
         return imports.listing(services)
@@ -138,8 +178,8 @@ def register_history_routes(app: FastAPI, *, services: Any) -> None:
             )
 
     @app.post("/ai-history/imports/{import_id}/store", description="Store a previewed import.")
-    def store_import(import_id: str) -> dict:
-        return imports.keep_import(services, import_id)
+    def store_import(import_id: str, take_names: bool = False) -> dict:
+        return imports.keep_import(services, import_id, take_names=take_names)
 
     @app.delete("/ai-history/imports/{import_id}", description="Throw a preview away.")
     def discard_import(import_id: str) -> dict:

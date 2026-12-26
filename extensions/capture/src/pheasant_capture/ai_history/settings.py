@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any
 
@@ -87,6 +88,10 @@ def _checked(patch: dict[str, Any]) -> dict[str, Any]:
             out[name] = bool(out[name])
     if out.get("retention_days") is not None and not 1 <= int(out["retention_days"]) <= 3650:
         raise InvalidRequest("retention_days is between 1 and 3650, or null to keep everything")
+    if out.get("bundle_folder") is not None:
+        out["bundle_folder"] = str(out["bundle_folder"]).strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,59}", out["bundle_folder"]):
+            raise InvalidRequest("bundle_folder is a plain folder name, or null for none")
     if "session_gap_minutes" in out and not 5 <= int(out["session_gap_minutes"]) <= 1440:
         raise InvalidRequest("session_gap_minutes is between 5 and 1440")
     if "reminders" in out:
@@ -111,7 +116,7 @@ def get(context: ServiceContext) -> dict[str, Any]:
 def put(context: ServiceContext, patch: dict[str, Any]) -> dict[str, Any]:
     require_permission("knowledge.use")
     from pheasant.services import audit
-    from pheasant_capture.ai_history import home
+    from pheasant_capture.ai_history import bundle, home
 
     principal = _principal()
     checked = _checked(dict(patch or {}))
@@ -141,6 +146,8 @@ def put(context: ServiceContext, patch: dict[str, Any]) -> dict[str, Any]:
             details={"changed": changed, "products": after["products"]},
             actor=principal,
         )
+    if "bundle_folder" in changed:
+        bundle.drop_folder(context.config, principal)
     if "agent_address" in changed and not after["agent_address"]:
         home.close_address(context, after)
     return {**view(after), "changed": changed}
