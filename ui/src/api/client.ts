@@ -518,7 +518,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-async function saveDownload(path: string, fallback: string): Promise<string> {
+export async function saveDownload(path: string, fallback: string): Promise<string> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: requestHeaders(undefined, false),
   });

@@ -10,7 +10,16 @@ from pheasant_capture.permissions import AGENT_TOOLS, HTTP, MCP
 from pheasant_capture.schema import MIGRATIONS, PRIVATE_TABLES
 from pheasant_capture.upkeep import UPKEEP
 
-UI_ROUTES = ("/captures", "/trail", "/agent-research", "/ai-history")
+UI_ROUTES = (
+    "/captures",
+    "/trail",
+    "/agent-research",
+    "/ai-history",
+    "/ai-history/channels",
+    "/ai-history/topics",
+    "/ai-history/products",
+    "/ai-history/patterns",
+)
 
 
 class OwnerAgent:

@@ -156,7 +156,7 @@ def installed_extensions() -> tuple[Extension, ...]:
             or extension.api_version != API_VERSION
         ):
             raise RuntimeError(f"Invalid or incompatible Pheasant extension: {entry.name}")
-        if any(not re.fullmatch(r"/[a-z][a-z0-9-]*", path) for path in extension.ui_routes):
+        if any(not re.fullmatch(r"(/[a-z][a-z0-9-]*)+", path) for path in extension.ui_routes):
             raise RuntimeError(f"Invalid UI route declared by extension {extension.id}")
         if any(
             not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", name)

@@ -128,22 +128,23 @@ test("a kept capture lists the trail sessions it was seen in, by topic and day",
   assert.match(page, /queryKey: \["trail-sessions"\]/);
 });
 
-test("captures, trail and agent research are one place with three tabs, and the old URLs choose the tab", async () => {
+test("captures, trail and agent research are one place with AI history, and the old URLs choose the tab", async () => {
   const { hubTab, HUB_TABS } = await model();
-  assert.deepEqual(HUB_TABS.map((tab) => tab.to), ["/captures", "/trail", "/agent-research"]);
+  assert.deepEqual(HUB_TABS.map((tab) => tab.to), ["/captures", "/trail", "/agent-research", "/ai-history"]);
+  assert.equal(hubTab("/ai-history/channels", null), "history");
   assert.equal(hubTab("/captures", null), "captures");
   assert.equal(hubTab("/trail", null), "trail");
   assert.equal(hubTab("/agent-research", null), "agents");
   assert.equal(hubTab("/trail", "cap-1"), "captures");
   const extension = read("extension.tsx");
   assert.match(extension, /landing: "\/captures"/);
-  assert.equal([...extension.matchAll(/Page: CaptureHub/g)].length, 3);
+  assert.equal([...extension.matchAll(/Page: CaptureHub/g)].length, 8);
   const { navigation } = await load("shell/places.ts");
   const nav = { section: "Workspace", order: 30, icon: "capture", landing: "/captures", label: "Captures and research" };
   const routes = HUB_TABS.map((tab) => ({ path: tab.to, label: tab.label }));
   const mine = navigation([{ id: "capture", routes, nav }], () => true).more.filter((place) => place.id.startsWith("capture"));
   assert.equal(mine.length, 1);
-  assert.deepEqual(mine[0].matches, ["/trail", "/agent-research"]);
+  assert.deepEqual(mine[0].matches, ["/trail", "/agent-research", "/ai-history"]);
 });
 
 test("the guide opens until something is used, then stays as the person left it", async () => {

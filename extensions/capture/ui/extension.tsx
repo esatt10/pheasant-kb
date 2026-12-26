@@ -16,6 +16,11 @@ export default {
     { path: "/captures", label: "Captures", Page: CaptureHub },
     { path: "/trail", label: "Trail", Page: CaptureHub },
     { path: "/agent-research", label: "Agent research", Page: CaptureHub },
+    { path: "/ai-history", label: "AI history", Page: CaptureHub },
+    { path: "/ai-history/channels", label: "AI history channels", Page: CaptureHub },
+    { path: "/ai-history/topics", label: "AI history topics", Page: CaptureHub },
+    { path: "/ai-history/products", label: "AI history products", Page: CaptureHub },
+    { path: "/ai-history/patterns", label: "AI history patterns", Page: CaptureHub },
   ],
   nav: { section: "Workspace", order: 30, icon: "capture", landing: "/captures", label: "Captures and research" },
   activityKinds: {
@@ -29,5 +34,6 @@ export default {
     { id: "captures", label: "Captures", keywords: ["saved", "highlights", "pages"], to: "/captures" },
     { id: "trail", label: "Trail", keywords: ["history", "read", "sessions", "collection"], to: "/trail" },
     { id: "agent-research", label: "Agent research", keywords: ["agents", "searches", "claude"], to: "/agent-research" },
+    { id: "ai-history", label: "AI history", keywords: ["conversations", "chatgpt", "claude", "codex", "timeline", "channels"], to: "/ai-history" },
   ],
 } satisfies UiExtension;
