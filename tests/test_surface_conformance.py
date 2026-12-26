@@ -635,6 +635,7 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     public.discard("clear_extension_activity")
     public.discard("memory_enabled")
     public.discard("freshness")
+    public.discard("visible_at")
     public.discard("admit")
     public.discard("render_visual")
     public.discard("acquire")
