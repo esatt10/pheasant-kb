@@ -16,6 +16,7 @@ Legend: — means "not offered on this surface"; use one of the others.
 | Show resolved config | `pheasant config show --effective` | `GET /config`, `GET /config/effective` | Config editor | — |
 | Edit config | (edit YAML) | `PUT /config` | Config editor (form + raw YAML) | — |
 | Environment doctor | `pheasant doctor` | `GET /health`, `GET /ready` | — | — |
+| Outside addresses this configuration calls | `pheasant egress` | — | — | — |
 | Generate compose env | `pheasant compose-env <file>` | — | — | — |
 | Generate an MCP client config | `pheasant client-config vscode\|cursor\|claude-code` | — | Connect agent | — |
 

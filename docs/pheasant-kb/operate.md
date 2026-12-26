@@ -161,6 +161,12 @@ docker compose up -d
 Run `docker compose run --rm restore` with no name to list the backups it can
 see. A token set in `.env` still replaces the restored one on the next start.
 
+Set `PHEASANT_BACKUP_PASSPHRASE` in `.env` and every file but `backup.txt` and
+`SHA256SUMS` is encrypted (AES-256, `gpg`). Restoring needs the same
+passphrase; a wrong one is refused before anything changes. Keep it somewhere
+other than the backups. `backup.txt` names the image and counts the rows, and
+restore compares its own counts with them and prints how long it took.
+
 To leave folders of `/state` out of a backup, name them in
 `PHEASANT_BACKUP_STATE_EXCLUDE`, separated by spaces.
 

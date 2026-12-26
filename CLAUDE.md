@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 416 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 419 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -332,6 +332,7 @@ pheasant tune status [--watch] | report
 python -m pheasant.evaluation.benchmark    # measure a batch against the capacity model
 pheasant readiness contract                 # what this build supports, and what it does not
 pheasant readiness check [--gate-set core]  # probe the region; exit 0 only on GO
+pheasant egress [--allow HOST] [--json]    # outside addresses this config calls; exit 1 if any
 pheasant mcp --transport stdio
 pheasant client-config claude-code|cursor|vscode
 pheasant config show                       # resolved config after profile+YAML+--set
@@ -2587,6 +2588,30 @@ operator provisions, the users decide.
   per-pooled-kb model cost (the spend limit reads the stack's ledger).
   `tests/test_vector_scope.py`, `tests/test_embedding_reuse.py`,
   `tests/test_storage_savings.py`.
+- **What one company cannot reach on a shared region**
+  (`security/operations.py`, `persistence/job_scope.py`,
+  `services/config_view.py`, `connections/refresh.py`). A person of a company
+  is refused (`OPERATOR_REQUIRED`) every operation that changes something all
+  companies share: `REGION_HTTP` and `REGION_MCP` are that list, and both
+  adapters ask it. Audit rows are stamped with the workspace that acted
+  (`@operator` for the pool; older rows have none and only an operator reads
+  them), jobs carry their workspace and starter, and `GET /config` gives a
+  company only the settings that affect it. A directory that cannot be read is
+  `503 WORKSPACE_DIRECTORY_UNAVAILABLE`, never the default company. A
+  connector's credential comes from the company that owns the source
+  (`connections.for_source`), with no environment fallback for a customer; an
+  OAuth return is claimed once, lands in the company that started it, and
+  rechecks its starter; a renewal is claimed in the database so replicas spend
+  one refresh token. `tests/test_company_boundary.py` calls every GET route as
+  the other company's Admin; a new route is covered without being added.
+- **A region can be held to its own network** (`security/destinations.py`,
+  `config/outbound.py`; `pheasant egress`, `security.outbound`). `listed`
+  refuses to start with an outside address configured and refuses such a call
+  in the process (an audit hook over Python sockets; native code and children
+  are the network's job). `deploy/compose/self-hosted.yaml` is the profile and
+  `docker-compose.self-hosted.yml` the network with no route out. Backups can
+  be encrypted (`PHEASANT_BACKUP_PASSPHRASE`) and restore compares row counts.
+  `tests/test_self_hosted_profile.py`, `docs/pheasant-kb/self-hosted.md`.
 - **Companies are workspaces, isolated by the database**
   (`persistence/workspace_scope.py`, `persistence/workspace_rls.py`,
   `services/workspaces.py`, `api/workspace_binding.py`; `/workspaces*`, MCP

@@ -11,7 +11,7 @@
   "server.port": 8765,
   "server.role": "all",
   "server.mcp.enabled": true,
-  "server.mcp.max_request_body_size_mb": 1024,
+  "server.mcp.max_request_body_size_mb": 128,
   "server.mcp.transports": {
     "stdio": false,
     "streamable_http": true,

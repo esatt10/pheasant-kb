@@ -51,7 +51,7 @@ standalone is selected:
 | `pheasant.name` | `pheasant-kb` | `local-pheasant` |
 | `pheasant.description` | `pheasant-kb: the flagship stack. PostgreSQL, NATS JetStream, a graph service, gRPC preparation workers, LanceDB, GPT-6 Luna, taxonomy and durable memory` | `Lightweight MCP knowledge graph and retrieval server` |
 | `pheasant.environment` | `compose` | `local` |
-| `server.mcp.max_request_body_size_mb` | `1024` | `64` |
+| `server.mcp.max_request_body_size_mb` | `128` | `64` |
 | `server.mcp.transports` | `{"stdio": false, "streamable_http": true, "sse": false}` | `{"stdio": true, "streamable_http": true, "sse": false}` |
 | `server.api.max_concurrent_requests` | `64` | `0` |
 | `server.api.drain_seconds` | `20` | `0` |
@@ -1327,6 +1327,9 @@ See [Upkeep](how-to/upkeep.md).
 | `connections.microsoft_tenant` | string | `common` | The Entra tenant a "Sign in with Microsoft" (Azure DevOps) goes to: `common` takes work, school and personal accounts; a tenant id or `organizations` narrows it. Each service's OAuth client is read from `GITHUB_OAUTH_CLIENT_ID`/`_SECRET`, `MICROSOFT_OAUTH_CLIENT_ID` (a public client: no secret needed), `GITLAB_OAUTH_CLIENT_ID`/`_SECRET` and `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`. |
 | `connections.cache_seconds` | integer | `15` | How long a process reuses what it read of the table: a connection made on the api reaches the indexer within this. |
 | `connections.oauth_timeout_seconds` | integer | `900` | How long a browser has to finish a sign-in. |
+| `connections.envelope_version` | integer | `1` | How the default workspace's credentials are sealed. `2` gives each its own data key, bound to its workspace; companies on a shared region always use it. Releases before this one cannot open `2`, so raise it once a rollback past this release is off the table. To change the sealing key, set the new one, keep the old in `PHEASANT_CREDENTIAL_KEY_PREVIOUS` and reseal. |
+| `outbound.mode` | string | `open` | `listed` holds the region to local addresses and `outbound.allow`: it refuses to start while its configuration names another, and refuses such a call at run time. See [Run it on your own servers](pheasant-kb/self-hosted.md). |
+| `outbound.allow` | list[string] | `[]` | Hosts outside the network the region may call, `*.example.com` included. |
 
 The built-in secret and generated-directory exclude globs are maintained in
 `src/pheasant/config/exclusions.py` and remain available through

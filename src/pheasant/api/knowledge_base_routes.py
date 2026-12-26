@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, unquote
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from pheasant.api import a2a_routes, served_routes
+from pheasant.api import a2a_routes, offload, served_routes
 from pheasant.registry.kb_names import KB_ID, owner_of
 from pheasant.services import kb_scope
 from pheasant.services import knowledge_bases as kb_service
@@ -18,6 +18,7 @@ from pheasant.services.errors import (
     ReadOnlyComposition,
     ServedQueryOnly,
     SourceNotFound,
+    StateStoreUnavailable,
     UnknownKnowledgeBase,
 )
 
@@ -313,7 +314,15 @@ class KnowledgeBaseBinding:
         for val in parsed.get("composition_v1") or []:
             if val.strip().lower() in {"1", "true", "yes"}:
                 caps.add("composition_v1")
-        refusal = self._check(scope, path, kb_id, configured, parsed, caps)
+        if kb_id == configured:
+            refusal = self._check(scope, path, kb_id, configured, parsed, caps)
+        else:
+            try:
+                refusal = await offload.lookup(
+                    self._check, scope, path, kb_id, configured, parsed, caps
+                )
+            except offload.LookupTimedOut as slow:
+                refusal = _refusal(StateStoreUnavailable(str(slow)))
         if refusal is not None:
             if scope["type"] == "http":
                 await self._send(send, *refusal)

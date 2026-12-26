@@ -14,7 +14,7 @@ server:
   role: all
   mcp:
     enabled: true
-    max_request_body_size_mb: 1024
+    max_request_body_size_mb: 128
     transports:
       stdio: false
       streamable_http: true

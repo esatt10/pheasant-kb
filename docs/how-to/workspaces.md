@@ -51,6 +51,44 @@ is served in that workspace and nowhere else, and `group:organization` in a
 document's sharing means that tenant only: a guest from a connected tenant
 that is not the workspace's own does not inherit it.
 
+A tenant that no workspace is bound to is served by no workspace, not by the
+default one. If the directory of workspaces cannot be read, requests are
+refused with `503 WORKSPACE_DIRECTORY_UNAVAILABLE` and can be retried.
+
+## What a company's Admin can do
+
+| Inside their own workspace | The operator only (`OPERATOR_REQUIRED`) |
+|---|---|
+| Sources, documents, syncs, reports, watches | Creating, placing and suspending workspaces |
+| Granting and removing access for their tenant | Connecting organizations, disabling people, session policy |
+| Connecting accounts and keys | The region's configuration, model keys, prices, embedding model |
+| Their usage, jobs and audit events, exports included | Spend limit, kill switch, telemetry, upkeep |
+| Their knowledge bases' visibility and members | Evaluation and retrieval tuning, which rank for everyone |
+
+`security/operations.py` is the list, and HTTP and MCP both ask it. A person of
+a company also sees `GET /config` without addresses, paths, sources or raw
+YAML.
+
+**Connected accounts** belong to the workspace. A source reads with its own
+company's account and never with a token from the region's environment. A
+browser sign-in finishes in the workspace that started it, once, and only while
+the person who started it still has the role and the workspace is active.
+
+**Audit events** carry the workspace that acted. Events from before this
+release name no workspace, so only an operator sees them.
+
+## Suspending a workspace, and what stays
+
+Suspending stops every read and every new sign-in for the company at once on
+the process that did it and within 5 seconds on the others. Nothing is
+deleted. What the region still holds for a suspended workspace: its documents,
+passages, vectors, graph, versions and history, reports and watches, sealed
+connections, access grants, usage totals and audit events, plus every backup
+taken while it was active. Usage totals and audit events cannot be deleted by
+design. Removing each knowledge base purges its content after
+`knowledge_bases.purge_grace_hours`; there is no single operation yet that
+removes a company and reports what is left.
+
 ## Create and connect a workspace (operator admin)
 
 | Step | HTTP | MCP |

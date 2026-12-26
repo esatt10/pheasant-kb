@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict
 
+from pheasant.api import offload
 from pheasant.api.a2a_routes import is_public_card, register_a2a_routes
 from pheasant.api.access_routes import register_access_routes
 from pheasant.api.activity_routes import register_activity_routes
@@ -1138,11 +1139,13 @@ def create_app(
                     ),
                 },
             )
+        permit = offload.Permit(lambda: limiter.release(path))
         try:
 
             async def continue_request():
                 async def timed_response():
                     response = await call_next(request)
+                    permit.follow(request.method, response)
                     response.headers["X-Pheasant-Server-Request-Ms"] = str(
                         (time.perf_counter() - request.state.server_received_monotonic) * 1000
                     )
@@ -1252,7 +1255,7 @@ def create_app(
                 event.discard = _sampled_out(kind, event, response.status_code, settings)
                 return response
         finally:
-            limiter.release(path)
+            permit.leave()
 
     RESTRICTED_PATHS: frozenset[str] = frozenset({"/health", "/ready", "/metrics"})
     RESTRICTED_PREFIX = "/internal/"
