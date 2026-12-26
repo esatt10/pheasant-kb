@@ -24,7 +24,10 @@ def region_status(context: ServiceContext) -> dict[str, Any]:
     if getattr(graph, "is_remote_graph", False):
         components.append(_graph_service(graph, elapsed))
     status = max((part["state"] for part in components), key=_ORDER.__getitem__)
+    from pheasant.services import upkeep
+
     return {
+        **upkeep.health(context, components),
         "status": status,
         "components": components,
         "elapsed_seconds": round(elapsed, 1),

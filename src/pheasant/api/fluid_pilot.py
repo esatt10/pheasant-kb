@@ -45,4 +45,3 @@ def start_fluid_upkeep(app: FastAPI, *, services: Any) -> None:
 
     if fluid_schema.prepare(services.state):
         purge()
-    app.state.scheduler_upkeep.append(purge)

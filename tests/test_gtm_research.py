@@ -6,7 +6,7 @@ import ipaddress
 import json
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -821,6 +821,31 @@ def test_end_to_end_api_checkpoint_and_review(monkeypatch, loaded_config):
             assert client.get(endpoint + "/evidence").status_code == 404
     finally:
         state.close()
+
+
+def test_an_old_run_gives_up_its_working_copy_and_keeps_its_report(loaded_config):
+    from types import SimpleNamespace
+
+    from pheasant_gtm import upkeep, workflow
+
+    state = StateStore.from_config(loaded_config)
+    store = RunStore(state, loaded_config.knowledge_base_id, None)
+    run = workflow.initialize(gtm.Request(website="https://acme.example"))
+    run["phase"] = "complete"
+    run["padding"] = "a" * 64 + " working copy " * 2000
+    old, fresh = store.create(run), store.create(run)
+    then = (datetime.now(UTC) - timedelta(days=40)).isoformat()
+    state.execute("UPDATE gtm_runs SET updated_at=? WHERE id=?", (then, old))
+    report, status = gtm.report(store, old), gtm.status(store, old)
+    env = SimpleNamespace(state=state, now=datetime.now(UTC))
+    rule = upkeep.rules()[0]
+    assert rule.count(env)[0] == 1
+    assert rule.step(env, 100)[0] == 1 and rule.count(env)[0] == 0
+    kept = store.get(old)
+    assert len(kept["payload_json"]) < 20_000 < len(store.get(fresh)["payload_json"])
+    assert gtm.report(store, old) == json.loads(json.dumps(report))
+    assert gtm.status(store, old)["phase"] == status["phase"]
+    assert upkeep.media_in_use(state) == {"a" * 64}
 
 
 def test_expired_lease_fences_previous_worker(loaded_config):

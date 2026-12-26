@@ -671,8 +671,14 @@ TOOLS: dict[str, str] = {
         "database is still reloading its cache, so the first answers may be\n"
         "slower) or ``unavailable``. ``components`` gives each part's state and\n"
         "a sentence; ``elapsed_seconds`` is how long this wake has taken so far\n"
-        "and ``typical_seconds`` how long one usually takes. Call it when a\n"
-        "tool times out or reports something unreachable."
+        "and ``typical_seconds`` how long one usually takes. ``health`` is\n"
+        "healthy, tidying or needs_you, with memory, disk, storage by kind and\n"
+        "stuck work. Call it when a tool times out or reports something unreachable."
+    ),
+    "region_upkeep": (
+        "Preview a tidy, list held items, or restore one. action is preview, held\n"
+        "or restore (with item_id). Only a person can apply a tidy or remove a held\n"
+        "item early: give them ``approve_at``."
     ),
     "get_relevant_files": (
         "Return files likely needed for a coding or research task.\n"
@@ -1703,6 +1709,7 @@ FACADE_SUMMARIES: dict[str, str] = {
     "get_readiness_contract": "What this build supports, with a digest a harness can pin.",
     "get_region_controls": "",
     "get_region_status": "",
+    "region_upkeep": "",
     "get_relevant_files": "Files most relevant to a described task.",
     "get_repo_map": "Every indexed path in one source. Adapter for `services.graph.repo_map`.",
     "get_retrieval_diagnosis": "Where retrieval is losing documents, by pipeline stage.",

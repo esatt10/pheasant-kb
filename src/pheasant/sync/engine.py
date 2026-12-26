@@ -123,6 +123,7 @@ from pheasant.sync.saturation import CommitAuthorityMeter
 from pheasant.sync.vanished import prune_vanished
 from pheasant.telemetry.sync_trace import current as _current_sync_trace
 from pheasant.telemetry.usage import METER as usage_meter
+from pheasant.upkeep import pressure
 
 logger = logging.getLogger(__name__)
 
@@ -1050,7 +1051,7 @@ class SyncEngine:
             return
         workers = min(
             len(items),
-            max(1, int(self.config.sync.concurrency.max_parallel_files or 1)),
+            pressure.scaled(self.config, int(self.config.sync.concurrency.max_parallel_files or 1)),
         )
         requested_executor = str(self.config.sync.concurrency.file_executor or "thread").lower()
         if workers <= 1 and requested_executor == "thread":
@@ -1372,7 +1373,9 @@ class SyncEngine:
         pruned_vectors = 0
         if self.vectors is not None:
             pruned_vectors = upkeep.prune_vectors(
-                self, source.name, changed=bool(indexed or changed_ids or mode == "full")
+                self,
+                source.name,
+                changed=bool(indexed or changed_ids or mode != "incremental"),
             )
         with self._sync_mutex:
             self._project_memory_records(source)
@@ -1670,7 +1673,9 @@ class SyncEngine:
                     self.state.mark_source_status(source.name, "remote_error")
                     logger.error("Remote update failed for %s: %s", source.name, exc)
                     raise
-            if run.predecessor_died:
+            if mode == "repair":
+                upkeep.mend(self, source.name)
+            if run.predecessor_died or mode == "repair":
                 failures.writing()
                 self.reconcile_node_index(source.name, missing=True)
                 self.heal_vectors(source.name, report)

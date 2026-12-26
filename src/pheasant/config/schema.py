@@ -48,6 +48,7 @@ from pheasant.config.model import ModelMixin
 from pheasant.config.models import ModelsSettings
 from pheasant.config.retired import resolve_source_type
 from pheasant.config.sharing import PackSourceSettings, SourceSharingSettings
+from pheasant.config.upkeep import UpkeepSettings
 from pheasant.config.vector_store import VectorStoreSettings  # noqa: F401 - re-exported
 from pheasant.ingestion.content_types import default_include_globs
 
@@ -253,7 +254,7 @@ class StorageSettings(ModelMixin):
     compression: str = "zstd"
     graph_path: Path | None = None
     manifest_path: Path | None = None
-    max_state_size_gb: float = 10
+    max_state_size_gb: float = 0
     knowledge_base_limit_gb: float | None = None
 
     backend: str = "postgres"
@@ -936,6 +937,7 @@ class PheasantConfig(ModelMixin):
     observability: ObservabilitySettings = field(default_factory=ObservabilitySettings)
     assistant: AssistantSettings = field(default_factory=AssistantSettings)
     evaluation: EvaluationSettings = field(default_factory=EvaluationSettings)
+    upkeep: UpkeepSettings = field(default_factory=UpkeepSettings)
     tuning: TuningSettings = field(default_factory=TuningSettings)
     readiness: ReadinessSettings = field(default_factory=ReadinessSettings)
     artifacts: ArtifactsSettings = field(default_factory=ArtifactsSettings)

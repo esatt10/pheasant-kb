@@ -23,6 +23,7 @@ from pheasant.services import draft_store as store
 from pheasant.services import draft_writing as writing
 from pheasant.services.draft_store import Caller
 from pheasant.services.errors import InvalidRequest
+from pheasant.services.size_guard import require_disk
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ def _who(principal: str | None) -> str | None:
 
 
 def create(context: ServiceContext, new: NewDraft, caller: Caller) -> dict[str, Any]:
+    require_disk(context)
     require_permission("artifacts.manage")
     who = _who(caller.principal)
     store.check_scope(context, new.visibility, who)

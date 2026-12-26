@@ -191,6 +191,7 @@ def test_an_answer_is_read_back_only_by_who_asked_and_only_for_an_hour(
     monkeypatch.setattr(answer_resume, "RETENTION_SECONDS", -1)
     with pytest.raises(AnswerNotFound):
         answer_resume.read(context, "owned-answer-1", "ada@example.com")
+    answer_resume.sweep(context.state)
     answer_resume.start(context, "next-answer-01", "ada@example.com")
     held = context.state.rows("SELECT answer_id FROM answer_streams")
     assert [row["answer_id"] for row in held] == ["next-answer-01"]

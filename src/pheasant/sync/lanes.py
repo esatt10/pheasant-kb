@@ -94,6 +94,7 @@ class LaneScheduler:
         on_claim_failure: Callable[[BaseException, int], float] | None = None,
         workspace_of: Callable[[str], str] | None = None,
         size_of: Callable[[str], int] | None = None,
+        room: Callable[[int], int] | None = None,
     ) -> None:
         self.queue = queue
         self.handle = handle
@@ -114,6 +115,7 @@ class LaneScheduler:
         self.turns: deque[str] = deque()
         self.workspace_of = workspace_of or (lambda kb: "")
         self.size_of = size_of or (lambda source: 0)
+        self.room = room or (lambda lanes: lanes)
         self.workspace_turns: deque[str] = deque()
         self.kb_turns: dict[str, deque[str]] = {}
         self.threads: list[threading.Thread] = []
@@ -230,7 +232,7 @@ class LaneScheduler:
         return None
 
     def next(self) -> Waiting | None:
-        if len(self.running) >= self.lanes:
+        if len(self.running) >= self.room(self.lanes):
             return None
         bulk_running = sum(1 for w in self.running.values() if w.priority == BULK)
         heads = [

@@ -30,7 +30,6 @@ MAX_ITEMS = 2_000
 MAX_ITEM_BYTES = 5 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MANIFEST = "manifest.json"
-SWEEP_SECONDS = 900.0
 
 
 class BrowserJobNotFound(ServiceError):
@@ -508,12 +507,8 @@ class RescueBeat:
         self._stop.set()
 
     def _run(self) -> None:
-        swept: float | None = None
         while not self._stop.wait(self.interval):
             try:
                 tick(self.state, self.configured_kb)
-                if swept is None or time.monotonic() - swept >= SWEEP_SECONDS:
-                    browser_pages.sweep(self.state)
-                    swept = time.monotonic()
             except Exception:  # noqa: BLE001 - the next beat reads the feed again
                 continue

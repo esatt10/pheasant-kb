@@ -1545,7 +1545,7 @@
     "name": "get_job"
    },
    "get_region_status": {
-    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. Call it when a\ntool times out or reports something unreachable.",
+    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. ``health`` is\nhealthy, tidying or needs_you, with memory, disk, storage by kind and\nstuck work. Call it when a tool times out or reports something unreachable.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -9135,7 +9135,7 @@
     "name": "get_region_controls"
    },
    "get_region_status": {
-    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. Call it when a\ntool times out or reports something unreachable.",
+    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. ``health`` is\nhealthy, tidying or needs_you, with memory, disk, storage by kind and\nstuck work. Call it when a tool times out or reports something unreachable.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -13302,6 +13302,36 @@
      "type": "object"
     },
     "name": "refresh_source_permissions"
+   },
+   "region_upkeep": {
+    "description": "Preview a tidy, list held items, or restore one. action is preview, held\nor restore (with item_id). Only a person can apply a tidy or remove a held\nitem early: give them ``approve_at``.",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "preview",
+       "type": "string"
+      },
+      "item_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "region_upkeep"
    },
    "register_gtm_collection": {
     "description": "Upsert a company. Reuse the catalog (default gtm-research) for more companies.",
@@ -17817,7 +17847,7 @@
     "name": "get_job"
    },
    "get_region_status": {
-    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. Call it when a\ntool times out or reports something unreachable.",
+    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. ``health`` is\nhealthy, tidying or needs_you, with memory, disk, storage by kind and\nstuck work. Call it when a tool times out or reports something unreachable.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -18716,7 +18746,7 @@
     "name": "get_job"
    },
    "get_region_status": {
-    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. Call it when a\ntool times out or reports something unreachable.",
+    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. ``health`` is\nhealthy, tidying or needs_you, with memory, disk, storage by kind and\nstuck work. Call it when a tool times out or reports something unreachable.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -20286,7 +20316,7 @@
     "name": "get_job"
    },
    "get_region_status": {
-    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. Call it when a\ntool times out or reports something unreachable.",
+    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. ``health`` is\nhealthy, tidying or needs_you, with memory, disk, storage by kind and\nstuck work. Call it when a tool times out or reports something unreachable.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {

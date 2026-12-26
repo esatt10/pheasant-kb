@@ -22,7 +22,6 @@ class SchedulerService:
         interval_seconds: float | None = None,
         enabled: bool | None = None,
         sync_lock: threading.Lock | None = None,
-        log_upkeep: bool = True,
         jobs: Any = None,
     ) -> None:
         self.engine = engine
@@ -36,40 +35,9 @@ class SchedulerService:
         self.interval_seconds = float(interval_seconds)
         self.enabled = bool(enabled)
         self._sync_lock = sync_lock or threading.Lock()
-        self.log_upkeep = bool(log_upkeep)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self.upkeep: list[Any] = []
         self._last_evaluation: float = 0.0
-
-    def _log_upkeep(self) -> None:
-        if not self.log_upkeep:
-            return
-        try:
-            from pheasant.sync.log_queue import (
-                handle_batch,
-                log_queue_from_config,
-                publish_depth,
-                run_log_maintenance,
-            )
-            from pheasant.sync.queue import drain
-
-            config, state = self.engine.config, self.engine.state
-            queue = log_queue_from_config(config, state)
-            if queue is not None:
-                drain(queue, lambda task: handle_batch(state, task), max_tasks=200)
-                publish_depth(queue)
-            run_log_maintenance(state, config)
-        except Exception:  # noqa: BLE001 - telemetry must never break the beat
-            logger.debug("Observation-ledger upkeep failed", exc_info=True)
-
-    def _request_ledger_upkeep(self) -> None:
-        try:
-            from pheasant.sync.request_ledger import prune
-
-            prune(self.engine.state)
-        except Exception:  # noqa: BLE001 - upkeep must never break the beat
-            logger.debug("Sync request ledger upkeep failed", exc_info=True)
 
     def _gap_upkeep(self) -> None:
         from pheasant.artifacts import gaps
@@ -265,35 +233,14 @@ class SchedulerService:
             try:
                 with self._sync_lock:
                     results = self._scheduled_sync()
-                    from pheasant.artifacts.maintenance import run_memory_maintenance
-
-                    maintenance = run_memory_maintenance(self.engine)
-                    from pheasant.security.idp import run_idp_maintenance
-
-                    idp = run_idp_maintenance(self.engine.config, self.engine.state)
-                    from pheasant.security.offboarding import run_account_check
-
-                    run_account_check(self.engine.config, self.engine.state)
+                logger.debug("Scheduled sync completed for %s source(s)", len(results))
             except Exception:
                 logger.exception("Scheduled incremental sync failed")
-                continue
-            if idp and not idp.get("error"):
-                logger.debug("IdP group sync refreshed (%s principal(s))", idp["principals"])
-            if maintenance and maintenance["report"]["archived"]:
-                logger.info(
-                    "Memory consolidation archived %s record(s)",
-                    maintenance["report"]["archived"],
-                )
-            logger.debug("Scheduled sync completed for %s source(s)", len(results))
-            self._log_upkeep()
-            self._request_ledger_upkeep()
-            self._gap_upkeep()
-            for task in list(self.upkeep):
+            for work in (self._gap_upkeep, self._evaluation_upkeep):
                 try:
-                    task()
-                except Exception:  # noqa: BLE001 - upkeep must never break the beat
-                    logger.warning("Scheduler upkeep failed", exc_info=True)
-            self._evaluation_upkeep()
+                    work()
+                except Exception:
+                    logger.exception("Scheduled %s failed", work.__name__.strip("_"))
 
 
 def _iso_seconds_ago(seconds: float) -> str:

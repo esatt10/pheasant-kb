@@ -38,11 +38,6 @@ class ReplyBody(BaseModel):
 
 
 def register_agent_routes(app: FastAPI, *, services: Any, remove_source: Any, base_of: Any) -> None:
-    app.state.scheduler_upkeep = [
-        *getattr(app.state, "scheduler_upkeep", []),
-        lambda: a2a_sources.beat(services),
-    ]
-
     @app.get(
         "/agents",
         description=(

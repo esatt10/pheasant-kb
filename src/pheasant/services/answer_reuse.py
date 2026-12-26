@@ -373,3 +373,11 @@ __all__ = [
     "consume",
     "register",
 ]
+
+
+def sweep(context: ServiceContext) -> None:
+    from datetime import timedelta
+
+    seconds = max(1, int(current(context).ttl_seconds or 1))
+    before = (datetime.now(UTC) - timedelta(seconds=seconds)).isoformat()
+    context.state.execute("DELETE FROM answer_reuse WHERE created_at < ?", (before,))

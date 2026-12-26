@@ -64,7 +64,7 @@ assistant:
 sources: []
 storage:
   graph_snapshots: true
-  max_state_size_gb: 10
+  max_state_size_gb: 0
 ingestion:
   extractor:
     provider: auto

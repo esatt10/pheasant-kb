@@ -72,7 +72,9 @@ class _Silent:
 def test_a_part_not_answering_is_waking_soon_after_start_and_unavailable_later(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    context = ServiceContext(config=None, state=_Silent(), searcher=None, graph=_Silent())
+    context = ServiceContext(
+        config=PheasantConfig(), state=_Silent(), searcher=None, graph=_Silent()
+    )
 
     monkeypatch.setattr(region, "PROCESS_STARTED", time.monotonic() - 20)
     waking = region.region_status(context)
@@ -100,7 +102,9 @@ def test_a_database_reloading_its_cache_is_warming_not_waking() -> None:
                 return [{"up": 41.0, "prewarming": 1}]
             return [{"ok": 1}]
 
-    status = region.region_status(ServiceContext(config=None, state=Warming(), searcher=None))
+    status = region.region_status(
+        ServiceContext(config=PheasantConfig(), state=Warming(), searcher=None)
+    )
     assert status["status"] == "warming"
     assert status["components"][0]["up_seconds"] == 41.0
     assert "first answers may be slower" in status["message"]

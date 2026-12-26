@@ -164,6 +164,7 @@ RULES: tuple[Rule, ...] = (
     _r(READS, "/overview", "poll"),
     _r(READS, "/knowledge-base/overview", "poll"),
     _r(READS, "/region/status", "poll"),
+    _r(READS, "/region/upkeep", "poll"),
     _r(READS, "/sync/status", "poll"),
     _r(READS, "/ingest/status", "poll"),
     _r(READS, "/ingest/monitor", "poll"),

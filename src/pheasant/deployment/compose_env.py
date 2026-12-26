@@ -37,7 +37,24 @@ def _compose_host_path(value: str) -> str:
     return f"./{value}"
 
 
-def load_compose_environment(config_path: str | Path) -> dict[str, str]:
+def memory_environment(memory_gb: float | None = None) -> dict[str, str]:
+    import sys
+
+    from pheasant.deployment import host_check, memory_plan
+
+    total = int(memory_gb * 1024**3) if memory_gb else host_check.docker_memory()
+    if not total:
+        return {}
+    try:
+        return memory_plan.variables(memory_plan.plan(total))
+    except memory_plan.MachineTooSmall as exc:
+        print(f"WARNING: {exc}", file=sys.stderr)
+        return {}
+
+
+def load_compose_environment(
+    config_path: str | Path, memory_gb: float | None = None
+) -> dict[str, str]:
     selected_config = Path(config_path)
     data = yaml.safe_load(selected_config.read_text(encoding="utf-8")) or {}
     if not isinstance(data, Mapping):
@@ -61,6 +78,7 @@ def load_compose_environment(config_path: str | Path) -> dict[str, str]:
             _string(compose.get("workspace_path"), "./workspace")
         ),
         "PHEASANT_DATA_PATH": _compose_host_path(_string(compose.get("data_path"), "./data")),
+        **memory_environment(memory_gb),
     }
 
 

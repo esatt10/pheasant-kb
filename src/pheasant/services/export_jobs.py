@@ -12,6 +12,7 @@ from typing import Any
 
 from pheasant.services import ServiceContext, source_export
 from pheasant.services.errors import ExportExpired, ExportNotReady, UnknownJob
+from pheasant.services.size_guard import require_export_room
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ def _reusable(context: ServiceContext, job: dict[str, Any] | None) -> str | None
 def start_export(
     context: ServiceContext, jobs: Any, request: source_export.ExportRequest
 ) -> dict[str, Any]:
+    require_export_room(context)
     key = export_key(context, request)
     target = f"export:{key}"
     folder = _root(context) / key
@@ -85,7 +87,6 @@ def start_export(
         where = f" / {selection.prefix}" if selection.prefix else ""
         job = jobs.create(KIND, f"Exporting {selection.source}{where} ({selection.fmt})", [target])
         (folder / CLAIM).write_text(json.dumps({"job_id": job.id, "at": time.time()}))
-    _sweep(context, jobs, keep=key)
 
     from pheasant.security.authorization import background_target
     from pheasant.telemetry.job_rows import job_target
@@ -209,21 +210,18 @@ def download(
     return path, str(entry["filename"]), str(entry["media_type"])
 
 
-def _sweep(context: ServiceContext, jobs: Any, *, keep: str) -> None:
-    root = _root(context)
+def sweep(config: Any) -> int:
+    root = Path(config.pheasant.exports_path) / SUBDIR
     cutoff = time.time() - KEEP_SECONDS
-    try:
-        folders = [p for p in root.iterdir() if p.is_dir() and p.name != keep]
-    except OSError:
-        return
-    for folder in folders:
+    removed = 0
+    if not root.is_dir():
+        return 0
+    for folder in [p for base in root.iterdir() if base.is_dir() for p in base.iterdir()]:
         try:
-            if folder.stat().st_mtime > cutoff:
-                continue
-            held = json.loads((folder / CLAIM).read_text() or "{}")
-            job = jobs.get(str(held.get("job_id") or "")) if held.get("job_id") else None
-            if job is not None and job.get("active"):
-                continue
-        except (OSError, ValueError):
-            pass
-        shutil.rmtree(folder, ignore_errors=True)
+            newest = max(p.stat().st_mtime for p in [folder, *folder.iterdir()])
+        except OSError:
+            continue
+        if folder.is_dir() and newest <= cutoff:
+            shutil.rmtree(folder, ignore_errors=True)
+            removed += 1
+    return removed

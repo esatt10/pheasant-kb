@@ -112,8 +112,9 @@ Legend: — means "not offered on this surface"; use one of the others.
 | Switch the embedding model | — | `PUT /models/embedding` | Admin → Models | `select_embedding_model` |
 | Usage, cost and traces | — | `GET /usage`, `GET /usage/sessions[/{id}]`, `GET /usage/export` | Admin → Usage | `get_usage`, `list_usage_sessions`, `get_usage_session`, `export_usage`, `export_usage_traces` |
 | Kill switch and monthly spend limit | — | `GET`/`PUT /region/controls` | Admin → Controls | `get_region_controls`, `set_region_controls` |
-| Telemetry: destinations, signals, each extension's | — | `GET /telemetry`, `POST /telemetry/test` | Admin → Telemetry | `get_telemetry_status`, `test_telemetry_destination` |
+| Telemetry: destinations, signals, each extension's | — | `GET /telemetry`, `POST /telemetry/test` | Admin → Health | `get_telemetry_status`, `test_telemetry_destination` |
 | GTM research telemetry | — | `GET /gtm/telemetry` | Admin → GTM | `gtm_telemetry` |
+| Health, tidying, held items | `pheasant doctor [--host]` | `GET /region/status`, `GET /region/upkeep`, `POST /region/upkeep/run`, `POST /region/upkeep/holds/{id}/restore` | Admin → Health | `get_region_status`, `region_upkeep` |
 | Waking from zero | — | `GET /region/status` | Banner | `get_region_status` |
 | Fleet directory: slots and capacity requests | — | `GET /fleet`, `POST /fleet/knowledge-bases`, `POST /fleet/requests` | Admin → Knowledge bases | `list_fleet`, `create_knowledge_base`, `request_capacity`, `resolve_capacity_request` |
 

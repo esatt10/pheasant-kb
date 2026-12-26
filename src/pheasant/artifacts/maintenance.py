@@ -29,7 +29,8 @@ def run_memory_maintenance(engine: Any, *, now: datetime | None = None) -> dict[
 
 def _run(engine: Any, config: Any, settings: Any, source: Any, *, now: datetime | None) -> dict:
     store = MemoryStore(source.path)
-    records = store.list_records()
+    kept = _restored_by_a_person(engine)
+    records = [r for r in store.list_records() if r.path is None or str(r.path) not in kept]
     by_id: dict[str, MemoryRecord] = {r.record_id: r for r in records}
     report = store.consolidate(
         now=now,
@@ -97,6 +98,13 @@ def _run(engine: Any, config: Any, settings: Any, source: Any, *, now: datetime 
 
     _record_scope_gauge(engine)
     return result
+
+
+def _restored_by_a_person(engine: Any) -> set[str]:
+    rows = engine.state.rows(
+        "SELECT path FROM upkeep_items WHERE rule='archived_notes' AND state='restored'"
+    )
+    return {str(row["path"]).removesuffix(".archived") for row in rows}
 
 
 def _drop_archived(

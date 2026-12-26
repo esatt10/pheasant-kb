@@ -102,7 +102,6 @@ def _sync_services(engine, cfg, config_path=None, policy=None, jobs=None):
             engine,
             cfg,
             sync_lock=sync_lock,
-            log_upkeep=_owns_log_upkeep(cfg, policy),
             jobs=jobs if config_path is not None else None,
         ),
         sync_lock,
@@ -161,7 +160,6 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
         app_obj.state.engine, cfg, config_path=config_path, policy=policy, jobs=app_obj.state.jobs
     )
     app_obj.state.sync_lock = sync_lock
-    scheduler.upkeep += getattr(app_obj.state, "scheduler_upkeep", [])
     drainer = _queue_drainer(cfg, config_path, policy, sync_lock=sync_lock)
     log_drainer = _log_drainer(cfg, app_obj.state.engine, policy)
     refresher = _graph_refresher(cfg, app_obj.state.engine, policy)
@@ -190,6 +188,16 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
     if refresher is not None:
         refresher.start()
     background = _extension_background(app_obj, cfg, config_path, policy)
+    from pheasant.deployment import watchdog
+    from pheasant.services import upkeep_rules
+
+    if policy.runs_scheduler:
+        caretaker = upkeep_rules.caretaker(
+            app_obj.state, cfg, sync_lock=sync_lock, log_upkeep=_owns_log_upkeep(cfg, policy)
+        )
+        caretaker.start()
+        background.append(caretaker)
+    background.append(watchdog.start(cfg, app_obj.state.state, policy.name))
     if policy.indexes_locally:
         from pheasant.sync.index_builder import IndexBuilder
 
@@ -634,6 +642,7 @@ class _QueueDrainer:
         from pheasant.sync.lanes import LaneScheduler, first_load_size, lane_count
         from pheasant.sync.mutation_tasks import pending_work
         from pheasant.sync.queue import _keepalive
+        from pheasant.upkeep import pressure
 
         concurrency = self.cfg.sync.concurrency
         configured = self.cfg.knowledge_base_id
@@ -656,6 +665,7 @@ class _QueueDrainer:
             on_claim_failure=lambda exc, failures: _drain_failed(log, exc, failures),
             workspace_of=_workspace_lookup(engine.state, configured),
             size_of=lambda source: first_load_size(engine.state, source),
+            room=lambda lanes: pressure.lanes(self.cfg, lanes),
         )
         log.info(
             "draining index queue in %d lanes (%d for live work only)",
@@ -1526,6 +1536,9 @@ def main(argv: list[str] | None = None) -> int:
     doctor_p.add_argument("--config", "-c", default="pheasant.yaml")
     doctor_p.add_argument("--profile", default="quickstart")
     doctor_p.add_argument("--no-require-paths", action="store_true")
+    doctor_p.add_argument(
+        "--host", action="store_true", help="also check Docker's memory, disk file and images"
+    )
     sync_p = sub.add_parser("sync")
     sync_p.add_argument("--config", "-c", default="pheasant.example.yaml")
     sync_p.add_argument("--source", "-s")
@@ -1640,6 +1653,9 @@ def main(argv: list[str] | None = None) -> int:
     compose_env_p = sub.add_parser("compose-env")
     compose_env_p.add_argument("config", nargs="?", default="pheasant.yaml")
     compose_env_p.add_argument("--output", "-o")
+    compose_env_p.add_argument(
+        "--memory-gb", type=float, help="Docker's memory; read from Docker when not given"
+    )
     repair_p = sub.add_parser("repair")
     repair_p.add_argument("--config", "-c", default="pheasant.example.yaml")
     queue_p = sub.add_parser("queue", help="Inspect the durable index work queue.")
@@ -2031,6 +2047,12 @@ def main(argv: list[str] | None = None) -> int:
             validate_source_paths,
         )
 
+        if args.host:
+            from pheasant.deployment import host_check
+
+            print("\n".join(host_check.lines(host_check.inspect())))
+            if not Path(args.config).is_file():
+                return 0
         cfg = load_layered_config(Path(args.config), args.profile, parse_override_pairs([]))
         errors = validate_source_paths(cfg, require_exists=not args.no_require_paths)
         for path in [
@@ -2049,6 +2071,9 @@ def main(argv: list[str] | None = None) -> int:
             f"Doctor ok: profile={args.profile} "
             f"sources={len(cfg.sources)} transports={cfg.server.mcp.transports}"
         )
+        from pheasant.services.upkeep_doctor import report
+
+        print("\n".join(report(cfg, args.config)))
         return 0
     if args.command == "sync":
         os.environ.setdefault("PHEASANT_ROLE", "cli")
@@ -2772,7 +2797,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "compose-env":
         from pheasant.deployment.compose_env import load_compose_environment, render_env_file
 
-        rendered = render_env_file(load_compose_environment(args.config))
+        rendered = render_env_file(load_compose_environment(args.config, args.memory_gb))
         if args.output:
             output_path = Path(args.output)
             output_path.parent.mkdir(parents=True, exist_ok=True)

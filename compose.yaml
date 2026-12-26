@@ -2,6 +2,7 @@ name: pheasant-kb
 
 x-kb-env: &kb-env
   PHEASANT_CONFIG: /config/pheasant.yaml
+  PHEASANT_MEMORY_LIMITS: postgres=${PHEASANT_POSTGRES_MEMORY:-1280m},nats=${PHEASANT_NATS_MEMORY:-256m},api=${PHEASANT_API_MEMORY:-4096m},graph=${PHEASANT_GRAPH_MEMORY:-2560m},indexer=${PHEASANT_INDEXER_MEMORY:-6144m},logger=${PHEASANT_LOGGER_MEMORY:-1024m},workers=${PHEASANT_WORKERS:-4}*${PHEASANT_WORKER_MEMORY:-512m}
   PHEASANT_DATABASE_URL: postgresql://pheasant:${POSTGRES_PASSWORD:-pheasant}@postgres:5432/pheasant
   PHEASANT_API_TOKEN_FILE: /run/pheasant/secrets/api-token
   PHEASANT_GRAPH_SERVICE_TOKEN_FILE: /run/pheasant/secrets/graph-token

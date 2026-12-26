@@ -106,9 +106,10 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
         "pool_size": 16,
         "graph_checkpoint_seconds": 120,
         "graph_checkpoint_max_seconds": 300,
-        "max_state_size_gb": 250,
+        "max_state_size_gb": 0,
         "row_security": True,
     },
+    "upkeep": {"restart_when_stuck": True},
     "search": {
         "max_results_default": 100,
         "embeddings": {

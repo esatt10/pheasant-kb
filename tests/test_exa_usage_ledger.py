@@ -129,7 +129,5 @@ def test_a_failing_state_write_does_not_raise(region, monkeypatch):
         raise RuntimeError("database is down")
 
     monkeypatch.setattr(exa_calls, "record", broken)
-    monkeypatch.setattr(exa_calls, "prune", broken)
-    exa_ledger._PRUNED.clear()
     _record(region, _call())
     assert any(r["model"] == "exa:auto" for r in METER.pending_model_rows("2000-01-01"))

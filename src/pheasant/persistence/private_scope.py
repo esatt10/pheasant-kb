@@ -17,6 +17,7 @@ METADATA_ONLY: dict[str, str] = {
     "private_scopes": "which sources and folders are private, and their owner",
     "person_defaults": "each person's default knowledge base",
     "sync_fingerprints": "a digest per source",
+    "sync_event_days": "runs per source per day",
     "receipt_ledger": "submission receipts: ids, dispositions and paths",
     "removed_sources": "names of removed sources",
     "source_leases": "lease rows per source",

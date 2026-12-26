@@ -426,7 +426,8 @@ until there is room again, because noticing it is a sync; archive the document
 instead.
 
 It is not `storage.max_state_size_gb`, which bounds the graph's snapshot
-history by evicting the oldest snapshot.
+history by evicting the oldest snapshot (`0`, the default, leaves it to
+[Upkeep](upkeep.md)'s 6 copies).
 
 ## Several knowledge bases
 

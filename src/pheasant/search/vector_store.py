@@ -32,6 +32,7 @@ from pheasant.search.embedding_reuse import chunk_donors
 from pheasant.search.ranking import DEFAULT_FILTER_OVERFETCH
 from pheasant.search.text_store import _row_result
 from pheasant.search.vector_indexer import VectorIndexer
+from pheasant.upkeep import pressure
 
 if TYPE_CHECKING:
     from pheasant.config.schema import EmbeddingsSettings, PheasantConfig
@@ -543,7 +544,7 @@ class LanceDBVectorStore:
     ) -> list[tuple[str, float, dict[str, Any]]]:
         if table is None:
             return []
-        if self._resident is not None:
+        if self._resident is not None and not pressure.vectors_from_disk():
             held = self._resident.search(table, query_vec, k, scope)
             if held is not None:
                 return held

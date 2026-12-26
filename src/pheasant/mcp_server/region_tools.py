@@ -17,6 +17,27 @@ class RegionTools:
 
         return region_status.region_status(self.services)
 
+    def region_upkeep(
+        self, knowledge_base: str, action: str = "preview", item_id: str | None = None
+    ) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import upkeep
+        from pheasant.services.errors import InvalidRequest
+        from pheasant.services.upkeep_errors import PersonNeeded
+
+        if action == "preview":
+            return {**upkeep.look(self.services), "approve_at": upkeep.LINK}
+        if action == "held":
+            found = upkeep.describe(self.services)
+            return {key: found[key] for key in ("held", "held_bytes", "restored", "receipts")}
+        if action == "restore":
+            if not item_id:
+                raise InvalidRequest("restore needs item_id, from action held")
+            return upkeep.restore(self.services, item_id)
+        if action in ("apply", "remove"):
+            raise PersonNeeded(upkeep.LINK)
+        raise InvalidRequest("action must be preview, held or restore")
+
     def get_region_controls(self, knowledge_base: str) -> dict:
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import region_controls
@@ -70,6 +91,13 @@ def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @anticipated
     def get_region_status(knowledge_base: str) -> dict:
         return tools.get_region_status(knowledge_base)
+
+    @mcp.tool(description=TOOLS["region_upkeep"])
+    @anticipated
+    def region_upkeep(
+        knowledge_base: str, action: str = "preview", item_id: str | None = None
+    ) -> dict:
+        return tools.region_upkeep(knowledge_base, action, item_id)
 
     @mcp.tool(description=TOOLS["get_region_controls"])
     @anticipated

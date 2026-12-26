@@ -433,6 +433,8 @@ def overview(
             run = json.loads(row["payload_json"])
         except ValueError:
             continue
+        if run.get("compact"):
+            continue
         current = run.get("version") == workflow.CHECKPOINT_VERSION
         phase = run.get("phase", "unknown") if current else "upgrade_required"
         phases[phase] += 1

@@ -9,6 +9,7 @@ import { AuditPanel } from "../admin/AuditPanel";
 import { ContentGuardPanel } from "../admin/ContentGuardPanel";
 import { ControlsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
+import { HealthPanel } from "../admin/health/HealthPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
 import { KnowledgeBaseAccessPanel } from "../admin/KnowledgeBaseAccessPanel";
 import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
@@ -30,7 +31,7 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
   { id: "access", label: "Access", permission: "settings.manage" },
   { id: "models", label: "Models", permission: "security.manage" },
   { id: "usage", label: "Usage", permission: "security.manage" },
-  { id: "telemetry", label: "Telemetry", permission: "security.manage" },
+  { id: "health", label: "Health", permission: "security.manage" },
   { id: "controls", label: "Controls", permission: "security.manage" },
   { id: "web", label: "Web research", permission: "settings.manage" },
   { id: "web-search", label: "Web search", permission: "security.manage" },
@@ -51,7 +52,8 @@ export function AdminPage() {
   );
   const offered = [...TABS, ...extensionTabs].filter((tab) => can(tab.permission));
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get("tab") ?? "access";
+  const asked = params.get("tab") ?? "access";
+  const tab: Tab = asked === "telemetry" ? "health" : asked;
   const setTab = (next: Tab) => {
     const updated = new URLSearchParams(params);
     updated.set("tab", next);
@@ -91,12 +93,20 @@ export function AdminPage() {
           ))}
         </div>
       </header>
-      {current.id === "agents" ? null : <ScopeBar section={section} knowledgeBase={scopeKb} onChange={setScopeKb} />}
+      {current.id === "agents" || current.id === "health" ? null : <ScopeBar section={section} knowledgeBase={scopeKb} onChange={setScopeKb} />}
       <ErrorBoundary key={current.id} label="this Admin tab">
         {current.id === "access" ? <AccessPanel /> : null}
         {current.id === "models" ? <ModelsPanel /> : null}
         {current.id === "usage" ? <UsagePanel /> : null}
-        {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
+        {current.id === "health" ? (
+          <>
+            <HealthPanel />
+            <details className="hl-telemetry" open={asked === "telemetry"}>
+              <summary>Telemetry</summary>
+              <TelemetryPanel onOpenTab={setTab} />
+            </details>
+          </>
+        ) : null}
         {current.id === "controls" ? <ControlsPanel /> : null}
         {current.id === "web" ? <WebResearchPanel scope={scope} /> : null}
         {current.id === "web-search" ? <WebSearchPanel /> : null}

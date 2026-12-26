@@ -329,10 +329,6 @@ def _rest_route(app: FastAPI, adapter: Adapter, route: tuple[str, str, str, tupl
 def register_a2a_routes(app: FastAPI, *, services: Any, remove_source: Any) -> None:
     adapter = Adapter(app, services)
     register_agent_routes(app, services=services, remove_source=remove_source, base_of=adapter.base)
-    app.state.scheduler_upkeep = [
-        *getattr(app.state, "scheduler_upkeep", []),
-        lambda: a2a_tasks.beat(services),
-    ]
 
     @app.get(
         "/.well-known/agent-card.json",

@@ -88,10 +88,7 @@ class UpdateBody(BaseModel):
 
 
 def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source: Any) -> None:
-    app.state.scheduler_upkeep = [
-        *getattr(app.state, "scheduler_upkeep", []),
-        lambda: kb_service.beat(services, remove_source),
-    ]
+    app.state.remove_source = remove_source
 
     @app.get(
         "/knowledge-bases",

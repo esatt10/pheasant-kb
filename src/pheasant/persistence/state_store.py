@@ -34,6 +34,7 @@ from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
 from pheasant.persistence.served_tables import REQUIRED_COLUMNS as SERVED_REQUIRED_COLUMNS
 from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_COLUMNS
+from pheasant.persistence.upkeep_tables import REQUIRED_COLUMNS as UPKEEP_REQUIRED_COLUMNS
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +230,7 @@ class StateStore:
                 **TEAM_REQUIRED_COLUMNS,
                 **EXA_REQUIRED_COLUMNS,
                 **document_history.REQUIRED_COLUMNS,
+                **UPKEEP_REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(

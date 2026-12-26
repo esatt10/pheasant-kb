@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from pheasant.config.schema import SourceConfig
     from pheasant.persistence.state_store import StateStore
     from pheasant.sync.connectors import SourceConnector
+    from pheasant.upkeep.registry import ExtensionUpkeep
 
 API_VERSION = 1
 ENTRY_POINT = "pheasant.extensions"
@@ -121,6 +122,7 @@ class Extension:
     page_renderer: Callable[[], Callable[[str], tuple[str, str, str]] | None] | None = None
     public_paths: tuple[str, ...] = ()
     owns_sources: bool = False
+    upkeep: ExtensionUpkeep | None = None
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None
     search_arms: Mapping[str, Callable[[Any, str, int], list[dict[str, Any]]]] = field(

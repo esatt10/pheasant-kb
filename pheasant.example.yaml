@@ -86,7 +86,8 @@ storage:
   graph_format: rows
   # zstd-compressed timestamped graph history snapshots, materialized from the
   # rows (graphs/<kb_id>/graph.<utc-ts>.json.zst). Throttled by the interval;
-  # bounded by max_state_size_gb (oldest evicted first; nothing else is).
+  # upkeep keeps the newest, 3 daily and 2 weekly; max_state_size_gb adds a size
+  # limit (0: none).
   graph_snapshots: true
   graph_snapshot_interval_seconds: 900
   # Minimum spacing between mid-sync graph commits, so stopping a long first
@@ -95,12 +96,19 @@ storage:
   compression: zstd
   graph_path: /state/graphs
   manifest_path: /state/manifests
-  max_state_size_gb: 10
+  max_state_size_gb: 0
   # Past versions of documents, so `as_of` can ask what was held on a date.
   # keep_days counts from when a version was replaced; null keeps them all.
   history:
     enabled: true
     keep_days: 365
+
+# Tidying, holds and repairs (docs/how-to/upkeep.md).
+upkeep:
+  enabled: true
+  hold_days: 14
+  preview_days: 7
+  restart_when_stuck: false
 
 search:
   default_mode: hybrid

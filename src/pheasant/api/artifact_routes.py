@@ -85,13 +85,6 @@ def _send(rendered: artifact_service.Rendered, *, attachment: bool) -> Response:
 
 
 def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
-    from pheasant.services.job_history import retain
-
-    app.state.scheduler_upkeep = [
-        lambda: artifact_lifecycle.run_retention(services),
-        lambda: retain(services),
-    ]
-
     from pheasant.api.artifact_record_routes import register_record_routes
 
     register_record_routes(app, services)
