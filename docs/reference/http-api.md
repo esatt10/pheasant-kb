@@ -358,6 +358,28 @@ shared token is refused with `PERSON_SIGN_IN_REQUIRED`.
 | POST | `/browser-jobs/dismiss` | `{source, site?, drop_pages?}`: set a source's unread pages aside (needs `sources.manage`, or owning the private knowledge base). `drop_pages` also takes them off its URL list. |
 | POST | `/browser-jobs/reopen` | `{source, site?}`: ask again for pages that were set aside or expired after 14 days. |
 
+## AI history (the `capture` extension)
+
+Private to the signed-in caller; see [AI history](../how-to/ai-history.md).
+Anyone else, an Admin included, gets nothing.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/trail/agent-events` | At most 500 events. An event with `history: true` is a hook's turn; the same event twice is stored once. |
+| GET | `/ai-history` | Each product's route, state, newest conversation and gaps, with your settings. |
+| GET / PUT | `/ai-history/settings` | Products on or off (all off by default), `paused`, `left_out`, `other_people`, `tool_output`, `retention_days`, `session_gap_minutes`, `agent_address`, `reminders`, `bundle_folder`. Audited. |
+| GET | `/ai-history/timeline`, `/channels`, `/sessions`, `/topics` | One set of filters (`channel`, `topic`, `session`, `conversation`, `product`, `voice`, `since`, `until`) with `cursor` and `limit`. |
+| GET | `/ai-history/conversations/{id}` | One conversation: its lines and tool calls. |
+| GET | `/ai-history/changes?after=` | Every addition, edit and removal, in order. |
+| PATCH | `/ai-history/{channels, conversations, topics}/{id}` | `action` `rename`, `join`, `split`, `move` or `confirm`, with the `revision` you read. A stale one is 409 with the current name. |
+| POST | `/ai-history/changes/{id}/undo` | Undo one of your edits. |
+| POST | `/ai-history/turns/{id}/mark` | `{mark: "confirm" \| "wrong" \| "clear"}`. |
+| POST | `/ai-history/context` | A channel's brief or exchanges within `max_tokens`. |
+| GET / POST | `/ai-history/imports` | Your imports; send an export file as the body and get a preview with counts. |
+| POST / DELETE | `/ai-history/imports/{id}/store`, `/ai-history/imports/{id}` | Store a preview, or throw it away. |
+| GET | `/ai-history/bundle`, `/ai-history/parquet`, `/ai-history/patterns` | Everything as an OKF 0.3 ZIP, as Parquet, and what repeats. |
+| DELETE | `/ai-history` | Forget by filter, or `everything=true`. `preview=true` only counts. |
+
 ## Slack and Teams (the `workplace` extension)
 
 Installed with `pip install ./extensions/workplace` and on when the

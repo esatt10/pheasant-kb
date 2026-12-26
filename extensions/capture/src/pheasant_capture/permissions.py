@@ -1,4 +1,23 @@
 HTTP = {
+    ("GET", "/ai-history"): "knowledge.use",
+    ("DELETE", "/ai-history"): "knowledge.use",
+    ("GET", "/ai-history/settings"): "knowledge.use",
+    ("PUT", "/ai-history/settings"): "knowledge.use",
+    ("GET", "/ai-history/changes"): "knowledge.use",
+    ("POST", "/ai-history/changes/{change_id}/undo"): "knowledge.use",
+    ("GET", "/ai-history/conversations/{conversation_id}"): "knowledge.use",
+    ("GET", "/ai-history/{view}"): "knowledge.use",
+    ("PATCH", "/ai-history/{kind}/{item_id}"): "knowledge.use",
+    ("POST", "/ai-history/suggestions/dismiss"): "knowledge.use",
+    ("POST", "/ai-history/turns/{turn_id}/mark"): "knowledge.use",
+    ("POST", "/ai-history/context"): "knowledge.use",
+    ("GET", "/ai-history/bundle"): "knowledge.use",
+    ("GET", "/ai-history/parquet"): "knowledge.use",
+    ("GET", "/ai-history/patterns"): "knowledge.use",
+    ("GET", "/ai-history/imports"): "knowledge.use",
+    ("POST", "/ai-history/imports"): "knowledge.use",
+    ("POST", "/ai-history/imports/{import_id}/store"): "knowledge.use",
+    ("DELETE", "/ai-history/imports/{import_id}"): "knowledge.use",
     ("GET", "/capture-guide"): "knowledge.use",
     ("POST", "/browser-jobs/dismiss"): "knowledge.use",
     ("POST", "/browser-jobs/reopen"): "knowledge.use",
@@ -28,6 +47,8 @@ HTTP = {
 }
 
 MCP = {
+    "ai_history": "knowledge.use",
+    "get_context_channel": "knowledge.use",
     "get_capture_guide": "knowledge.use",
     "capture_page": "knowledge.use",
     "list_captures": "knowledge.use",
@@ -46,6 +67,8 @@ MCP = {
 }
 
 AGENT_TOOLS = (
+    "ai_history",
+    "get_context_channel",
     "get_capture_guide",
     "capture_page",
     "list_captures",

@@ -189,6 +189,14 @@ def record(
         raise InvalidRequest("events is a non-empty list")
     if len(events) > MAX_BATCH:
         raise InvalidRequest(f"at most {MAX_BATCH} events per batch")
+    from pheasant_capture.ai_history import ingest
+
+    history = [event for event in events if ingest.is_history(event)]
+    if history:
+        told = ingest.record(context, history)
+        events = [event for event in events if not ingest.is_history(event)]
+        logged = record(context, events, knowledge_base) if events else {"received": 0}
+        return {"stored": [], "logged": 0, "masked": [], **logged, "history": told}
     principal = _principal()
     now = time.time()
     kbs: dict[str | None, str] = {}

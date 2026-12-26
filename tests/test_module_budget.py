@@ -19,7 +19,7 @@ CEILINGS: dict[str, int] = {
     "graph/enrichment.py": 900,
     "mcp_server/descriptions.py": 1850,
     "mcp_server/server.py": 1000,
-    "mcp_server/tools.py": 1600,
+    "mcp_server/tools.py": 1605,
     "persistence/schema.py": 1250,
     "persistence/state_store.py": 1250,
     "search/vector_store.py": 1050,

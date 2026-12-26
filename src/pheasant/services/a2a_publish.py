@@ -295,6 +295,12 @@ def publication(
         return None
 
 
+def owner_agent(context: ServiceContext, endpoint: str) -> tuple[Any, dict[str, Any]] | None:
+    from pheasant.extensions import owner_agent as served
+
+    return served(context, endpoint) if settings(context).enabled else None
+
+
 def _signing_key(context: ServiceContext) -> str:
     try:
         return signing.key_text(settings(context).signing_key_env)
@@ -368,7 +374,20 @@ def card(
     if endpoint != WORKSPACE:
         row = publication(context, endpoint, public=public)
         if row is None:
-            return None
+            found = None if public else owner_agent(context, endpoint)
+            if found is None:
+                return None
+            _agent, shown = found
+            return _card(
+                context,
+                endpoint=endpoint,
+                name=shown["name"],
+                description=shown["description"],
+                skills=shown["skills"],
+                base=base,
+                version=shown["version"],
+                secured=secured,
+            )
         return _card(
             context,
             endpoint=endpoint,

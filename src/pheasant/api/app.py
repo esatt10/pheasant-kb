@@ -110,6 +110,7 @@ from pheasant.services import (
     kb_scope,
     live_sources,
     pack_follow,
+    private_text,
     visibility,
 )
 from pheasant.services import assistant as assistant_service
@@ -516,6 +517,7 @@ def _build_interaction_buffer(
             interval_seconds=float(getattr(settings, "flush_interval_seconds", 5.0)),
             max_answer_chars=int(getattr(settings, "max_answer_chars", 4000)),
             redact_text=bool(getattr(settings, "redact_text", False)),
+            state=state,
         )
         buffer.start()
         set_process_buffer(buffer)
@@ -1218,6 +1220,7 @@ def create_app(
                 operation=_metric_path(path),
             ) as event:
                 request.state.interaction = event
+                private_text.withhold(state, event, body)
                 if identity is not None:
                     event.attributes["auth_method"] = identity.method
                     if identity.token_id:

@@ -236,6 +236,7 @@ RULES: tuple[Rule, ...] = (
             "/captures",
             "/capture-guide",
             "/trail",
+            "/ai-history",
             "/browser-jobs",
             "/agent-searches",
         )

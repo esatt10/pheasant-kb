@@ -20,6 +20,7 @@ export const HUB_TABS = [
   { id: "captures", to: "/captures", label: "Captures" },
   { id: "trail", to: "/trail", label: "Trail" },
   { id: "agents", to: "/agent-research", label: "Agent research" },
+  { id: "history", to: "/ai-history", label: "AI history" },
 ] as const;
 export type HubTab = (typeof HUB_TABS)[number]["id"];
 

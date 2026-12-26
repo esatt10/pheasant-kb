@@ -41,6 +41,9 @@ def configure(parser: Any) -> None:
         help="Report the folder's files to your trail, where the four gates decide what is kept",
     )
     watch.add_argument("--key-env", default="PHEASANT_PERSONAL_KEY")
+    from pheasant_capture.ai_history import agents
+
+    agents.configure(commands)
 
 
 def http_poster(region: str, token: str | None, route: str = "/captures") -> Poster:
@@ -167,6 +170,10 @@ def _trail(args: Any, folder: Path) -> int:
 
 
 def run(args: Any) -> int:
+    if getattr(args, "capture_command", None) == "agents":
+        from pheasant_capture.ai_history import agents
+
+        return agents.run(args)
     folder = Path(args.folder)
     if not folder.is_dir():
         print(f"not a folder: {folder}")

@@ -18,6 +18,7 @@ from pheasant.services.errors import ArtifactNotFound, InvalidRequest
 RECORDS_SOURCE = "artifact-records"
 RECORD_WRITE = "record"
 RECORD_ARCHIVE = "record_archive"
+ERASED = "erased"
 
 
 def source(context: ServiceContext, *, create: bool = False) -> Any:
@@ -276,12 +277,32 @@ def get_record(
 
 def retire(context: ServiceContext, artifact_id: str, principal: str | None = None) -> dict:
     require_permission("artifacts.manage")
+    return _retired(context, artifact_id, principal)
+
+
+def erase(context: ServiceContext, artifact_id: str, principal: str) -> bool:
+    require_permission("knowledge.use")
+    try:
+        held = get_record(context, artifact_id, principal)
+    except ArtifactNotFound:
+        return False
+    if held["owner"] != principal:
+        return False
+    _retired(context, artifact_id, principal, erased=True)
+    return True
+
+
+def _retired(
+    context: ServiceContext, artifact_id: str, principal: str | None, *, erased: bool = False
+) -> dict:
     found = source(context)
     held = get_record(context, artifact_id, principal)
     store = ArtifactRecordStore(found.path)
     record = store.load(Path(held["payload"]["record"]["path"]))
     if indexer_writes(context, found):
-        _hand_to_indexer(context, found, RECORD_ARCHIVE, record.path)
+        _hand_to_indexer(context, found, RECORD_ARCHIVE, record.path, ERASED if erased else "")
+    elif erased:
+        record.path.unlink(missing_ok=True)
     else:
         store.archive(record)
     import json

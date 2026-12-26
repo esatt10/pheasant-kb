@@ -34,7 +34,7 @@ for (const [extension, id] of [["gtm", "gtm"], ["workplace", "workplace"], ["cap
     const declared = pluginRoutes(extension).sort();
     const routes = uiRoutes(extension).sort();
     assert.deepEqual(routes, declared);
-    for (const path of routes) assert.match(path, /^\/[a-z][a-z0-9-]*$/);
+    for (const path of routes) assert.match(path, /^(\/[a-z][a-z0-9-]*)+$/);
   });
 }
 
@@ -61,5 +61,5 @@ test("the main UI does not import an extension directly; it loads them through t
 test("the capture extension's Python routes match the list the browser extension opens", () => {
   const plugin = readFileSync(join(ROOT, "extensions", "capture", "src", "pheasant_capture", "plugin.py"), "utf8");
   assert.match(plugin, /ui_routes=UI_ROUTES/);
-  assert.match(plugin, /UI_ROUTES = \("\/captures", "\/trail", "\/agent-research"\)/);
+  assert.match(plugin, /UI_ROUTES = \(\s*"\/captures",\s*"\/trail",\s*"\/agent-research",/);
 });

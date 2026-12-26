@@ -32,7 +32,8 @@ PHEASANT_PERSONAL_KEY=... pheasant capture watch ./notes --trail --region https:
    the address must be `http`, `https` or `file`, and the page must not match
    `never_collect` or a preset. The presets are `banking`, `health`, `mail`,
    `private` (localhost and internal names) and `sign_in` (login pages). They
-   are on by default.
+   are on by default. Chat sites (`claude.ai`, `chatgpt.com`,
+   `gemini.google.com`) are never collected; see [AI history](ai-history.md).
 2. **Device.** The browser reports whether the page was kept on this device
    (for example a private window); a declined page stops here with
    `device:<reason>`.

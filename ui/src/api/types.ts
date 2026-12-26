@@ -425,6 +425,7 @@ export interface Citation {
   cite?: string;
   capture?: { capture_id: string; url: string; note: string; captured_at: string };
   highlight?: { seq: number; exact: string; note: string; anchored: "exact" | "moved" };
+  attribution?: { label: string; said?: string; name?: string; open?: string; original?: { title?: string; relative_path?: string } };
   receipt_id?: string;
   item_id?: string;
   url?: string;

@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 408 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 416 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1486,6 +1486,22 @@ record, indexed by the ordinary pipeline. Recall *is* search. On top of that:
   RRF scores have no absolute scale). A candidate crosses into memory only
   through `MemoryStore.append`; a rejection is permanent, because
   re-suggesting what someone declined makes a review queue worth ignoring.
+
+### AI history
+
+`extensions/capture/.../ai_history/`: a person's conversations with coding
+agents and chat products as rows in their private knowledge base
+(`docs/how-to/ai-history.md`). `views.py` is the one reader behind HTTP, MCP and
+the owner's A2A address (`tests/test_ai_history_surfaces.py` compares 50
+requests); `edits.py` changes names and grouping and never a turn, passage or
+vector. A product is one reader under `readers/` plus one test file. The core
+knows none of it: it gives an extension `SearchFilter`, `passage_labels`,
+`ChatCommand.private`/`redirect` and `owner_agent`, and keeps a private
+question's text out of the ledger (`services/private_text.py`).
+`assistant/attribution.py` rewrites a sentence only an assistant's line
+supports. Forgetting must reach every copy: a new place that stores a line's
+text owes `forget.py` an entry. Never test with real transcripts: `agents.py`
+and `disk.py` read the real home folder unless the test redirects it.
 
 ### Evaluation
 

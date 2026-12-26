@@ -152,6 +152,8 @@ def _skip(context: ServiceContext, request: Any, live: Any, asked: str) -> str |
         return "live sources are answered fresh"
     if "@" in asked:
         return "a question with an @ keyword is answered fresh"
+    if getattr(request, "filters", None):
+        return "a question inside one channel, topic or time is answered fresh"
     options = request.options or {}
     if options.get("explain") or options.get("as_of"):
         return "explain mode and as_of are answered fresh"

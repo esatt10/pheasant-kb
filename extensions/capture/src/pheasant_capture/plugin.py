@@ -1,9 +1,59 @@
-from pheasant.extensions import Command, Extension, Skill
+from pheasant.extensions import (
+    ChatCommand,
+    Command,
+    Extension,
+    SearchFilter,
+    Skill,
+    SourceContribution,
+)
 from pheasant_capture.permissions import AGENT_TOOLS, HTTP, MCP
 from pheasant_capture.schema import MIGRATIONS, PRIVATE_TABLES
 from pheasant_capture.upkeep import UPKEEP
 
-UI_ROUTES = ("/captures", "/trail", "/agent-research")
+UI_ROUTES = (
+    "/captures",
+    "/trail",
+    "/agent-research",
+    "/ai-history",
+    "/ai-history/channels",
+    "/ai-history/topics",
+    "/ai-history/products",
+    "/ai-history/patterns",
+)
+
+
+class OwnerAgent:
+    def serves(self, context, endpoint):
+        from pheasant_capture.ai_history import agent_address
+
+        return agent_address.serves(context, endpoint)
+
+    def structured(self, message):
+        from pheasant_capture.ai_history import agent_address
+
+        return agent_address.structured(message)
+
+    def refusal(self, message):
+        from pheasant_capture.ai_history import agent_address
+
+        return agent_address.refusal(message)
+
+    def read(self, context, asked):
+        from pheasant_capture.ai_history import agent_address
+
+        return agent_address.read(context, asked)
+
+
+def history_question(context, text):
+    from pheasant_capture.ai_history.command import redirect
+
+    return redirect(context, text)
+
+
+def history_command(context, request):
+    from pheasant_capture.ai_history.command import run
+
+    return run(context, request)
 
 
 def register_http(app, services):
@@ -71,6 +121,42 @@ def background(context):
     return RescueBeat(context.engine.state, context.config.knowledge_base_id)
 
 
+def make_history_connector(source, state):
+    from pheasant_capture.ai_history.connector import connector
+
+    return connector(source, state)
+
+
+SEARCH_FILTERS = (
+    SearchFilter("channel", str | None),
+    SearchFilter("topic", str | None),
+    SearchFilter("voices", list[str] | None),
+    SearchFilter("since", str | None),
+    SearchFilter("until", str | None),
+)
+
+
+def search_within(context, given):
+    from pheasant_capture.ai_history.scope import within
+
+    return within(context, given)
+
+
+def passage_labels(state, hits):
+    from pheasant_capture.ai_history.scope import label
+
+    label(state, hits)
+
+
+AI_HISTORY = SourceContribution(
+    type="ai_history",
+    label="AI history",
+    description="Your conversations with AI products, one line at a time.",
+    connector=make_history_connector,
+    registration_help="Switch a product on under Captures and research, AI history, Products.",
+)
+
+
 def extension() -> Extension:
     return Extension(
         id="capture",
@@ -87,6 +173,7 @@ def extension() -> Extension:
                 run_command,
             ),
         ),
+        sources=(AI_HISTORY,),
         migrations=MIGRATIONS,
         ui_routes=UI_ROUTES,
         telemetry=telemetry,
@@ -102,4 +189,19 @@ def extension() -> Extension:
         search_arms={"trail": trail_arm},
         background=background,
         upkeep=UPKEEP,
+        search_filters=SEARCH_FILTERS,
+        search_within=search_within,
+        passage_labels=passage_labels,
+        owner_agent=OwnerAgent(),
+        private_operations=("/ai-history", "ai_history", "get_context_channel"),
+        chat_commands=(
+            ChatCommand(
+                "history",
+                "Search your conversations with AI products, private to you",
+                "@history what did I decide about the parser?",
+                history_command,
+                private=True,
+                redirect=history_question,
+            ),
+        ),
     )

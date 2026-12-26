@@ -99,6 +99,9 @@ def guard_refusal(exc: ContentGuardBlocked) -> JSONResponse:
 
 
 def register_capture_routes(app: FastAPI, *, services: Any) -> None:
+    from pheasant_capture.ai_history.http import register_history_routes
+
+    register_history_routes(app, services=services)
     register_rescue_routes(app, services=services)
 
     @app.post("/captures", description="Save a page, its note and highlights; one receipt.")

@@ -306,13 +306,6 @@ def _readme(source: str, kb_id: str, documents: int, include_chunks: bool) -> st
 
 
 def _parquet(records: Any, include_chunks: bool, target: BinaryIO) -> int:
-    try:
-        import duckdb
-    except ModuleNotFoundError as exc:  # pragma: no cover - dep-gated
-        raise CapabilityUnsupported(
-            "parquet export", "needs DuckDB: pip install 'pheasant-kb[analytics]'"
-        ) from exc
-
     columns = {
         "id": "VARCHAR",
         "source": "VARCHAR",
@@ -331,19 +324,31 @@ def _parquet(records: Any, include_chunks: bool, target: BinaryIO) -> int:
         "outline": "VARCHAR",
         "chunks": "VARCHAR",
     }
+    shaped = (
+        {
+            **{k: v for k, v in record.items() if k not in ("outline", "chunks")},
+            "outline": json.dumps(record["outline"], ensure_ascii=False),
+            "chunks": json.dumps(record["chunks"], ensure_ascii=False) if include_chunks else None,
+        }
+        for record, _ in records
+    )
+    return parquet_of(shaped, columns, target)
+
+
+def parquet_of(records: Any, columns: dict[str, str], target: BinaryIO) -> int:
+    try:
+        import duckdb
+    except ModuleNotFoundError as exc:  # pragma: no cover - dep-gated
+        raise CapabilityUnsupported(
+            "parquet export", "needs DuckDB: pip install 'pheasant-kb[analytics]'"
+        ) from exc
+
     with tempfile.TemporaryDirectory(prefix="pheasant-export-") as scratch:
         rows_path = Path(scratch) / "rows.jsonl"
         out_path = Path(scratch) / "out.parquet"
         written = 0
         with rows_path.open("w", encoding="utf-8") as handle:
-            for record, _ in records:
-                row = {
-                    **{k: v for k, v in record.items() if k not in ("outline", "chunks")},
-                    "outline": json.dumps(record["outline"], ensure_ascii=False),
-                    "chunks": json.dumps(record["chunks"], ensure_ascii=False)
-                    if include_chunks
-                    else None,
-                }
+            for row in records:
                 handle.write(json.dumps(row, ensure_ascii=False) + "\n")
                 written += 1
         spec = ", ".join(f"'{name}': '{kind}'" for name, kind in columns.items())

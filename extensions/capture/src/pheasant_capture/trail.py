@@ -150,7 +150,8 @@ def put_settings(context: ServiceContext, patch: dict[str, Any]) -> dict[str, An
     context.state.execute(
         "INSERT INTO trail_settings(principal, private_owner, settings_json, updated_at)"
         " VALUES(?,?,?,?) ON CONFLICT(principal) DO UPDATE SET"
-        " settings_json=excluded.settings_json, updated_at=excluded.updated_at",
+        " settings_json=(trail_settings.settings_json::jsonb"
+        " || excluded.settings_json::jsonb)::text, updated_at=excluded.updated_at",
         (principal, principal, json.dumps(after, sort_keys=True), _iso(time.time())),
     )
     if changed:

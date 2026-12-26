@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from pheasant.assistant import attribution
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
@@ -95,6 +96,7 @@ class AnswerRequest:
     composition_v1: bool = False
     complete_search: bool = False
     as_of: str | None = None
+    filters: dict[str, Any] | None = None
 
 
 def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
@@ -257,8 +259,9 @@ def _answer(
     from dataclasses import replace
 
     from pheasant.security.authorization import scoped_principal
-    from pheasant.services import history
+    from pheasant.services import chat_commands, history
 
+    request = chat_commands.redirected(context, request)
     direct_search = _direct_search(context, request)
     principal, groups = scoped_principal(request.principal, request.principal_groups)
     request = replace(request, principal=principal, principal_groups=groups)
@@ -281,7 +284,6 @@ def _answer(
     from pheasant.services import (
         answer_extras,
         artifacts,
-        chat_commands,
         composed_storage,
         fluid_cut,
         served,
@@ -394,12 +396,8 @@ def _answer(
                 exclude_documents=request.exclude_documents,
                 current_document=request.current_document,
                 current_directory=request.current_directory,
-                remove_documents=chat_commands.remover(context, request)
-                if past.instant is None
-                else None,
-                run_command=chat_commands.commander(context, request)
-                if past.instant is None
-                else None,
+                remove_documents=None if past.instant else chat_commands.remover(context, request),
+                run_command=None if past.instant else chat_commands.commander(context, request),
                 unwatch=watch_chat.unwatcher(context, request),
                 web_switch=web_research.switcher(context, request),
                 source_names=source_names,
@@ -407,6 +405,7 @@ def _answer(
                 intent=request.intent,
                 attachments=attached or None,
                 live=live,
+                **({"filters": request.filters} if request.filters else {}),
                 **({"complete_search": True} if request.complete_search else {}),
             )
             from pheasant.services import coverage, pack_coverage
@@ -427,9 +426,8 @@ def _answer(
             if turn is not None:
                 served.finish_answer(payload, turn, union.names if union is not None else [kb_id])
             attachments.outcome(attached, payload)
-            from pheasant.assistant.citation_targets import locate_all
-
             locate_all(payload)
+            attribution.apply(payload)
             annotate_hits(context, payload.get("citations") or [])
             history.annotate(context, payload.get("citations") or [])
             if not direct_search:

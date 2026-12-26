@@ -262,6 +262,14 @@ def prune(state: Any, days: int) -> None:
     )
 
 
+def forget_endpoint(state: Any, principal: str, endpoint: str) -> None:
+    given = (endpoint, principal)
+    mine = "SELECT task_id FROM a2a_tasks WHERE endpoint=? AND principal=?"
+    for table in ("a2a_events", "a2a_push"):
+        state.execute(f"DELETE FROM {table} WHERE task_id IN ({mine})", given)
+    state.execute("DELETE FROM a2a_tasks WHERE endpoint=? AND principal=?", given)
+
+
 def week(state: Any, kb_id: str) -> dict[str, Any]:
     since = iso(datetime.now(UTC) - timedelta(days=7))
     rows = state.rows(

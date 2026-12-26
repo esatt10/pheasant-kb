@@ -5,6 +5,7 @@ import { AgentResearchPage } from "./AgentResearchPage";
 import { captureApi } from "./api";
 import { CapturesPage } from "./CapturesPage";
 import { GetStarted, UnreadNotes } from "./GetStarted";
+import { HistoryTab } from "./history/HistoryTab";
 import { HUB_TABS, hubTab } from "./model";
 import { TrailPage } from "./TrailPage";
 
@@ -37,13 +38,14 @@ export function CaptureHub() {
           ))}
         </div>
       </div>
-      {guide.data ? <GetStarted guide={guide.data} tab={tab} /> : null}
+      {guide.data && tab !== "history" ? <GetStarted guide={guide.data} tab={tab} /> : null}
       <div role="tabpanel" id="capture-tab-panel" aria-labelledby={`capture-tab-${tab}`}>
         {signedOut ? null : (
           <>
             {tab === "captures" ? <CapturesPage focus={capture} /> : null}
             {tab === "trail" ? <TrailPage /> : null}
             {tab === "agents" ? <AgentResearchPage /> : null}
+            {tab === "history" ? <HistoryTab /> : null}
           </>
         )}
         {tab === "captures" && guide.data ? <UnreadNotes groups={guide.data.unread_pages} /> : null}

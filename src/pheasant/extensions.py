@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, wraps
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any
 
@@ -58,6 +59,8 @@ class ChatCommand:
     example: str
     run: Callable[[Any, ChatCommandRequest], Mapping[str, Any]]
     aliases: tuple[str, ...] = ()
+    private: bool = False
+    redirect: Callable[[Any, str], Mapping[str, Any] | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,12 @@ class BackgroundContext:
 
 
 @dataclass(frozen=True)
+class SearchFilter:
+    name: str
+    annotation: Any
+
+
+@dataclass(frozen=True)
 class Extension:
     id: str
     api_version: int
@@ -123,6 +132,11 @@ class Extension:
     public_paths: tuple[str, ...] = ()
     owns_sources: bool = False
     upkeep: ExtensionUpkeep | None = None
+    search_filters: tuple[SearchFilter, ...] = ()
+    search_within: Callable[[Any, Mapping[str, Any]], Any] | None = None
+    passage_labels: Callable[[Any, list[dict[str, Any]]], None] | None = None
+    owner_agent: Any = None
+    private_operations: tuple[str, ...] = ()
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None
     search_arms: Mapping[str, Callable[[Any, str, int], list[dict[str, Any]]]] = field(
@@ -143,7 +157,7 @@ def installed_extensions() -> tuple[Extension, ...]:
             or extension.api_version != API_VERSION
         ):
             raise RuntimeError(f"Invalid or incompatible Pheasant extension: {entry.name}")
-        if any(not re.fullmatch(r"/[a-z][a-z0-9-]*", path) for path in extension.ui_routes):
+        if any(not re.fullmatch(r"(/[a-z][a-z0-9-]*)+", path) for path in extension.ui_routes):
             raise RuntimeError(f"Invalid UI route declared by extension {extension.id}")
         if any(
             not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", name)
@@ -183,7 +197,73 @@ def installed_extensions() -> tuple[Extension, ...]:
         ),
         "chat keyword",
     )
+    _unique((f.name for extension in found for f in extension.search_filters), "search filter")
     return tuple(found)
+
+
+@cache
+def search_filters() -> tuple[SearchFilter, ...]:
+    return tuple(f for extension in installed_extensions() for f in extension.search_filters)
+
+
+def take_search_filters(data: Any) -> Any:
+    names = {f.name for f in search_filters()}
+    if not names or not isinstance(data, dict):
+        return data
+    given = {k: v for k, v in data.items() if k in names and v not in (None, "", [])}
+    if not given:
+        return data
+    rest = {k: v for k, v in data.items() if k not in names}
+    return {**rest, "filters": {**(data.get("filters") or {}), **given}}
+
+
+def with_search_filters(fn: Callable[..., Any]) -> Callable[..., Any]:
+    signature = inspect.signature(fn, eval_str=True)
+    kept = [p for p in signature.parameters.values() if p.name != "filters"]
+    offered = search_filters()
+    added = [
+        inspect.Parameter(
+            f.name, inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None, annotation=f.annotation
+        )
+        for f in offered
+    ]
+
+    @wraps(fn)
+    def call(*args: Any, **kwargs: Any) -> Any:
+        held = dict(call.__signature__.bind(*args, **kwargs).arguments)
+        given = {f.name: held.pop(f.name, None) for f in offered}
+        chosen = {k: v for k, v in given.items() if v not in (None, "", [])}
+        return fn(**held, **({"filters": chosen} if chosen else {}))
+
+    call.__signature__ = signature.replace(parameters=[*kept, *added])
+    call.__annotations__ = {
+        **{p.name: p.annotation for p in call.__signature__.parameters.values()},
+        "return": signature.return_annotation,
+    }
+    return call
+
+
+def search_within(context: Any, given: Mapping[str, Any] | None) -> Any:
+    if not given:
+        return None
+    for extension in installed_extensions():
+        names = {f.name for f in extension.search_filters}
+        mine = {k: v for k, v in given.items() if k in names}
+        if mine and extension.search_within is not None:
+            return extension.search_within(context, mine)
+    return None
+
+
+def label_passages(state: Any, hits: list[dict[str, Any]]) -> None:
+    if not hits or state is None:
+        return
+    for extension in installed_extensions():
+        if extension.passage_labels is None:
+            continue
+        try:
+            extension.passage_labels(state, hits)
+        except Exception:
+            _LOG.warning("passage labels of %s failed", extension.id, exc_info=True)
 
 
 def annotate_hits(context: Any, hits: list[dict[str, Any]]) -> None:
@@ -256,9 +336,24 @@ def extension_chat_commands() -> dict[str, tuple[str, ChatCommand]]:
     }
 
 
+def owner_agent(context: Any, endpoint: str) -> tuple[Any, dict[str, Any]] | None:
+    for extension in installed_extensions():
+        if extension.owner_agent is None:
+            continue
+        found = extension.owner_agent.serves(context, endpoint)
+        if found is not None:
+            return extension.owner_agent, found
+    return None
+
+
 @cache
 def extension_ui_routes() -> frozenset[str]:
     return frozenset(path for extension in installed_extensions() for path in extension.ui_routes)
+
+
+@cache
+def extension_private_operations() -> tuple[str, ...]:
+    return tuple(o for extension in installed_extensions() for o in extension.private_operations)
 
 
 @cache

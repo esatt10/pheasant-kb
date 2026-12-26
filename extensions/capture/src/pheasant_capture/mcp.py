@@ -8,6 +8,9 @@ from pheasant_capture.descriptions import TOOLS
 
 def register_capture_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     services = tools.services
+    from pheasant_capture.ai_history.mcp import register_history_tools
+
+    register_history_tools(mcp, services, anticipated)
 
     @mcp.tool(description=TOOLS["get_capture_guide"])
     @anticipated
