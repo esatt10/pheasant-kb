@@ -369,7 +369,11 @@ def claude_file(home: Path, extra: list[dict[str, Any]] | None = None) -> None:
         {
             "type": "assistant",
             "timestamp": stamp(60),
-            "message": {"model": "m", "content": [{"type": "text", "text": "It passes."}]},
+            "message": {
+                "role": "assistant",
+                "model": "m",
+                "content": [{"type": "text", "text": "It passes."}],
+            },
         },
         *(extra or []),
     ]
