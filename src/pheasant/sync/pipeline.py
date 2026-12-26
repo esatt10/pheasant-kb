@@ -83,7 +83,9 @@ def beat_sources(
     now: Any = None,
     default_interval: int | None = None,
 ) -> list[Any]:
-    candidates = [s for s in sources if runs_automatically(s)]
+    from pheasant.sync.failures import not_paused
+
+    candidates = not_paused([s for s in sources if runs_automatically(s)], state)
     paced = {s.name for s in candidates if _paced(s, default_interval)}
     if not paced:
         return candidates

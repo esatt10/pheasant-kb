@@ -36,6 +36,7 @@ def forget_documents(state: Any, artifact_ids: list[str]) -> None:
 
 
 def forget_source(state: Any, source_id: str) -> None:
+    state.conn.execute("DELETE FROM reconcile_outbox WHERE source_id=?", (source_id,))
     held = present(state)
     for table in QUOTED_TABLES:
         if table in held:

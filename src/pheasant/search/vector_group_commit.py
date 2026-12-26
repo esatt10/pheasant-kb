@@ -36,6 +36,9 @@ class GroupCommit:
     def __len__(self) -> int:
         return len(self._rows)
 
+    def held(self, chunk_ids: list[str]) -> set[str]:
+        return {one for one in chunk_ids if one in self._rows}
+
     def add(
         self, chunk_ids: list[str], vectors: list[list[float]], payloads: list[dict[str, Any]]
     ) -> None:

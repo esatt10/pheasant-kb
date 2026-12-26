@@ -371,6 +371,13 @@ class WorkerBackedEngine:
             return run(*args, slots=lane_count(config), **kwargs)
         return run_sync(*args, **kwargs)
 
+    def keep_writer(self, owner: str, *, start: bool = True) -> None:
+        if self._can_delegate():
+            from pheasant.sync import writer
+            from pheasant.sync.lanes import lane_count
+
+            writer.tend(self._config_path, lane_count(self._engine.config), owner, start=start)
+
     def _can_delegate(self) -> bool:
         cached = getattr(self, "_delegate", None)
         if cached is not None:

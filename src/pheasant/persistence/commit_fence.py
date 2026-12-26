@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS reconcile_outbox (
   payload_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
   done_at TEXT,
+  kind TEXT NOT NULL DEFAULT 'links',
   PRIMARY KEY (kb_id, source_id, seq)
 );
 -- Every indexer that can own index partitions (`sync/partitions.py`).
@@ -74,7 +75,7 @@ REQUIRED_COLUMNS = {
     "source_watermark": "lance_version",
     "graph_generations": "source_seqs",
     "indexer_members": "heartbeat_at",
-    "reconcile_outbox": "done_at",
+    "reconcile_outbox": "kind",
     "artifact_receipts": "outcome",
 }
 
@@ -83,6 +84,11 @@ def migrate(state: Any) -> None:
     columns = state.backend.table_columns("graph_generations")
     if columns and "source_seqs" not in columns:
         state.conn.execute("ALTER TABLE graph_generations ADD COLUMN source_seqs TEXT")
+    columns = state.backend.table_columns("reconcile_outbox")
+    if columns and "kind" not in columns:
+        state.conn.execute(
+            "ALTER TABLE reconcile_outbox ADD COLUMN kind TEXT NOT NULL DEFAULT 'links'"
+        )
 
 
 class StaleGraphInput(RuntimeError): ...

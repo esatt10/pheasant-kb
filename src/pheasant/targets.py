@@ -577,6 +577,18 @@ def managed_repository_state(target: ResolvedTarget) -> dict[str, object]:
     }
 
 
+@_signed_by_target
+def remote_head(target: ResolvedTarget, ref: str) -> str | None:
+    clone_url = validate_clone_url(target.clone_url or "")
+    destination = Path(target.clone_path or target.path)
+    listed = _git_output(destination, ["ls-remote", clone_url, ref], clone_url)
+    for line in listed.splitlines():
+        commit, _, name = line.partition("\t")
+        if name.strip() == ref:
+            return commit.strip()
+    return None
+
+
 def refresh_managed_repository(source: SourceConfig) -> dict[str, object] | None:
     target = managed_target(source)
     if target is None:

@@ -43,7 +43,7 @@ class VectorIndexer:
         self._store_lock = threading.RLock()
         self._inflight = 0
         self._seq = 0
-        self._outstanding: set[int] = set()
+        self._outstanding: dict[int, str] = {}
         self._error: BaseException | None = None
         self._executor: concurrent.futures.ThreadPoolExecutor | None = None
         self._group = self._new_group()
@@ -57,6 +57,8 @@ class VectorIndexer:
         artifact_id: str,
         chunk_rows: list[dict[str, Any]],
         on_progress: Callable[[int], None] | None = None,
+        *,
+        later: bool = False,
     ) -> int:
         self._raise_background_error()
         if source_id in self._apart:
@@ -71,10 +73,12 @@ class VectorIndexer:
             pending = self._take_offered(source_id, artifact_id, pending)
         if not pending or source_id in self._held:
             return 0
+        if later:
+            return len(pending)
         with self._state:
             for chunk in pending:
                 self._seq += 1
-                self._outstanding.add(self._seq)
+                self._outstanding[self._seq] = source_id
                 self._pending.append(
                     {
                         "seq": self._seq,
@@ -155,10 +159,18 @@ class VectorIndexer:
             return self._reused.pop(source_id, 0)
 
     def flush_pending(
-        self, on_progress: Callable[[int], None] | None = None, *, store: bool = True
+        self,
+        on_progress: Callable[[int], None] | None = None,
+        *,
+        store: bool = True,
+        source_id: str | None = None,
     ) -> None:
         with self._state:
-            mine = set(self._outstanding)
+            mine = {
+                seq
+                for seq, owner in self._outstanding.items()
+                if source_id is None or owner == source_id
+            }
         while True:
             with self._state:
                 batch: list[dict[str, Any]] | None = None
@@ -166,10 +178,10 @@ class VectorIndexer:
                     if self._error is not None:
                         error, self._error = self._error, None
                         raise error
-                    if not mine & self._outstanding:
+                    if mine.isdisjoint(self._outstanding):
                         break
-                    if self._pending:
-                        batch = self._take_batch()
+                    if any(source_id in (None, item["source_id"]) for item in self._pending):
+                        batch = self._take_batch(source_id)
                         break
                     self._state.wait()
             if batch is None:
@@ -190,20 +202,80 @@ class VectorIndexer:
         on_progress: Callable[[int], None] | None,
         surface: str | None = None,
     ) -> None:
+        grouped = self._embed(batch, on_progress, surface)
+        vectors = [vector for _, group in grouped for vector in group]
+        with self._store_lock:
+            self._add(batch, vectors)
+            if len(batch) <= 32 and self._inflight <= 1 and not self._pending:
+                self._group.commit()
+        with self._state:
+            for item in batch:
+                self._outstanding.pop(item["seq"], None)
+            self._state.notify_all()
+
+    def stored(self, chunk_ids: list[str]) -> set[str]:
+        with self._store_lock:
+            return self.store.existing_ids(chunk_ids) | self._group.held(chunk_ids)
+
+    def embed_owed(
+        self, items: list[dict[str, Any]], alive: Callable[[list[str]], set[str]]
+    ) -> int:
+        held = self.stored([str(item["id"]) for item in items])
+        batch = [item for item in items if str(item["id"]) not in held]
+        kept: list[tuple[list[dict[str, Any]], list[list[float]]]] = []
+        try:
+            self._embed(batch, None, "indexing", kept)
+        finally:
+            done = [pair for group, vectors in kept for pair in zip(group, vectors, strict=True)]
+            if done:
+                with self._store_lock:
+                    living = alive([str(item["id"]) for item, _ in done])
+                    done = [pair for pair in done if str(pair[0]["id"]) in living]
+                    self._add([item for item, _ in done], [vector for _, vector in done])
+                    self._group.commit()
+        return len(done)
+
+    def _add(self, batch: list[dict[str, Any]], vectors: list[list[float]]) -> None:
+        self._group.add(
+            [str(item["id"]) for item in batch],
+            vectors,
+            [
+                {
+                    "source_id": item["source_id"],
+                    "artifact_id": item["artifact_id"],
+                    "text_hash": item["text_hash"],
+                }
+                for item in batch
+            ],
+        )
+
+    def _embed(
+        self,
+        batch: list[dict[str, Any]],
+        on_progress: Callable[[int], None] | None,
+        surface: str | None = None,
+        kept: list[tuple[list[dict[str, Any]], list[list[float]]]] | None = None,
+    ) -> list[tuple[list[dict[str, Any]], list[list[float]]]]:
+        from pheasant import cancel_scope
         from pheasant.telemetry import usage as metering
 
         surface = surface or metering.current_channel() or "indexing"
         batch_size = max(1, int(getattr(self.embedder, "batch_size", len(batch)) or len(batch)))
         groups = [batch[start : start + batch_size] for start in range(0, len(batch), batch_size)]
-        grouped_vectors: list[list[list[float]] | None] = [None] * len(groups)
+        grouped: dict[int, list[list[float]]] = {}
+        kept = [] if kept is None else kept
 
         def embed_group(group: list[dict[str, Any]]) -> list[list[float]]:
             with metering.channel(surface):
                 return self.embedder.embed([str(item["text"]) for item in group])
 
+        embed_group = cancel_scope.propagate(embed_group)
+        failed: BaseException | None = None
+
         if self.max_parallel_embeddings <= 1 or len(groups) <= 1:
             for index, group in enumerate(groups):
-                grouped_vectors[index] = embed_group(group)
+                grouped[index] = embed_group(group)
+                kept.append((group, grouped[index]))
                 if on_progress is not None:
                     on_progress(len(group))
         else:
@@ -217,32 +289,25 @@ class VectorIndexer:
                 }
                 for future in concurrent.futures.as_completed(futures):
                     index, size = futures[future]
-                    grouped_vectors[index] = future.result()
+                    try:
+                        grouped[index] = future.result()
+                    except BaseException as exc:  # noqa: BLE001 - raised once the rest land
+                        failed = failed or exc
+                        for waiting in futures:
+                            waiting.cancel()
+                        continue
+                    kept.append((groups[index], grouped[index]))
                     if on_progress is not None:
                         on_progress(size)
 
-        vectors = [vector for group in grouped_vectors for vector in (group or [])]
-        with self._store_lock:
-            self._group.add(
-                [item["id"] for item in batch],
-                vectors,
-                [
-                    {
-                        "source_id": item["source_id"],
-                        "artifact_id": item["artifact_id"],
-                        "text_hash": item["text_hash"],
-                    }
-                    for item in batch
-                ],
-            )
-            if len(batch) <= 32 and self._inflight <= 1 and not self._pending:
-                self._group.commit()
-        with self._state:
-            self._outstanding.difference_update(item["seq"] for item in batch)
-            self._state.notify_all()
+        if failed is not None:
+            raise failed
+        return [(groups[index], grouped[index]) for index in sorted(grouped)]
 
-    def _take_batch(self) -> list[dict[str, Any]]:
+    def _take_batch(self, source_id: str | None = None) -> list[dict[str, Any]]:
         size = max(self.queue_size, MAX_ROWS)
+        if source_id is not None:
+            self._pending.sort(key=lambda item: item["source_id"] != source_id)
         batch, self._pending = self._pending[:size], self._pending[size:]
         return batch
 
@@ -320,7 +385,9 @@ class VectorIndexer:
             self._group = self._new_group()
             return self.store.reset()
 
-    def flush(self, on_progress: Callable[[int], None] | None = None) -> None:
-        self.flush_pending(on_progress=on_progress)
+    def flush(
+        self, on_progress: Callable[[int], None] | None = None, *, source_id: str | None = None
+    ) -> None:
+        self.flush_pending(on_progress=on_progress, source_id=source_id)
         with self._store_lock:
             self.store.flush()

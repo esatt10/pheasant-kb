@@ -204,7 +204,10 @@ def record_forced_stop(
 def heal_vectors(engine: Any, source_name: str, report: Any = None) -> int:
     if engine.vectors is None or source_name in pack_tables.own_index_sources(engine.state):
         return 0
+    from pheasant.sync import meaning
+
     embedded = 0
+    aside = meaning.later(engine)
     try:
         rows = engine.state.rows(
             "SELECT id, artifact_id FROM chunks WHERE source_id=?", (source_name,)
@@ -225,10 +228,13 @@ def heal_vectors(engine: Any, source_name: str, report: Any = None) -> int:
                 (artifact_id,),
             )
             embedded += engine.vectors.index_artifact(
-                source_name, artifact_id, [dict(chunk) for chunk in chunks], progress
+                source_name, artifact_id, [dict(chunk) for chunk in chunks], progress, later=aside
             )
+        if aside:
+            meaning.owe(engine, source_name, embedded)
+            return 0
         if lacking:
-            engine.vectors.flush(on_progress=progress)
+            engine.vectors.flush(on_progress=progress, source_id=source_name)
         if embedded:
             logger.warning(
                 "%s: embedded %d chunk(s) an interrupted sync committed without vectors",
