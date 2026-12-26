@@ -224,7 +224,7 @@ def rpc(client, path, method, params=None, *, token="admin-test-token", host="12
     if response.status_code != 200:
         return response.status_code, response.text
     body = response.text
-    if "data:" in body:
+    if body.startswith(("event:", "data:", "id:", ":")):
         body = next(line[5:].strip() for line in body.splitlines() if line.startswith("data:"))
     return 200, json.loads(body)
 
