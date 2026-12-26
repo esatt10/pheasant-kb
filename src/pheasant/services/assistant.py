@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from pheasant.assistant import attribution
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
@@ -95,6 +96,7 @@ class AnswerRequest:
     composition_v1: bool = False
     complete_search: bool = False
     as_of: str | None = None
+    filters: dict[str, Any] | None = None
 
 
 def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
@@ -407,6 +409,7 @@ def _answer(
                 intent=request.intent,
                 attachments=attached or None,
                 live=live,
+                **({"filters": request.filters} if request.filters else {}),
                 **({"complete_search": True} if request.complete_search else {}),
             )
             from pheasant.services import coverage, pack_coverage
@@ -430,6 +433,7 @@ def _answer(
             from pheasant.assistant.citation_targets import locate_all
 
             locate_all(payload)
+            attribution.apply(payload)
             annotate_hits(context, payload.get("citations") or [])
             history.annotate(context, payload.get("citations") or [])
             if not direct_search:

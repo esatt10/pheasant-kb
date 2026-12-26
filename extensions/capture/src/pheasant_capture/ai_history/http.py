@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
+
+from pheasant_capture.ai_history import context as brief
+from pheasant_capture.ai_history import edits, forget, marks, settings, views
+from pheasant_capture.ai_history.errors import HistoryChanged
+from pheasant_capture.ai_history.views import Filters
+
+
+class Patch(BaseModel):
+    action: str
+    revision: int
+    name: str | None = None
+    into: str | None = None
+    channel: str | None = None
+    conversation: str | None = None
+    groups: list[str] | None = None
+    conversations: list[str] | None = None
+    first: int | None = None
+    last: int | None = None
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class Suggestion(BaseModel):
+    id: str
+
+
+class Mark(BaseModel):
+    mark: str
+    note: str = ""
+
+
+class ContextBody(BaseModel):
+    channel: str | None = None
+    repository: str | None = None
+    topic: str | None = None
+    query: str | None = None
+    voices: list[str] | None = None
+    since: str | None = None
+    until: str | None = None
+    brief: bool = True
+    max_tokens: int = 6000
+
+
+KINDS = {"channels": "channel", "conversations": "conversation", "topics": "topic"}
+
+
+def stale(exc: HistoryChanged) -> JSONResponse:
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": str(exc),
+            "code": exc.code,
+            "retryable": False,
+            "current": exc.current,
+        },
+    )
+
+
+def register_history_routes(app: FastAPI, *, services: Any) -> None:
+    @app.get("/ai-history", description="Each AI product: on or off, newest conversation, gaps.")
+    def ai_history_products() -> dict:
+        return views.products(services)
+
+    @app.delete("/ai-history", description="Forget by product, channel, topic, conversation, time.")
+    def forget_ai_history(
+        product: str | None = None,
+        channel: str | None = None,
+        topic: str | None = None,
+        conversation: str | None = None,
+        session: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        everything: bool = False,
+        preview: bool = False,
+    ) -> dict:
+        given = Filters(
+            product=product,
+            channel=channel,
+            topic=topic,
+            conversation=conversation,
+            session=session,
+            since=since,
+            until=until,
+        )
+        return forget.forget(services, given, everything=everything, preview=preview)
+
+    @app.get("/ai-history/settings", description="Your AI history settings.")
+    def ai_history_settings() -> dict:
+        return settings.get(services)
+
+    @app.put("/ai-history/settings", description="Switch products on, pause, leave groups out.")
+    def put_ai_history_settings(body: Settings) -> dict:
+        return settings.put(services, body.model_dump())
+
+    @app.get("/ai-history/changes", description="Every addition, edit and removal, in order.")
+    def ai_history_changes(after: int = 0, limit: int = 200) -> dict:
+        return views.changes(services, after, limit)
+
+    @app.post("/ai-history/changes/{change_id}/undo", description="Undo one of your edits.")
+    def undo_ai_history(change_id: str) -> Any:
+        try:
+            return edits.undo(services, change_id)
+        except HistoryChanged as exc:
+            return stale(exc)
+
+    @app.post("/ai-history/suggestions/dismiss", description="Keep two channels apart.")
+    def keep_apart(body: Suggestion) -> dict:
+        return edits.keep_apart(services, body.id)
+
+    @app.post("/ai-history/context", description="A channel's brief or exchanges, for an agent.")
+    def ai_history_context(body: ContextBody) -> dict:
+        return brief.read(services, brief.Request(**body.model_dump()))
+
+    @app.post("/ai-history/turns/{turn_id}/mark", description="Confirm a line, or mark it wrong.")
+    def mark_turn(turn_id: str, body: Mark) -> dict:
+        return marks.mark(services, turn_id, body.mark, body.note)
+
+    @app.get("/ai-history/conversations/{conversation_id}", description="One conversation.")
+    def ai_history_conversation(
+        conversation_id: str, cursor: str | None = None, limit: int = 100
+    ) -> dict:
+        return views.conversation(services, conversation_id, cursor, limit)
+
+    @app.get("/ai-history/{view}", description="Your timeline, channels, sessions or topics.")
+    def ai_history_view(
+        view: str,
+        channel: str | None = None,
+        topic: str | None = None,
+        session: str | None = None,
+        conversation: str | None = None,
+        product: str | None = None,
+        voice: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> dict:
+        given = Filters(channel, topic, session, conversation, product, voice, since, until)
+        return views.read(services, view, given, cursor, limit)
+
+    @app.patch("/ai-history/{kind}/{item_id}", description="Rename, join, split or move.")
+    def edit_ai_history(kind: str, item_id: str, body: Patch) -> Any:
+        given = body.model_dump(exclude={"action", "revision"}, exclude_none=True)
+        try:
+            return edits.change(
+                services, KINDS.get(kind, kind), item_id, body.action, body.revision, **given
+            )
+        except HistoryChanged as exc:
+            return stale(exc)

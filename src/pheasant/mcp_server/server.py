@@ -7,7 +7,7 @@ import os
 from typing import Any
 
 from pheasant.config.schema import PheasantConfig
-from pheasant.extensions import installed_extensions
+from pheasant.extensions import installed_extensions, with_search_filters
 from pheasant.graph.exporter import node_link
 from pheasant.mcp_server.access_tools import register_access_tools
 from pheasant.mcp_server.agent_tools import register_agent_tools
@@ -232,6 +232,7 @@ def create_mcp_server(
 
     @mcp.tool(description=TOOLS["search_context"])
     @anticipated
+    @with_search_filters
     def search_context(  # noqa: PLR0913 - additive principal params (32.2)
         knowledge_base: str,
         query: str,
@@ -263,6 +264,7 @@ def create_mcp_server(
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
         include_trail: bool = False,
+        filters: dict | None = None,
     ) -> dict:
         return tools.search_context(
             knowledge_base,
@@ -294,6 +296,7 @@ def create_mcp_server(
             knowledge_bases=knowledge_bases,
             composition_v1=composition_v1,
             include_trail=include_trail,
+            filters=filters,
         )
 
     @mcp.tool(description=TOOLS["search_context_batch"])

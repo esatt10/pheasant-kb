@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import Any
 
-from pheasant.extensions import annotate_hits
+from pheasant.extensions import annotate_hits, label_passages
 from pheasant.graph import okf_index
 from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
 from pheasant.search.criteria import (
@@ -141,10 +141,11 @@ class SearchRequest:
     composition_v1: bool = False
     include_trail: bool = False
     complete: bool = False
+    filters: dict[str, Any] | None = None
 
     @property
     def filtering(self) -> bool:
-        return criteria_active(
+        return bool(self.filters) or criteria_active(
             self.exclude_sources,
             self.node_types,
             self.min_score,
@@ -279,7 +280,7 @@ def _search(
     context: ServiceContext, request: SearchRequest, kb_id: str, snapshot: Any, live: Any = None
 ) -> dict[str, Any]:
     scope = None
-    if request.path_prefix or request.exclude_documents:
+    if request.path_prefix or request.exclude_documents or request.filters:
         from pheasant.services import scope as scope_service
 
         scope = scope_service.resolve(
@@ -289,6 +290,7 @@ def _search(
             exclude_documents=request.exclude_documents,
             principal=request.principal,
             principal_groups=request.principal_groups,
+            filters=request.filters,
         )
     ranking = context.searcher.ranking_parameters()
     fetch = ranking.overfetch(request.max_results, filtering=request.filtering)
@@ -350,6 +352,7 @@ def _search(
         from pheasant.services import history
 
         history.annotate(context, payload.get("results") or [])
+    label_passages(context.state, payload.get("results") or [])
     annotate_hits(context, payload.get("results") or [])
     if request.include_trail:
         from pheasant.extensions import search_arm_hits

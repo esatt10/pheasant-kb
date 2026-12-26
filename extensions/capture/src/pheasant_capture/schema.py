@@ -192,10 +192,14 @@ _REVISION_5 = (
     "CREATE INDEX IF NOT EXISTS idx_browser_jobs_source ON browser_jobs(source_id, status)",
 )
 
+from pheasant_capture.ai_history.tables import PRIVATE, STATEMENTS  # noqa: E402
+
 MIGRATIONS = (
     _statements(_REVISION_1),
     _statements(_REVISION_2),
     _REVISION_3,
     _statements(_REVISION_4),
     _REVISION_5,
+    STATEMENTS,
 )
+PRIVATE_TABLES.update(PRIVATE)

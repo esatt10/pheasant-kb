@@ -21,6 +21,7 @@ from pheasant.assistant.document_assembly import (
     question_terms,
 )
 from pheasant.assistant.providers import note_model_used
+from pheasant.extensions import label_passages
 from pheasant.graph.traversal import neighbors as _graph_neighbors
 from pheasant.graph.traversal import slice_ as _graph_slice
 from pheasant.ingestion.content_types import ARTIFACT_TYPES
@@ -497,6 +498,7 @@ class PheasantRetriever:
                 source_names=sorted(self.source_names) if self.source_names else None,
                 exclude_sources=sorted(self.exclude_sources) if self.exclude_sources else None,
             )[:limit]
+        label_passages(self.state, hits)
         passages = [self._passage(item, mode) for item in hits]
         self._cache[cache_key] = passages
         return self._with_attachments(query, mode, limit, passages)

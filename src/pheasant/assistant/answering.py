@@ -173,6 +173,7 @@ def answer_question(
     attachments: Any = None,
     live: Any = None,
     complete_search: bool = False,
+    filters: dict[str, Any] | None = None,
 ) -> dict:
     from pheasant.assistant import (
         conversation,
@@ -211,7 +212,7 @@ def answer_question(
         question = directives.text
     source_name, source_names = scoped_sources(source_name, source_names)
     scope = None
-    if directives.scope or directives.exclude or exclude_documents or path_prefix:
+    if directives.scope or directives.exclude or exclude_documents or path_prefix or filters:
         from pheasant.services import ServiceContext
         from pheasant.services import scope as scope_service
 
@@ -226,6 +227,7 @@ def answer_question(
             used=tuple(k for k in directives.used if k in {"@current", "@dir", "@exclude"}),
             principal=principal,
             principal_groups=principal_groups,
+            filters=filters,
         )
         source_name, path_prefix = scope.source_name, scope.path_prefix
     depth = directives.depth or depth

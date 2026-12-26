@@ -52,11 +52,17 @@ def resolve(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
     strict: bool = True,
+    filters: dict[str, Any] | None = None,
 ) -> Scope:
+    from pheasant.extensions import search_within
+
     prefix = path_scope(path_prefix) or None
+    within = search_within(context, filters)
     names = _names(exclude_documents)
     kind = _kind(context, source_name, prefix)
-    scope = Scope(source_name=source_name, path_prefix=prefix, kind=kind)
+    scope = Scope(
+        source_name=source_name, path_prefix=prefix, kind=kind, exclusion=Exclusion(within=within)
+    )
     if not names:
         return scope
     if len(names) > MAX_EXCLUDE_NAMES:
@@ -84,6 +90,7 @@ def resolve(
     exclusion = Exclusion(
         ids=frozenset(rows),
         pairs=frozenset((str(r["source_id"]), str(r["relative_path"])) for r in ordered),
+        within=within,
     )
     notes = tuple(f"no document named “{name}” to leave out" for name in unresolved)
     return replace(
@@ -105,6 +112,7 @@ def resolve_keywords(
     path_prefix: str | None,
     exclude_documents: list[str] | None,
     used: tuple[str, ...] = (),
+    filters: dict[str, Any] | None = None,
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> Scope:
@@ -144,6 +152,7 @@ def resolve_keywords(
         principal=principal,
         principal_groups=principal_groups,
         strict=False,
+        filters=filters,
     )
     return replace(scope, notes=(*notes, *scope.notes), keywords=used, missing=missing)
 

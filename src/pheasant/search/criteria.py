@@ -75,15 +75,41 @@ def path_within(relative_path: Any, scope: Any) -> bool:
     return have == wanted or have.startswith(f"{wanted}/")
 
 
+class Within:
+    def __init__(self, sql: str, params: Any, holds: Any) -> None:
+        self.sql = sql
+        self.params = tuple(params)
+        self._holds = holds
+        self._known: dict[str, bool] = {}
+
+    def prime(self, hits: list[dict]) -> None:
+        ids = {self.id_of(h) for h in hits} - set(self._known) - {""}
+        if ids:
+            held = self._holds(sorted(ids))
+            self._known.update({i: i in held for i in ids})
+
+    @staticmethod
+    def id_of(hit: dict) -> str:
+        node = str(hit.get("node_id") or "")
+        return str(hit.get("artifact_id") or (node if node.startswith("file:") else ""))
+
+    def admits(self, hit: dict) -> bool:
+        self.prime([hit])
+        return self._known.get(self.id_of(hit), False)
+
+
 @dataclass(frozen=True)
 class Exclusion:
     ids: frozenset[str] = frozenset()
     pairs: frozenset[tuple[str, str]] = frozenset()
+    within: Within | None = None
 
     def __bool__(self) -> bool:
-        return bool(self.ids or self.pairs)
+        return bool(self.ids or self.pairs or self.within)
 
     def admits(self, hit: dict) -> bool:
+        if self.within is not None and not self.within.admits(hit):
+            return False
         if {str(hit.get("node_id") or ""), str(hit.get("artifact_id") or "")} & self.ids:
             return False
         return (source_of(hit), path_of(hit)) not in self.pairs
@@ -97,9 +123,12 @@ def path_scope_sql(
     if wanted:
         where = f" AND ({column} = ? OR substr({column}, 1, ?) = ?)"
         params = [wanted, len(wanted) + 1, f"{wanted}/"]
+    table = column.rsplit(".", 1)[0] if "." in column else "artifacts"
+    if exclude and exclude.within is not None:
+        where += f" AND {table}.id IN ({exclude.within.sql})"
+        params.extend(exclude.within.params)
     if exclude and exclude.ids:
         ids = sorted(exclude.ids)
-        table = column.rsplit(".", 1)[0] if "." in column else "artifacts"
         where += f" AND {table}.id NOT IN ({', '.join('?' for _ in ids)})"
         params.extend(ids)
     return where, params
@@ -115,6 +144,8 @@ def path_of(item: dict) -> str:
 def scope_hits(
     scope: Any, *arms: list[dict], exclude: Exclusion | None = None
 ) -> tuple[list[dict], ...]:
+    if exclude and exclude.within is not None:
+        exclude.within.prime([hit for arm in arms for hit in arm])
     return tuple(
         [
             hit

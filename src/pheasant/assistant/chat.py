@@ -4,6 +4,7 @@ import logging
 import re
 from typing import Any
 
+from pheasant.assistant.attribution import SPEAKER_RULE, quoted_text
 from pheasant.assistant.document_assembly import CONTENT_DEFAULTS, hydrate_citations  # noqa: F401
 from pheasant.assistant.providers import PROVIDERS
 from pheasant.graph.okf_index import prompt_note
@@ -373,6 +374,8 @@ def past_web_label(as_of: str) -> str:
 def attachment_origin(item: Any) -> dict:
     if not isinstance(item, dict):
         return {}
+    if item.get("attribution"):
+        return {"attribution": item["attribution"]}
     if item.get("origin") == "web":
         return {
             "origin": "web",
@@ -592,15 +595,19 @@ def build_prompt(
                 if citation.get("as_of")
                 else (f" — {WEB_LABEL}")
             )
+        said = citation.get("attribution") or {}
+        if said:
+            header += f" — {said['label']}"
         lines.append(header + prompt_note(citation.get("okf")))
         document = documents.get(citation["index"])
         if document is not None:
             described = document.describe()
             if described:
                 lines.append(described)
-            lines.append(document.text)
+            lines.append(quoted_text(document.text) if said.get("quoted") else document.text)
         else:
-            lines.append(citation["snippet"] or "(no preview available)")
+            shown = citation["snippet"] or "(no preview available)"
+            lines.append(quoted_text(shown) if said.get("quoted") else shown)
         lines.append("")
     if facts:
         lines.append("Relationships recorded in the knowledge graph:")
@@ -617,6 +624,8 @@ def build_prompt(
                 f"{described} (shown in {where})"
             )
         lines.append("")
+    if any(c.get("attribution") for c in citations):
+        lines += [SPEAKER_RULE, ""]
     if (instant := time_travel.bound()) is not None:
         lines += [AS_OF_RULE.format(instant=instant), ""]
     if math_notation and needs_math(question, citations, documents):

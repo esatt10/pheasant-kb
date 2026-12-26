@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, wraps
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any
 
@@ -100,6 +101,12 @@ class BackgroundContext:
 
 
 @dataclass(frozen=True)
+class SearchFilter:
+    name: str
+    annotation: Any
+
+
+@dataclass(frozen=True)
 class Extension:
     id: str
     api_version: int
@@ -123,6 +130,10 @@ class Extension:
     public_paths: tuple[str, ...] = ()
     owns_sources: bool = False
     upkeep: ExtensionUpkeep | None = None
+    search_filters: tuple[SearchFilter, ...] = ()
+    search_within: Callable[[Any, Mapping[str, Any]], Any] | None = None
+    passage_labels: Callable[[Any, list[dict[str, Any]]], None] | None = None
+    owner_agent: Any = None
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None
     search_arms: Mapping[str, Callable[[Any, str, int], list[dict[str, Any]]]] = field(
@@ -183,7 +194,72 @@ def installed_extensions() -> tuple[Extension, ...]:
         ),
         "chat keyword",
     )
+    _unique((f.name for extension in found for f in extension.search_filters), "search filter")
     return tuple(found)
+
+
+@cache
+def search_filters() -> tuple[SearchFilter, ...]:
+    return tuple(f for extension in installed_extensions() for f in extension.search_filters)
+
+
+def take_search_filters(data: Any) -> Any:
+    names = {f.name for f in search_filters()}
+    if not names or not isinstance(data, dict):
+        return data
+    given = {k: v for k, v in data.items() if k in names and v not in (None, "", [])}
+    if not given:
+        return data
+    rest = {k: v for k, v in data.items() if k not in names}
+    return {**rest, "filters": {**(data.get("filters") or {}), **given}}
+
+
+def with_search_filters(fn: Callable[..., Any]) -> Callable[..., Any]:
+    signature = inspect.signature(fn)
+    kept = [p for p in signature.parameters.values() if p.name != "filters"]
+    offered = search_filters()
+    added = [
+        inspect.Parameter(
+            f.name, inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None, annotation=f.annotation
+        )
+        for f in offered
+    ]
+
+    @wraps(fn)
+    def call(*args: Any, **kwargs: Any) -> Any:
+        given = {f.name: kwargs.pop(f.name, None) for f in offered}
+        chosen = {k: v for k, v in given.items() if v not in (None, "", [])}
+        return fn(*args, **kwargs, **({"filters": chosen} if chosen else {}))
+
+    call.__signature__ = signature.replace(parameters=[*kept, *added])
+    call.__annotations__ = {
+        **{k: v for k, v in fn.__annotations__.items() if k != "filters"},
+        **{f.name: f.annotation for f in offered},
+    }
+    return call
+
+
+def search_within(context: Any, given: Mapping[str, Any] | None) -> Any:
+    if not given:
+        return None
+    for extension in installed_extensions():
+        names = {f.name for f in extension.search_filters}
+        mine = {k: v for k, v in given.items() if k in names}
+        if mine and extension.search_within is not None:
+            return extension.search_within(context, mine)
+    return None
+
+
+def label_passages(state: Any, hits: list[dict[str, Any]]) -> None:
+    if not hits or state is None:
+        return
+    for extension in installed_extensions():
+        if extension.passage_labels is None:
+            continue
+        try:
+            extension.passage_labels(state, hits)
+        except Exception:
+            _LOG.warning("passage labels of %s failed", extension.id, exc_info=True)
 
 
 def annotate_hits(context: Any, hits: list[dict[str, Any]]) -> None:

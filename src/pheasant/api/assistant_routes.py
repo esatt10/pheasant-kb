@@ -7,11 +7,12 @@ from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from pheasant.api.artifact_routes import channel as artifact_channel
 from pheasant.assistant.workflows import step_payload
 from pheasant.connections import environment as connection_environment
+from pheasant.extensions import take_search_filters
 from pheasant.services import answer_resume
 from pheasant.services import assistant as assistant_service
 
@@ -54,6 +55,12 @@ class ChatRequest(BaseModel):
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
     as_of: str | None = None
+    filters: dict[str, Any] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _extension_filters(cls, data: Any) -> Any:
+        return take_search_filters(data)
 
     def service_request(self, channel: str = "api") -> assistant_service.AnswerRequest:
         return assistant_service.AnswerRequest(
@@ -91,6 +98,7 @@ class ChatRequest(BaseModel):
             knowledge_bases=self.knowledge_bases,
             composition_v1=self.composition_v1,
             as_of=self.as_of,
+            filters=self.filters,
         )
 
 

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
+from pheasant.extensions import take_search_filters
 from pheasant.services import retrieval as retrieval_service
 
 
@@ -35,6 +36,12 @@ class SearchCriteria(BaseModel):
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
     include_trail: bool = False
+    filters: dict[str, Any] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _extension_filters(cls, data: Any) -> Any:
+        return take_search_filters(data)
 
     def service_request(self, query: str) -> retrieval_service.SearchRequest:
         return retrieval_service.SearchRequest(
@@ -66,6 +73,7 @@ class SearchCriteria(BaseModel):
             knowledge_bases=self.knowledge_bases,
             composition_v1=self.composition_v1,
             include_trail=self.include_trail,
+            filters=self.filters,
         )
 
 
