@@ -456,7 +456,18 @@ export function Notebook() {
                   </section>
                 }
               >
-                <DraftPane id={draftId} sessionId={sessionId} onBackToChat={compact ? () => setMobileTab("chat") : undefined} />
+                <DraftPane
+                  id={draftId}
+                  sessionId={sessionId}
+                  onBackToChat={
+                    compact
+                      ? () => {
+                          setMobileTab("chat");
+                          dispatch({ type: "front-draft", on: false });
+                        }
+                      : undefined
+                  }
+                />
               </Suspense>
             </TileScope>,
             hosts.draft,
