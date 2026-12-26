@@ -226,7 +226,7 @@ def _brief(
         grouped[KINDS[item["kind"]]].append(item)
     grouped["Topics"] = [
         {"text": f"{t['name']} ({t['exchanges']} exchanges)", "suggested": t["suggested"]}
-        for t in views.topics(context, scope.given, None, 12)["topics"]
+        for t in views.topics(context, scope.given, None, 12)["items"]
     ]
     grouped["Touched"] = _touched(state, scope)
     grouped["Newest per product"] = _newest(state, scope)

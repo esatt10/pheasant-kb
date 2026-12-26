@@ -8,6 +8,7 @@ from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
 from pheasant_capture.ai_history import model, removal, settings, store
 from pheasant_capture.ai_history.errors import HistoryOff
+from pheasant_capture.ai_history.matching import said_digest
 from pheasant_capture.ai_history.store import rows
 from pheasant_capture.ai_history.views import JOINED, Filters, Scope
 from pheasant_capture.service import _principal
@@ -57,7 +58,8 @@ def forget(
             clause, wanted = state.dialect.in_clause("conversation_id", talks)
             turns = rows(
                 state,
-                f"SELECT turn_id, conversation_id, product, exchange FROM ai_turns WHERE {clause}",
+                "SELECT turn_id, conversation_id, product, exchange, match_hash FROM ai_turns"
+                f" WHERE {clause}",
                 wanted,
             )
         else:
@@ -75,6 +77,14 @@ def forget(
         batch = model.make_id("fg", principal, time.time())
         if whole:
             _remember(conn, principal, chosen, batch, "conversation", map(model.digest, talks))
+            _remember(
+                conn,
+                principal,
+                chosen,
+                batch,
+                "said",
+                {said_digest(str(t["match_hash"])) for t in turns},
+            )
             _drop_talks(state, conn, talks)
             if scope.channel or everything or given.product:
                 _drop_empty(conn, principal)

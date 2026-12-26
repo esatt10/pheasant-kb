@@ -129,6 +129,23 @@ def record(context: ServiceContext, events: list[dict[str, Any]]) -> dict[str, A
     }
 
 
+def leave_out(principal: str, chosen: dict[str, Any], batch: Batch, drop: Any = None) -> None:
+    left = {v.lower() for v in chosen["left_out"]}
+    taken_in = {v.lower() for v in chosen["other_people"]}
+    for native, talk in list(batch.conversations.items()):
+        group = talk.group
+        names = {
+            group.name.lower(),
+            group.native_id.lower(),
+            group.native_id.lower().split(":", 1)[-1],
+            model.group_id(principal, batch.product, group.kind, group.native_id or "none"),
+        }
+        if left & names or (group.shared and not taken_in & names):
+            del batch.conversations[native]
+            if drop is not None:
+                drop("left_out")
+
+
 def put(
     context: ServiceContext,
     principal: str,
@@ -141,19 +158,7 @@ def put(
     from pheasant_capture.ai_history import removal
     from pheasant_capture.service import _start_sync
 
-    left = {v.lower() for v in chosen["left_out"]}
-    for native, talk in list(batch.conversations.items()):
-        group = talk.group
-        names = {
-            group.name.lower(),
-            group.native_id.lower(),
-            group.native_id.lower().split(":", 1)[-1],
-            model.group_id(principal, batch.product, group.kind, group.native_id or "none"),
-        }
-        if left & names or (group.shared and not left.isdisjoint({"shared projects"})):
-            del batch.conversations[native]
-            if drop is not None:
-                drop("left_out")
+    leave_out(principal, chosen, batch, drop)
     source = str(chosen["source"])
     mask = Mask(context, str(chosen["knowledge_base"]))
     writer = store.Writer(

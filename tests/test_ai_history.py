@@ -170,26 +170,26 @@ def test_the_views_page_without_repeating_or_skipping(region) -> None:
     seen, cursor = [], None
     while True:
         page = get(client, dana, "/timeline", limit=5, **({"cursor": cursor} if cursor else {}))
-        seen += [e["id"] for e in page["entries"]]
+        seen += [e["id"] for e in page["items"]]
         cursor = page["next"]
         if not cursor:
             break
     turns = [i for i in seen if i.startswith("tn_")]
     assert len(seen) == len(set(seen)) and len(turns) == 24
-    channels = get(client, dana, "/channels")["channels"]
+    channels = get(client, dana, "/channels")["items"]
     assert [c["name"] for c in channels] == ["harbour"]
     assert channels[0]["conversations"] == 3 and channels[0]["exchanges"] == 12
     sessions = get(client, dana, "/sessions", channel="harbour")
-    assert sessions["count"] == 3 and not any(s["guessed"] for s in sessions["sessions"])
+    assert sessions["count"] == 3 and not any(s["guessed"] for s in sessions["items"])
     only = get(client, dana, "/timeline", voice="you", conversation="ask 1 0")
-    assert only["count"] == 4 and {e["voice"] for e in only["entries"]} == {"you"}
+    assert only["count"] == 4 and {e["voice"] for e in only["items"]} == {"you"}
 
 
 def test_your_name_wins_and_edits_can_be_undone(region) -> None:
     client, dana, state = region["client"], region["dana"], region["state"]
     switch_on(client, dana)
     send(client, dana, exchange("s1", 1, "start the ferry work", "ok", T0))
-    channel = get(client, dana, "/channels")["channels"][0]
+    channel = get(client, dana, "/channels")["items"][0]
     before = state.rows("SELECT MAX(seq) AS s, COUNT(*) AS n FROM ai_turns")[0]
     path = f"/ai-history/channels/{channel['id']}"
     body = {"action": "rename", "revision": channel["revision"], "name": "Ferry"}
@@ -205,10 +205,10 @@ def test_your_name_wins_and_edits_can_be_undone(region) -> None:
             "s1", 2, "more", "ok 2", T0 + 60, repo={"name": "harbour-2", "root": "c:/work/harbour"}
         ),
     )
-    held = get(client, dana, "/channels")["channels"][0]
+    held = get(client, dana, "/channels")["items"][0]
     assert held["name"] == "Ferry" and "harbour-2" in held["also_known_as"]
     assert get(client, dana, "/channels", channel="harbour-2")["count"] == 1
-    line = get(client, dana, "/timeline")["entries"]
+    line = get(client, dana, "/timeline")["items"]
     renamed = [e for e in line if e["kind"] == "change" and e["can_undo"]]
     assert renamed[0]["made_by"] == "You" and renamed[0]["after"]["name"] == "Ferry"
     undone = client.post(f"/ai-history/changes/{done.json()['change']}/undo", headers=dana)
@@ -221,7 +221,7 @@ def test_join_split_and_move_with_undo(region) -> None:
     send(client, dana, exchange("s1", 1, "one", "ok", T0))
     other = {"name": "harbour", "remote": "github.com/me/harbour"}
     send(client, dana, exchange("c1", 1, "two", "ok", T0 + 60, product="codex", repo=other))
-    channels = get(client, dana, "/channels")["channels"]
+    channels = get(client, dana, "/channels")["items"]
     assert len(channels) == 2
     joined = client.patch(
         f"/ai-history/channels/{channels[0]['id']}",
@@ -229,15 +229,15 @@ def test_join_split_and_move_with_undo(region) -> None:
         headers=dana,
     )
     assert joined.status_code == 200, joined.text
-    one = get(client, dana, "/channels")["channels"]
+    one = get(client, dana, "/channels")["items"]
     assert len(one) == 1 and {g["product"] for g in one[0]["groups"]} == {"claude-code", "codex"}
     undone = client.post(f"/ai-history/changes/{joined.json()['change']}/undo", headers=dana)
     assert undone.status_code == 200, undone.text
-    assert len(get(client, dana, "/channels")["channels"]) == 2
-    talk = get(client, dana, "/sessions", product="codex")["sessions"][0]["conversation"]["id"]
+    assert len(get(client, dana, "/channels")["items"]) == 2
+    talk = get(client, dana, "/sessions", product="codex")["items"][0]["conversation"]["id"]
     held = get(client, dana, f"/conversations/{talk}")
     target = next(
-        c for c in get(client, dana, "/channels")["channels"] if c["id"] != held["channel"]["id"]
+        c for c in get(client, dana, "/channels")["items"] if c["id"] != held["channel"]["id"]
     )
     moved = client.patch(
         f"/ai-history/conversations/{talk}",
@@ -255,7 +255,7 @@ def test_forgetting_leaves_nothing_and_it_does_not_come_back(region) -> None:
     send(client, dana, gone + exchange("s2", 1, "the basalt plan", "basalt", T0 + 60))
     visible(region)
     talk = get(client, dana, "/sessions", conversation="the quartz password plan")
-    talk_id = talk["sessions"][0]["conversation"]["id"]
+    talk_id = talk["items"][0]["conversation"]["id"]
     none = client.delete("/ai-history", headers=dana)
     assert none.status_code in (400, 422)
     kept = client.delete(
@@ -283,10 +283,10 @@ def test_a_deleted_conversation_is_held_then_restored(region) -> None:
     visible(region)
     send(client, dana, [hook("ConversationGone", "s1", "", T0 + 90, reason="deleted")])
     visible(region)
-    assert not [e for e in get(client, dana, "/timeline")["entries"] if e["kind"] == "turn"]
+    assert not [e for e in get(client, dana, "/timeline")["items"] if e["kind"] == "turn"]
     send(client, dana, exchange("s1", 2, "back to marble", "ok", T0 + 120))
     visible(region)
-    assert len(get(client, dana, "/timeline", voice="you")["entries"]) == 2
+    assert len(get(client, dana, "/timeline", voice="you")["items"]) == 2
 
 
 def test_nobody_else_sees_any_of_it(region) -> None:
@@ -296,11 +296,11 @@ def test_nobody_else_sees_any_of_it(region) -> None:
     send(client, dana, exchange("s1", 1, "the cobalt plan", "cobalt", T0))
     visible(region)
     kb = get(client, dana, "")["knowledge_base"]
-    talk = get(client, dana, "/sessions")["sessions"][0]["conversation"]["id"]
+    talk = get(client, dana, "/sessions")["items"][0]["conversation"]["id"]
     for who in ("eve", "op", "token"):
         headers = region[who]
-        assert get(client, headers, "/timeline")["entries"] == []
-        assert get(client, headers, "/channels")["channels"] == []
+        assert get(client, headers, "/timeline")["items"] == []
+        assert get(client, headers, "/channels")["items"] == []
         assert get(client, headers, "/changes")["changes"] == []
         missing = client.get(f"/ai-history/conversations/{talk}", headers=headers)
         assert missing.status_code == 404

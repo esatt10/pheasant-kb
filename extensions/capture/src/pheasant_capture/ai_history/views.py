@@ -215,7 +215,9 @@ def turn_view(row: Row, *, full: bool = False) -> dict[str, Any]:
         "product_name": model.PRODUCTS[str(row["product"])],
         "conversation": {"id": row["conversation_id"], "title": row.get("title")},
         "channel": {"id": row.get("in_channel"), "name": row.get("channel_name")},
-        "session": row["session_id"],
+        "session": {"id": row["session_id"], "guessed": not row.get("reported")},
+        "topics": row.get("topics") or [],
+        "cite": row["turn_id"],
         "mark": row.get("mark"),
         "may_be_pasted": row["voice"] == "you" and model.may_be_pasted(text),
         "masked": json.loads(row.get("masked_json") or "[]"),
@@ -246,7 +248,7 @@ def _shown(text: str) -> dict[str, Any]:
 
 
 TURN_COLUMNS = (
-    "t.*, c.title, ch.channel_id AS in_channel, ch.name AS channel_name,"
+    "t.*, c.title, ch.channel_id AS in_channel, ch.name AS channel_name, ss.reported,"
     " (SELECT m.mark FROM ai_turn_marks m WHERE m.turn_id=t.turn_id) AS mark"
 )
 
@@ -263,15 +265,45 @@ def turn_rows(
         f"SELECT t.turn_id AS id{JOINED} WHERE {' AND '.join(clauses)}"
         f" ORDER BY t.at {way}, t.turn_id {way} LIMIT ?"
     )
-    return rows(
+    found = rows(
         state,
         f"SELECT {TURN_COLUMNS} FROM ({picked}) p JOIN ai_turns t ON t.turn_id=p.id"
         " JOIN ai_conversations c ON c.conversation_id=t.conversation_id"
         " JOIN ai_groups g ON g.group_id=c.group_id"
         f" LEFT JOIN ai_channels ch ON ch.channel_id={CHANNEL_OF}"
+        " LEFT JOIN ai_sessions ss ON ss.session_id=t.session_id"
         f" ORDER BY t.at {way}, t.turn_id {way}",
         (*params, limit),
     )
+    return with_topics(state, found)
+
+
+def with_topics(state: Any, found: list[Row]) -> list[Row]:
+    talks = sorted({str(r["conversation_id"]) for r in found})
+    if not talks:
+        return found
+    clause, params = state.dialect.in_clause("sp.conversation_id", talks)
+    spans: dict[str, list[Row]] = {}
+    for span in rows(
+        state,
+        "SELECT sp.*, tp.name, tp.state FROM ai_topic_spans sp JOIN ai_topics tp"
+        f" ON tp.topic_id=sp.topic_id WHERE sp.last_exchange>0 AND {clause}"
+        " ORDER BY sp.first_exchange, tp.name",
+        params,
+    ):
+        spans.setdefault(str(span["conversation_id"]), []).append(span)
+    for row in found:
+        row["topics"] = [
+            {
+                "id": s["topic_id"],
+                "name": s["name"],
+                "suggested": s["state"] == "suggested",
+                "set_by": "You" if s["set_by"] == "you" else "pheasant",
+            }
+            for s in spans.get(str(row["conversation_id"]), [])
+            if int(s["first_exchange"]) <= int(row["exchange"]) <= int(s["last_exchange"])
+        ]
+    return found
 
 
 def timeline(
@@ -296,7 +328,7 @@ def timeline(
     more = len(found) > size
     return {
         "view": "timeline",
-        "entries": [entry for _at, _id, entry in page],
+        "items": [entry for _at, _id, entry in page],
         "count": len(page),
         "next": encode(page[-1][0], page[-1][1]) if more and page else None,
     }
@@ -381,7 +413,7 @@ def channels(
     groups = _groups(context.state, principal, ids)
     return {
         "view": "channels",
-        "channels": [channel_view(r, groups.get(r["channel_id"], [])) for r in page],
+        "items": [channel_view(r, groups.get(r["channel_id"], [])) for r in page],
         "count": len(page),
         "next": encode(float(page[-1]["newest"]), page[-1]["channel_id"])
         if len(found) > size
@@ -512,7 +544,7 @@ def sessions(
     page = found[:size]
     return {
         "view": "sessions",
-        "sessions": [
+        "items": [
             {
                 "id": r["session_id"],
                 "number": int(r["number"]),
@@ -560,7 +592,7 @@ def topics(
     page = found[:size]
     return {
         "view": "topics",
-        "topics": [
+        "items": [
             {
                 "id": r["topic_id"],
                 "name": r["name"],
@@ -757,7 +789,24 @@ def read(
         return products(context)
     if view not in READERS:
         raise InvalidRequest(f"view is one of {', '.join((*VIEWS, 'products'))}")
-    return READERS[view](context, given, cursor, limit)
+    principal = _principal()
+    return {
+        **READERS[view](context, given, cursor, limit),
+        "schema": model.SCHEMA,
+        "newest_per_product": newest(context.state, principal),
+    }
+
+
+def newest(state: Any, principal: str) -> dict[str, str | None]:
+    return {
+        str(r["product"]): model.iso(r["newest"])
+        for r in rows(
+            state,
+            "SELECT product, MAX(last_at) AS newest FROM ai_conversations WHERE principal=?"
+            " AND held_until IS NULL GROUP BY product ORDER BY product",
+            (principal,),
+        )
+    }
 
 
 def today() -> str:

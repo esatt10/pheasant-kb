@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from pheasant_capture.ai_history import context as brief
-from pheasant_capture.ai_history import edits, forget, marks, settings, views
+from pheasant_capture.ai_history import edits, forget, imports, marks, settings, views
 from pheasant_capture.ai_history.errors import HistoryChanged
 from pheasant_capture.ai_history.views import Filters
 
@@ -115,6 +115,35 @@ def register_history_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/ai-history/suggestions/dismiss", description="Keep two channels apart.")
     def keep_apart(body: Suggestion) -> dict:
         return edits.keep_apart(services, body.id)
+
+    @app.get("/ai-history/imports", description="Your imports and their state.")
+    def ai_history_imports() -> dict:
+        return imports.listing(services)
+
+    @app.post("/ai-history/imports", description="Send an export file; get a preview with counts.")
+    async def add_import(
+        request: Request,
+        name: str = "",
+        product: str | None = None,
+        store: bool = False,
+    ) -> dict:
+        import anyio.to_thread
+
+        with imports.Upload() as upload:
+            async for block in request.stream():
+                upload.write(block)
+            path = upload.ready()
+            return await anyio.to_thread.run_sync(
+                lambda: imports.add(services, path, name=name, product=product, keep=store)
+            )
+
+    @app.post("/ai-history/imports/{import_id}/store", description="Store a previewed import.")
+    def store_import(import_id: str) -> dict:
+        return imports.keep_import(services, import_id)
+
+    @app.delete("/ai-history/imports/{import_id}", description="Throw a preview away.")
+    def discard_import(import_id: str) -> dict:
+        return imports.discard(services, import_id)
 
     @app.post("/ai-history/context", description="A channel's brief or exchanges, for an agent.")
     def ai_history_context(body: ContextBody) -> dict:

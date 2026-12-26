@@ -242,6 +242,12 @@ class Writer:
         )
         if not talk.turns and held is None:
             return None
+        if talk.same_as:
+            if held is None:
+                return None
+            kept = one(self.state, "SELECT * FROM ai_groups WHERE group_id=?", (held["group_id"],))
+            self._update(held, talk, kept or {"group_id": held["group_id"]})
+            return held
         group = self.group(talk.group)
         if held is None:
             started = min(t.at for t in talk.turns)
@@ -575,7 +581,7 @@ class Talk:
             "exchange": number,
             "exchange_key": key,
             "seq": seq,
-            "product": self.w.batch.product,
+            "product": self.held["product"],
             "native_id": turn.native_id,
             "voice": turn.voice,
             "model": turn.model,

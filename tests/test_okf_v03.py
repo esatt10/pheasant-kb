@@ -5,9 +5,7 @@ from pheasant.graph.okf_index import freshness
 from pheasant.ingestion.okf import parse_okf
 from tests.test_okf_bundles import _artifacts
 
-ROOT = (
-    "---\nokf_version: {v}\ntitle: Retail\n---\n\n# All\n\n* [Old](metrics/old.md)\n"
-)
+ROOT = "---\nokf_version: {v}\ntitle: Retail\n---\n\n# All\n\n* [Old](metrics/old.md)\n"
 OLD = "---\ntype: Metric\nstatus: deprecated\nsuperseded_by: /metrics/new.md\n---\nMoved.\n"
 NEW = (
     "---\ntype: Metric\ntitle: New\ngenerated: { by: bot/1, at: '2026-06-20T00:00:00Z' }\n"
