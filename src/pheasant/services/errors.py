@@ -426,6 +426,18 @@ class ConnectionNotFound(ServiceError):
         self.name = name
 
 
+class WorkspaceDirectoryUnavailable(ServiceError):
+    status = 503
+    code = "WORKSPACE_DIRECTORY_UNAVAILABLE"
+    retryable = True
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This region could not read which company you belong to, so nothing was opened. "
+            "Retry in a moment."
+        )
+
+
 class ConnectionsUnavailable(ServiceError):
     status = 503
     code = "CONNECTIONS_UNAVAILABLE"

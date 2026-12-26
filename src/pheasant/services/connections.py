@@ -4,13 +4,16 @@ import hashlib
 import logging
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.connections import google, oauth, providers, resolve, vault
+from pheasant.persistence import workspace_scope
 from pheasant.security.authorization import allowed
-from pheasant.services import ServiceContext
+from pheasant.security.identity import Identity, bind_identity, current_identity, reset_identity
+from pheasant.services import ServiceContext, audit, workspaces
 from pheasant.services.errors import (
     ConnectionForbidden,
     ConnectionInUse,
@@ -26,6 +29,9 @@ logger = logging.getLogger(__name__)
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 CALLBACK_PATH = "/connections/oauth/callback"
 DEFAULT_RETURN = "/sources"
+NO_LONGER_ALLOWED = (
+    "the person who started this sign-in may no longer connect accounts here, so nothing was saved"
+)
 
 
 @dataclass(frozen=True)
@@ -227,8 +233,12 @@ def connect(context: ServiceContext, request: ConnectRequest) -> dict[str, Any]:
         now=_stamp(),
         created_by=request.actor,
         check=check,
+        envelope_version=resolve.envelope_version(),
     )
     resolve.invalidate()
+    audit.record(
+        context.state, "connection.saved", "connection", name, details={"provider": provider.id}
+    )
     logger.info("connection %s (%s) saved by %s", name, provider.id, request.actor or "-")
     return {"status": "connected", "connection": _public(context, row)}
 
@@ -275,6 +285,7 @@ def remove(context: ServiceContext, name: str, *, force: bool = False) -> dict[s
     vault.delete(context.state, name)
     resolve.invalidate()
     google.forget_cached_tokens()
+    audit.record(context.state, "connection.removed", "connection", name)
     logger.info("connection %s removed", name)
     return {"status": "removed", "name": name, "sources_without_it": used}
 
@@ -348,10 +359,12 @@ def start_sign_in(context: ServiceContext, request: SignInRequest) -> dict[str, 
             "redirect_uri": redirect_uri,
             "return_to": _safe_return(request.return_to),
             "expires_at": _stamp(expires),
+            "initiator": _initiator(),
         },
         oauth_state=digest,
         now=_stamp(),
         created_by=request.actor,
+        envelope_version=resolve.envelope_version(),
     )
     url = oauth.authorize_url(
         spec,
@@ -370,18 +383,88 @@ def start_sign_in(context: ServiceContext, request: SignInRequest) -> dict[str, 
     }
 
 
+def _initiator() -> dict[str, Any] | None:
+    identity = current_identity()
+    if identity is None:
+        return None
+    return {
+        "principal": identity.principal,
+        "method": identity.method,
+        "subject": identity.subject,
+        "tenant_id": identity.tenant_id,
+        "roles": list(identity.roles),
+        "permissions": None if identity.permissions is None else sorted(identity.permissions),
+    }
+
+
+def _may_still_finish(
+    context: ServiceContext,
+    pending: vault.Connection,
+    refresh: Callable[[Identity], Identity | None] | None,
+) -> bool:
+    if not workspaces.is_active(context, pending.workspace_id):
+        return False
+    held = pending.details.get("initiator")
+    if not isinstance(held, dict):
+        return current_identity() is None
+    permissions = held.get("permissions")
+    identity: Identity | None = Identity(
+        principal=str(held.get("principal") or ""),
+        method=str(held.get("method") or ""),
+        subject=str(held.get("subject") or ""),
+        tenant_id=str(held.get("tenant_id") or ""),
+        roles=tuple(held.get("roles") or ()),
+        permissions=None if permissions is None else tuple(permissions),
+    )
+    if refresh is not None:
+        identity = refresh(identity)
+    if identity is None:
+        return False
+    token = bind_identity(identity)
+    try:
+        caller = workspaces.caller_workspace(context)
+        return allowed("security.manage") and caller in (
+            workspace_scope.ALL,
+            pending.workspace_id,
+        )
+    finally:
+        reset_identity(token)
+
+
 def finish_sign_in(
-    context: ServiceContext, *, state: str, code: str | None, error: str | None
+    context: ServiceContext,
+    *,
+    state: str,
+    code: str | None,
+    error: str | None,
+    refresh: Callable[[Identity], Identity | None] | None = None,
 ) -> dict[str, Any]:
     key = _ready(context, create=False)
     digest = hashlib.sha256((state or "").encode("ascii", "replace")).hexdigest()
-    pending = vault.by_oauth_state(context.state, digest) if state else None
+    pending = vault.claim_pending(context.state, digest) if state else None
+    if pending is not None and workspace_scope.REGION.enforced:
+        with (
+            workspace_scope.bind(pending.workspace_id),
+            resolve.acting_for(pending.workspace_id),
+        ):
+            return _finish(context, key, pending, code=code, error=error, refresh=refresh)
+    return _finish(context, key, pending, code=code, error=error, refresh=refresh)
+
+
+def _finish(
+    context: ServiceContext,
+    key: vault.VaultKey,
+    pending: vault.Connection | None,
+    *,
+    code: str | None,
+    error: str | None,
+    refresh: Callable[[Identity], Identity | None] | None,
+) -> dict[str, Any]:
     if pending is None or pending.status != "pending":
         raise SignInExpired(
             "this sign-in is not one the region is waiting for (it finished, expired or was "
             "started elsewhere); start it again from the Sources page"
         )
-    vault.delete(context.state, pending.name)
     details = pending.details
     return_to = _safe_return(details.get("return_to"))
     provider = providers.provider(pending.provider)
@@ -392,6 +475,8 @@ def finish_sign_in(
         raise SignInExpired("the sign-in took too long; start it again from the Sources page")
     if error or not code:
         return {"ok": False, "name": name, "return_to": return_to, "detail": error or "no code"}
+    if not _may_still_finish(context, pending, refresh):
+        return {"ok": False, "name": name, "return_to": return_to, "detail": NO_LONGER_ALLOWED}
     try:
         started = vault.unseal(key, pending)
         secret = oauth.exchange_code(
@@ -417,6 +502,8 @@ def finish_sign_in(
     }
     if result and result.account:
         shown["account"] = result.account
+    if not _may_still_finish(context, pending, refresh):
+        return {"ok": False, "name": name, "return_to": return_to, "detail": NO_LONGER_ALLOWED}
     vault.put(
         context.state,
         key=key,
@@ -428,7 +515,16 @@ def finish_sign_in(
         now=_stamp(),
         created_by=pending.created_by,
         check=result.public(_stamp()) if result else None,
+        envelope_version=resolve.envelope_version(),
     )
     resolve.invalidate()
+    audit.record(
+        context.state,
+        "connection.signed_in",
+        "connection",
+        name,
+        details={"provider": provider.id},
+        actor=pending.created_by,
+    )
     logger.info("connection %s (%s) signed in", name, provider.id)
     return {"ok": True, "name": name, "return_to": return_to, "detail": "connected"}

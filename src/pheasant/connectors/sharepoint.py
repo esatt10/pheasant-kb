@@ -94,8 +94,12 @@ class SharePointConnector(SourceConnector):
         self.empty_listing_is_true = False
 
     def _secret(self) -> dict[str, Any] | None:
-        import os
+        from pheasant import connections
 
+        with connections.for_source(self.source):
+            return self._scoped_secret()
+
+    def _scoped_secret(self) -> dict[str, Any] | None:
         from pheasant import connections
         from pheasant.connections import resolve
 
@@ -105,7 +109,7 @@ class SharePointConnector(SourceConnector):
                 _, secret = connections.named(name, providers_allowed=("microsoft_365",))
                 return secret
             env_name = self.source.connector.api_key_env or DEFAULT_TOKEN_ENV
-            token = os.environ.get(env_name) or connections.secret(env_name)
+            token = connections.connector_secret(env_name)
             if token:
                 return {"token": token}
             row = connections.ambient("microsoft_365")

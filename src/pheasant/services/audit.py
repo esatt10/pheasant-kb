@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import workspace_scope
 from pheasant.security.authorization import require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services.errors import InvalidRequest
@@ -66,6 +67,10 @@ def record(
 def _where(filters: dict[str, Any]) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
+    scope = workspace_scope.current()
+    if workspace_scope.REGION.enforced and scope != workspace_scope.ALL:
+        clauses.append("workspace_id=?")
+        params.append(scope)
     for column in ("actor", "action", "entity_type", "entity_id", "knowledge_base", "via"):
         value = filters.get(column)
         if value:

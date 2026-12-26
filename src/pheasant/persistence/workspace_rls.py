@@ -42,11 +42,13 @@ SOURCE_SCOPED: dict[str, tuple[str, bool]] = {
     "sync_runs": ("source_id", True),
     "sync_requests": ("source_id", True),
     "source_watermark": ("source_id", False),
+    "source_audit_events": ("source_id", False),
 }
 WRITER_SCOPED: dict[str, bool] = {"connections": True, "idp_groups": True}
 KEY_SCOPED: dict[str, str] = {"region_settings": "kb_id"}
 UNPOLICIED_SCOPED: dict[str, str] = {"graph_nodes_fts": "source_id"}
 
+STAMPED: tuple[str, ...] = ("audit_events",)
 PARTITIONED = "chunks_fts"
 DEFAULT_PARTITION = "chunks_fts_w_default"
 POLICY = "pheasant_workspace"
@@ -56,7 +58,7 @@ COLUMNS_MARKER = "workspace_columns_v1"
 
 
 def policied_tables() -> list[str]:
-    return [*SOURCE_SCOPED, *WRITER_SCOPED, *KEY_SCOPED, PARTITIONED]
+    return [*SOURCE_SCOPED, *WRITER_SCOPED, *KEY_SCOPED, *STAMPED, PARTITIONED]
 
 
 def _now() -> str:
@@ -119,11 +121,23 @@ def _migrate(store: Any) -> None:
         _scope_columns(store)
         _triggers(store)
         _record(store, marker)
+    _stamped(store)
     _partition(store)
     ensure_partitions(store)
     _partition_defaults(store)
     _row_security(store, workspace_scope.REGION.enforced)
     conn.commit()
+
+
+def _stamped(store: Any) -> None:
+    for table in STAMPED:
+        columns = _columns(store, table)
+        if columns and "workspace_id" not in columns:
+            store.conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS workspace_id TEXT")
+            store.conn.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_workspace ON {table}(workspace_id, id)"
+            )
+            store.conn.commit()
 
 
 DEFINITIONS_REVISION = "1"

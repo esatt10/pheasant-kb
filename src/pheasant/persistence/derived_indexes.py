@@ -20,12 +20,13 @@ def migrate_derived_indexes(store: Any) -> None:
     _source_mutation_lookup(store)
     _chunks_text_hash_lookup(store)
     _large_text_compression(store)
-    from pheasant.persistence import workspace_rls
+    from pheasant.persistence import connection_columns, workspace_rls
     from pheasant.persistence.node_index_schema import NODE_INDEXES, POSTGRES_SCHEMA
 
     if not _present(store, NODE_INDEXES):
         store.conn.executescript(POSTGRES_SCHEMA)
         store.conn.commit()
+    connection_columns.migrate(store)
     workspace_rls.migrate(store)
     from pheasant.persistence import private_scope
 

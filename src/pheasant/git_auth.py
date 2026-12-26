@@ -85,7 +85,7 @@ def credential(clone_url: str | None) -> tuple[str, str] | None:
     if entry is None:
         return None
     if entry.id == "github":
-        token = github_token()
+        token = None if resolve.is_customer() else github_token()
         if token:
             return host, _basic("x-access-token", token)
     row = connections.ambient(entry.id)

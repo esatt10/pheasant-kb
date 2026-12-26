@@ -35,6 +35,7 @@ class OAuthSpec:
     extra: dict[str, str] = field(default_factory=dict)
     git_bearer: bool = False
     microsoft: bool = False
+    single_use_refresh: bool = False
 
     def endpoint(self, url: str, tenant: str | None) -> str:
         return url.replace("{tenant}", tenant or "common")
@@ -59,6 +60,7 @@ GITHUB = OAuthSpec(
     client_secret_env="GITHUB_OAUTH_CLIENT_SECRET",
     register_url="https://github.com/settings/applications/new",
     extra={"allow_signup": "false"},
+    single_use_refresh=True,
 )
 MICROSOFT_DEVOPS = OAuthSpec(
     service="Microsoft",
@@ -98,6 +100,7 @@ GITLAB = OAuthSpec(
     client_id_env="GITLAB_OAUTH_CLIENT_ID",
     client_secret_env="GITLAB_OAUTH_CLIENT_SECRET",
     register_url="https://gitlab.com/-/user_settings/applications",
+    single_use_refresh=True,
 )
 GOOGLE_DRIVE = OAuthSpec(
     service="Google",
@@ -253,6 +256,26 @@ def access_token_for(
     if persist is not None:
         _keep(persist, renewed)
     return token
+
+
+def is_current(secret: dict[str, Any]) -> bool:
+    access = str(secret.get("access_token") or "")
+    expires = float(secret.get("expires_at") or 0)
+    return bool(access) and (not expires or expires - REFRESH_MARGIN_SECONDS > time.time())
+
+
+def redeem(spec: OAuthSpec, secret: dict[str, Any]) -> dict[str, Any]:
+    form = {
+        **_client_form(secret),
+        "refresh_token": str(secret.get("refresh_token") or ""),
+        "grant_type": "refresh_token",
+    }
+    if spec.microsoft:
+        form["scope"] = " ".join(spec.scopes)
+    renewed = _with_tokens(secret, _post(spec.endpoint(spec.token_url, secret.get("tenant")), form))
+    if not renewed.get("access_token"):
+        raise OAuthError(f"{spec.service} answered without an access token")
+    return renewed
 
 
 def _keep(persist: Callable[[dict[str, Any]], None], renewed: dict[str, Any]) -> None:

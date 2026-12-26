@@ -158,12 +158,37 @@ def _person(row: dict[str, Any], names: dict[str, str], caller: dict[str, Any]) 
     }
 
 
+def _reachable_tenants(context: ServiceContext, settings: Any) -> set[str] | None:
+    from pheasant.persistence import workspace_scope
+    from pheasant.services import workspaces
+
+    if not workspaces.is_pooled(context) or workspaces.speaks_for_region(context):
+        return None
+    mine = workspaces.caller_workspace(context)
+    if mine != workspaces.default_workspace(context):
+        tenant = workspaces.tenant_of(context, mine)
+        return {tenant} if tenant and mine != workspace_scope.NONE else set()
+    orgs = access_grants.snapshot(context.state, context.config.knowledge_base_id).orgs
+    return {settings.tenant_id} | {
+        tenant for tenant, row in orgs.items() if row.get("workspace_id") == mine
+    }
+
+
+def _in_reach(reach: set[str] | None, tenant: str) -> bool:
+    return reach is None or tenant.lower() in {str(t).lower() for t in reach}
+
+
 def list_access(context: ServiceContext) -> dict[str, Any]:
     settings = _settings(context)
     _require_granting()
     caller = _caller(settings)
     kb_id = context.config.knowledge_base_id
-    rows = access_grants.rows(context.state, kb_id)
+    reach = _reachable_tenants(context, settings)
+    rows = [
+        row
+        for row in access_grants.rows(context.state, kb_id)
+        if _in_reach(reach, str(row["tenant_id"]))
+    ]
     orgs = [row for row in rows if row["kind"] == access_grants.ORG]
     names = {settings.tenant_id: "operator"} | {
         row["tenant_id"]: _organization(row, settings)["name"] for row in orgs
@@ -189,9 +214,9 @@ def list_access(context: ServiceContext) -> dict[str, Any]:
             {"subject": subject, "role": role, "tenant_id": settings.tenant_id}
             for subject, role in sorted((settings.role_assignments or {}).items())
         ]
-        if everyone
+        if everyone and reach is None
         else [],
-        "home_tenant_id": settings.tenant_id,
+        "home_tenant_id": settings.tenant_id if _in_reach(reach, settings.tenant_id) else None,
     }
 
 
@@ -214,6 +239,8 @@ def _tenant(context: ServiceContext, settings: Any, caller: dict[str, Any], name
         set(orgs.orgs) | fleet_store.admin_tenants(context.config)
     ):
         raise OrganizationNotConnected(tenant)
+    if not _in_reach(_reachable_tenants(context, settings), tenant):
+        raise OrganizationNotConnected(str(named or tenant))
     if caller["role"] != "Admin" and tenant != caller["tenant_id"]:
         raise AccessRoleNotGrantable("a Contributor grants access only in their own organization")
     return tenant
@@ -321,6 +348,8 @@ def revoke_access(
     if row is None or row["kind"] != access_grants.USER:
         raise AccessGrantNotFound(str(email or grant_id))
     if caller["role"] != "Admin" and row["tenant_id"] != caller["tenant_id"]:
+        raise AccessGrantNotFound(str(email or grant_id))
+    if not _in_reach(_reachable_tenants(context, settings), str(row["tenant_id"])):
         raise AccessGrantNotFound(str(email or grant_id))
     if _person(row, {}, caller)["you"]:
         raise AccessRoleNotGrantable("you cannot remove your own access; ask another Admin")

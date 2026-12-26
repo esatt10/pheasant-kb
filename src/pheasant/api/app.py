@@ -1710,7 +1710,12 @@ def create_app(
     register_archive_routes(app, services=services)
     register_source_url_routes(app, services=services)
     register_live_source_routes(app, services=services)
-    register_connection_routes(app, services=services, config=config)
+    register_connection_routes(
+        app,
+        services=services,
+        config=config,
+        refresh_identity=identity_service.refresh_identity,
+    )
     register_sync_wait_routes(app, services=services)
     register_sync_pipeline_routes(app, services=services)
     register_sync_control_routes(app, services=services)

@@ -57,7 +57,6 @@ METADATA_ONLY: dict[str, str] = {
     "watch_notices": "notice rows: titles and reasons",
     "guard_decisions": "content guard decisions: detectors and actions",
     "guard_findings": "content guard findings: salted hashes, never values",
-    "source_audit_events": "audit rows for sources",
     "question_routes": "routing decisions per question id",
     "gtm_catalog_activity": "GTM research progress for public company sites",
     "gtm_catalog_companies": "GTM catalog entries for public company sites",

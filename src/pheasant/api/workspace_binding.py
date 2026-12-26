@@ -7,6 +7,7 @@ from typing import Any
 from pheasant.persistence import workspace_scope
 from pheasant.services import kb_scope
 from pheasant.services import workspaces as workspace_service
+from pheasant.services.errors import WorkspaceDirectoryUnavailable
 
 HEADER = "x-pheasant-workspace"
 PRINCIPAL_HEADER = "x-pheasant-principal"
@@ -46,6 +47,9 @@ class WorkspaceBinding:
                 workspace, kb_override = workspace_service.for_request(
                     self.services, kb_scope.requested()
                 )
+            except WorkspaceDirectoryUnavailable as error:
+                await self._refuse(scope, send, error)
+                return
             except Exception as error:
                 if getattr(error, "code", "") != "UNKNOWN_KNOWLEDGE_BASE":
                     raise
@@ -58,6 +62,7 @@ class WorkspaceBinding:
                 return
         kb = kb_scope.requested() or kb_override
         tokens = workspace_scope.set_scope(workspace, kb)
+        asked = workspace_scope.bind_request(workspace)
         tenant = workspace_scope.bind_tenant(workspace_service.tenant_of(self.services, workspace))
         kb_token = kb_scope.bind(kb_override) if kb_override else None
         principal_token = workspace_scope.bind_principal(principal)
@@ -65,6 +70,7 @@ class WorkspaceBinding:
             await self.app(scope, receive, send)
         finally:
             workspace_scope.reset_principal(principal_token)
+            workspace_scope.reset_request(asked)
             if kb_token is not None:
                 kb_scope.unbind(kb_token)
             workspace_scope.reset_tenant(tenant)
@@ -83,7 +89,7 @@ class WorkspaceBinding:
                 {
                     "detail": str(error),
                     "code": getattr(error, "code", "INVALID_REQUEST"),
-                    "retryable": False,
+                    "retryable": bool(getattr(error, "retryable", False)),
                 }
             ).encode()
         )

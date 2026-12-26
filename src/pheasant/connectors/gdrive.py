@@ -48,8 +48,12 @@ class GDriveConnector(SourceConnector):
     complete_listing = True
 
     def _token(self) -> str:
-        import os
+        from pheasant import connections
 
+        with connections.for_source(self.source):
+            return self._scoped_token()
+
+    def _scoped_token(self) -> str:
         from pheasant import connections
         from pheasant.connections import google
 
@@ -59,7 +63,7 @@ class GDriveConnector(SourceConnector):
                 _, secret = connections.named(name, providers_allowed=("google_drive",))
                 return google.access_token_for(secret)
             env_name = self.source.connector.api_key_env or DEFAULT_TOKEN_ENV
-            token = os.environ.get(env_name) or connections.secret(env_name)
+            token = connections.connector_secret(env_name)
             if token:
                 return token
             row = connections.ambient("google_drive")

@@ -21,6 +21,8 @@ _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:~@-]{0,127}$")
 _SCOPE: ContextVar[str | None] = ContextVar("pheasant_workspace_scope", default=None)
 _KB: ContextVar[str | None] = ContextVar("pheasant_workspace_kb", default=None)
 _TENANT: ContextVar[str | None] = ContextVar("pheasant_workspace_tenant", default=None)
+_REQUEST: ContextVar[str | None] = ContextVar("pheasant_request_workspace", default=None)
+OPERATOR = "@operator"
 _PRINCIPAL: ContextVar[str | None] = ContextVar("pheasant_request_principal", default=None)
 SYSTEM = "\x00system"
 
@@ -60,6 +62,23 @@ def bound() -> str | None:
 
 def current_kb() -> str | None:
     return _KB.get()
+
+
+def bind_request(workspace: str | None) -> object:
+    return _REQUEST.set(workspace)
+
+
+def reset_request(token: object) -> None:
+    _REQUEST.reset(token)  # type: ignore[arg-type]
+
+
+def accountable_workspace() -> str | None:
+    if not REGION.enforced:
+        return None
+    for scope in (_REQUEST.get(), _SCOPE.get()):
+        if scope is not None and scope != ALL:
+            return scope
+    return OPERATOR
 
 
 def bind_tenant(tenant: str | None) -> object:
