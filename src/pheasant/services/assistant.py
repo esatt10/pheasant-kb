@@ -396,12 +396,8 @@ def _answer(
                 exclude_documents=request.exclude_documents,
                 current_document=request.current_document,
                 current_directory=request.current_directory,
-                remove_documents=chat_commands.remover(context, request)
-                if past.instant is None
-                else None,
-                run_command=chat_commands.commander(context, request)
-                if past.instant is None
-                else None,
+                remove_documents=None if past.instant else chat_commands.remover(context, request),
+                run_command=None if past.instant else chat_commands.commander(context, request),
                 unwatch=watch_chat.unwatcher(context, request),
                 web_switch=web_research.switcher(context, request),
                 source_names=source_names,
@@ -430,8 +426,6 @@ def _answer(
             if turn is not None:
                 served.finish_answer(payload, turn, union.names if union is not None else [kb_id])
             attachments.outcome(attached, payload)
-            from pheasant.assistant.citation_targets import locate_all
-
             locate_all(payload)
             attribution.apply(payload)
             annotate_hits(context, payload.get("citations") or [])

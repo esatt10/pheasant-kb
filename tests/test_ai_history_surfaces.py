@@ -228,6 +228,7 @@ def test_without_the_extension_nothing_of_it_is_offered(monkeypatch: pytest.Monk
 
     kept = tuple(e for e in extensions.installed_extensions() if e.id != "capture")
     monkeypatch.setattr(extensions, "installed_extensions", lambda: kept)
+    monkeypatch.setattr(extensions, "search_filters", extensions.search_filters.__wrapped__)
     assert extensions.search_filters() == ()
     assert extensions.take_search_filters({"query": "q", "channel": "x"}) == {
         "query": "q",

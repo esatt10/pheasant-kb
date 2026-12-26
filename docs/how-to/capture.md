@@ -10,7 +10,7 @@ and the plugin are in [the research plugin](agent-research-plugin.md).
 ## Where it is, and how to start
 
 **Captures and research** is one entry in the web app with three tabs:
-Captures (`/captures`), [Trail](trail.md) (`/trail`) and
+Captures (`/captures`), [Trail](trail.md) (`/trail`), [AI history](ai-history.md) (`/ai-history`) and
 [Agent research](agent-research-plugin.md) (`/agent-research`). Each address
 opens its tab, and `?capture=<id>` opens Captures at that page.
 

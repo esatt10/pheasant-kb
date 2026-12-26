@@ -235,7 +235,7 @@ function More({ settings, pending, onSave }: { settings: Settings; pending: bool
         }}
       >
         <label className="aih-form__field">
-          <span className="small">Also write it every night to this folder on the server</span>
+          <span className="small">Also keep a nightly copy on the server, in a folder named</span>
           <TextInput value={folder} placeholder="Off" onChange={(event) => setFolder(event.target.value)} />
         </label>
         <Button type="submit" size="small" pending={pending} disabled={(settings.bundle_folder ?? "") === folder.trim()}>Save</Button>
