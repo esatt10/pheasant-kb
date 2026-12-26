@@ -328,7 +328,7 @@ def test_a_sealed_row_opens_only_where_it_was_sealed(
     assert vault.unseal(new, row)["access_token"] == "a0"
     with workspace_scope.pool():
         moved = vault.reseal(state, new)
-    assert moved["resealed"] == 1
+    assert moved["resealed"] == ["contoso/hub"]
     monkeypatch.delenv("PHEASANT_CREDENTIAL_KEY_PREVIOUS")
     alone = vault.resolve_key(None, None, create=False)
     with workspace_scope.pool():
