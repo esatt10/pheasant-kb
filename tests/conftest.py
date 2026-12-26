@@ -163,15 +163,17 @@ def _no_real_exa():
 
 
 @pytest.fixture(autouse=True)
-def _roomy_machine(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
+def _roomy_machine(tmp_path_factory: pytest.TempPathFactory):
     from pheasant.services import upkeep
     from pheasant.upkeep import pressure
 
-    monkeypatch.setattr(pressure, "_usage", lambda path: (1, 1000 * 1024**3, 700 * 1024**3))
-    monkeypatch.setattr(pressure, "MEMINFO", tmp_path_factory.getbasetemp() / "no-meminfo")
+    own = pytest.MonkeyPatch()
+    own.setattr(pressure, "_usage", lambda path: (1, 1000 * 1024**3, 700 * 1024**3))
+    own.setattr(pressure, "MEMINFO", tmp_path_factory.getbasetemp() / "no-meminfo")
     pressure.reset()
     upkeep.forget()
     yield
+    own.undo()
     pressure.reset()
     upkeep.forget()
 

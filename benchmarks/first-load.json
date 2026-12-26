@@ -1,0 +1,254 @@
+{
+  "measured": "2026-12-26",
+  "where": "one process, 3 CPUs and 2 GB, beside PostgreSQL 17 on a Windows PC running Docker Desktop; embeddings off",
+  "bulk_copy": {
+    "command": "python scripts/benchmark_first_load.py --megabytes 60 --runs 3",
+    "pass_mark": 1.5,
+    "median_seconds": {
+      "arrays": 232.7,
+      "copy": 230.7
+    },
+    "times_faster": 1.01,
+    "decision": "not shipped",
+    "corpus": {
+      "megabytes": 60.0,
+      "files": 5106
+    },
+    "runs": [
+      {
+        "arm": "arrays",
+        "status": "healthy",
+        "seconds": 232.3,
+        "passages_per_second": 216.7,
+        "write_seconds": 120.3,
+        "write_share": 0.518,
+        "write_seconds_by_table": {
+          "graph_nodes": 10.1,
+          "graph_edges": 16.0,
+          "artifacts": 0.6,
+          "chunks": 6.4,
+          "chunks_fts": 52.0,
+          "graph_nodes_fts": 25.1,
+          "artifact_terms": 7.7,
+          "symbols": 2.4
+        },
+        "peak_mb": 665,
+        "first_passages_seconds": 3.7,
+        "ten_thousand_passages_seconds": 37.5,
+        "counts": {
+          "documents": 5106,
+          "passages": 50340,
+          "searchable": 50340,
+          "nodes": 122369,
+          "links": 276247,
+          "terms": 98772,
+          "symbols": 33768
+        }
+      },
+      {
+        "arm": "copy",
+        "status": "healthy",
+        "seconds": 229.9,
+        "passages_per_second": 218.9,
+        "write_seconds": 115.3,
+        "write_share": 0.501,
+        "write_seconds_by_table": {
+          "graph_nodes": 7.9,
+          "graph_edges": 15.1,
+          "artifacts": 0.7,
+          "chunks": 6.2,
+          "chunks_fts": 53.0,
+          "graph_nodes_fts": 22.4,
+          "artifact_terms": 7.4,
+          "symbols": 2.5
+        },
+        "peak_mb": 677,
+        "first_passages_seconds": 3.8,
+        "ten_thousand_passages_seconds": 39.4,
+        "counts": {
+          "documents": 5106,
+          "passages": 50340,
+          "searchable": 50340,
+          "nodes": 122369,
+          "links": 276247,
+          "terms": 98772,
+          "symbols": 33768
+        }
+      },
+      {
+        "arm": "copy",
+        "status": "healthy",
+        "seconds": 257.1,
+        "passages_per_second": 195.8,
+        "write_seconds": 131.7,
+        "write_share": 0.512,
+        "write_seconds_by_table": {
+          "graph_nodes": 9.1,
+          "graph_edges": 16.5,
+          "artifacts": 0.9,
+          "chunks": 6.9,
+          "chunks_fts": 60.8,
+          "graph_nodes_fts": 26.0,
+          "artifact_terms": 8.6,
+          "symbols": 2.9
+        },
+        "peak_mb": 681,
+        "first_passages_seconds": 2.8,
+        "ten_thousand_passages_seconds": 36.6,
+        "counts": {
+          "documents": 5106,
+          "passages": 50340,
+          "searchable": 50340,
+          "nodes": 122369,
+          "links": 276247,
+          "terms": 98772,
+          "symbols": 33768
+        }
+      },
+      {
+        "arm": "arrays",
+        "status": "healthy",
+        "seconds": 238.5,
+        "passages_per_second": 211.0,
+        "write_seconds": 122.8,
+        "write_share": 0.515,
+        "write_seconds_by_table": {
+          "graph_nodes": 9.4,
+          "graph_edges": 15.6,
+          "artifacts": 0.8,
+          "chunks": 7.1,
+          "chunks_fts": 54.0,
+          "graph_nodes_fts": 24.7,
+          "artifact_terms": 8.4,
+          "symbols": 2.8
+        },
+        "peak_mb": 685,
+        "first_passages_seconds": 3.3,
+        "ten_thousand_passages_seconds": 41.5,
+        "counts": {
+          "documents": 5106,
+          "passages": 50340,
+          "searchable": 50340,
+          "nodes": 122369,
+          "links": 276247,
+          "terms": 98772,
+          "symbols": 33768
+        }
+      },
+      {
+        "arm": "arrays",
+        "status": "healthy",
+        "seconds": 232.7,
+        "passages_per_second": 216.3,
+        "write_seconds": 116.9,
+        "write_share": 0.502,
+        "write_seconds_by_table": {
+          "graph_nodes": 9.4,
+          "graph_edges": 15.7,
+          "artifacts": 0.8,
+          "chunks": 6.6,
+          "chunks_fts": 49.2,
+          "graph_nodes_fts": 24.1,
+          "artifact_terms": 8.4,
+          "symbols": 2.8
+        },
+        "peak_mb": 688,
+        "first_passages_seconds": 3.1,
+        "ten_thousand_passages_seconds": 38.5,
+        "counts": {
+          "documents": 5106,
+          "passages": 50340,
+          "searchable": 50340,
+          "nodes": 122369,
+          "links": 276247,
+          "terms": 98772,
+          "symbols": 33768
+        }
+      },
+      {
+        "arm": "copy",
+        "status": "healthy",
+        "seconds": 230.7,
+        "passages_per_second": 218.2,
+        "write_seconds": 113.4,
+        "write_share": 0.492,
+        "write_seconds_by_table": {
+          "graph_nodes": 8.7,
+          "graph_edges": 15.1,
+          "artifacts": 0.7,
+          "chunks": 6.1,
+          "chunks_fts": 49.8,
+          "graph_nodes_fts": 23.1,
+          "artifact_terms": 7.3,
+          "symbols": 2.6
+        },
+        "peak_mb": 688,
+        "first_passages_seconds": 2.8,
+        "ten_thousand_passages_seconds": 36.5,
+        "counts": {
+          "documents": 5106,
+          "passages": 50340,
+          "searchable": 50340,
+          "nodes": 122369,
+          "links": 276247,
+          "terms": 98772,
+          "symbols": 33768
+        }
+      }
+    ]
+  },
+  "beside_a_load": {
+    "command": "python scripts/benchmark_first_load.py --megabytes 24 --beside --seconds 30 --runs 3",
+    "corpus": {
+      "megabytes": 24.0,
+      "files": 1797
+    },
+    "runs": [
+      {
+        "search_idle": {
+          "searches": 529,
+          "p50_ms": 5.4,
+          "p95_ms": 13.6
+        },
+        "search_during_load": {
+          "searches": 529,
+          "p50_ms": 5.0,
+          "p95_ms": 13.6
+        },
+        "load_seconds": 38.6,
+        "search_covered_seconds": 30.0,
+        "ten_unchanged_sources_seconds": 1.1
+      },
+      {
+        "search_idle": {
+          "searches": 540,
+          "p50_ms": 4.1,
+          "p95_ms": 11.9
+        },
+        "search_during_load": {
+          "searches": 528,
+          "p50_ms": 5.2,
+          "p95_ms": 14.8
+        },
+        "load_seconds": 36.7,
+        "search_covered_seconds": 30.0,
+        "ten_unchanged_sources_seconds": 0.9
+      },
+      {
+        "search_idle": {
+          "searches": 541,
+          "p50_ms": 4.0,
+          "p95_ms": 11.4
+        },
+        "search_during_load": {
+          "searches": 530,
+          "p50_ms": 5.4,
+          "p95_ms": 14.1
+        },
+        "load_seconds": 36.1,
+        "search_covered_seconds": 30.0,
+        "ten_unchanged_sources_seconds": 1.1
+      }
+    ]
+  }
+}
