@@ -30,7 +30,7 @@ services:
       start_period: 5s
 
   public-check:
-    image: ${PHEASANT_IMAGE:-ghcr.io/esatt10/pheasant:2.11.0}
+    image: ${PHEASANT_IMAGE:-ghcr.io/esatt10/pheasant:2.11.1}
     restart: "no"
     entrypoint: ["python", "-I", "/check.py"]
     cap_drop: [ALL]
