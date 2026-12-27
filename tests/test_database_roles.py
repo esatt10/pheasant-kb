@@ -126,7 +126,8 @@ def _run_app_role(admin: str, migrator: str) -> None:
 
 def _prepare(logins: Any, config: Path, capsys: Any = None) -> dict[str, Any]:
     assert database.main(["migrate", "--config", str(config)]) == 0
-    report = json.loads(capsys.readouterr().out) if capsys else {}
+    said = capsys.readouterr().out if capsys else "{\n}"
+    report, _end = json.JSONDecoder().raw_decode(said[said.index("{\n") :])
     assert database.main(["grant-runtime", logins.runtime, "--config", str(config)]) == 0
     return report
 

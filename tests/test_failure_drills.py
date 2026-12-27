@@ -22,6 +22,7 @@ class Wire:
     def __init__(self, host: str, port: int) -> None:
         self.target = (host, port)
         self.up = True
+        self.pause = 0.0
         self.pairs: list[tuple[socket.socket, socket.socket]] = []
         self.lock = threading.Lock()
         self.listener = socket.create_server(("127.0.0.1", 0))
@@ -47,10 +48,11 @@ class Wire:
             for one, other in ((client, server), (server, client)):
                 threading.Thread(target=self._carry, args=(one, other), daemon=True).start()
 
-    @staticmethod
-    def _carry(one: socket.socket, other: socket.socket) -> None:
+    def _carry(self, one: socket.socket, other: socket.socket) -> None:
         try:
             while data := one.recv(65536):
+                if self.pause:
+                    time.sleep(self.pause)
                 other.sendall(data)
         except OSError:
             pass
@@ -164,6 +166,7 @@ def test_losing_the_database_mid_sync_loses_and_duplicates_nothing(
     wires.append(wire)
     monkeypatch.setenv("PHEASANT_DATABASE_URL", address)
     engine = SyncEngine(_config(tmp_path))
+    wire.pause = 0.005
     outcome: list[Any] = []
 
     def sync() -> None:
@@ -181,6 +184,7 @@ def test_losing_the_database_mid_sync_loses_and_duplicates_nothing(
         worker.start()
         _until(lambda: landed() > 3 or outcome, 60, "the sync to commit something")
         reached = landed()
+        wire.pause = 0.0
         if how == "terminated":
             admin.execute(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
