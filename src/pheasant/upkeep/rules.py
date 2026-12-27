@@ -96,15 +96,16 @@ _KEPT_EVENTS = (
     "finished_at IS NOT NULL AND finished_at < ? AND id NOT IN ("
     "SELECT DISTINCT ON (source_id) id FROM sync_events WHERE finished_at IS NOT NULL "
     "ORDER BY source_id, finished_at DESC, id DESC) "
-    "AND (finished_at < ? OR finished_at < COALESCE("
-    "(SELECT MIN(position_at) FROM change_cursors), ?))"
+    "AND (finished_at < ? OR NOT EXISTS (SELECT 1 FROM change_cursors c WHERE NOT EXISTS ("
+    "SELECT 1 FROM change_acks a WHERE a.consumer = c.consumer AND a.event_id = sync_events.id "
+    "AND a.state <> 'retry')))"
 )
 
 
 def _event_params(env: Env) -> tuple[Any, ...]:
     days = max(1, int(env.settings.sync_event_days))
     cutoff = stamp(env.now - timedelta(days=days))
-    return cutoff, stamp(env.now - timedelta(days=days * 3)), cutoff
+    return cutoff, stamp(env.now - timedelta(days=days * 3))
 
 
 def _count_events(env: Env) -> tuple[int, int]:
@@ -255,6 +256,86 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
                 "reconcile_outbox",
                 "done_at IS NOT NULL AND done_at < ?",
                 lambda env: (ago(env, days=env.settings.link_repair_days),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "change_events",
+                "Announced changes",
+                "older than the sync history's days",
+                "change_events",
+                "recorded_at < ?",
+                lambda env: (ago(env, days=max(1, int(env.settings.sync_event_days))),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "change_acks",
+                "What readers did with changes that are gone",
+                "older than three times the sync history's days",
+                "change_acks",
+                "acked_at < ?",
+                lambda env: (ago(env, days=3 * max(1, int(env.settings.sync_event_days)) + 1),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "run_jobs",
+                "Finished agent jobs",
+                "finished more than 30 days ago",
+                "run_jobs",
+                "state NOT IN ('waiting','running') AND created_at < ?",
+                lambda env: (ago(env, days=30),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "run_keys",
+                "Which changes agents have answered",
+                "answered more than 30 days ago; older changes only reach the digest",
+                "run_keys",
+                "created_at < ?",
+                lambda env: (ago(env, days=30),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "run_digest",
+                "Digest lines",
+                "older than 30 days",
+                "run_digest",
+                "updated_at < ?",
+                lambda env: (ago(env, days=30),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "run_sends",
+                "Approved sends",
+                "sent or refused more than 90 days ago; the audit log keeps them",
+                "run_sends",
+                "state <> 'sending' AND updated_at < ?",
+                lambda env: (ago(env, days=90),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "spend_reservations",
+                "Settled model calls",
+                "settled more than 90 days ago; the usage totals stay",
+                "spend_reservations",
+                "state <> 'held' AND created_at < ?",
+                lambda env: (ago(env, days=90),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "spend_buckets",
+                "Ended spending limits",
+                "for days, weeks, months and jobs that ended more than 90 days ago",
+                "spend_buckets",
+                "updated_at < ?",
+                lambda env: (ago(env, days=90),),
             )
         ),
         aged(

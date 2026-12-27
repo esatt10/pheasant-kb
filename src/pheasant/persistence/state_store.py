@@ -9,12 +9,16 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.persistence import (
+    answer_slots,
     batches,
+    change_events,
     commit_fence,
     document_history,
     document_writes,
     embedding_space_tables,
     retired_tables,
+    run_tables,
+    spend_book,
 )
 from pheasant.persistence.a2a_tables import REQUIRED_COLUMNS as A2A_REQUIRED_COLUMNS
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
@@ -91,6 +95,10 @@ def required_columns() -> dict[str, str | tuple[str, ...]]:
         **LIVE_REQUIRED_COLUMNS,
         **TIMING_REQUIRED_COLUMNS,
         **commit_fence.REQUIRED_COLUMNS,
+        **spend_book.REQUIRED_COLUMNS,
+        **change_events.REQUIRED_COLUMNS,
+        **answer_slots.REQUIRED_COLUMNS,
+        **run_tables.REQUIRED_COLUMNS,
         **ANSWER_REQUIRED_COLUMNS,
         **GUARD_REQUIRED_COLUMNS,
         **PACK_REQUIRED_COLUMNS,
@@ -938,6 +946,7 @@ class StateStore:
         params = tuple(ids)
         with self.conn:
             retired_tables.forget_documents(self, ids)
+            change_events.removed(self, ids)
             if keep_history:
                 document_history.capture_removed(self, ids)
             else:
@@ -992,23 +1001,17 @@ class StateStore:
         details: dict[str, Any] | None = None,
         error: dict[str, Any] | None = None,
     ) -> None:
-        self.conn.execute(
-            """INSERT INTO sync_events(
-                id,source_id,event_type,status,started_at,finished_at,details_json,error_json
-            )
-            VALUES(?,?,?,?,?,?,?,?)""",
-            (
-                event_id,
-                source_id,
-                event_type,
-                status,
-                started_at,
-                finished_at,
-                json.dumps(details or {}, default=str, sort_keys=True),
-                json.dumps(error, default=str, sort_keys=True) if error else None,
-            ),
+        change_events.append_sync_event(
+            self,
+            event_id,
+            source_id,
+            event_type,
+            status,
+            started_at,
+            finished_at,
+            details,
+            error,
         )
-        self.conn.commit()
 
     def list_sync_events(
         self,
