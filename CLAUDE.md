@@ -4562,6 +4562,12 @@ they stay for the lesson, not as a description of the code.
   kind out; and `fluid_cut.resolve` adds its documents to the owner's cut
   outside the digest, so an upload indexing mid-answer does not refuse it.
   `tests/test_composed_kb_storage.py`.
+- **`pg_restore --clean` cannot replace a partitioned table.** It drops each
+  partition's inherited key by name and PostgreSQL refuses, so once companies
+  had partitions every in-place restore failed, after `/state` had already been
+  moved aside. `restore.sh` drops the tables first, in the restore's own
+  transaction, and moves files only once the database is back. The script's
+  tests use a fake `pg_restore`; the offline drill found it.
 - **PostgreSQL's `AVG` is a `numeric`, and `numeric` is not a JSON number.**
   A telemetry overview returned it as it came, the payload carried a
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a

@@ -109,14 +109,6 @@ if [ -n "$populated" ]; then
     if [ -d "$SECRETS" ] && [ -n "$(ls -A "$SECRETS")" ]; then
         (umask 077 && tar -czf "$keep/secrets.tar.gz" -C "$SECRETS" .)
     fi
-    for dir in "$STATE" "$MEMORY"; do
-        if has_entries "$dir"; then
-            aside="$dir/.replaced-$stamp"
-            echo "pheasant-kb: moving the current contents of $dir to $aside"
-            mkdir "$aside"
-            find "$dir" -mindepth 1 -maxdepth 1 ! -name '.replaced-*' -exec mv -t "$aside" -- {} +
-        fi
-    done
 fi
 
 echo "pheasant-kb: restoring the database"
@@ -127,9 +119,43 @@ skipped="$(( $(grep -c . "$toc") - $(grep -c . "$toc.keep") ))"
 if [ "$skipped" -gt 0 ]; then
     echo "pheasant-kb: leaving out $skipped TimescaleDB extension entries (not pheasant data)"
 fi
-pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error \
-    --use-list="$toc.keep" --dbname="${PGDATABASE:-pheasant}" "$dump"
+# A partition's own key cannot be dropped apart from its parent, which is what
+# pg_restore --clean does, so the tables go first. One transaction, committed
+# only when pg_restore wrote its whole script: anything less leaves the
+# database as it was.
+clear_tables="DO \$\$ DECLARE held record; BEGIN
+FOR held IN SELECT format('%I.%I', n.nspname, c.relname) AS name, c.relkind AS kind FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r','p','v','m') AND NOT c.relispartition
+    AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast')
+    AND n.nspname NOT LIKE 'pg_temp%' AND n.nspname NOT LIKE '%timescaledb%'
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+      AND d.objid = c.oid AND d.deptype = 'e')
+  ORDER BY c.relkind IN ('v','m') DESC
+LOOP
+  EXECUTE format('DROP %s IF EXISTS %s CASCADE',
+    CASE held.kind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END,
+    held.name);
+END LOOP; END \$\$;"
+{
+    echo "BEGIN; SET LOCAL client_min_messages = warning;"
+    printf '%s\n' "$clear_tables"
+    pg_restore --clean --if-exists --no-owner --use-list="$toc.keep" --file=- "$dump" &&
+        echo "COMMIT;"
+} | psql --quiet --no-psqlrc --set=ON_ERROR_STOP=1 --output=/dev/null \
+    --dbname="${PGDATABASE:-pheasant}"
 psql --quiet --command "ANALYZE" >/dev/null
+
+if [ -n "$populated" ]; then
+    for dir in "$STATE" "$MEMORY"; do
+        if has_entries "$dir"; then
+            aside="$dir/.replaced-$stamp"
+            echo "pheasant-kb: moving the current contents of $dir to $aside"
+            mkdir "$aside"
+            find "$dir" -mindepth 1 -maxdepth 1 ! -name '.replaced-*' -exec mv -t "$aside" -- {} +
+        fi
+    done
+fi
 
 unpack() {
     if [ -f "$source_dir/$1.tar.gz$sealed" ]; then

@@ -13,6 +13,8 @@ import pytest
 import yaml
 
 from pheasant.config.schema import PheasantConfig
+from pheasant.persistence.backends import PostgresBackend
+from pheasant.persistence.state_store import StateStore
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = ROOT / "deploy" / "compose"
@@ -284,9 +286,10 @@ FAKE_PG = {
         " '7; 1259 2 TABLE public chunks pheasant' '8; 0 2 TABLE DATA public chunks pheasant'\n"
         "  exit 0\n"
         "fi\n"
+        '[ -z "${FAKE_BROKEN:-}" ] || exit 1\n'
         'cp "$last" "$FAKE_DB"; [ -n "${used:-}" ] && cp "$used" "$FAKE_DB.list"; exit 0\n'
     ),
-    "psql": 'cat "$FAKE_TABLES"\n',
+    "psql": 'case "$*" in *--command*) ;; *) cat > /dev/null;; esac; cat "$FAKE_TABLES"\n',
 }
 
 
@@ -434,6 +437,38 @@ def test_restore_with_force_brings_the_backup_back_and_keeps_what_it_replaced(
     assert (aside / "vectors" / "v.lance").read_text() == "vectors-v2"
     [aside] = list(region["memory"].glob(".replaced-*"))
     assert (aside / "m.md").read_text() == "memory-v2"
+
+
+@needs_bash
+def test_a_database_that_does_not_restore_leaves_the_files_where_they_were(
+    region: dict[str, Path],
+) -> None:
+    name = _backup(region)
+    (region["memory"] / "m.md").write_text("memory-v2", encoding="utf-8")
+    out = _run("restore.sh", region, name, "--force", FAKE_BROKEN="1")
+    assert out.returncode != 0
+    assert (region["memory"] / "m.md").read_text() == "memory-v2"
+    assert not list(region["state"].glob(".replaced-*"))
+
+
+def test_restore_clears_a_region_whose_companies_have_their_own_partitions(
+    fresh_database: Any,
+) -> None:
+    store = StateStore(
+        backend=PostgresBackend(fresh_database(), pool_size=2), lexical_index="pg_textsearch"
+    )
+    store.migrate()
+    left = (
+        "SELECT count(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE c.relkind IN ('r', 'p') AND n.nspname = current_schema()"
+    )
+    assert store.rows(left)[0]["n"] > 100
+    script = (COMPOSE / "restore.sh").read_text(encoding="utf-8")
+    body = script.split('clear_tables="')[1].split(';"\n')[0].replace("\\$", "$")
+    with store.conn:
+        store.conn.execute(body)
+    assert store.rows(left)[0]["n"] == 0
+    store.backend.close()
 
 
 @needs_bash
