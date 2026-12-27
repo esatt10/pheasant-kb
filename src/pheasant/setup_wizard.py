@@ -446,6 +446,16 @@ def build_sections() -> list[Section]:
                     ],
                     advanced=True,
                 ),
+                Question(
+                    key="assistant.reranker.mode",
+                    prompt="Rerank the passages an answer reads?",
+                    kind="choice",
+                    choices=[
+                        Choice("auto", "auto", "Rerank when a Foundry resource is configured."),
+                        Choice("off", "off", "Keep the fused search order."),
+                    ],
+                    advanced=True,
+                ),
             ],
         ),
         Section(

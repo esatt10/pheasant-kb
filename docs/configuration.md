@@ -148,6 +148,7 @@ standalone is selected:
 | `assistant.workflow_options.agentic.compose_options.max_output_tokens` | `24000` | unset |
 | `assistant.latency.max_concurrent_answers` | `16` | `0` |
 | `assistant.conflicts.mode` | `on` | `off` |
+| `assistant.reranker.mode` | `auto` | `off` |
 | `assistant.reuse.mode` | `auto` | `off` |
 | `assistant.retrieval.max_rounds` | `2` | `3` |
 | `assistant.retrieval.per_query_results` | `10` | `8` |
@@ -2500,6 +2501,30 @@ and 10 of 13, and fact coverage was unchanged. Escalating a rejected cheap
 rewrite cost 27–29 s each time it fired, which cancelled the saving.
 
 ---
+
+### `assistant.reranker` — reorder the passages an answer reads
+
+Before an answer is written, a reranking model reads the question beside the
+top 50 passages search found and puts the best first. The answer then reads as
+many passages as it did before, chosen from the reordered list. It runs in the
+agentic workflow only. Plain search (`search_context`, `POST /search`,
+`@search`) is never reranked.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `mode` | `auto` \| `off` | `off`; pheasant-kb `auto` | `auto` reranks when `base_url`, or else the assistant's, is on an Azure AI Foundry host, and does nothing otherwise. |
+| `model` | string | `cohere-rerank-v5-fast` | The deployment name. |
+| `base_url`, `api_key_env` | string | the assistant's | The Foundry resource and the variable holding its key. |
+| `candidates` | 2–200 | `50` | Passages reranked for each search. |
+| `max_queries` | int | `4` | A step that runs more searches than this, such as composing an artifact, keeps the fused order. |
+| `passage_chars` | int | `4000` | How much of each passage the model reads. |
+| `timeout_seconds` | float | `2.5` | A late or failed call keeps the fused order, and the answer's steps say so. |
+
+A 401, 403 or 404 turns reranking off in that process until it restarts. On
+SciFact (300 claims, 5,183 abstracts, nDCG@10), the fused order scored 0.881
+and Cohere Rerank v5 Fast 0.940. A call took 1.0 s at p50 and 1.4 s at p95.
+Files attached to a question always stay first. Ranking rules from artifact
+records shape which passages reach the reranker, which then sets their order.
 
 ### `assistant.voice` — dictation in the composer
 

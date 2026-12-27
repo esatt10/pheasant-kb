@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 425 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 427 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2025,6 +2025,15 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   probabilities the shipped thresholds were not calibrated on. pheasant-kb
   stays on OpenAI; `deploy/compose/foundry/` is the opt-in overlay
   (`docs/pheasant-kb/foundry.md`). `tests/test_azure_foundry.py`.
+- **The passages an answer reads are reranked** (`assistant.reranker`,
+  `assistant/reranking.py`; `auto` on pheasant-kb, `off` on standalone, and
+  inactive without a Foundry address). `multi_search` fetches 50 per search,
+  Cohere Rerank v5 Fast orders their whole chunk text per query, and the same
+  number of passages as before goes on, wearing the pool's own sorted scores,
+  so merging, carrying and expansion see one scale. Agentic answers only:
+  plain search is never reranked, nor a fan-out over `max_queries` (compose)
+  or the prior question. A late or failed call keeps the fused order; a
+  401/403/404 opens a per-process circuit. `tests/test_reranker.py`.
 - **Latency is bounded, not promised.** `assistant.latency` (all off by
   default) gives short/medium/long answers an end-to-end deadline that starts
   before history rewriting (`request_budget.py`) and a per-process cap on

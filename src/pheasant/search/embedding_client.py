@@ -144,6 +144,10 @@ def _checkin(key: tuple, connection: http.client.HTTPConnection) -> None:
 
 @instrument("http.embeddings", attributes={"server.service": "embeddings"}, require_parent=True)
 def _transport(request: Request, timeout: float) -> bytes:
+    return send(request, timeout)
+
+
+def send(request: Request, timeout: float) -> bytes:
     from urllib.request import getproxies, proxy_bypass
 
     parts = urlsplit(request.full_url)

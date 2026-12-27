@@ -36,3 +36,8 @@ assistant:
     relevant_threshold: 0.41
     accept_threshold: 0.20
     citation_threshold: 0.05
+  reranker:
+    mode: auto
+    base_url: https://YOUR-RESOURCE.services.ai.azure.com
+    api_key_env: AZURE_FOUNDRY_API_KEY
+    model: cohere-rerank-v5-fast

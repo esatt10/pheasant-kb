@@ -13,6 +13,8 @@ OPENAI_V1_PATH = "/openai/v1"
 
 SYSTEMONE_PATH = "/providers/microsoft/v1/systemone"
 
+RERANK_PATH = "/providers/cohere/v2/rerank"
+
 
 def is_foundry_url(url: str | None) -> bool:
     host = (urlsplit(url or "").hostname or "").lower()
@@ -74,3 +76,7 @@ def transcription_url(base: str, model: str) -> str:
 
 def systemone_url(url: str) -> str:
     return resource_root(url) + SYSTEMONE_PATH
+
+
+def rerank_url(url: str) -> str:
+    return resource_root(url) + RERANK_PATH

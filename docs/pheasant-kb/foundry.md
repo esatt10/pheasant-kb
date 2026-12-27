@@ -15,6 +15,7 @@ and keep a config file of your own, and removing those lines switches back.
 |---|---|---|---|
 | Answers and query planning | `assistant` (`provider: azure`) | `{resource}/openai/v1/chat/completions` | A chat model: `gpt-6-luna`, or a Foundry model such as MAI-Thinking-1 |
 | Evidence and answer judgements | `assistant.decisions` | `{resource}/openai/v1/decisions` (`api: decisions`) or `{resource}/providers/microsoft/v1/systemone` (`api: systemone`) | Microsoft-Decision-1.1 (recommended), or `gpt-6-luna` |
+| Reranking the passages an answer reads | `assistant.reranker` | `{resource}/providers/cohere/v2/rerank` | `cohere-rerank-v5-fast` |
 | Embeddings | `search.embeddings` | `{resource}/openai/v1/embeddings` | `text-embedding-3-small` |
 | Image captions | `ingestion.captioner` | `{resource}/openai/v1/chat/completions` | A vision-capable chat model (`gpt-6-luna`) |
 | Audio transcripts | `ingestion.transcriber` | `{resource}/openai/deployments/{model}/audio/transcriptions` | `gpt-transcribe` |
@@ -40,7 +41,9 @@ Two things are the same in every row:
    `ingestion.transcriber.provider: stub` instead.
 3. For judgements, deploy Microsoft-Decision-1.1. Azure refuses deployment
    names that contain "Microsoft", so the example calls it `ms-decision-1-1`.
-4. Copy a key from the resource's **Keys and Endpoint** page.
+4. For reranking, deploy Cohere Rerank v5 Fast as `cohere-rerank-v5-fast`.
+   Without it, answers keep the fused search order.
+5. Copy a key from the resource's **Keys and Endpoint** page.
 
 New subscriptions often start with no quota for these models, so request quota
 before you deploy. The Decisions API on `gpt-6-luna` is not available in every
@@ -109,6 +112,11 @@ assistant:
     relevant_threshold: 0.41
     accept_threshold: 0.20
     citation_threshold: 0.05
+  reranker:
+    mode: auto                         # Cohere Rerank v5 Fast
+    base_url: https://contoso-ai.services.ai.azure.com
+    api_key_env: AZURE_FOUNDRY_API_KEY
+    model: cohere-rerank-v5-fast
 ```
 
 `base_url` accepts the resource root, a project endpoint
