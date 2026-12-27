@@ -37,6 +37,9 @@ import {
 } from "./KeywordReference";
 import { ArtifactCard } from "../artifacts/ArtifactsPanel";
 import { DraftCard, OpenAsDraft } from "../drafts/open";
+import { CheckCard } from "../schedules/CheckCard";
+import { schedulesApi } from "../schedules/api";
+import { mightBeTask } from "../schedules/model";
 import { isLongAnswer } from "../drafts/model";
 import { artifactToast } from "../components/Toast";
 import { McpAppFrame } from "./McpAppFrame";
@@ -304,6 +307,8 @@ export function ChatPanel({
       dispatch({ type: "ask-failed", id: latest.id, error: "Stopped." });
     }
   };
+  const [taskAsk, setTaskAsk] = useState<string | null>(null);
+  const [taskSaved, setTaskSaved] = useState(false);
   const ask = useMutation({
     mutationFn: ({
       id,
@@ -406,9 +411,14 @@ export function ChatPanel({
     turnRefs.current.get(latest.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [turns, ask.isPending]);
 
-  const submit = (text: string) => {
+  const submit = async (text: string, once = false) => {
     const question = text.trim();
     if (!question || ask.isPending || !routingReady) return;
+    if (!once && attached.length === 0 && mightBeTask(question)) {
+      const found = await schedulesApi.asks(question).catch(() => ({ schedule: false }));
+      if (found.schedule) return setTaskAsk(question);
+    }
+    setTaskAsk(null);
     recordUI("ask", window.location.pathname);
     if (/^@(taxonomy|browse|folders)$/i.test(question)) {
       dispatch({ type: "open-browser", source: sourceFilter, path: "" });
@@ -438,7 +448,7 @@ export function ChatPanel({
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      submit(draft);
+      void submit(draft);
     }
   };
 
@@ -909,6 +919,21 @@ export function ChatPanel({
 
       <div className="chat__composer">
         <LoadBar only={scopedSources ?? (sourceFilter ? [sourceFilter] : undefined)} />
+        {taskAsk ? (
+          <CheckCard
+            key={taskAsk}
+            text={taskAsk}
+            onSaved={() => {
+              setTaskAsk(null);
+              dispatch({ type: "set-draft", text: "" });
+              setTaskSaved(true);
+            }}
+            onClose={() => setTaskAsk(null)}
+            onAnswerNow={() => void submit(taskAsk, true)}
+          />
+        ) : taskSaved ? (
+          <p className="small" role="status">Saved. <Link to="/schedules">See it on Scheduled</Link></p>
+        ) : null}
         <KeywordReference
           keywords={keywords}
           draft={draft}
@@ -976,7 +1001,7 @@ export function ChatPanel({
           ) : (
             <Button variant="plain"
               className="composer__send"
-              onClick={() => submit(draft)}
+              onClick={() => void submit(draft)}
               disabled={!draft.trim() || !routingReady}
               aria-label="Send"
               title="Send (Enter)"

@@ -25,6 +25,7 @@ import {
   GapsPage,
   GraphPage,
   TuningPage,
+  ScheduledPage,
   WatchesPage,
   WorkspacePage,
 } from "./shell/pages";
@@ -75,6 +76,7 @@ export function App() {
                       )}
                       <Route path="/artifacts" element={<ArtifactsPage />} />
                       <Route path="/watches" element={<WatchesPage />} />
+                      <Route path="/schedules" element={<ScheduledPage />} />
                       <Route path="/evaluation" element={<EvaluationPage />} />
                       <Route path="/gaps" element={<GapsPage />} />
                       <Route

@@ -281,3 +281,14 @@ def ended_elsewhere(state: Any) -> list[dict[str, Any]]:
                 "AND j.state IN ('set_aside','stopped','counted')"
             )
         ]
+
+
+def waiting_posts(state: Any, owner: str, kb_id: str) -> dict[str, str]:
+    return {
+        str(row["subject"]): str(row["id"])
+        for row in state.rows(
+            "SELECT id, subject FROM prepared_items WHERE person=? AND kb_id=? "
+            "AND kind='schedule_post' AND state='open'",
+            (owner, kb_id),
+        )
+    }

@@ -75,6 +75,11 @@ _PLACE = re.compile(
     r"(?:in|to|on)\s+(?P<place>#[\w-]+)",
     re.I,
 )
+_QUIET = re.compile(
+    r"[,.;]?\s*(?:and\s+)?(?:skip it|stay quiet|say nothing|don'?t tell me)\s+if\s+"
+    r"(?:nothing|there(?:'s| is) nothing)(?:\s+(?:did|changed|new|has changed))*",
+    re.I,
+)
 _PARTS = {"morning": MORNING, "afternoon": "13:00", "evening": EVENING, "night": "20:00"}
 SYSTEM = (
     "You turn a request into a schedule. Reply with JSON only: "
@@ -140,7 +145,7 @@ def _clock(text: str) -> tuple[str | None, str]:
 
 
 def read(text: str, tz: str, now: datetime) -> Read | None:
-    text = " ".join(str(text or "").split())
+    text = _QUIET.sub("", " ".join(str(text or "").split()))
     where = _PLACE.search(text)
     if where:
         text = text[: where.start()] + " " + text[where.end() :]

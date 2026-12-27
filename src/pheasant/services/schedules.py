@@ -272,11 +272,15 @@ def listing(
         held = store.of_owner(context.state, who, context.knowledge_base())
         last = store.last_runs(context.state, [item["id"] for item in held])
         mode = run_store.switch(context.state, context.config.knowledge_base_id)
+        posts = store.waiting_posts(context.state, who, context.knowledge_base())
         return {
             "available": bool(context.config.agents.schedules_enabled),
             "mode": mode["mode"],
             "paused_for_everyone": bool(mode.get("paused")),
-            "schedules": [shape(item, last.get(item["id"])) for item in held],
+            "schedules": [
+                {**shape(item, last.get(item["id"])), "post_waiting": posts.get(item["id"])}
+                for item in held
+            ],
             "places": schedule_places.listed(context, who),
             "ready_made": ready_made(),
         }

@@ -85,4 +85,5 @@ export const KIND_LABEL: Record<string, string> = {
   watch_change: "A watched answer changed",
   watch_notice: "A watched artifact was removed or paused",
   gap_assigned: "A knowledge gap was assigned to me",
+  prepared: "Something is ready for me",
 };

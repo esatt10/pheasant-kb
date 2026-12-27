@@ -4727,6 +4727,7 @@ UI_ROUTES = frozenset(
         "/graph",
         "/artifacts",
         "/watches",
+        "/schedules",
         "/evaluation",
         "/tuning",
         "/sources",

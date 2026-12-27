@@ -48,6 +48,7 @@ def _config(root: Path) -> PheasantConfig:
             },
             "storage": {"row_security": True, "graph_snapshots": False},
             "observability": {"usage": True},
+            "agents": {"schedules_enabled": True},
             "security": {
                 "api_auth": {"token_env": "PHEASANT_API_TOKEN"},
                 "entra": {
@@ -246,6 +247,11 @@ def test_agents_of_one_company_see_nothing_of_another(region: dict[str, Any]) ->
     assert job.status_code == 200, job.text
     space = job.json()["job"]
     brief = {"task": "Plan the zeppelin launch window"}
+    ask = {"text": "Every day at 8, tell me about the zeppelin launch"}
+    card = client.post("/schedules", json=ask, headers=kim)
+    assert card.status_code == 200, card.text
+    ask["confirm"] = card.json()["card"]["confirm"]
+    task = client.post("/schedules", json=ask, headers=kim).json()["schedule"]["id"]
     told = client.post("/briefs", json=brief, headers=kim).json()
     assert "ninth" in told["text"] and {s["title"] for s in told["sections"]} >= {briefs.PAGES}
     assert client.get(f"/agent-jobs/{space}", headers=kim).status_code == 200
@@ -264,12 +270,21 @@ def test_agents_of_one_company_see_nothing_of_another(region: dict[str, Any]) ->
             client.get(f"/agent-jobs/{space}", headers=headers),
             client.post(f"/agent-jobs/{space}/claim", json={}, headers=headers),
             client.post(f"/agent-jobs/{space}/close", headers=headers),
+            client.get("/prepared", headers=headers),
+            client.get("/schedules", headers=headers),
+            client.get(f"/schedules/{task}", headers=headers),
+            client.get(f"/schedules/{task}/results", headers=headers),
+            client.post(f"/schedules/{task}/run", headers=headers),
+            client.delete(f"/schedules/{task}", headers=headers),
         ]
+
+    assert client.get("/documents/plan.md/reliance", headers=kim).status_code == 200
+    assert client.get("/documents/plan.md/reliance", headers=bob).status_code == 404
 
     for answer in reads(bob):
         assert answer.status_code in (200, 403, 404), answer.text
         for word in ("ninth", "plan.md", KB):
             assert word not in answer.text, answer.request.url
         if answer.status_code == 200:
-            assert note["id"] not in answer.text and space not in answer.text
-    assert [answer.status_code for answer in reads({**bob, HEADER: KB})] == [404] * 10
+            assert not {note["id"], space, task} & set(answer.text.split('"'))
+    assert [answer.status_code for answer in reads({**bob, HEADER: KB})] == [404] * 16
