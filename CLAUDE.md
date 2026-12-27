@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 427 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 428 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -856,7 +856,12 @@ as a `reconcile_outbox` row (`sync/reconcile.py`) after the source's own
 documents are visible, reported as `links.catching_up` and a "catching up"
 pill. On multi-lane indexers, `PHEASANT_INDEPENDENT_LINKS=1` lets a
 separate writer consume fenced link work in a spare bulk lane. This is
-opt-in. See `docs/how-to/worker-fleet.md` for recovery and rollback.
+opt-in. Another source's commit during a pass no longer discards it:
+`persistence/link_input.py` checks, under the write lock, only the rows the
+new links depend on and whether another pass finished meanwhile, and marks
+the pass done in the transaction that saves it (`mark_done`, never
+`complete`: leaving a nested `with state.conn` commits the outer
+transaction). `tests/test_link_progress.py`. See `docs/how-to/worker-fleet.md` for recovery and rollback.
 The UI's receipts (`ui/src/activity/receipt.ts`, `state/receipts.ts`,
 `components/WriteReceipts.tsx`) move to searchable only on a `visible` answer
 for that exact token, never on a job's state; `tests/test_receipt_browser.py`
