@@ -26,6 +26,9 @@ from pheasant.services.watches import (
 logger = logging.getLogger(__name__)
 
 
+class ChangedMeanwhile(RuntimeError): ...
+
+
 def _sources_of(citations: list[dict[str, Any]] | None) -> list[str]:
     from pheasant.services.artifacts import is_artifacts_source
 
@@ -166,6 +169,15 @@ def _save_version(
 
     now = _now()
     with context.state.conn:
+        held = context.state.rows(
+            "SELECT payload_json, archived_at FROM saved_artifacts WHERE id=? AND kb_id=? "
+            "FOR UPDATE",
+            (record["id"], _kb(context)),
+        )
+        if not held or held[0]["archived_at"]:
+            raise ChangedMeanwhile(f"{record['id']} was removed while it was re-checked")
+        if json.loads(held[0]["payload_json"] or "{}") != record["payload"]:
+            raise ChangedMeanwhile(f"{record['id']} was edited while it was re-checked")
         context.state.conn.execute(
             "UPDATE saved_artifacts SET payload_json=?, updated_at=? WHERE id=? AND kb_id=?",
             (json.dumps(payload, default=str), now, record["id"], _kb(context)),
@@ -266,6 +278,39 @@ def recheck_one(
     return "changed"
 
 
+def _reread(context: ServiceContext, record: dict[str, Any]) -> dict[str, Any] | None:
+    rows = context.state.rows(
+        "SELECT title, owner, payload_json FROM saved_artifacts "
+        "WHERE id=? AND kb_id=? AND archived_at IS NULL",
+        (record["id"], _kb(context)),
+    )
+    if not rows:
+        return None
+    row = rows[0]
+    return {
+        **record,
+        "title": row["title"],
+        "owner": row["owner"],
+        "payload": json.loads(row["payload_json"] or "{}"),
+    }
+
+
+def _recheck_once_more(
+    context: ServiceContext, record: dict[str, Any], trigger: str, allow_answer: bool
+) -> str:
+    try:
+        return recheck_one(context, record, trigger=trigger, allow_answer=allow_answer)
+    except ChangedMeanwhile:
+        newer = _reread(context, record)
+        if newer is None:
+            return "removed"
+    try:
+        return recheck_one(context, newer, trigger=trigger, allow_answer=allow_answer)
+    except ChangedMeanwhile:
+        logger.info("watched question %s was edited again; the edit is kept", record["id"])
+        return "edited"
+
+
 def recheck(
     context: ServiceContext,
     changed_sources: set[str] | None = None,
@@ -279,7 +324,7 @@ def recheck(
     answered = 0
     for record in _due(context, changed_sources):
         try:
-            outcome = recheck_one(context, record, trigger=trigger, allow_answer=answered < cap)
+            outcome = _recheck_once_more(context, record, trigger, answered < cap)
         except Exception:  # noqa: BLE001 - one question must not stop the rest
             logger.warning(
                 "watched question %s could not be re-checked", record["id"], exc_info=True
@@ -287,7 +332,7 @@ def recheck(
             continue
         tally["checked"] += 1
         tally[outcome] = tally.get(outcome, 0) + 1
-        if outcome in {"changed", "same_answer", "unknown"}:
+        if outcome in {"changed", "same_answer", "unknown", "edited"}:
             answered += 1
     return tally
 
