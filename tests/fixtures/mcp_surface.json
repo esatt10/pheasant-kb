@@ -7768,6 +7768,57 @@
     },
     "name": "create_pilot_task"
    },
+   "create_schedule": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Propose a task to do later or again, in plain words with the timing in them. The first call returns how it was understood; call again with that card's confirm to propose it. It runs only after the person saves it on the Scheduled page.",
+    "inputSchema": {
+     "properties": {
+      "agent": {
+       "type": "string"
+      },
+      "ask": {
+       "type": "string"
+      },
+      "confirm": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sources": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tz": {
+       "default": "UTC",
+       "type": "string"
+      }
+     },
+     "required": [
+      "ask",
+      "agent"
+     ],
+     "type": "object"
+    },
+    "name": "create_schedule"
+   },
    "create_visual": {
     "_meta": {
      "ui": {
@@ -10593,6 +10644,28 @@
     },
     "name": "get_retrieval_tuning_status"
    },
+   "get_schedule_results": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "Past results of one scheduled task, newest first, with sources.",
+    "inputSchema": {
+     "properties": {
+      "limit": {
+       "default": 5,
+       "type": "integer"
+      },
+      "schedule": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "schedule"
+     ],
+     "type": "object"
+    },
+    "name": "get_schedule_results"
+   },
    "get_snapshot": {
     "annotations": {
      "readOnlyHint": true
@@ -11656,7 +11729,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Changed documents and findings since `cursor` (the last call's `next`). kinds: documents, findings.",
+    "description": "Changed documents and findings since `cursor` (the last call's `next`). kinds: documents, findings, watches, drafts, gaps, conflicts, schedules.",
     "inputSchema": {
      "properties": {
       "cursor": {
@@ -12460,6 +12533,17 @@
     },
     "name": "list_pipeline_documents"
    },
+   "list_prepared": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "What is ready for the caller, the digest and what stayed quiet, each with why, and the agent's limits. Only the person can use an item, in Watches.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "list_prepared"
+   },
    "list_quality_issues": {
     "annotations": {
      "readOnlyHint": true
@@ -12543,6 +12627,17 @@
      "type": "object"
     },
     "name": "list_quality_issues"
+   },
+   "list_schedules": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "The caller's scheduled tasks: what, when, state, next run and last run.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "list_schedules"
    },
    "list_sensitive_findings": {
     "annotations": {
@@ -13044,6 +13139,17 @@
      "type": "object"
     },
     "name": "list_verifications"
+   },
+   "list_voices": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "The voices read_aloud can use, and the default.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "list_voices"
    },
    "list_watch_changes": {
     "annotations": {
@@ -13887,6 +13993,17 @@
     },
     "name": "operate_pilot_board"
    },
+   "pause_agent": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Pause the caller's own automatic work before its next step, and say what is still running. Only the person can resume it, in Watches.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "pause_agent"
+   },
    "pin_retrieval_parameters": {
     "annotations": {
      "readOnlyHint": false
@@ -14636,6 +14753,41 @@
      "type": "object"
     },
     "name": "query_table"
+   },
+   "read_aloud": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Make a link that reads something aloud to the caller, once, within minutes. Send text, or name an item: kind artifact, prepared, or scheduled (id is schedule/run).",
+    "inputSchema": {
+     "properties": {
+      "id": {
+       "default": "",
+       "type": "string"
+      },
+      "kind": {
+       "default": "text",
+       "type": "string"
+      },
+      "text": {
+       "default": "",
+       "type": "string"
+      },
+      "voice": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "read_aloud"
    },
    "read_document": {
     "annotations": {
@@ -16136,6 +16288,24 @@
     },
     "name": "run_readiness_check"
    },
+   "run_schedule": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Run one of the caller's active scheduled tasks now.",
+    "inputSchema": {
+     "properties": {
+      "schedule": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "schedule"
+     ],
+     "type": "object"
+    },
+    "name": "run_schedule"
+   },
    "save_artifact": {
     "annotations": {
      "readOnlyHint": false
@@ -17386,7 +17556,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Send your watch and gap notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned ([] stops them).\nQuiet hours are HH:MM in tz.",
+    "description": "Send your watch, gap and ready-item notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned, prepared ([] stops them).\nQuiet hours are HH:MM in tz.",
     "inputSchema": {
      "properties": {
       "kinds": {
@@ -19005,6 +19175,28 @@
     },
     "name": "update_gap"
    },
+   "update_schedule": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Pause one of the caller's scheduled tasks, for the version you read. Resuming, changing or approving one is for the person, on the Scheduled page.",
+    "inputSchema": {
+     "properties": {
+      "schedule": {
+       "type": "string"
+      },
+      "version": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "schedule",
+      "version"
+     ],
+     "type": "object"
+    },
+    "name": "update_schedule"
+   },
    "update_watch": {
     "annotations": {
      "readOnlyHint": false
@@ -19342,6 +19534,46 @@
      "type": "object"
     },
     "name": "watch_question"
+   },
+   "who_relies_on": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "What uses a document: drafts, watched questions, saved answers, findings and agent briefs that cite it, and whether it changed since. Only what the caller may open is named.",
+    "inputSchema": {
+     "properties": {
+      "document": {
+       "type": "string"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source_name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "document"
+     ],
+     "type": "object"
+    },
+    "name": "who_relies_on"
    },
    "workspaces": {
     "annotations": {
@@ -22671,6 +22903,18 @@
    "uriTemplate": "pheasant://knowledge-bases/{kb_id}/graph-slices/{node_id}"
   },
   {
+   "description": "One finding: its state, its evidence and who decided it. Subscribe to hear of a change.",
+   "mimeType": "text/plain",
+   "name": "finding_resource",
+   "uriTemplate": "pheasant://findings/{finding_id}"
+  },
+  {
+   "description": "A brief you asked for, made again now. Subscribe to hear when a page it cites changes.",
+   "mimeType": "text/plain",
+   "name": "brief_resource",
+   "uriTemplate": "pheasant://briefs/{brief_id}"
+  },
+  {
    "description": "",
    "mimeType": "application/json",
    "name": "channel_resource",
@@ -23275,7 +23519,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Changed documents and findings since `cursor` (the last call's `next`). kinds: documents, findings.",
+    "description": "Changed documents and findings since `cursor` (the last call's `next`). kinds: documents, findings, watches, drafts, gaps, conflicts, schedules.",
     "inputSchema": {
      "properties": {
       "cursor": {
@@ -24028,7 +24272,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Send your watch and gap notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned ([] stops them).\nQuiet hours are HH:MM in tz.",
+    "description": "Send your watch, gap and ready-item notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned, prepared ([] stops them).\nQuiet hours are HH:MM in tz.",
     "inputSchema": {
      "properties": {
       "kinds": {

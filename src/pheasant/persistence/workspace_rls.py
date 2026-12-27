@@ -44,6 +44,7 @@ SOURCE_SCOPED: dict[str, tuple[str, bool]] = {
     "source_watermark": ("source_id", False),
     "source_audit_events": ("source_id", False),
     "change_events": ("source_id", True),
+    "reliance": ("source_id", True),
 }
 WRITER_SCOPED: dict[str, bool] = {"connections": True, "idp_groups": True}
 KEY_SCOPED: dict[str, str] = {"region_settings": "kb_id"}

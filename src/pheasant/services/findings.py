@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pheasant.persistence import change_events
+from pheasant.persistence import change_events, reliance
 from pheasant.persistence.finding_columns import RULE
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import effective_principal
@@ -220,6 +220,15 @@ def _keep(
         )
         if int(rows[0]["observations"]) == 1:
             _announce(context, finding_id, PROPOSED, 1, kb_id)
+            reliance.record(
+                context.state,
+                kb_id,
+                reliance.FINDING,
+                finding_id,
+                reliance.pages_of(pages),
+                principal=who,
+                title=text,
+            )
     if int(rows[0]["observations"]) == 1:
         _audit(context, "finding.proposed", finding_id, kb_id, agent=agent, session=session)
     return shape(_row(context, finding_id, kb_id))

@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
-from pheasant.services import briefs, changes, findings, job_spaces
+from pheasant.services import briefs, changes, findings, job_spaces, reliance
 
 
 class BriefBody(BaseModel):
@@ -161,6 +161,29 @@ def register_work_routes(app: FastAPI, services: Any) -> None:
     )
     def review_finding(finding_id: str, body: ReviewBody) -> dict:
         return findings.review(services, finding_id, **body.model_dump())
+
+    @app.get(
+        "/documents/{document_id:path}/reliance",
+        description=(
+            "What cites a document: drafts, watched questions, saved answers, findings and\n"
+            "agent briefs. The document is its id, `source/path` or a file name."
+        ),
+    )
+    def document_reliance(
+        document_id: str,
+        source_name: str | None = None,
+        knowledge_base: str | None = None,
+        principal: str | None = None,
+        principal_groups: list[str] | None = Query(default=None),
+    ) -> dict:
+        return reliance.who_relies_on(
+            services,
+            document_id,
+            source_name=source_name,
+            knowledge_base=knowledge_base,
+            principal=principal,
+            principal_groups=principal_groups,
+        )
 
     @app.get(
         "/changes",

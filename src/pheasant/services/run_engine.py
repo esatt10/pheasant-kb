@@ -59,14 +59,19 @@ def _full(context: ServiceContext, current: Any, people: Iterable[str]) -> dict[
     return full
 
 
+def switched_on(context: ServiceContext) -> bool:
+    return bool(context.config.agents.enabled or context.config.agents.schedules_enabled)
+
+
 def offer(
     context: ServiceContext,
     offers: Sequence[Offer],
     *,
     reader: str = "",
     events: Sequence[str] = (),
+    outcomes: dict[str, str] | None = None,
 ) -> dict[str, int]:
-    if not context.config.agents.enabled:
+    if not switched_on(context):
         return {"off": len(offers)}
     current = agent_settings.rules(context)
     return run_store.offer_all(
@@ -77,6 +82,7 @@ def offer(
         reader=reader,
         events=events,
         full=_full(context, current, {item.principal for item in offers}),
+        outcomes=outcomes,
     )
 
 
@@ -160,7 +166,7 @@ class Worker:
 
     def run_once(self) -> str | None:
         context = self.context
-        if not context.config.agents.enabled:
+        if not switched_on(context):
             return None
         current = agent_settings.rules(context)
         kb_id = context.config.knowledge_base_id
@@ -185,11 +191,23 @@ class Worker:
             lambda writer: self._beat(writer, claim, scope),
             max(0.2, current.claim_seconds / 4),
         ).start()
+        self._audit(claim, "started")
         try:
-            return self._work(claim, scope, current)
+            outcome = self._work(claim, scope, current)
+            self._audit(claim, outcome)
+            return outcome
         finally:
             beat.stop()
             self._notice_budget(claim, current)
+
+    def _audit(self, claim: Claim, outcome: str) -> None:
+        note(
+            self.context,
+            "agent.job",
+            claim.id,
+            claim.principal,
+            {"agent": self.agent, "work": claim.kind, "item": claim.item_id, "outcome": outcome},
+        )
 
     @staticmethod
     def _beat(writer: Any, claim: Claim, scope: RunScope) -> bool:
@@ -244,6 +262,25 @@ class Worker:
                     )
         except Exception:  # noqa: BLE001 - a notice never fails the work it is about
             logger.warning("a budget notice could not be written", exc_info=True)
+
+
+def note(
+    context: ServiceContext, action: str, entity: str, person: str, details: dict[str, Any]
+) -> None:
+    from pheasant.services import audit
+
+    try:
+        audit.record(
+            context.state,
+            action,
+            "agent_work",
+            entity,
+            knowledge_base=context.config.knowledge_base_id,
+            details={**details, "for": person},
+            actor=person,
+        )
+    except Exception:  # noqa: BLE001 - the work itself is already recorded
+        logger.warning("an audit row could not be written", exc_info=True)
 
 
 def approve(

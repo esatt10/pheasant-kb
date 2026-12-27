@@ -20,6 +20,7 @@ from pheasant_workplace.permissions import HTTP, PUBLIC  # noqa: E402
 from pheasant.config.loader import load_config  # noqa: E402
 from pheasant.extensions import extension_public_paths  # noqa: E402
 from pheasant.mcp_server.tools import PheasantTools  # noqa: E402
+from pheasant.persistence import change_events, gap_store  # noqa: E402
 
 SECRET = "test-signing-secret"
 
@@ -349,6 +350,9 @@ def _notice(services, notice_id: str, principal: str = "pat") -> None:
             store.now_iso(),
         ),
     )
+    change_events.noticed(
+        services.state, [(notice_id, services.config.knowledge_base_id, principal)]
+    )
 
 
 def test_a_notice_reaches_the_linked_account_once(region, slack_api):
@@ -373,18 +377,15 @@ def test_an_assigned_gap_reaches_its_new_owner(region, slack_api):
     store.put_delivery(services, "pat", "slack", "T1", "U1", ["gap_assigned"])
     at = store.now_iso()
     for event_id, owner in (("ge-1", "pat"), ("ge-2", "sam")):
-        services.state.execute(
-            "INSERT INTO knowledge_gap_events(id, gap_id, kb_id, at, actor, action, detail_json) "
-            "VALUES(?,?,?,?,?,?,?)",
-            (
-                event_id,
-                "g-1",
-                services.config.knowledge_base_id,
-                at,
-                "lee",
-                "assign",
-                json.dumps({"owner": owner}),
-            ),
+        gap_store.add_event(
+            services.state,
+            event_id=event_id,
+            gap_id="g-1",
+            kb_id=services.config.knowledge_base_id,
+            at=at,
+            actor="lee",
+            action="assign",
+            detail={"owner": owner},
         )
     assert delivery.run_once(services)["sent"] == 1
     assert "assigned to you" in _posted(slack_api)[-1]

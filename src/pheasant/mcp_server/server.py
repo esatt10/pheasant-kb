@@ -9,6 +9,7 @@ from typing import Any
 from pheasant.config.schema import PheasantConfig
 from pheasant.extensions import installed_extensions, with_search_filters
 from pheasant.graph.exporter import node_link
+from pheasant.mcp_server import subscriptions
 from pheasant.mcp_server.access_tools import register_access_tools
 from pheasant.mcp_server.agent_tools import register_agent_tools
 from pheasant.mcp_server.answer_tools import register_answer_tools
@@ -92,6 +93,7 @@ def create_mcp_server(
         ),
         version=__version__,
         **_cache_hints(server_class),
+        **subscriptions.options(server_class, tools.state),
     )
 
     @mcp.tool(description=TOOLS["list_knowledge_bases"])
@@ -649,6 +651,7 @@ def create_mcp_server(
     register_watch_tools(mcp, tools, anticipated)
     register_team_tools(mcp, tools, anticipated)
     register_work_tools(mcp, tools, anticipated)
+    subscriptions.register_resources(mcp, tools, anticipated_resource)
     register_source_url_tools(mcp, tools, anticipated)
     register_live_source_tools(mcp, tools, anticipated)
     register_agent_tools(mcp, tools, anticipated)

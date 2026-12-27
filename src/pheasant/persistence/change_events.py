@@ -54,6 +54,9 @@ CREATE INDEX IF NOT EXISTS idx_change_acks_at ON change_acks(acked_at);
 REQUIRED_COLUMNS = {"change_events": "txid", "change_acks": "next_at"}
 
 ADDED, CHANGED, REMOVED = "document.added", "document.changed", "document.removed"
+NOTICE, WATCH, GAP = "watch.notice", "watch.changed", "gap.updated"
+CONFLICT, DRAFT, DUE = "conflict.found", "draft.stale", "schedule.due"
+PREPARED = "prepared.ready"
 DONE, RETRY, SET_ASIDE = "done", "retry", "set_aside"
 UNTRACKED_TYPE = "memory_record"
 RETRY_SECONDS = (60, 300)
@@ -130,6 +133,11 @@ def record(
         ),
     )
     return event_id
+
+
+def noticed(store: Any, rows: Sequence[Sequence[Any]]) -> None:
+    for notice_id, kb_id, principal, *_rest in rows:
+        record(store, NOTICE, str(notice_id), kb_id=kb_id, payload={"person": principal})
 
 
 def documents(store: Any, rows: Sequence[tuple[str, str, str, str, str]]) -> None:

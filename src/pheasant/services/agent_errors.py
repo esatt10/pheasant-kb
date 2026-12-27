@@ -9,6 +9,10 @@ __all__ = [
     "FindingNotFound",
     "JobClosed",
     "JobSpaceNotFound",
+    "PreparedItemChanged",
+    "PreparedItemNotFound",
+    "ScheduleChanged",
+    "ScheduleNotFound",
 ]
 
 
@@ -65,3 +69,34 @@ class ClaimLost(ServiceError):
             f"part {part} of {job_id} is no longer yours: the claim ran out or it is finished"
         )
         self.job_id, self.part = job_id, part
+
+
+class PreparedItemNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_PREPARED_ITEM"
+
+    def __init__(self, item_id: str) -> None:
+        super().__init__(f"Nothing prepared for you has the id {item_id}")
+
+
+class PreparedItemChanged(ServiceError):
+    status = 409
+    code = "PREPARED_ITEM_CHANGED"
+
+    def __init__(self, item_id: str) -> None:
+        super().__init__(
+            f"{item_id} is finished or has changed since you opened it; read it again first"
+        )
+
+
+class ScheduleNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_SCHEDULE"
+
+    def __init__(self, schedule_id: str) -> None:
+        super().__init__(f"You have no scheduled task {schedule_id}")
+
+
+class ScheduleChanged(ServiceError):
+    status = 409
+    code = "SCHEDULE_CHANGED"

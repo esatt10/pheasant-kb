@@ -18,8 +18,12 @@ from pheasant.persistence import (
     embedding_space_tables,
     finding_columns,
     job_space,
+    prepared,
+    reliance,
     retired_tables,
     run_tables,
+    schedules,
+    speech_clips,
     spend_book,
 )
 from pheasant.persistence.a2a_tables import REQUIRED_COLUMNS as A2A_REQUIRED_COLUMNS
@@ -102,6 +106,10 @@ def required_columns() -> dict[str, str | tuple[str, ...]]:
         **answer_slots.REQUIRED_COLUMNS,
         **run_tables.REQUIRED_COLUMNS,
         **job_space.REQUIRED_COLUMNS,
+        **reliance.REQUIRED_COLUMNS,
+        **prepared.REQUIRED_COLUMNS,
+        **schedules.REQUIRED_COLUMNS,
+        **speech_clips.REQUIRED_COLUMNS,
         **ANSWER_REQUIRED_COLUMNS,
         **GUARD_REQUIRED_COLUMNS,
         **PACK_REQUIRED_COLUMNS,

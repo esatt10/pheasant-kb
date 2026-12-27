@@ -85,11 +85,17 @@ def _send(rendered: artifact_service.Rendered, *, attachment: bool) -> Response:
 
 
 def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
+    from pheasant.api.agent_work_routes import register_agent_work_routes
     from pheasant.api.artifact_record_routes import register_record_routes
+    from pheasant.api.schedule_routes import register_schedule_routes
+    from pheasant.api.speech_routes import register_speech_routes
     from pheasant.api.work_routes import register_work_routes
 
     register_record_routes(app, services)
     register_work_routes(app, services)
+    register_agent_work_routes(app, services)
+    register_schedule_routes(app, services)
+    register_speech_routes(app, services)
 
     @app.get(
         "/artifacts",

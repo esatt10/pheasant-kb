@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from pheasant.persistence import change_events
+
 GAP_SCHEMA = """
 -- The knowledge gaps queue (`artifacts/gaps.py`): questions the region could
 -- not answer, grouped, ranked by demand and kept until evidence closes them.
@@ -279,11 +281,21 @@ def add_event(
     action: str,
     detail: dict[str, Any] | None = None,
 ) -> None:
-    state.execute(
-        """INSERT INTO knowledge_gap_events(id, gap_id, kb_id, at, actor, action, detail_json)
-           VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
-        (event_id, gap_id, kb_id, at, actor, action, json.dumps(detail or {}, sort_keys=True)),
-    )
+    with state.conn:
+        made = state.rows(
+            """INSERT INTO knowledge_gap_events(id, gap_id, kb_id, at, actor, action, detail_json)
+               VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id""",
+            (event_id, gap_id, kb_id, at, actor, action, json.dumps(detail or {}, sort_keys=True)),
+        )
+        if made:
+            change_events.record(
+                state,
+                change_events.GAP,
+                gap_id,
+                version=event_id,
+                kb_id=kb_id,
+                payload={"action": action, "owner": (detail or {}).get("owner")},
+            )
 
 
 def events(state: Any, gap_id: str, limit: int = 200) -> list[dict[str, Any]]:

@@ -5,6 +5,7 @@ import json
 import logging
 from typing import Any
 
+from pheasant.persistence import change_events, reliance
 from pheasant.services import ServiceContext
 from pheasant.services.errors import EvidenceUnknown
 from pheasant.services.watches import (
@@ -167,7 +168,7 @@ def _save_version(
 ) -> None:
     from pheasant.artifacts.publications import publish
 
-    now = _now()
+    now, change_id = _now(), _ordered_id("wc")
     with context.state.conn:
         held = context.state.rows(
             "SELECT payload_json, archived_at FROM saved_artifacts WHERE id=? AND kb_id=? "
@@ -182,12 +183,29 @@ def _save_version(
             "UPDATE saved_artifacts SET payload_json=?, updated_at=? WHERE id=? AND kb_id=?",
             (json.dumps(payload, default=str), now, record["id"], _kb(context)),
         )
+        reliance.of_saved(
+            context.state,
+            _kb(context),
+            str(record["id"]),
+            str(record["kind"]),
+            record.get("owner"),
+            record.get("title"),
+            payload,
+        )
         if change is not None:
+            change_events.record(
+                context.state,
+                change_events.WATCH,
+                str(record["id"]),
+                version=str(payload["version"]),
+                kb_id=_kb(context),
+                payload={"change": change_id},
+            )
             context.state.conn.execute(
                 "INSERT INTO watch_changes(id, kb_id, artifact_id, version, trigger, "
                 "payload_json, created_at) VALUES(?,?,?,?,?,?,?)",
                 (
-                    _ordered_id("wc"),
+                    change_id,
                     _kb(context),
                     record["id"],
                     int(payload["version"]),

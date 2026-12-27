@@ -300,6 +300,56 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
         ),
         aged(
             registry.AgedRows(
+                "reliance",
+                "Which pages an agent's brief cited",
+                "a brief not asked for again in 28 days; what saved work cites stays",
+                "reliance",
+                "kind='brief' AND updated_at < ?",
+                lambda env: (ago(env, days=28),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "prepared_items",
+                "Work prepared for people",
+                "28 days after it was used, dismissed or lapsed",
+                "prepared_items",
+                "state<>'open' AND finished_at < ?",
+                lambda env: (ago(env, days=28),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "prepared_outcomes",
+                "What became of prepared work",
+                "180 days",
+                "prepared_outcomes",
+                "at < ?",
+                lambda env: (ago(env, days=180),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "speech_clips",
+                "Speech already made",
+                "7 days (assistant.speech.keep_days)",
+                "speech_clips",
+                "created_at < ?",
+                lambda env: (ago(env, days=env.config.assistant.speech.keep_days),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "schedule_runs",
+                "Results of scheduled tasks",
+                "90 days after the run",
+                "schedule_runs",
+                "state NOT IN ('waiting','running') AND finished_at < ?",
+                lambda env: (ago(env, days=90),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
                 "run_keys",
                 "Which changes agents have answered",
                 "answered more than 30 days ago; older changes only reach the digest",
