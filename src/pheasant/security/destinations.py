@@ -80,7 +80,7 @@ def _model(capability: str, settings: Any, setting: str, provider: str) -> Desti
 
 
 def _assistant(config: Any) -> list[Destination]:
-    from pheasant.assistant import reranking
+    from pheasant.assistant.reranking import from_config as reranker_from
 
     assistant = config.assistant
     provider = str(assistant.provider or "auto")
@@ -106,7 +106,7 @@ def _assistant(config: Any) -> list[Destination]:
                 getattr(assistant.decisions, "model", None),
             )
         )
-    reranker = reranking.from_config(config)
+    reranker = reranker_from(config)
     if reranker is not None:
         found.append(
             Destination(
