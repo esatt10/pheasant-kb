@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, get_args, get_origin, get_type_hints
 
 from pheasant.config.a2a import A2ASettings
+from pheasant.config.agents import AgentsSettings
 from pheasant.config.artifact_learning import (
     MemoryFormationSettings as MemoryFormationSettings,
 )
@@ -943,6 +944,7 @@ class PheasantConfig(ModelMixin):
     assistant: AssistantSettings = field(default_factory=AssistantSettings)
     evaluation: EvaluationSettings = field(default_factory=EvaluationSettings)
     upkeep: UpkeepSettings = field(default_factory=UpkeepSettings)
+    agents: AgentsSettings = field(default_factory=AgentsSettings)
     tuning: TuningSettings = field(default_factory=TuningSettings)
     readiness: ReadinessSettings = field(default_factory=ReadinessSettings)
     artifacts: ArtifactsSettings = field(default_factory=ArtifactsSettings)

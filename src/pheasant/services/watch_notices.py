@@ -39,6 +39,8 @@ REASONS = (
     "access_lost",
     "restored",
     "verification_lapsed",
+    "trigger_paused",
+    "budget_most",
 )
 PAUSING = frozenset({"archived", "archived_retention", "access_lost"})
 RESTORABLE = frozenset({"archived", "archived_retention", "access_lost"})
@@ -57,6 +59,8 @@ REASON_LABELS: dict[str, str] = {
     "access_lost": "Paused: you no longer have access",
     "restored": "Restored",
     "verification_lapsed": "Verification needs a re-check: its sources changed",
+    "trigger_paused": "Paused after three failures in a row",
+    "budget_most": "Most of the agent's spending limit is used",
 }
 
 
@@ -304,6 +308,28 @@ def notify_restored(
             (ACTIVE, now, _kb(context), PAUSED, *ids),
         )
     return len(notices)
+
+
+def about_agents(
+    context: ServiceContext, principal: str, subject: str, reason: str, *, once: bool = False
+) -> bool:
+    state = context.state
+    now = _now()
+    with state.conn:
+        if once:
+            fresh = state.rows(
+                "INSERT INTO run_keys(job_key, created_at) VALUES(?,?) "
+                "ON CONFLICT(job_key) DO NOTHING RETURNING job_key",
+                (f"notice:{reason}:{subject}:{principal}", now),
+            )
+            if not fresh:
+                return False
+        state.conn.execute(
+            "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, title, reason, "
+            "restorable, created_at) VALUES(?,?,?,?,?,?,0,?)",
+            (_ordered_id("wn"), _kb(context), principal, subject, "Agent", reason, now),
+        )
+    return True
 
 
 def pause_principal(context: ServiceContext, principal: str, reason: str = "access_lost") -> int:

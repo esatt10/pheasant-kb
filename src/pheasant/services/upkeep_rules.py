@@ -64,6 +64,8 @@ def tasks(
         Task("notices", "Read notices", lambda: watch_notices.prune_notices(context), HOUR),
         Task("sync_requests", "Closed sync requests", lambda: prune_requests(state)),
         Task("timings", "Indexing times", lambda: _timings(state), HOUR),
+        Task("spending", "Model calls a crash left open", lambda: _open_calls(state), HOUR),
+        Task("sends", "Sends a crash left unclear", lambda: _unclear_sends(state), 60.0),
         Task("live_calls", "Live source calls", lambda: _live_calls(state), HOUR),
         Task("web_calls", "Web search calls", lambda: _web_calls(context), HOUR),
         Task("past_versions", "Past versions beyond their year", lambda: _versions(context), HOUR),
@@ -96,6 +98,18 @@ def _timings(state: Any) -> None:
     from pheasant.persistence import document_timings
 
     document_timings.prune(state)
+
+
+def _open_calls(state: Any) -> None:
+    from pheasant.persistence import spend_book
+
+    spend_book.write_off(state, older_than_seconds=HOUR)
+
+
+def _unclear_sends(state: Any) -> None:
+    from pheasant.persistence import run_store
+
+    run_store.unclear_sends(state)
 
 
 def _live_calls(state: Any) -> None:

@@ -633,6 +633,7 @@ LIVE_APPLICABLE_SECTIONS: dict[str, bool] = {
     "knowledge_bases": True,
     "storage": False,
     "upkeep": False,
+    "agents": False,
     "server": False,
     "pheasant": False,
 }

@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields
+
+from pheasant.config.model import ModelMixin
+
+_ZERO_ALLOWED = frozenset({"join_seconds", "trial_hours", "notice_share"})
+
+
+@dataclass
+class AgentsSettings(ModelMixin):
+    enabled: bool = False
+    schedules_enabled: bool = False
+    trial_hours: float = 24.0
+    join_seconds: float = 120.0
+    max_jobs_per_change: int = 20
+    max_documents_per_sync: int = 200
+    max_event_age_hours: float = 24.0
+    max_cause_depth: int = 2
+    jobs_per_person_per_hour: int = 4
+    max_running: int = 2
+    retry_seconds: list[float] = field(default_factory=lambda: [60.0, 300.0])
+    pause_after_failures: int = 3
+    job_seconds: float = 600.0
+    claim_seconds: float = 60.0
+    item_limit: float = 0.25
+    scheduled_run_limit: float = 0.50
+    person_daily_limit: float = 1.0
+    person_weekly_limit: float = 5.0
+    monthly_limit: float = 50.0
+    notice_share: float = 0.8
+    ready_items_per_day: int = 3
+    speech_minutes_per_day: float = 30.0
+
+    def __post_init__(self) -> None:
+        for item in fields(self):
+            value = getattr(self, item.name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            if value < 0 or (value == 0 and item.name not in _ZERO_ALLOWED):
+                raise ValueError(f"agents.{item.name} must be more than 0")
+        if any(float(wait) < 0 for wait in self.retry_seconds):
+            raise ValueError("agents.retry_seconds cannot hold a negative wait")
+        if self.notice_share > 1:
+            raise ValueError("agents.notice_share must be between 0 and 1")
+
+    @property
+    def tries(self) -> int:
+        return len(self.retry_seconds) + 1
