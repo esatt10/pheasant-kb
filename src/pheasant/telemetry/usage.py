@@ -342,6 +342,14 @@ class Meter:
         fresh = max(0, _int(input_tokens) - (cached if cached_included else 0))
         written = _int(output_tokens)
         row = _ROW.get()
+        from pheasant.telemetry import spend_hold
+
+        held = spend_hold.current()
+        if held is not None:
+            from pheasant.telemetry.spend import GUARD as PRICING
+
+            reported = isinstance(input_tokens, int) and not isinstance(input_tokens, bool)
+            held.paid(PRICING.call_micros(model, fresh, written, cached) if reported else None)
         if self._target is None:
             if row is not None:
                 row.add_call(kind, model, None, fresh, written, cached)
@@ -376,6 +384,11 @@ class Meter:
         ok: bool = True,
         workspace: str | None = None,
     ) -> None:
+        from pheasant.telemetry import spend_hold
+
+        held = spend_hold.current()
+        if held is not None and ok:
+            held.paid(cost_micros)
         if self._target is None:
             return
         milliseconds = max(0.0, float(seconds) * 1000.0)

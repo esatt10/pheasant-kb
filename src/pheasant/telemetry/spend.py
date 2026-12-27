@@ -7,7 +7,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import workspace_scope
+from pheasant.persistence import spend_book, workspace_scope
 from pheasant.telemetry import usage as metering
 
 logger = logging.getLogger(__name__)
@@ -350,21 +350,45 @@ class SpendGuard:
             self._ledger = (now, month, spent)
         return spent
 
-    def over(self) -> SpendLimitReached | None:
-        config, state = self._config, self._state
-        if state is None or not config.observability.usage:
-            return None
-        limit = effective_limit(config, self.controls())
-        if limit is None:
-            return None
+    def target(self) -> tuple[Any, Any]:
+        return self._config, self._state
+
+    def _metered_spend(self) -> float:
         spent = self._ledger_spend()
         table = self.prices()
         for row in metering.METER.pending_model_rows(month_start()):
             spent += cost(row, table) or 0.0
-        if spent < limit:
+        return spent
+
+    def month_bucket(self) -> spend_book.Bucket | None:
+        config, state = self._config, self._state
+        if state is None:
             return None
+        limit = effective_limit(config, self.controls())
+        if limit is None:
+            return None
+        return spend_book.Bucket(
+            f"month:{config.knowledge_base_id}:{month_start()[:7]}",
+            "this month's spend limit",
+            round(limit * 1_000_000),
+            round(self._metered_spend() * 1_000_000),
+        )
+
+    def refusal(self, used_micros: int) -> SpendLimitReached:
+        config = self._config
+        limit = effective_limit(config, self.controls()) or 0.0
         currency = getattr(getattr(config, "models", None), "currency", "USD") or "USD"
-        return SpendLimitReached(spent, limit, currency)
+        return SpendLimitReached(used_micros / 1_000_000, limit, currency)
+
+    def over(self) -> SpendLimitReached | None:
+        bucket = self.month_bucket()
+        if bucket is None or bucket.limit_micros is None:
+            return None
+        booked = spend_book.used(self._state, [bucket.key]).get(bucket.key)
+        used = bucket.floor_micros
+        if booked is not None:
+            used = max(used, booked["spent"]) + booked["reserved"]
+        return None if used < bucket.limit_micros else self.refusal(used)
 
     def check(self) -> None:
         refusal = self.over()
