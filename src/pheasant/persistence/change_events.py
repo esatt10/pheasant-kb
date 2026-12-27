@@ -13,7 +13,8 @@ from pheasant.persistence import batches
 
 SCHEMA = """
 -- One row per change, written in the change's own transaction
--- (`persistence/change_events.py`). `seq` orders a page; nothing resumes from it.
+-- (`persistence/change_events.py`). `seq` orders a page. A cursor is `(txid, seq)` below
+-- the oldest transaction still open, so a change saved late is not skipped.
 CREATE TABLE IF NOT EXISTS change_events (
   seq BIGINT GENERATED ALWAYS AS IDENTITY,
   id TEXT PRIMARY KEY,
@@ -26,9 +27,11 @@ CREATE TABLE IF NOT EXISTS change_events (
   sync_event TEXT,
   cause_json TEXT NOT NULL DEFAULT '{}',
   payload_json TEXT NOT NULL DEFAULT '{}',
-  recorded_at TEXT NOT NULL
+  recorded_at TEXT NOT NULL,
+  txid BIGINT NOT NULL DEFAULT txid_current()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_change_events_seq ON change_events(seq);
+CREATE INDEX IF NOT EXISTS idx_change_events_settled ON change_events(txid, seq);
 CREATE INDEX IF NOT EXISTS idx_change_events_recorded ON change_events(recorded_at);
 CREATE INDEX IF NOT EXISTS idx_change_events_item ON change_events(item_id, seq);
 CREATE INDEX IF NOT EXISTS idx_change_events_unannounced
@@ -48,7 +51,7 @@ CREATE TABLE IF NOT EXISTS change_acks (
 CREATE INDEX IF NOT EXISTS idx_change_acks_at ON change_acks(acked_at);
 """
 
-REQUIRED_COLUMNS = {"change_events": "cause_json", "change_acks": "next_at"}
+REQUIRED_COLUMNS = {"change_events": "txid", "change_acks": "next_at"}
 
 ADDED, CHANGED, REMOVED = "document.added", "document.changed", "document.removed"
 DONE, RETRY, SET_ASIDE = "done", "retry", "set_aside"
@@ -309,6 +312,20 @@ def waiting(
     rows = store.rows(
         f"SELECT e.* FROM change_events e WHERE {OPEN} {clause}ORDER BY e.seq LIMIT ?",
         (consumer, _now(), *([list(kinds)] if kinds else []), limit),
+    )
+    return [decoded(row) for row in rows]
+
+
+def settled(
+    store: Any, after: tuple[int, int] | None, limit: int, *, kinds: Sequence[str] = ()
+) -> list[dict[str, Any]]:
+    txid, seq = after or (0, 0)
+    clause = "AND e.kind = ANY(?::text[]) " if kinds else ""
+    rows = store.rows(
+        "SELECT e.* FROM change_events e WHERE (e.txid, e.seq) > (?::bigint, ?::bigint) "
+        f"AND e.txid < txid_snapshot_xmin(txid_current_snapshot()) {clause}"
+        "ORDER BY e.txid, e.seq LIMIT ?",
+        (txid, seq, *([list(kinds)] if kinds else []), limit),
     )
     return [decoded(row) for row in rows]
 

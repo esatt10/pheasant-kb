@@ -67,3 +67,28 @@ def test_an_event_carries_what_caused_it_and_each_reader_acknowledges_its_own(st
     change_events.acknowledge(state, "r1", [event["id"]])
     assert change_events.waiting(state, "r1") == []
     assert [e["id"] for e in change_events.waiting(state, "r2")] == [event["id"]]
+
+
+def test_a_cursor_never_passes_a_change_that_is_still_being_saved(state) -> None:
+    import threading
+
+    opened, release = threading.Event(), threading.Event()
+
+    def slow() -> None:
+        with state.conn:
+            change_events.record(state, "finding.proposed", "slow")
+            opened.set()
+            release.wait(20)
+
+    writer = threading.Thread(target=slow)
+    writer.start()
+    assert opened.wait(20)
+    with state.conn:
+        change_events.record(state, "finding.proposed", "fast")
+    assert change_events.settled(state, None, 10) == [], "the earlier change is not saved yet"
+    release.set()
+    writer.join()
+    read = change_events.settled(state, None, 10)
+    assert [event["item_id"] for event in read] == ["slow", "fast"]
+    last = (int(read[0]["txid"]), int(read[0]["seq"]))
+    assert [e["item_id"] for e in change_events.settled(state, last, 10)] == ["fast"]
