@@ -5,6 +5,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
+from pheasant.persistence import answer_slots
+from pheasant.persistence.answer_slots import Slot
 from pheasant.services import ServiceContext
 from pheasant.services.errors import AssistantBusy, DeepResearchBusy
 
@@ -16,25 +18,28 @@ _SLOT_FREED = threading.Condition(_ADMISSION_LOCK)
 _ACTIVE = 0
 _POLL_SECONDS = 0.25
 MAX_ANSWER_CONCURRENCY = 256
-_DEEP_ACTIVE = 0
 
 
 class AnswerPermit:
-    def __init__(self, counted: bool = False, *, deep: bool = False) -> None:
+    def __init__(self, counted: bool = False, *, deep: Slot | None = None) -> None:
         self._counted = bool(counted)
         self._released = False
         self._lock = threading.Lock()
-        self.deep = deep
+        self._slot = deep
+
+    @property
+    def deep(self) -> bool:
+        return self._slot is not None
 
     def release(self) -> None:
         with self._lock:
             if self._released:
                 return
             self._released = True
-        global _ACTIVE, _DEEP_ACTIVE
+        if self._slot is not None:
+            self._slot.release()
+        global _ACTIVE
         with _SLOT_FREED:
-            if self.deep:
-                _DEEP_ACTIVE = max(0, _DEEP_ACTIVE - 1)
             if self._counted:
                 _ACTIVE = max(0, _ACTIVE - 1)
             _SLOT_FREED.notify_all()
@@ -53,17 +58,12 @@ def is_deep(request: AnswerRequest, config: Any = None) -> bool:
     )
 
 
-def _deep_slot(context: ServiceContext) -> bool:
+def _deep_slot(context: ServiceContext) -> Slot | None:
     from pheasant.telemetry import answer_spend
     from pheasant.telemetry.spend import GUARD
 
-    global _DEEP_ACTIVE
     limit = answer_spend.effective_concurrency(context.config, GUARD.controls())
-    with _ADMISSION_LOCK:
-        if limit > 0 and _DEEP_ACTIVE >= limit:
-            return False
-        _DEEP_ACTIVE += 1
-    return True
+    return answer_slots.take(context.state, "deep", limit)
 
 
 def _latency(context: ServiceContext) -> Any:
@@ -95,9 +95,11 @@ def acquire(
     context: ServiceContext, request: AnswerRequest | None = None, *, wait: float | None = None
 ) -> AnswerPermit:
     global _ACTIVE
-    deep = request is not None and is_deep(request, context.config)
-    if deep and not _deep_slot(context):
-        raise DeepResearchBusy()
+    deep = None
+    if request is not None and is_deep(request, context.config):
+        deep = _deep_slot(context)
+        if deep is None:
+            raise DeepResearchBusy()
     limit = _answer_limit(context)
     if limit <= 0:
         return AnswerPermit(deep=deep)
@@ -111,8 +113,8 @@ def acquire(
         else:
             _ACTIVE += 1
             return AnswerPermit(True, deep=deep)
-    if deep:
-        AnswerPermit(deep=True).release()
+    if deep is not None:
+        deep.release()
     raise AssistantBusy()
 
 
