@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 431 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 435 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1011,6 +1011,22 @@ an 8.9 MB `GET /sources` the UI polls every second during a sync. The
 indexer repeats a successful sync child's stderr into its own log, which it
 used to read only on failure. The MCP server's `instructions` and
 `.agents/skills/pheasant-ingest/` tell every agent to wait.
+
+**Agents share what they learn, and a person decides what is shared**
+(`services/briefs.py`, `findings.py`, `job_spaces.py`, `changes.py`;
+`api/work_routes.py`, `mcp_server/work_tools.py`, `/mcp/work`;
+`docs/how-to/agents-share-knowledge.md`). A finding is a `memory_candidates`
+row with rule `agent-finding-v1` and cited pages; confirming one writes an
+ordinary record, and an org record with no evidence, or by an agent, starts
+as one (`artifact_records.submit`; `write` stays direct for internal callers).
+A finding is hidden from anyone who cannot open every page it cites.
+`/mcp/work` lists nine tools under 16 KB (`tests/test_mcp_catalog_budget.py`);
+an extension's `work` profile is answered there and never listed. Every tool
+carries a read-only or change mark (`mcp_server/tool_marks.py`; a new one
+without a mark stops the server). `change_events.settled` reads by
+`(txid, seq)` below the snapshot's xmin, so a cursor never passes an unsaved
+change. A text hit carries its document in `node_id`, not `artifact_id`,
+unless access rules are enforced. `tests/test_agent_knowledge.py`.
 
 **A document can be removed on purpose and stay removed**
 (`services/archive.py`, `sync/archived.py`, table `archived_documents`). The

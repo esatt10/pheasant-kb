@@ -1313,6 +1313,9 @@ starting value; all but the two switches can be changed while the region runs.
 | `notice_share` | number | `0.8` | The share of a limit at which its owner is told. |
 | `ready_items_per_day` | integer | `3` | Prepared items shown to one person in a day. |
 | `speech_minutes_per_day` | number | `30` | New speech one person may make in a day. |
+| `finding_unused_days` | integer | `28` | A shared finding no brief used for this long expires. It stays in the history. |
+| `space_idle_hours` | number | `24` | A job space nobody touched for this long closes. |
+| `claim_minutes` | number | `15` | How long one agent holds a part of a job without extending its claim. |
 
 ---
 

@@ -30,6 +30,7 @@ same role filtering:
 | URL | Tools listed |
 |---|---|
 | `/mcp` | every tool the caller may call (unchanged) |
+| `/mcp/work` | nine tools for an agent on a task: the brief, search, answers, reading, findings, shared jobs and changes ([guide](how-to/agents-share-knowledge.md)) |
 | `/mcp/agent` | 36 core tools an agent needs to search, read, answer, add content, follow jobs, watch questions, find saved artifacts and check quality (`AGENT_CORE_TOOLS` in `mcp_server/profiles.py`), plus the few each installed extension nominates (`Extension.mcp_profiles`) |
 | `/mcp/<extension>` | one extension's tools (for example, `/mcp/gtm` or `/mcp/workplace`) plus `list_knowledge_bases`, `get_job`, `wait_for_job` and `get_region_status` |
 
@@ -109,6 +110,13 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 
 | Tool | Purpose |
 |---|---|
+| `get_brief` | What the knowledge base already knows about a task, in about 1,500 tokens |
+| `leave_findings` | Leave up to ten findings, each citing a page. A person confirms them |
+| `list_findings` | Findings by state: `proposed`, `shared`, `needs_look`, `expired`, `rejected` |
+| `flag_finding` | Say a shared finding looks wrong. It leaves briefs until a person looks |
+| `review_finding` | Reject a finding a person says is wrong. Confirming is for a person |
+| `open_job`, `claim_work` | A job several agents share, and its next free part |
+| `list_changes` | Documents and findings that changed since a cursor |
 | `list_knowledge_bases` | Every knowledge base the caller may see on this region, the configured one and those created on its shared resources, with kind, status, documents, bytes, sources, last sync, owner and expiry. `overview=true` (`security.manage`) adds each one's last seven days of requests, totals, what expires soon and the settings. Same operation as `GET /knowledge-bases` and `GET /knowledge-bases/overview`. Pass an id as `knowledge_base` to any tool that takes one. `access=true` returns who can open each one instead: visibility in words, owner, members, whether the caller can change it, warnings where a setting opens it to Admins alone, and (for an Admin) each person and group with the knowledge bases they open; the same map as `GET /knowledge-bases/access`. |
 | `register_source` | Add a source at runtime after path/include/exclude validation. Optional `sync_now`; `wait=false` returns a followable background job. For web pages pass `source_type="web_collection"` and `urls=[…]` with no `path`; only public http(s) URLs are accepted unless the operator set `security.allow_agent_private_urls`. A name that exists is **replaced**, URL list included; use `edit_source_urls` to add or remove pages. `connection` names a connected account it reads with. |
 | `add_source` | Add a source from one string, as the web UI's Add box does: a folder path, a repository URL (github.com, gitlab.com, dev.azure.com …), a page, `gdrive:`, or a glob with `split`. `connection` names the account to read it with (`list_connections`). Clones what needs cloning, registers, and with `sync_now` (default) starts indexing; follow it with `wait_for_sync`. `targets` adds several at once; unreadable ones come back under `refused`. Same registration as `POST /sources/quick-add`. |

@@ -283,12 +283,31 @@ the record, its scope, subject, when it was asserted, and its tier.
 false` and `as_of` widen to both tiers automatically, same as they already
 widen the validity window.
 
+## Briefs, findings, changes and agent jobs
+
+Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). Everything needs
+`knowledge.use`, except `review`, which needs `artifacts.manage`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/briefs` | A brief for `task`. Optional: `knowledge_base`, `max_tokens`, `since`, `paths` (list the findings on these files instead) |
+| POST | `/briefs/hook` | The same as the JSON a Claude Code hook prints |
+| GET, POST | `/artifacts/findings` | List by `state`, or leave `findings` as `[{text, kind, reason, evidence: [{source, path, quote}]}]` with `agent`, `session`, `job` |
+| GET | `/artifacts/findings/{id}` | One finding |
+| POST | `/artifacts/findings/{id}/flag` | `reason`: a shared finding looks wrong |
+| POST | `/artifacts/records/{id}/review` | `action` (`confirm`, `reject`), the `version` you read, `reason`, and `text` to edit it first |
+| GET | `/changes` | Changes since `cursor`; `kinds` is `documents`, `findings` |
+| GET, POST | `/agent-jobs` | List yours, or open or join one: `task`, `parts` |
+| GET | `/agent-jobs/{id}` | Its parts and findings |
+| POST | `/agent-jobs/{id}/claim` | Take the next part; with `part`, `epoch` and `done`, extend or finish one |
+| POST | `/agent-jobs/{id}/close` | End it |
+
 ## Artifact records
 
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/artifacts/records/enable` | Provision the records source. Idempotent; the first `POST /artifacts/records` does it too. |
-| POST | `/artifacts/records` | Append one record. Body: `text`, `scope` (`session`/`user`/`org`), `subject`, `supersedes`, `tags`, `kind`, `principal`, `valid_until`, `sync`. Response adds `outcome` (`"created"` \| `"reinforced"` \| `"duplicate"`) and, when a reinforcement changed what is stored, `submitted_text`. |
+| POST | `/artifacts/records` | Append one record. Body: `text`, `scope` (`session`/`user`/`org`), `subject`, `supersedes`, `tags`, `kind`, `principal`, `valid_until`, `sync`. Response adds `outcome` (`"created"` \| `"reinforced"` \| `"duplicate"`) and, when a reinforcement changed what is stored, `submitted_text`. An `org` record needs `evidence` (`[{source, path}]`); without it the answer has `status: "proposed"` and a person confirms it. Name `knowledge_base` when the region has more than one. |
 | GET | `/artifacts/records` | List records. Query: `scope`, `current_only`. Each record carries `tier` (`hot`/`cold`) and `subsumed_by`. |
 | GET | `/artifacts/records/{id}` | Read one record. |
 | POST | `/artifacts/consolidate` | Archive superseded/expired records, prune past `artifacts.learning.max_records`, then re-index. Returns `{"skipped": …}` when consolidation is off — not an error. |
