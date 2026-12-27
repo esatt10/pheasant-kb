@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Field, Switch, TextArea, serviceErrorMessage } from "../components/form";
 import { PageLinks } from "../findings/PageLinks";
 import { preparedApi, type LogLine, type PreparedItem, type PreparedView } from "./api";
+import { Listen } from "../speech/Listen";
 import { doLabel, logSays, spentSays, usedSays } from "./model";
 
 export function ReadyForYou({ view, chosen }: { view: PreparedView; chosen: string | null }) {
@@ -92,6 +93,7 @@ function ItemRow({ item, chosen, onDone }: { item: PreparedItem; chosen: boolean
         {usable ? <Button size="small" variant="primary" pending={act.isPending} onClick={() => act.mutate("use")}>{doLabel(item)}</Button> : null}
         {usable && !changing ? <Button size="small" onClick={() => setChanging(true)}>Change it first</Button> : null}
         {item.sources.length ? <Button size="small" aria-expanded={pages} onClick={() => setPages(!pages)}>{pages ? "Hide the pages" : "See the pages"}</Button> : null}
+        <Listen item={{ kind: "prepared", id: item.id }} target={here} />
         <Button size="small" variant="ghost" disabled={act.isPending} onClick={() => act.mutate("not_useful")}>Not useful</Button>
       </div>
       {pages ? <PageLinks pages={item.sources} /> : null}

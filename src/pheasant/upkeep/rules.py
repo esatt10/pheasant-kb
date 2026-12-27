@@ -330,6 +330,16 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
         ),
         aged(
             registry.AgedRows(
+                "speech_clips",
+                "Speech already made",
+                "7 days (assistant.speech.keep_days)",
+                "speech_clips",
+                "created_at < ?",
+                lambda env: (ago(env, days=env.config.assistant.speech.keep_days),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
                 "schedule_runs",
                 "Results of scheduled tasks",
                 "90 days after the run",

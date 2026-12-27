@@ -2570,6 +2570,27 @@ the key.
 Files attached to a question always stay first. Ranking rules from artifact
 records shape which passages reach the reranker, which then sets their order.
 
+### `assistant.speech` — Listen
+
+Reads answers, drafts, prepared items and scheduled results aloud. See
+[Listen](how-to/listen.md). With no key (or no `base_url` for a server of your own)
+there is no button.
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | bool | `true` | Off hides Listen even with a key. |
+| `provider` | string | `elevenlabs` | Or `openai_compatible`, for a server with `/audio/speech`. |
+| `base_url` | string | the provider's | A region's address, or your own server. |
+| `model` | string | `eleven_v4_turbo` | `tts-1` for `openai_compatible`. |
+| `api_key_env` | string | `ELEVENLABS_API_KEY` | `PHEASANT_SPEECH_API_KEY` for `openai_compatible`; a server without a key needs none. |
+| `voice` | string | the first listed | The voice used until someone picks one. |
+| `price_per_million_characters` | number | `40` | USD. No default for `openai_compatible`; state one, `0` for your own. |
+| `zero_retention` | bool | `false` | Asks ElevenLabs to keep nothing. Enterprise plans only. |
+| `max_characters` | int | `20000` | The most read from one item. |
+| `keep_days` | number | `7` | How long made speech is kept. |
+| `link_minutes` | number | `5` | How long a `read_aloud` link lasts. |
+| `request_timeout_seconds` | number | `30` | The wait for the service. |
+
 ### `assistant.voice` — dictation in the composer
 
 The web UI's composer has a microphone beside **Send**. Pressing it streams

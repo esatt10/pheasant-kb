@@ -13140,6 +13140,17 @@
     },
     "name": "list_verifications"
    },
+   "list_voices": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "The voices read_aloud can use, and the default.",
+    "inputSchema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "list_voices"
+   },
    "list_watch_changes": {
     "annotations": {
      "readOnlyHint": true
@@ -14742,6 +14753,41 @@
      "type": "object"
     },
     "name": "query_table"
+   },
+   "read_aloud": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Make a link that reads something aloud to the caller, once, within minutes. Send text, or name an item: kind artifact, prepared, or scheduled (id is schedule/run).",
+    "inputSchema": {
+     "properties": {
+      "id": {
+       "default": "",
+       "type": "string"
+      },
+      "kind": {
+       "default": "text",
+       "type": "string"
+      },
+      "text": {
+       "default": "",
+       "type": "string"
+      },
+      "voice": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "read_aloud"
    },
    "read_document": {
     "annotations": {

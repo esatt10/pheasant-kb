@@ -33,6 +33,7 @@ LAYERS: dict[str, int] = {
     "artifacts": 1,
     "sync": 1,
     "schedule_rule": 1,
+    "speech": 1,
     "web_sitemap": 1,
     "ingestion": 1,
     "evaluation": 1,

@@ -3,6 +3,8 @@ import { GtmAccountBrief, fieldValueText } from "./GtmAccountBrief";
 import type { GtmCompanyProfile } from "./types";
 import "./detail.css";
 import { Button } from "@pheasant/ui/components/form";
+import { Listen } from "@pheasant/ui/speech/Listen";
+import { companyScript } from "./companyScript";
 
 type Props = {
   profile: GtmCompanyProfile;
@@ -22,6 +24,7 @@ type Props = {
 export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchOfferings, onEnableDeepResearch, onRemove, onDraft, draftPending, refreshPending, removePending, refreshSuccess, children }: Props) {
   const [activeSection, setActiveSection] = useState("overview");
   const panel = useRef<HTMLDivElement>(null);
+  const spoken = companyScript(profile);
   const [paging, setPaging] = useState({ before: false, after: false });
   useLayoutEffect(() => {
     const el = panel.current;
@@ -63,6 +66,7 @@ export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchO
         <Button size="small" className="gtm-record__primary" data-permission="sources.manage" disabled={refreshPending} onClick={onRefresh}>Refresh research</Button>
         <Button size="small" data-permission="artifacts.manage" pending={draftPending} onClick={onDraft} title="Write this company's briefing beside the chat, with the support for each sentence">Write as draft</Button>
         <Button size="small" onClick={() => openDocument(profile.path)}>View source</Button>
+        {spoken ? <Listen key={profile.path} item={{ kind: "text", text: spoken }} target={panel} /> : null}
         <details className="gtm-record__menu"><summary className="btn btn--small">More actions <span aria-hidden="true">⌄</span></summary>
           <div><Button variant="plain" data-permission="sources.manage" disabled={refreshPending} onClick={onResearchOfferings}>Research offerings</Button>
             {!profile.research ? <Button variant="plain" data-permission="sources.manage" disabled={refreshPending} onClick={onEnableDeepResearch}>Enable deep research</Button> : null}

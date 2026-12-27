@@ -56,6 +56,11 @@ WORK_TOOLS: dict[str, str] = {
     ),
     "run_schedule": "Run one of the caller's active scheduled tasks now.",
     "get_schedule_results": "Past results of one scheduled task, newest first, with sources.",
+    "read_aloud": (
+        "Make a link that reads something aloud to the caller, once, within minutes. Send text, "
+        "or name an item: kind artifact, prepared, or scheduled (id is schedule/run)."
+    ),
+    "list_voices": "The voices read_aloud can use, and the default.",
     "review_finding": (
         "Reject a finding that a person says is wrong, for the version they read, with the reason. "
         "Only a person can confirm one, in Artifacts, Slack or Teams."

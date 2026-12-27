@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Listen } from "../speech/Listen";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
 import { pollWhile } from "../api/polling";
@@ -44,6 +45,7 @@ export function DraftPane({ id, sessionId, onBackToChat }: { id: string; session
   const [stricter, setStricter] = useState<{ level: Latitude; remove: { id: string; text: string }[] } | null>(null);
   const [editingSection, setEditingSection] = useState<string | null>(null);
   const exportRef = useRef<HTMLDetailsElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
 
   const show = (draft: Draft) => {
     queryClient.setQueryData(key, draft);
@@ -328,7 +330,17 @@ export function DraftPane({ id, sessionId, onBackToChat }: { id: string; session
                 </Button>
               </div>
             ) : null}
-            <div className="draft__text">{draft.sections.map(sectionView)}</div>
+            {written && !writing ? (
+              <div className="msg__actions">
+                <Listen
+                  key={draft.revision}
+                  item={{ kind: "artifact", id }}
+                  target={textRef}
+                  pages={Object.fromEntries(draft.sources.map((source) => [source.index, source.path]))}
+                />
+              </div>
+            ) : null}
+            <div className="draft__text" ref={textRef}>{draft.sections.map(sectionView)}</div>
             {draft.conflicts.length ? (
               <div className="draft-confirm" role="note">
                 <strong>Sources disagree</strong>

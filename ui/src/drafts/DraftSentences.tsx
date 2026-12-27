@@ -28,7 +28,7 @@ function Sentence({ sentence, selected, onSelect, text }: { sentence: DraftSente
     >
       <span className="draft-sentence__text">{text ?? sentence.text}</span>
       {sentence.citations.map((n) => (
-        <span key={n} className="draft-cite">
+        <span key={n} className="draft-cite" data-cite={n}>
           {n}
         </span>
       ))}

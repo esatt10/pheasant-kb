@@ -310,6 +310,12 @@ Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). 
 | GET, PUT, DELETE | `/schedules/{id}` | Read, change (`version` with `action` or `ask`) or delete one |
 | POST | `/schedules/{id}/run` | Run it now |
 | GET | `/schedules/{id}/results` | Past results, newest first |
+| GET | `/speech` | Whether [Listen](../how-to/listen.md) is on, why not, and your minutes left today |
+| GET | `/speech/voices` | The voices and the default |
+| POST | `/speech/script` | What would be read, by sentence, with sources and new characters. Free |
+| POST | `/speech` | Streams MP3 of `text`, or of `kind` and `id`; `part` reads one sentence. `503 SPEECH_NOT_CONFIGURED`, `429 SPEECH_DAILY_LIMIT` |
+| POST | `/speech/links` | A link that plays once and ends in minutes |
+| GET | `/speech/links/{ticket}` | Plays that link. The link is the credential |
 | GET, POST | `/agent-jobs` | List yours, or open or join one: `task`, `parts` |
 | GET | `/agent-jobs/{id}` | Its parts and findings |
 | POST | `/agent-jobs/{id}/claim` | Take the next part; with `part`, `epoch` and `done`, extend or finish one |

@@ -62,6 +62,7 @@ import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { LoadBar } from "../activity/LoadCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
+import { Listen } from "../speech/Listen";
 import { dayLabel, settingsLabel, today, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
 import { useCaptureAttach } from "./captureAttach";
 import { useLiveSources } from "../sources/LiveSources";
@@ -293,6 +294,7 @@ export function ChatPanel({
       : voice.data.reason || "not configured on the server"
     : "checking…";
 
+  const arrivedRef = useRef<string | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
   const askEpochRef = useRef(0);
   const stopAsk = () => {
@@ -333,6 +335,7 @@ export function ChatPanel({
         if (askEpochRef.current !== epoch) return;
         setProgress([]);
         setAnswerPreview("");
+        arrivedRef.current = id;
         dispatch({ type: "answered", id, answer });
       };
       const onStep = (step: WorkflowStep) => {
@@ -382,6 +385,7 @@ export function ChatPanel({
       forgetPending(id);
       setProgress([]);
       setAnswerPreview("");
+      arrivedRef.current = id;
       dispatch({ type: "answered", id, answer });
       if (answer.archive) refreshArchive();
     },
@@ -878,6 +882,7 @@ export function ChatPanel({
                 sourceName={sourceFilter}
                 answerId={turn.answerId ?? null}
                 asked={turn.question}
+                arrived={arrivedRef.current === turn.id}
               />
             ) : (
               <div className="msg">
@@ -1083,6 +1088,7 @@ function AnswerTurn({
   sourceName,
   answerId,
   asked,
+  arrived,
 }: {
   answer: ChatAnswer;
   onUpdated: (answer: ChatAnswer) => void;
@@ -1094,7 +1100,9 @@ function AnswerTurn({
   sourceName: string | null;
   answerId: string | null;
   asked?: string;
+  arrived?: boolean;
 }) {
+  const said = useRef<HTMLDivElement>(null);
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
   const queryClient = useQueryClient();
   const composed = answer.route?.intent === "compose";
@@ -1178,7 +1186,7 @@ function AnswerTurn({
   return (
     <div className="msg">
       <TrustLine answer={answer} onAgain={question ? () => onAsk(question) : undefined} />
-      <div className="msg__answer">
+      <div className="msg__answer" ref={said}>
         {listing && answer.inventory ? (
           <>
             {listing.body ? <AnswerBody text={listing.body} onCite={onCite} /> : null}
@@ -1285,6 +1293,15 @@ function AnswerTurn({
       {answer.error ? <p className="error small">{answer.error}</p> : null}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
+          {answer.answer ? (
+            <Listen
+              item={{ kind: "text", text: answer.answer }}
+              target={said}
+              pages={Object.fromEntries(answer.citations.map((c) => [c.index, c.relative_path ?? c.title ?? ""]))}
+              auto={arrived}
+              answers
+            />
+          ) : null}
           {question && !builtKb && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
             <Button size="small"
               type="button"
