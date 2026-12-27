@@ -322,7 +322,7 @@ def test_mcp_info_lists_the_profile_urls(region):
     assert by_name[profiles.AGENT]["url"].endswith("/mcp/agent")
     assert by_name[profiles.AGENT]["tools"] == len(profiles.AGENT_CORE_TOOLS) + len(nominated())
     assert by_name[profiles.AGENT]["stdio_args"] == ["--profile", "agent"]
-    assert set(by_name) == {profiles.AGENT} | {
+    assert set(by_name) == {profiles.AGENT, profiles.WORK} | {
         e.id for e in extensions.installed_extensions() if e.register_mcp
     }
     assert info["streamable_http_url"].endswith("/mcp"), "the full URL is still the one advertised"

@@ -15981,10 +15981,11 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "A person's decision on a finding: action confirm or reject (a reject needs a reason), for the version they read. Call it only when the person asks; `text` edits it first.",
+    "description": "Reject a finding that a person says is wrong, for the version they read, with the reason. Only a person can confirm one, in Artifacts, Slack or Teams.",
     "inputSchema": {
      "properties": {
       "action": {
+       "default": "reject",
        "type": "string"
       },
       "finding": {
@@ -16002,19 +16003,7 @@
        "default": null
       },
       "reason": {
-       "default": "",
        "type": "string"
-      },
-      "text": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "default": null
       },
       "version": {
        "type": "integer"
@@ -16022,8 +16011,8 @@
      },
      "required": [
       "finding",
-      "action",
-      "version"
+      "version",
+      "reason"
      ],
      "type": "object"
     },
