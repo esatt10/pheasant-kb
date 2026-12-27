@@ -193,6 +193,7 @@
   },
   "assistant.latency.max_concurrent_answers": 16,
   "assistant.conflicts.mode": "on",
+  "assistant.reranker.mode": "auto",
   "assistant.reuse.mode": "auto",
   "assistant.retrieval.max_rounds": 2,
   "assistant.retrieval.per_query_results": 10,
