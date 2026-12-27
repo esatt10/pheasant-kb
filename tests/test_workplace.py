@@ -490,3 +490,69 @@ def test_a_dropped_connection_while_sending_is_not_sure(region, slack_api, monke
     monkeypatch.setattr(delivery, "send", dropped)
     assert delivery.run_once(services)["not_sure"] == 1
     assert store.recent_deliveries(services, "pat")[0]["status"] == "not_sure"
+
+
+def test_a_person_confirms_a_finding_from_chat(region):
+    from pheasant.security.identity import Identity
+    from pheasant.services import findings
+
+    _config, tools = region
+    services = tools.services
+    tools.state.execute(
+        "INSERT INTO sources(id, knowledge_base_id, name, type, path, enabled, config_json) "
+        "SELECT 'docs', id, 'docs', 'markdown_folder', '/x', 1, '{}' FROM knowledge_bases LIMIT 1"
+    )
+    tools.state.execute(
+        "INSERT INTO artifacts(id, source_id, type, path, relative_path, sha256, status) "
+        "VALUES('file:docs:a.md','docs','markdown','a.md','a.md','s1','indexed')"
+    )
+    note = findings.leave(
+        services,
+        findings.LeaveRequest(
+            findings.parse(
+                [
+                    {
+                        "text": "Refunds take thirty days",
+                        "evidence": [{"source": "docs", "path": "a.md"}],
+                    }
+                ]
+            ),
+            agent="codex",
+        ),
+    )["findings"][0]
+    said: list[str] = []
+
+    class Outlet:
+        platform = "slack"
+
+        def post(self, text: str) -> str:
+            said.append(text)
+            return "1"
+
+        update = private = post
+
+    def say(text: str, role: str = "Admin") -> str:
+        who = Identity(principal="pat", method="workplace_link", roles=(role,))
+        with conversation.acting_as(who):
+            word, _, rest = text.partition(" ")
+            from pheasant_workplace import findings as chat
+
+            if word == "findings":
+                chat.show(services, Outlet(), None, None)
+            else:
+                chat.decide(services, Outlet(), None, None, *chat.decision(word, rest))
+        return said[-1]
+
+    listed = say("findings")
+    assert "Refunds take thirty days" in listed and "codex" in listed and "a.md" in listed
+    named = re.search(r"confirm (\w+\.\d+)", listed)[1]
+    short = named.split(".")[0]
+    assert say(f"confirm {short}.9").startswith("Not confirmed")
+    assert say(f"reject {named}").startswith("Not rejected")
+    assert findings.get(services, note["id"])["state"] == "proposed"
+    assert say(f"confirm {named}") == "Shared with the team."
+    assert findings.get(services, note["id"])["state"] == "shared"
+    assert "isn't waiting" in say(f"confirm {named}")
+    from pheasant_workplace import findings as chat
+
+    assert chat.decision("confirm", "that the invoice is right") is None

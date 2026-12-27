@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from pheasant.security.identity import WORKPLACE_LINK, Identity, bind_identity, reset_identity
-from pheasant_workplace import store
+from pheasant_workplace import findings, store
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,7 @@ HELP = (
     "with the sources I used.\n"
     "- *save*: keep this thread in the knowledge base\n"
     "- *watch <question>*: tell me when its answer changes\n"
+    "- *findings*: what agents want to share, for you to confirm or reject\n"
     "- *help*: this message"
 )
 
@@ -153,6 +154,10 @@ def _handle(services: Any, incoming: Incoming, outlet: Outlet, identity_service:
             _save(services, incoming, outlet, binding, settings, identity)
         elif word == "watch" and rest.strip():
             _watch(services, incoming, outlet, binding, rest.strip(), identity)
+        elif word == "findings" and not rest.strip():
+            findings.show(services, outlet, *scope(services, binding))
+        elif (decision := findings.decision(word, rest)) is not None:
+            findings.decide(services, outlet, *scope(services, binding), *decision)
         else:
             _answer(services, incoming, outlet, binding, identity)
 
