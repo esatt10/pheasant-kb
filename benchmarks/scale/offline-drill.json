@@ -1,0 +1,173 @@
+{
+  "ran_at": "2026-12-27T04:01:44Z",
+  "passed": true,
+  "images": {
+    "old": {
+      "pheasant:enterprise-7217e5d2": "sha256:1abb8bb3536bd56f94051188013b6ca4292f516be2e1d71f2011ffecebd1ec02",
+      "ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1": "sha256:b2d0fb695c647e5ee400c64cae66ab95ab331fe80ac7b17566438513470ce2d9",
+      "nats:2.11-alpine": "sha256:e4bf19f15fd3218814a4e3c9e0064e1334bd8aa20d5984b9f1a0afd084f8cc00"
+    },
+    "new": {
+      "pheasant:scale-01b6b4fc": "sha256:02607df0ed5f5b91d0bcd4085b6ff2704a4a3eecef74667b4861574545981167",
+      "ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1": "sha256:b2d0fb695c647e5ee400c64cae66ab95ab331fe80ac7b17566438513470ce2d9",
+      "nats:2.11-alpine": "sha256:e4bf19f15fd3218814a4e3c9e0064e1334bd8aa20d5984b9f1a0afd084f8cc00"
+    }
+  },
+  "steps": [
+    {
+      "step": "refuse a changed bundle",
+      "passed": true,
+      "seconds": 14.8,
+      "found": "refused a changed file and an added file"
+    },
+    {
+      "step": "install the old release",
+      "passed": true,
+      "seconds": 92.1,
+      "found": "pheasant: installed 2.12.0-enterprise-7217e5d2 into <folder>"
+    },
+    {
+      "step": "start it",
+      "passed": true,
+      "seconds": 87.1,
+      "found": "api=pheasant:enterprise-7217e5d2 drill-models=pheasant:scale-01b6b4fc graph=pheasant:enterprise-7217e5d2 indexer=pheasant:enterprise-7217e5d2 logger=pheasant:enterprise-7217e5d2 nats=nats:2.11-alpine postgres=ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1 worker=pheasant:enterprise-7217e5d2"
+    },
+    {
+      "step": "nothing leaves the network",
+      "passed": true,
+      "seconds": 8.3,
+      "found": "no service reached an outside address"
+    },
+    {
+      "step": "index a document",
+      "passed": true,
+      "seconds": 14.8,
+      "found": "first found by hybrid and vector search"
+    },
+    {
+      "step": "back it up",
+      "passed": true,
+      "seconds": 19.4,
+      "found": "-kb-20261227T034456Z (in PHEASANT_BACKUP_PATH, ./backups by default)\npheasant-kb: restore it with: docker compose run --rm restore pheasant-kb-20261227T034456Z\n"
+    },
+    {
+      "step": "install the new release over it",
+      "passed": true,
+      "seconds": 110.9,
+      "found": "pheasant: installed 2.12.0-scale-01b6b4fc into <folder>"
+    },
+    {
+      "step": "new api beside old indexer",
+      "passed": true,
+      "seconds": 125.0,
+      "found": "api=pheasant:scale-01b6b4fc drill-models=pheasant:scale-01b6b4fc graph=pheasant:scale-01b6b4fc indexer=pheasant:enterprise-7217e5d2 logger=pheasant:scale-01b6b4fc nats=nats:2.11-alpine postgres=ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1 worker=pheasant:scale-01b6b4fc"
+    },
+    {
+      "step": "search and index across versions",
+      "passed": true,
+      "seconds": 6.3,
+      "found": "second found by hybrid and vector search"
+    },
+    {
+      "step": "old api beside new indexer",
+      "passed": true,
+      "seconds": 65.6,
+      "found": "api=pheasant:enterprise-7217e5d2 drill-models=pheasant:scale-01b6b4fc graph=pheasant:scale-01b6b4fc indexer=pheasant:scale-01b6b4fc logger=pheasant:scale-01b6b4fc nats=nats:2.11-alpine postgres=ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1 worker=pheasant:scale-01b6b4fc"
+    },
+    {
+      "step": "search and index the other way",
+      "passed": true,
+      "seconds": 5.7,
+      "found": "third found by hybrid and vector search"
+    },
+    {
+      "step": "everything on the new release",
+      "passed": true,
+      "seconds": 76.6,
+      "found": "api=pheasant:scale-01b6b4fc drill-models=pheasant:scale-01b6b4fc graph=pheasant:scale-01b6b4fc indexer=pheasant:scale-01b6b4fc logger=pheasant:scale-01b6b4fc nats=nats:2.11-alpine postgres=ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1 worker=pheasant:scale-01b6b4fc"
+    },
+    {
+      "step": "the first document is still found",
+      "passed": true,
+      "seconds": 3.7,
+      "found": "first found by hybrid and vector search"
+    },
+    {
+      "step": "roll back to the old release",
+      "passed": true,
+      "seconds": 99.7,
+      "found": "pheasant: installed 2.12.0-enterprise-7217e5d2 into <folder>"
+    },
+    {
+      "step": "start it on the upgraded database",
+      "passed": true,
+      "seconds": 113.1,
+      "found": "api=pheasant:enterprise-7217e5d2 drill-models=pheasant:scale-01b6b4fc graph=pheasant:enterprise-7217e5d2 indexer=pheasant:enterprise-7217e5d2 logger=pheasant:enterprise-7217e5d2 nats=nats:2.11-alpine postgres=ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1 worker=pheasant:enterprise-7217e5d2"
+    },
+    {
+      "step": "index after rolling back",
+      "passed": true,
+      "seconds": 5.5,
+      "found": "fourth found by hybrid and vector search"
+    },
+    {
+      "step": "roll forward again",
+      "passed": true,
+      "seconds": 82.7,
+      "found": "pheasant: installed 2.12.0-scale-01b6b4fc into <folder>"
+    },
+    {
+      "step": "start the new release",
+      "passed": true,
+      "seconds": 110.8,
+      "found": "api=pheasant:scale-01b6b4fc drill-models=pheasant:scale-01b6b4fc graph=pheasant:scale-01b6b4fc indexer=pheasant:scale-01b6b4fc logger=pheasant:scale-01b6b4fc nats=nats:2.11-alpine postgres=ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1 worker=pheasant:scale-01b6b4fc"
+    },
+    {
+      "step": "everything indexed is found",
+      "passed": true,
+      "seconds": 11.4,
+      "found": [
+        "first found by hybrid and vector search",
+        "second found by hybrid and vector search",
+        "third found by hybrid and vector search",
+        "fourth found by hybrid and vector search"
+      ]
+    },
+    {
+      "step": "stop it for a restore",
+      "passed": true,
+      "seconds": 42.4,
+      "found": ""
+    },
+    {
+      "step": "restore the backup",
+      "passed": true,
+      "seconds": 8.8,
+      "found": "easant:enterprise-7217e5d2\npheasant-kb: the configuration it ran with is config.yaml in the backup folder\npheasant-kb: restored in 6 seconds\npheasant-kb: restored pheasant-kb-20261227T034456Z. Start the stack: docker compose up -d\npheasant-kb: a token set in .env replaces the restored one on start.\n"
+    },
+    {
+      "step": "start the restored region",
+      "passed": true,
+      "seconds": 76.4,
+      "found": "api=pheasant:scale-01b6b4fc drill-models=pheasant:scale-01b6b4fc graph=pheasant:scale-01b6b4fc indexer=pheasant:scale-01b6b4fc logger=pheasant:scale-01b6b4fc nats=nats:2.11-alpine postgres=ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1 worker=pheasant:scale-01b6b4fc"
+    },
+    {
+      "step": "the backed up document is found",
+      "passed": true,
+      "seconds": 2.6,
+      "found": "first found by hybrid and vector search"
+    },
+    {
+      "step": "later documents are not",
+      "passed": true,
+      "seconds": 1.0,
+      "found": "second is gone, as before the backup"
+    },
+    {
+      "step": "still nothing leaves the network",
+      "passed": true,
+      "seconds": 3.6,
+      "found": "no service reached an outside address"
+    }
+  ]
+}
