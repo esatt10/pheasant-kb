@@ -11,6 +11,7 @@ from typing import Any
 from urllib.error import HTTPError
 
 from pheasant.persistence import commit_fence, pack_tables, reconcile_outbox, workspace_scope
+from pheasant.search import embedding_selection
 from pheasant.sync.partitions import partition_of
 
 logger = logging.getLogger(__name__)
@@ -173,6 +174,9 @@ class Catcher:
 
     def round(self) -> bool:
         engine = self.engine
+        with engine.space_lock:
+            if engine.syncing == 0:
+                embedding_selection.follow_engine(engine)
         if engine.vectors is None or time.monotonic() < self._until:
             return False
         kb = engine.config.knowledge_base_id

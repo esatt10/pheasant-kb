@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import importlib.util
 import json
@@ -314,6 +315,9 @@ class NumpyVectorStore:
             return None
         return len(base64.b64decode(blob.encode("ascii"))) // 4
 
+    def chunk_ids(self) -> set[str]:
+        return set(self._items())
+
     def existing_ids(self, chunk_ids: list[str]) -> set[str]:
         items = self._items()
         return {chunk_id for chunk_id in chunk_ids if chunk_id in items}
@@ -597,6 +601,9 @@ class LanceDBVectorStore:
         width = getattr(vector_type, "list_size", None)
         return int(width) if width is not None else None
 
+    def chunk_ids(self) -> set[str]:
+        return {str(row["chunk_id"]) for row in self._rows(["chunk_id"])}
+
     def existing_ids(self, chunk_ids: list[str]) -> set[str]:
         with self._id_cache_lock:
             if self._id_cache is None:
@@ -854,22 +861,23 @@ class VectorSearcher:
     ) -> list[dict[str, Any]]:
         if not (query or "").strip():
             return []
-        query_vec = self.embed_query(query)
+        held = copy.copy(self)
+        query_vec = held.embed_query(query)
         if not any(query_vec):
             return []
         from pheasant.search.vector_scope import VectorScope
 
         scope = VectorScope.from_criteria(source_name, source_names, exclude_sources)
         if scope is None:
-            hits = self.store.search(query_vec, k=max_results)
+            hits = held.store.search(query_vec, k=max_results)
         elif scope.empty:
             return []
         else:
             try:
-                hits = self.store.search(query_vec, k=max_results, scope=scope)
+                hits = held.store.search(query_vec, k=max_results, scope=scope)
             except TypeError:
                 fetch = max(max_results, int(max_results * overfetch))
-                hits = self.store.search(query_vec, k=fetch)
+                hits = held.store.search(query_vec, k=fetch)
             hits = [hit for hit in hits if scope.admits(hit[2].get("source_id"))]
         hits = hits[:max_results]
         if not hits:
@@ -918,6 +926,14 @@ def build_embedder(settings: EmbeddingsSettings) -> Embedder:
 
 
 def build_vector_store(config: PheasantConfig) -> VectorStore:
+    from pheasant.search.vector_location import space_for
+
+    store = _open_store(config)
+    store.space = space_for(config)
+    return store
+
+
+def _open_store(config: PheasantConfig) -> VectorStore:
     from pheasant.search.vector_location import location_for
 
     settings = config.search.vector_store

@@ -13,6 +13,7 @@ from pheasant.persistence import (
     commit_fence,
     document_history,
     document_writes,
+    embedding_space_tables,
     retired_tables,
 )
 from pheasant.persistence.a2a_tables import REQUIRED_COLUMNS as A2A_REQUIRED_COLUMNS
@@ -231,6 +232,7 @@ class StateStore:
                 **EXA_REQUIRED_COLUMNS,
                 **document_history.REQUIRED_COLUMNS,
                 **UPKEEP_REQUIRED_COLUMNS,
+                **embedding_space_tables.REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(

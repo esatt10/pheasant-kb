@@ -44,7 +44,7 @@ from pheasant.persistence.manifest import ManifestStore
 from pheasant.persistence.paths import StatePaths
 from pheasant.persistence.state_store import StateStore
 from pheasant.registry.source_registry import SourceRegistry
-from pheasant.search import embedding_selection, pack_index
+from pheasant.search import embedding_selection, embedding_spaces, pack_index
 from pheasant.search.node_index import NodeIndex
 from pheasant.search.vector_store import (
     VectorSearcher,
@@ -248,6 +248,8 @@ class SyncEngine:
         self.captioner = captioner_from_config(config) if initialize_indexing_components else None
         self.media_store = media_store_for_config(config)
         self._follow_ups: set[str] = set()
+        self.space_lock, self.syncing = threading.RLock(), 0
+        self.unsettled: set[str] = set()
         self.embeds_later = False
         self.meaning: meaning.Catcher | None = None
         self.transcriber = (
@@ -1570,8 +1572,8 @@ class SyncEngine:
             channel("indexing"),
             workspace_scope.pool(),
             timings.recording(self, source_name, mode),
+            embedding_spaces.prepared(self, source_name),
         ):
-            embedding_selection.ensure_space(self)
             self._follow_ups.discard(source_name)
             result = failures.contained(
                 self,
