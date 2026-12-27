@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { addressText, headline, loadItems, loadingLabel, range, receiptText, stageText, waitText } = await load("activity/loadModel.ts");
+const { addressText, askable, barText, headline, loadItems, loadingLabel, range, receiptText, stageText, stillDismissed, waitText } = await load("activity/loadModel.ts");
 const { trustChips } = await load("chat/trustModel.ts");
 
 const ready = { state: "ready", percent: 100 };
@@ -32,6 +32,24 @@ test("time left is a range, then longer than usual", () => {
 test("only unfinished sources are listed, once each", () => {
   const rows = [item({ meaning: behind }), item({ meaning: behind }), { ...item({}), source: "done" }, { source: null }];
   assert.deepEqual(loadItems(rows).map((row) => row.source), ["docs"]);
+});
+
+test("the chat has nothing to say once everything can be asked about", () => {
+  assert.ok(askable(coverage({ links: { state: "loading", percent: null } })));
+  assert.ok(askable(coverage({ meaning: { state: "off", percent: null } })));
+  assert.ok(!askable(coverage({ meaning: behind })));
+  assert.ok(!askable(coverage({ words: { state: "loading", percent: 20 } })));
+});
+
+test("a dismissed load stays dismissed until it finishes", () => {
+  const held = ["docs"];
+  assert.equal(stillDismissed(held, [item({ meaning: behind })]), held);
+  assert.deepEqual(stillDismissed(held, []), []);
+});
+
+test("several loads are still one line in the chat", () => {
+  assert.match(barText([item({ meaning: behind }), { ...item({ meaning: behind }), source: "b" }]), /^2 sources are still loading/);
+  assert.match(barText([item({ meaning: behind })]), /by words now/);
 });
 
 test("a wait names what it is waiting for", () => {

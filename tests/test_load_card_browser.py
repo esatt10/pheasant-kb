@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from tests.test_receipt_browser import browser, region  # noqa: F401
 
 JARGON = ("claimed", "chunk", "lane", "partition")
@@ -41,10 +43,66 @@ def test_one_card_says_what_can_be_asked(browser: Any, region: dict) -> None:  #
             card.wait_for(timeout=30_000)
             status = card.get_by_role("status").inner_text()
             assert "ask about all of it by words now" in status
+            assert page.evaluate("!document.activeElement?.closest('.load-card')")
+            if path == "/":
+                card.get_by_role("button", name="Details").click()
             shown = card.inner_text().lower()
             assert "41%" in shown and not any(word in shown for word in JARGON)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            assert page.evaluate("!document.activeElement?.closest('.load-card')")
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1280, 800)])
+def test_the_chat_keeps_its_room_and_the_notice_can_be_dismissed(
+    browser: Any,  # noqa: F811
+    region: dict,  # noqa: F811
+    size: tuple[int, int],
+) -> None:
+    done = {"state": "ready", "percent": 100}
+    coverage = {
+        "words": done,
+        "meaning": {"state": "loading", "percent": 41, "remaining_seconds": None, "slow": False},
+        "links": {"state": "loading", "percent": None},
+    }
+    context = browser.new_context(viewport={"width": size[0], "height": size[1]})
+    page = context.new_page()
+    try:
+        page.route("**/activity/stream*", lambda route: route.abort())
+        page.route("**/activity", _listing(coverage, None))
+        page.route("**/activity?*", _listing(coverage, None))
+        page.goto(f"{region['url']}/sources")
+        page.get_by_role("button", name="Sync", exact=True).first.click(timeout=15_000)
+        page.goto(f"{region['url']}/")
+        card = page.locator(".load-card")
+        card.wait_for(timeout=30_000)
+        assert card.bounding_box()["height"] <= 72
+        card.get_by_role("button", name="Details").click()
+        assert "41%" in card.inner_text()
+        assert card.bounding_box()["height"] <= size[1] * 0.4
+        card.get_by_role("button", name="Dismiss what is loading").click()
+        card.wait_for(state="detached")
+        with page.expect_response("**/activity?*", timeout=30_000):
+            page.reload()
+        page.locator(".composer").wait_for()
+        page.wait_for_timeout(1_000)
+        assert card.count() == 0
+
+        page.goto(f"{region['url']}/sources")
+        card.wait_for(timeout=30_000)
+        card.get_by_role("button", name="Dismiss notes").click()
+        card.wait_for(state="detached")
+
+        coverage["meaning"] = done
+        page.evaluate("sessionStorage.clear()")
+        page.goto(f"{region['url']}/activity")
+        card.wait_for(timeout=30_000)
+        assert "Links to your other sources" in card.inner_text()
+        with page.expect_response("**/activity?*", timeout=30_000):
+            page.goto(f"{region['url']}/")
+        page.locator(".composer").wait_for()
+        page.wait_for_timeout(1_000)
+        assert card.count() == 0
     finally:
         context.close()
 
