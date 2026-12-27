@@ -44,6 +44,10 @@ REQUIRED_COLUMNS = {"spend_buckets": "reserved_micros", "spend_reservations": "s
 HELD, SETTLED, RELEASED, LOST = "held", "settled", "released", "lost"
 
 
+def micros(dollars: float) -> int:
+    return round(dollars * 1_000_000)
+
+
 @dataclass(frozen=True)
 class Bucket:
     key: str

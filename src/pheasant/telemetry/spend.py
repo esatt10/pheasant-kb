@@ -370,8 +370,8 @@ class SpendGuard:
         return spend_book.Bucket(
             f"month:{config.knowledge_base_id}:{month_start()[:7]}",
             "this month's spend limit",
-            round(limit * 1_000_000),
-            round(self._metered_spend() * 1_000_000),
+            spend_book.micros(limit),
+            spend_book.micros(self._metered_spend()),
         )
 
     def refusal(self, used_micros: int) -> SpendLimitReached:
