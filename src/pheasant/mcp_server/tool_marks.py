@@ -22,7 +22,7 @@ READS = frozenset(
     get_brief get_usage get_usage_session inspect_pack list_access
     list_activity list_archived_documents
     list_artifact_candidates list_artifact_records list_artifacts list_audit_events
-    list_changes list_findings
+    list_changes list_findings who_relies_on
     list_composition_history list_compositions list_connections list_document_links
     list_document_versions list_documents list_exa_calls list_fleet list_gaps list_jobs
     list_knowledge_bases list_models list_pilot_boards list_pilot_task_history

@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.drafts import document as doc
+from pheasant.persistence import reliance
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import ArtifactNotFound, DraftChanged, InvalidRequest
@@ -81,23 +82,33 @@ def insert(
         "undo": [],
     }
     encoded = _encoded(payload)
-    context.state.execute(
-        "INSERT INTO saved_artifacts(id, kb_id, owner, kind, title, payload_json, created_at, "
-        "updated_at, session_id, channel, publication_state) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-        (
-            document["id"],
+    with context.state.conn:
+        context.state.conn.execute(
+            "INSERT INTO saved_artifacts(id, kb_id, owner, kind, title, payload_json, created_at, "
+            "updated_at, session_id, channel, publication_state) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                document["id"],
+                context.knowledge_base(),
+                who,
+                KIND,
+                document["title"],
+                encoded,
+                created,
+                created,
+                conversation_id,
+                channel,
+                "draft",
+            ),
+        )
+        reliance.of_saved(
+            context.state,
             context.knowledge_base(),
-            who,
+            document["id"],
             KIND,
+            who,
             document["title"],
-            encoded,
-            created,
-            created,
-            conversation_id,
-            channel,
-            "draft",
-        ),
-    )
+            payload,
+        )
     return load(context, document["id"], who)
 
 
@@ -140,7 +151,7 @@ def change(
     kb_id = context.knowledge_base()
     with context.state.conn:
         rows = context.state.conn.execute(
-            "SELECT payload_json, archived_at FROM saved_artifacts WHERE id=? AND kb_id=? "
+            "SELECT payload_json, archived_at, owner FROM saved_artifacts WHERE id=? AND kb_id=? "
             "FOR UPDATE",
             (draft_id, kb_id),
         ).fetchall()
@@ -164,6 +175,9 @@ def change(
             "UPDATE saved_artifacts SET payload_json=?, title=?, updated_at=? "
             "WHERE id=? AND kb_id=?",
             (_encoded(payload), document["title"], document["updated_at"], draft_id, kb_id),
+        )
+        reliance.of_saved(
+            context.state, kb_id, draft_id, KIND, rows[0]["owner"], document["title"], payload
         )
     return load(context, draft_id, principal), outcome
 

@@ -4,12 +4,21 @@ from typing import Any
 
 from pheasant.persistence import change_events
 from pheasant.security.authorization import allowed, require_permission
+from pheasant.security.identity import effective_principal
 from pheasant.services import ServiceContext, findings, kb_scope
 from pheasant.services.errors import InvalidRequest
 
 DOCUMENTS = (change_events.ADDED, change_events.CHANGED, change_events.REMOVED)
 FINDINGS = tuple(f"finding.{state}" for state in findings.STATES)
-KINDS = {"documents": DOCUMENTS, "findings": FINDINGS}
+KINDS = {
+    "documents": DOCUMENTS,
+    "findings": FINDINGS,
+    "watches": (change_events.WATCH, change_events.NOTICE),
+    "drafts": (change_events.DRAFT,),
+    "gaps": (change_events.GAP,),
+    "conflicts": (change_events.CONFLICT,),
+    "schedules": (change_events.DUE,),
+}
 LIMIT, MAX_LIMIT, SCAN = 50, 200, 500
 
 
@@ -80,17 +89,22 @@ def _seen(
         for event in events
         if (
             event["kb_id"] == kb_id
-            if event["kind"] in FINDINGS
+            if event["kind"] not in DOCUMENTS
             else kb_scope.owner_of(str(event["source_id"] or ""), configured) == kb_id
         )
     ]
     pages = _rows_for(
         context,
-        sorted({str(e["item_id"]) for e in own if e["kind"] in DOCUMENTS}),
+        sorted(
+            {str(e["item_id"]) for e in own if e["kind"] in DOCUMENTS}
+            | {str(d) for e in own for d in e["payload"].get("documents") or ()}
+        ),
         principal,
         groups,
     )
     notes = _notes(context, kb_id, own, principal)
+    saved = _saved(context, own, principal)
+    who = effective_principal(principal) or ""
     out = {}
     for event in own:
         base = {
@@ -102,6 +116,31 @@ def _seen(
             note = notes.get(str(event["item_id"]))
             if note:
                 out[event["id"]] = {**base, "finding": note["id"], "text": note["text"][:300]}
+        elif event["kind"] in (change_events.WATCH, change_events.DRAFT):
+            title = saved.get(str(event["item_id"]))
+            if title is not None:
+                out[event["id"]] = {**base, "id": event["item_id"], "title": title}
+        elif event["kind"] in (change_events.NOTICE, change_events.DUE):
+            if event["payload"].get("person") == who:
+                out[event["id"]] = {**base, "id": event["item_id"]}
+        elif event["kind"] == change_events.GAP:
+            out[event["id"]] = {
+                **base,
+                "id": event["item_id"],
+                "action": event["payload"].get("action"),
+                "for_you": event["payload"].get("owner") == who,
+            }
+        elif event["kind"] == change_events.CONFLICT:
+            sides = [str(d) for d in event["payload"].get("documents") or ()]
+            if sides and all(side in pages for side in sides):
+                out[event["id"]] = {
+                    **base,
+                    "id": event["item_id"],
+                    "documents": [
+                        {"source": pages[s]["source_id"], "path": pages[s]["relative_path"]}
+                        for s in sides
+                    ],
+                }
         elif str(event["item_id"]) in pages:
             row = pages[str(event["item_id"])]
             out[event["id"]] = {
@@ -117,6 +156,22 @@ def _seen(
                 "source": event["source_id"],
             }
     return out
+
+
+def _saved(
+    context: ServiceContext, events: list[dict[str, Any]], principal: str | None
+) -> dict[str, str]:
+    kinds = (change_events.WATCH, change_events.DRAFT)
+    ids = sorted({str(e["item_id"]) for e in events if e["kind"] in kinds})
+    if not ids:
+        return {}
+    rows = context.state.rows(
+        "SELECT id, title FROM saved_artifacts WHERE id = ANY(?::text[]) AND kb_id=? "
+        "AND archived_at IS NULL AND (COALESCE(payload_json::jsonb->>'scope','org')='org' "
+        "OR owner=?)",
+        (ids, context.knowledge_base(), effective_principal(principal) or None),
+    )
+    return {str(row["id"]): str(row["title"] or "") for row in rows}
 
 
 def _notes(

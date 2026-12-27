@@ -5,7 +5,7 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import cache_key
+from pheasant.persistence import cache_key, reliance
 from pheasant.services import ServiceContext, artifact_receipts
 from pheasant.services.artifact_binary import encode
 from pheasant.services.artifact_files import INDEX_FILE, source_files
@@ -87,6 +87,7 @@ def _defer_removal(
                 "DELETE FROM saved_artifacts WHERE id=? AND kb_id=?",
                 (artifact_id, kb_id),
             )
+            reliance.forget(context.state, [artifact_id])
             return artifact_receipts.issue(context, revision, folder, artifact_id, None)
     return None
 

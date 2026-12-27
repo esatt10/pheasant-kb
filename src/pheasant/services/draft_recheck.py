@@ -6,6 +6,7 @@ from typing import Any
 
 from pheasant.assistant.claim_check import best_window
 from pheasant.drafts import document as doc
+from pheasant.persistence import change_events
 from pheasant.registry.kb_names import local_name
 from pheasant.services import ServiceContext, draft_checks, kb_scope
 from pheasant.services import draft_store as store
@@ -146,9 +147,23 @@ def recheck(
                     unit.get("stale") for unit in cited
                 ):
                     source["status"] = "current"
+        left = []
         for _section, unit in doc.sentences(document):
-            if unit["id"] in citing and not unit.get("stale"):
+            if unit["id"] not in citing:
+                continue
+            if unit.get("stale"):
+                left.append(unit["id"])
+            else:
                 unit.pop("stale_note", None)
+        if left:
+            change_events.record(
+                context.state,
+                change_events.DRAFT,
+                draft_id,
+                version=str(document["revision"]),
+                kb_id=context.knowledge_base(),
+                payload={"sentences": left, "owner": system},
+            )
 
     record = _unattended(context, draft_id, system, settle, quiet=True)
     document = store.document_of(record)

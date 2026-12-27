@@ -27,7 +27,7 @@ def tasks(
     log_upkeep: bool = True,
 ) -> list[Task]:
     from pheasant.artifacts.maintenance import run_memory_maintenance
-    from pheasant.persistence import auth_tokens
+    from pheasant.persistence import auth_tokens, reliance
     from pheasant.security.idp import run_idp_maintenance
     from pheasant.security.offboarding import run_account_check
     from pheasant.services import (
@@ -67,6 +67,7 @@ def tasks(
         Task("spending", "Model calls a crash left open", lambda: _open_calls(state), HOUR),
         Task("sends", "Sends a crash left unclear", lambda: _unclear_sends(state), 60.0),
         Task("findings", "Findings whose pages changed", lambda: _findings(context), 60.0),
+        Task("reliance", "What relies on each page", lambda: reliance.fill(state), HOUR),
         Task("agent_jobs", "Idle job spaces", lambda: _job_spaces(context), HOUR),
         Task("live_calls", "Live source calls", lambda: _live_calls(state), HOUR),
         Task("web_calls", "Web search calls", lambda: _web_calls(context), HOUR),

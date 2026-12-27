@@ -13,6 +13,7 @@ from typing import Any
 from pheasant.assistant.artifact_files import artifact_payload
 from pheasant.config.schema import ARTIFACT_KINDS
 from pheasant.drafts import stored_format
+from pheasant.persistence import reliance
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import effective_principal
 from pheasant.services import ServiceContext
@@ -208,6 +209,7 @@ def _store(
                 "published" if published else "draft",
             ),
         )
+        reliance.of_saved(context.state, _kb(context), artifact_id, kind, who, title, payload)
         if deferred:
             token = _enqueue(context, record, "publish")
         if published:
@@ -598,10 +600,14 @@ def list_artifacts(
 
 
 def _save_payload(context: ServiceContext, artifact_id: str, payload: dict[str, Any]) -> None:
-    context.state.execute(
-        "UPDATE saved_artifacts SET payload_json=?, updated_at=? WHERE id=? AND kb_id=?",
-        (json.dumps(payload, default=str), _now(), artifact_id, _kb(context)),
-    )
+    with context.state.conn:
+        held = context.state.rows(
+            "UPDATE saved_artifacts SET payload_json=?, updated_at=? WHERE id=? AND kb_id=? "
+            "RETURNING kind, owner, title",
+            (json.dumps(payload, default=str), _now(), artifact_id, _kb(context)),
+        )
+        if held:
+            reliance.of_saved(context.state, _kb(context), artifact_id, *held[0].values(), payload)
 
 
 def _remove(context: ServiceContext, folder: str, names: list[str], actor: str | None) -> list[str]:
@@ -706,6 +712,7 @@ def _forget(
             "DELETE FROM saved_artifacts WHERE id=? AND kb_id=?",
             (artifact_id, _kb(context)),
         )
+        reliance.forget(context.state, [artifact_id])
 
 
 def forget_removed(context: ServiceContext, source_name: str, paths: list[str]) -> None:

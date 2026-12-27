@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import time
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.extensions import installed_extensions
+from pheasant.persistence import reliance
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import effective_principal
 from pheasant.services import ServiceContext, findings, kb_scope
@@ -110,6 +112,7 @@ def build(context: ServiceContext, request: BriefRequest) -> dict[str, Any]:
                 continue
             items += step()
         kept, left_out = _fitted(items, size)
+        brief_id = _remember(context, request, kb_id, task, kept)
         findings.used(context, [str(i["id"]) for i in kept if i.get("type") == "finding"])
     sections = [
         {"title": title, "items": [item for item in kept if item["section"] == title]}
@@ -118,6 +121,7 @@ def build(context: ServiceContext, request: BriefRequest) -> dict[str, Any]:
     ]
     return {
         "knowledge_base": kb_id,
+        "id": brief_id,
         "task": task,
         "sections": sections,
         "items": len(kept),
@@ -128,6 +132,42 @@ def build(context: ServiceContext, request: BriefRequest) -> dict[str, Any]:
         "skipped": sorted(set(late)),
         "ms": round((time.monotonic() - started) * 1000),
     }
+
+
+def _remember(
+    context: ServiceContext, request: BriefRequest, kb_id: str, task: str, kept: list[dict]
+) -> str | None:
+    pages = [page for item in kept for page in reliance.pages_of(item.get("cites"))]
+    who = effective_principal(request.principal) or None
+    session = str(request.session or "").strip()[:200]
+    if not pages or not (who or session):
+        return None
+    key = hashlib.sha256(f"{kb_id}|{who}|{session or task}".encode()).hexdigest()[:24]
+    reliance.record(
+        context.state,
+        kb_id,
+        reliance.BRIEF,
+        f"br-{key}",
+        list(dict.fromkeys(pages)),
+        principal=who,
+        title=task,
+    )
+    return f"br-{key}"
+
+
+def again(context: ServiceContext, brief_id: str, principal: str | None = None) -> dict[str, Any]:
+    require_permission("knowledge.use")
+    rows = context.state.rows(
+        "SELECT kb_id, title FROM reliance WHERE kind=? AND user_id=? "
+        "AND principal IS NOT DISTINCT FROM ? LIMIT 1",
+        (reliance.BRIEF, str(brief_id), effective_principal(principal) or None),
+    )
+    if not rows:
+        raise InvalidRequest("this brief is not kept; ask for it again with its task")
+    return build(
+        context,
+        BriefRequest(str(rows[0]["title"]), str(rows[0]["kb_id"]), principal=principal),
+    )
 
 
 def _nothing(wanted: frozenset[str], paths: tuple[str, ...] = ()) -> str:

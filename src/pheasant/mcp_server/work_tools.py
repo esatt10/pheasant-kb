@@ -6,7 +6,7 @@ from pheasant.mcp_server.work_descriptions import WORK_TOOLS
 
 
 def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    from pheasant.services import briefs, changes, findings, job_spaces
+    from pheasant.services import briefs, changes, findings, job_spaces, reliance
 
     @mcp.tool(description=WORK_TOOLS["get_brief"])
     @anticipated
@@ -21,7 +21,8 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             briefs.BriefRequest(task, knowledge_base, max_tokens, since),
         )
         return {
-            key: found[key] for key in ("knowledge_base", "text", "items", "left_out", "reason")
+            key: found[key]
+            for key in ("knowledge_base", "id", "text", "items", "left_out", "reason")
         }
 
     @mcp.tool(description=WORK_TOOLS["leave_findings"])
@@ -100,6 +101,15 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     ) -> dict:
         return changes.list_changes(
             tools.services, cursor=cursor, kinds=kinds, knowledge_base=knowledge_base, limit=limit
+        )
+
+    @mcp.tool(description=WORK_TOOLS["who_relies_on"])
+    @anticipated
+    def who_relies_on(
+        document: str, source_name: str | None = None, knowledge_base: str | None = None
+    ) -> dict:
+        return reliance.who_relies_on(
+            tools.services, document, source_name=source_name, knowledge_base=knowledge_base
         )
 
     @mcp.tool(description=WORK_TOOLS["list_findings"])

@@ -233,6 +233,7 @@ TABLES: dict[str, Kept] = {
         "agents",
         "30 days after the work ends; an approved send stays 90 days",
         "run_jobs",
+        "reliance",
         "agent_jobs",
         "agent_job_parts",
         "run_keys",

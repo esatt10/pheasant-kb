@@ -26,7 +26,11 @@ WORK_TOOLS: dict[str, str] = {
     ),
     "list_changes": (
         "Changed documents and findings since `cursor` (the last call's `next`). kinds: "
-        "documents, findings."
+        "documents, findings, watches, drafts, gaps, conflicts, schedules."
+    ),
+    "who_relies_on": (
+        "What uses a document: drafts, watched questions, saved answers, findings and agent "
+        "briefs that cite it, and whether it changed since. Only what the caller may open is named."
     ),
     "list_findings": (
         "Findings by state: proposed (waiting for a person), shared, needs_a_look, expired or "
@@ -36,4 +40,11 @@ WORK_TOOLS: dict[str, str] = {
         "Reject a finding that a person says is wrong, for the version they read, with the reason. "
         "Only a person can confirm one, in Artifacts, Slack or Teams."
     ),
+}
+
+WORK_RESOURCES: dict[str, str] = {
+    "finding": "One finding: its state, its evidence and who decided it. Subscribe to hear of a "
+    "change.",
+    "brief": "A brief you asked for, made again now. Subscribe to hear when a page it cites "
+    "changes.",
 }
