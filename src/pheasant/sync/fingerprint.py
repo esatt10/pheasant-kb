@@ -4,6 +4,7 @@ import hashlib
 import json
 from typing import Any
 
+from pheasant.config import model_abilities
 from pheasant.config.schema import PheasantConfig, SourceConfig
 from pheasant.ingestion.chunk_plan import PLANNER_VERSION, strategy_of
 from pheasant.ingestion.extractor import (
@@ -133,12 +134,14 @@ def embedding_fingerprint(config: PheasantConfig) -> str:
     embeddings = config.search.embeddings
     if not embeddings.enabled:
         return "disabled"
+    label = model_abilities.embedding(embeddings.model).document_label
     return _digest(
         {
             "provider": embeddings.provider,
             "model": embeddings.model,
             "dimensions": embeddings.dimensions,
             "store": config.search.vector_store.provider,
+            **({"document_label": label} if label else {}),
         }
     )
 

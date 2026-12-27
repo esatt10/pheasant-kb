@@ -56,6 +56,10 @@ GROUNDED_COMPOSE = (
     "supply. Say no only if it uses a type, block, argument, attribute or API that the "
     "passages do not document, or uses one in a way a passage contradicts."
 )
+CITED = (
+    "Read passage [{index}] on its own, ignoring every other passage. Does passage [{index}] "
+    "state what the ANSWER attributes to [{index}]?"
+)
 RESPONSIVE = (
     "Does the ANSWER respond to the QUESTION that was asked? An answer that says plainly what "
     "the knowledge base does not cover counts as responding."

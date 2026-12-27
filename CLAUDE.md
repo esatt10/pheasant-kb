@@ -278,7 +278,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 426 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 428 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1093,7 +1093,7 @@ never chains, and the result reports the first pass under
 `details.follow_up`. GTM uses it to describe a company **from its indexed
 pages** (`extensions/gtm/.../native_description.py`): each narrative field is
 `services.assistant.answer` scoped by `path_prefix` to `<company>/pages`, with
-ms-decision-1 judging, gpt-6-luna writing and gpt-6.1-terra as a capped
+ms-decision-1-1 (else ms-decision-1) judging, gpt-6-luna writing and gpt-6.1-terra as a capped
 escalation (`target.enrichment`). Its first search is worded without the
 company (`options.search_question`, a core answering option: the first
 search's wording when there is no history rewrite), so one embedding per field
@@ -2027,6 +2027,17 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   probabilities the shipped thresholds were not calibrated on. pheasant-kb
   stays on OpenAI; `deploy/compose/foundry/` is the opt-in overlay
   (`docs/pheasant-kb/foundry.md`). `tests/test_azure_foundry.py`.
+- **The passages an answer reads are reranked** (`assistant.reranker`,
+  `assistant/reranking.py`; `auto` on pheasant-kb, `off` on standalone, and
+  inactive without `VOYAGE_API_KEY` or a Foundry address). `multi_search` shares
+  `candidates` (20) between its modes, so text + vector fetch the 10 each they always did (50 each scored
+  0.940 against 0.936 on SciFact and slowed every search),
+  Voyage rerank-3-lite (or Cohere on Foundry) orders their whole chunk text per query, and the same
+  number of passages as before goes on, wearing the pool's own sorted scores,
+  so merging, carrying and expansion see one scale. Agentic answers only:
+  plain search is never reranked, nor a fan-out over `max_queries` (compose)
+  or the prior question. A late or failed call keeps the fused order; a
+  401/403/404 opens a per-process circuit. `tests/test_reranker.py`.
 - **Latency is bounded, not promised.** `assistant.latency` (all off by
   default) gives short/medium/long answers an end-to-end deadline that starts
   before history rewriting (`request_budget.py`) and a per-process cap on
@@ -4349,6 +4360,16 @@ they stay for the lesson, not as a description of the code.
   own config has to say so too (`test_mcp_apps.py`), and the test of the
   setting uses a stub. Found from the gaps between timestamped lines in the
   CI log, then `--durations`.
+- **A better judge can be worse at the question you ask it.** Decision 1.1
+  matched Decision 1 on sufficiency and relevance and accepted answers that
+  cite the wrong passage (accept AUC .832 against .935 on the same claims),
+  because "is this supported by the passages it cites" let the support come
+  from another passage. Asked about each cited passage alone
+  (`assistant.decisions.citation_threshold`) it beats the older judge. The
+  bars are separate because the lowest of many scores is low by chance: one
+  shared bar refused 26 of 30 good answers with eight citations. Calibrate on
+  answers with as many citations as real ones have. What a model accepts
+  (effort levels, size field, query label) is `config/model_abilities.py`.
 - **A test file name is a namespace too.** `tests/test_decision_gates.py`
   already held the `pheasant.decision` GateSet invariant, and writing the
   Decisions API tests to the same name replaced it; the new suite is

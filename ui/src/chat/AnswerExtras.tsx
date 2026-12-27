@@ -137,6 +137,7 @@ function FanoutBreakdown({ timings }: { timings?: WorkflowStep["fanout_timings"]
           <span className="trace__fanout" key={`${timing.mode}-${timing.phase}-${index}`}>
             <span>{label}</span>
             {timing.passages == null ? null : <span>{timing.passages} passages</span>}
+            {timing.phase === "rerank" && timing.failed ? <span>kept search order</span> : null}
             {evidence && timing.items != null ? <span>{timing.items} found</span> : null}
             <span className="trace__fanout-time">{timing.duration_seconds.toFixed(3)}s</span>
           </span>

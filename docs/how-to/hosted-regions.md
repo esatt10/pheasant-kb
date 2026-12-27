@@ -121,10 +121,10 @@ models:
       api_key_env: FOUNDRY_CHAT_API_KEY
   default_chat: gpt-6-luna
   decisions:
-    - {id: ms-decision-1, api: systemone, model: ms-decision-1, base_url: https://<resource>.services.ai.azure.com,
-       sufficient_threshold: 0.16, relevant_threshold: 0.32, accept_threshold: 0.53}
+    - {id: ms-decision-1-1, api: systemone, model: ms-decision-1-1, base_url: https://<resource>.services.ai.azure.com,
+       sufficient_threshold: 0.12, relevant_threshold: 0.41, accept_threshold: 0.20, citation_threshold: 0.05}
     - {id: gpt-6-luna, api: decisions, model: gpt-6-luna, base_url: https://<resource>.services.ai.azure.com}
-  default_decision: ms-decision-1
+  default_decision: ms-decision-1-1
   embeddings:
     - {id: text-embedding-3-large, model: text-embedding-3-large, dimensions: 3072, base_url: https://<resource>.services.ai.azure.com/openai/v1}
     - {id: text-embedding-3-small, model: text-embedding-3-small, dimensions: 1536, base_url: https://<resource>.services.ai.azure.com/openai/v1}

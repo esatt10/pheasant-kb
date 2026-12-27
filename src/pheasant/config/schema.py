@@ -20,6 +20,7 @@ from pheasant.config.artifact_learning import (
 )
 from pheasant.config.assistant_answers import AssistantConflictSettings, AssistantReuseSettings
 from pheasant.config.assistant_decisions import AssistantDecisionsSettings
+from pheasant.config.assistant_reranker import AssistantRerankerSettings
 from pheasant.config.assistant_voice import AssistantVoiceSettings
 from pheasant.config.assistant_web import AssistantWebSettings
 from pheasant.config.connections import ConnectionSettings
@@ -334,7 +335,7 @@ class SearchSettings(ModelMixin):
 @dataclass
 class CaptionerSettings(ModelMixin):
     provider: str = "stub"
-    model: str = "gpt-4o-mini"
+    model: str = "gpt-6-luna"
     base_url: str = "https://api.openai.com/v1"
     api_key_env: str = "OPENAI_API_KEY"
     prompt: str = "Describe this image in one concise sentence for search indexing."
@@ -343,7 +344,7 @@ class CaptionerSettings(ModelMixin):
 @dataclass
 class TranscriberSettings(ModelMixin):
     provider: str = "stub"
-    model: str = "whisper-1"
+    model: str = "gpt-transcribe"
     base_url: str = "https://api.openai.com/v1"
     api_key_env: str = "OPENAI_API_KEY"
 
@@ -534,6 +535,7 @@ class AssistantSettings(ModelMixin):
     workflow_options: dict[str, Any] = field(default_factory=dict)
     retrieval: RetrievalSettings = field(default_factory=RetrievalSettings)
     decisions: AssistantDecisionsSettings = field(default_factory=AssistantDecisionsSettings)
+    reranker: AssistantRerankerSettings = field(default_factory=AssistantRerankerSettings)
     voice: AssistantVoiceSettings = field(default_factory=lambda: AssistantVoiceSettings())
     web: AssistantWebSettings = field(default_factory=lambda: AssistantWebSettings())
     conflicts: AssistantConflictSettings = field(default_factory=AssistantConflictSettings)

@@ -202,7 +202,7 @@ Once a company's pages are indexed, each long-text field is answered the way a p
 | `native` | `true` | Answer long-text fields this way. `false` keeps the passage-packet writer below. |
 | `native_fields` | all | Restrict it to some fields. |
 | `model` | `auto` | The writer. Auto prefers a catalog entry serving `gpt-6-luna`. |
-| `decision_model` | `auto` | The judge. Auto prefers `ms-decision-1`, whatever the region's default judge is. |
+| `decision_model` | `auto` | The judge. Auto prefers `ms-decision-1-1`, then `ms-decision-1`, whatever the region's default judge is. |
 | `escalation_model` | `auto` | Asked once more when the judge rejects an answer. Auto prefers `gpt-6.1-terra`; `off` never escalates. |
 | `escalate_fields` | `["description"]` | Fields that may escalate. |
 | `max_escalations` | `3` | Escalations per sync pass, across every company it describes. |

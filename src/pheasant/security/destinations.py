@@ -80,6 +80,8 @@ def _model(capability: str, settings: Any, setting: str, provider: str) -> Desti
 
 
 def _assistant(config: Any) -> list[Destination]:
+    from pheasant.assistant.reranking import from_config as reranker_from
+
     assistant = config.assistant
     provider = str(assistant.provider or "auto")
     found: list[Destination] = []
@@ -102,6 +104,16 @@ def _assistant(config: Any) -> list[Destination]:
                 host_of(address or MODEL_DEFAULTS["openai"]),
                 "assistant.decisions.mode",
                 getattr(assistant.decisions, "model", None),
+            )
+        )
+    reranker = reranker_from(config)
+    if reranker is not None:
+        found.append(
+            Destination(
+                "reranking",
+                host_of(reranker.base_url),
+                "assistant.reranker.mode",
+                reranker.model,
             )
         )
     if provider != "none" and assistant.voice.enabled:

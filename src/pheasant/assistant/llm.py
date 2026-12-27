@@ -16,6 +16,7 @@ from pheasant.assistant.providers import (
     complete,
     note_model_retry,
 )
+from pheasant.config import model_abilities
 from pheasant.request_budget import DeadlineExceeded
 
 REASONING_HEADROOM = 8192
@@ -30,7 +31,7 @@ def at_effort(llm: Any, effort: str | None) -> tuple[Any, str | None]:
         llm is None
         or effort is None
         or getattr(llm, "provider", None) not in OPENAI_WIRE
-        or getattr(llm, "model_id", None) != "gpt-6-luna"
+        or effort not in model_abilities.chat(getattr(llm, "model_id", None)).reasoning_efforts
         or not callable(getattr(llm, "with_reasoning_effort", None))
     ):
         return llm, None

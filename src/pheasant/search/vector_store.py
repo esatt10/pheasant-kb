@@ -801,7 +801,8 @@ class VectorSearcher:
         if owners:
             started = time.perf_counter()
             try:
-                embedded = self.embedder.embed(owners)
+                embed = getattr(self.embedder, "embed_queries", None) or self.embedder.embed
+                embedded = embed(owners)
                 if len(embedded) != len(owners):
                     raise ValueError(
                         "Embedding provider returned an unexpected number of query vectors"

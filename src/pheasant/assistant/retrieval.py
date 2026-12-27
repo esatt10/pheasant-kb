@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from functools import wraps
 from typing import Any
 
+from pheasant.assistant import reranking
 from pheasant.assistant.document_assembly import (
     LARGE_FILE_BYTES,
     _chunk_label,
@@ -274,6 +275,7 @@ class PheasantRetriever:
         self._memory_context: tuple[Any, dict[str, dict[str, Any]]] | None = None
         self._acl_identity_cache: set[str] | None = None
         self._arm_failures: list[dict[str, str]] = []
+        self.reranker = reranking.from_config(config)
         self._withheld = 0
         self._skipped: list[str] = []
         self._skips_told = 0
@@ -540,6 +542,12 @@ class PheasantRetriever:
         modes = [m for m in (modes or ["hybrid"]) if m in VALID_MODES] or ["hybrid"]
         if "hybrid" in modes:
             modes = ["hybrid"]
+        reranker = self.reranker if query_label == "query" else None
+        if reranker is not None and not reranker.covers(queries):
+            reranker = None
+        fetch = limit
+        if reranker is not None:
+            fetch = max(limit, -(-reranker.candidates // len(modes)))
         merged: dict[str, Passage] = {}
         pairs = [
             (query_index, query, mode)
@@ -553,7 +561,7 @@ class PheasantRetriever:
             passages = self.search(
                 query,
                 mode=mode,
-                limit=limit,
+                limit=fetch,
                 source_name=source_name,
                 principal=principal,
                 principal_groups=principal_groups,
@@ -572,6 +580,7 @@ class PheasantRetriever:
         concurrent = [pair for pair in pairs if pair[2] != "vector"]
         sequential = [pair for pair in pairs if pair[2] == "vector"]
         batches: list[list[Passage]] = []
+        by_query: dict[int, list[list[Passage]]] = {}
         fanout_timings: list[dict[str, Any]] = []
         vector_queries = list(
             dict.fromkeys(
@@ -595,6 +604,7 @@ class PheasantRetriever:
         def collect(results: list[tuple[list[Passage], dict[str, Any]]]) -> None:
             for passages, timing in results:
                 batches.append(passages)
+                by_query.setdefault(timing["query_index"], []).append(passages)
                 fanout_timings.append(timing)
 
         def embed_batch() -> float:
@@ -652,6 +662,11 @@ class PheasantRetriever:
         else:
             collect([run(pair) for pair in concurrent])
         collect([run(pair) for pair in sequential])
+        if reranker is not None:
+            batches, timings = reranking.rerank_batches(
+                reranker, self.state, queries, by_query, limit * len(modes)
+            )
+            fanout_timings.extend(timings)
         if on_fanout is not None:
             for timing in fanout_timings:
                 try:
