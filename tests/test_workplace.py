@@ -456,3 +456,37 @@ def test_teams_token_is_verified_against_the_bot_frameworks_keys(monkeypatch):
     assert not teams.verify(token(serviceurl="https://evil.example/"), activity, now=now)
     assert not teams.verify(token()[:-4] + "AAAA", activity, now=now)
     assert not teams.verify(None, activity, now=now)
+
+
+def _one_notice(region, slack_api):
+    services = region[1].services
+    delivery.run_once(services)
+    store.put_delivery(services, "pat", "slack", "T1", "U1", ["watch_notice"])
+    _notice(services, "wn-crash")
+    delivery.collect(services, "")
+    return services
+
+
+def test_a_notice_cut_off_while_sending_is_not_sure_and_never_sent_again(region, slack_api):
+    services = _one_notice(region, slack_api)
+    row = store.pending(services)[0]
+    assert store.start_sending(services, row["notice_key"], row["platform"])
+    services.state.execute(
+        "UPDATE workplace_deliveries SET sending_at='2026-01-01T00:00:00+00:00' "
+        "WHERE status='sending'"
+    )
+    first, second = delivery.run_once(services), delivery.run_once(services)
+    assert (first["not_sure"], first["sent"], second["sent"]) == (1, 0, 0)
+    assert not _posted(slack_api)
+    assert store.recent_deliveries(services, "pat")[0]["status"] == "not_sure"
+
+
+def test_a_dropped_connection_while_sending_is_not_sure(region, slack_api, monkeypatch):
+    services = _one_notice(region, slack_api)
+
+    def dropped(_services, _row, _destination):
+        raise RuntimeError("slack did not answer") from TimeoutError("timed out")
+
+    monkeypatch.setattr(delivery, "send", dropped)
+    assert delivery.run_once(services)["not_sure"] == 1
+    assert store.recent_deliveries(services, "pat")[0]["status"] == "not_sure"

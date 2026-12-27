@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import urllib.error
 from datetime import datetime
 from datetime import time as clock
 from typing import Any
@@ -184,7 +185,17 @@ def send(services: Any, row: dict[str, Any], destination: dict[str, Any]) -> Non
     teams.direct_message(chat["service_url"], chat["conversation_id"], row["text"])
 
 
+def unclear(error: BaseException) -> bool:
+    cause = error.__cause__ or error
+    if isinstance(cause, urllib.error.HTTPError):
+        return cause.code >= 500
+    if isinstance(cause, urllib.error.URLError):
+        return False
+    return isinstance(cause, OSError)
+
+
 def deliver(services: Any, now: datetime | None = None) -> dict[str, int]:
+    unsent = store.set_unclear(services)
     sent = failed = held = 0
     for row in store.pending(services, BATCH):
         destination = next(
@@ -211,12 +222,15 @@ def deliver(services: Any, now: datetime | None = None) -> dict[str, int]:
             send(services, row, destination)
         except Exception as exc:  # noqa: BLE001 - recorded where the person can see it
             logger.warning("workplace notice to %s failed: %s", row["platform"], exc)
-            store.finish_sending(services, row["notice_key"], row["platform"], error=str(exc))
-            failed += 1
+            unsure = unclear(exc)
+            store.finish_sending(
+                services, row["notice_key"], row["platform"], error=str(exc), unclear=unsure
+            )
+            unsent, failed = unsent + unsure, failed + (not unsure)
         else:
             store.finish_sending(services, row["notice_key"], row["platform"])
             sent += 1
-    return {"sent": sent, "failed": failed, "held": held}
+    return {"sent": sent, "failed": failed, "held": held, "not_sure": unsent}
 
 
 def run_once(services: Any, base_url: str = "") -> dict[str, int]:

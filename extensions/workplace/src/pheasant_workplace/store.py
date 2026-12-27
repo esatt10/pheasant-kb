@@ -5,12 +5,15 @@ import json
 import secrets
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 PLATFORMS = ("slack", "teams")
 KINDS = ("watch_change", "watch_notice", "gap_assigned")
 CODE_SECONDS = 600
+SENDING_SECONDS = 120.0
+NOT_SURE = "not_sure"
+UNCLEAR = "pheasant stopped while sending this, so it may have arrived; it is not sent again"
 EVENT_SECONDS = 2 * 24 * 3600
 SECTION = "workplace"
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -417,21 +420,26 @@ def pending(services: Any, limit: int = 50) -> list[dict[str, Any]]:
 
 def start_sending(services: Any, notice_key: str, platform: str) -> bool:
     rows = services.state.execute_returning(
-        "UPDATE workplace_deliveries SET status='sending' WHERE kb_id=? AND notice_key=? "
-        "AND platform=? AND status='pending' RETURNING notice_key",
-        (_kb(services), notice_key, platform),
+        "UPDATE workplace_deliveries SET status='sending', sending_at=? WHERE kb_id=? "
+        "AND notice_key=? AND platform=? AND status='pending' RETURNING notice_key",
+        (now_iso(), _kb(services), notice_key, platform),
     )
     return bool(rows)
 
 
 def finish_sending(
-    services: Any, notice_key: str, platform: str, *, error: str | None = None
+    services: Any,
+    notice_key: str,
+    platform: str,
+    *,
+    error: str | None = None,
+    unclear: bool = False,
 ) -> None:
     services.state.execute(
         "UPDATE workplace_deliveries SET status=?, error=?, delivered_at=? WHERE kb_id=? "
         "AND notice_key=? AND platform=?",
         (
-            "failed" if error else "sent",
+            NOT_SURE if unclear else "failed" if error else "sent",
             (error or None) and error[:500],
             None if error else now_iso(),
             _kb(services),
@@ -439,6 +447,16 @@ def finish_sending(
             platform,
         ),
     )
+
+
+def set_unclear(services: Any, older_than_seconds: float = SENDING_SECONDS) -> int:
+    before = (datetime.now(UTC) - timedelta(seconds=older_than_seconds)).isoformat()
+    rows = services.state.execute_returning(
+        "UPDATE workplace_deliveries SET status=?, error=? WHERE kb_id=? AND status='sending' "
+        "AND COALESCE(sending_at, created_at) < ? RETURNING notice_key",
+        (NOT_SURE, UNCLEAR, _kb(services), before),
+    )
+    return len(rows)
 
 
 def recent_deliveries(services: Any, principal: str | None, limit: int = 20) -> list[dict]:
