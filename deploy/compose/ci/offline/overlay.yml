@@ -3,6 +3,8 @@ services:
     image: ${DRILL_MODELS_IMAGE}
     entrypoint: ["python", "/models.py"]
     mem_limit: 128m
+    healthcheck:
+      disable: true
     volumes:
       - ${DRILL_FILES}/models.py:/models.py:ro
     networks:

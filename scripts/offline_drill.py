@@ -134,7 +134,10 @@ class Drill:
 
 def install(bundle: Path, key: Path, target: Path) -> str:
     done = subprocess.run(
-        ["bash", "install.sh", "--key", key.as_posix(), "--to", target.as_posix(), "--no-start"],
+        [
+            shutil.which("bash") or "bash", "install.sh", "--key", key.as_posix(),
+            "--to", target.as_posix(), "--no-start",
+        ],
         cwd=bundle, capture_output=True, text=True, check=False,
     )  # fmt: skip
     if done.returncode:
