@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pheasant.persistence import change_events
+from pheasant.persistence import change_events, run_store, workspace_scope
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.watches import (
@@ -338,6 +338,7 @@ def about_agents(
 
 
 def pause_principal(context: ServiceContext, principal: str, reason: str = "access_lost") -> int:
+    _set_work(context, principal, run_store.ACTIVE, run_store.PAUSED, reason)
     rows = context.state.rows(
         "SELECT artifact_id FROM artifact_watchers WHERE kb_id=? AND principal=? AND state=?",
         (_kb(context), principal, ACTIVE),
@@ -380,7 +381,32 @@ def pause_principal(context: ServiceContext, principal: str, reason: str = "acce
     return len(ids)
 
 
+def _set_work(
+    context: ServiceContext, principal: str, before: str, after: str, reason: str
+) -> None:
+    trigger = run_store.person_trigger(principal)
+    if after == run_store.PAUSED:
+        run_store.add_trigger(
+            context.state, context.config.knowledge_base_id, trigger, "person", principal
+        )
+    with workspace_scope.pool():
+        context.state.execute(
+            "UPDATE run_triggers SET state=?, pause_reason=?, updated_at=? WHERE id=? AND state=? "
+            "AND (? OR pause_reason=?)",
+            (
+                after,
+                reason if after == run_store.PAUSED else None,
+                _now(),
+                trigger,
+                before,
+                after == run_store.PAUSED,
+                reason,
+            ),
+        )
+
+
 def resume_principal(context: ServiceContext, principal: str) -> int:
+    _set_work(context, principal, run_store.PAUSED, run_store.ACTIVE, "access_lost")
     rows = context.state.rows(
         "SELECT COUNT(*) AS n FROM artifact_watchers WHERE kb_id=? AND principal=? "
         "AND pause_reason='access_lost'",

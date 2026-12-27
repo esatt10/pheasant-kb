@@ -82,7 +82,9 @@ def set_mode(context: ServiceContext, mode: str, actor: str | None) -> dict[str,
     held = run_store.switch(context.state, _install(context))
     if mode not in (run_store.OFF, run_store.COUNTING, run_store.RUNNING):
         raise InvalidRequest("mode must be off, counting or running")
-    if mode != run_store.OFF and not context.config.agents.enabled:
+    if mode != run_store.OFF and not (
+        context.config.agents.enabled or context.config.agents.schedules_enabled
+    ):
         raise AgentsNotReady("agents are off in this install (agents.enabled)")
     if mode == held["mode"]:
         return describe(context)

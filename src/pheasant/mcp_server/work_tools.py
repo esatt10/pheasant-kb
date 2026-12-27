@@ -6,7 +6,16 @@ from pheasant.mcp_server.work_descriptions import WORK_TOOLS
 
 
 def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    from pheasant.services import briefs, changes, findings, job_spaces, reliance
+    from pheasant.services import (
+        acting,
+        agent_settings,
+        briefs,
+        changes,
+        findings,
+        job_spaces,
+        prepared,
+        reliance,
+    )
 
     @mcp.tool(description=WORK_TOOLS["get_brief"])
     @anticipated
@@ -139,3 +148,14 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             knowledge_base=knowledge_base,
             by_agent=True,
         )
+
+    @mcp.tool(description=WORK_TOOLS["list_prepared"])
+    @anticipated
+    def list_prepared() -> dict:
+        found = prepared.overview(tools.services)
+        return {**found, "limits": agent_settings.describe(tools.services)}
+
+    @mcp.tool(description=WORK_TOOLS["pause_agent"])
+    @anticipated
+    def pause_agent() -> dict:
+        return agent_settings.pause_person(tools.services, acting.person(None), True)

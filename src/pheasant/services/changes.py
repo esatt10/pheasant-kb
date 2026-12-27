@@ -10,6 +10,7 @@ from pheasant.services.errors import InvalidRequest
 
 DOCUMENTS = (change_events.ADDED, change_events.CHANGED, change_events.REMOVED)
 FINDINGS = tuple(f"finding.{state}" for state in findings.STATES)
+PERSONAL = (change_events.NOTICE, change_events.DUE, change_events.PREPARED)
 KINDS = {
     "documents": DOCUMENTS,
     "findings": FINDINGS,
@@ -18,6 +19,7 @@ KINDS = {
     "gaps": (change_events.GAP,),
     "conflicts": (change_events.CONFLICT,),
     "schedules": (change_events.DUE,),
+    "prepared": (change_events.PREPARED,),
 }
 LIMIT, MAX_LIMIT, SCAN = 50, 200, 500
 
@@ -120,7 +122,7 @@ def _seen(
             title = saved.get(str(event["item_id"]))
             if title is not None:
                 out[event["id"]] = {**base, "id": event["item_id"], "title": title}
-        elif event["kind"] in (change_events.NOTICE, change_events.DUE):
+        elif event["kind"] in PERSONAL:
             if event["payload"].get("person") == who:
                 out[event["id"]] = {**base, "id": event["item_id"]}
         elif event["kind"] == change_events.GAP:

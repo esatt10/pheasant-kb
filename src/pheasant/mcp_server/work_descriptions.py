@@ -36,6 +36,14 @@ WORK_TOOLS: dict[str, str] = {
         "Findings by state: proposed (waiting for a person), shared, needs_a_look, expired or "
         "rejected, with who left each and what it cites."
     ),
+    "list_prepared": (
+        "What is ready for the caller, the digest and what stayed quiet, each with why, and the "
+        "agent's limits. Only the person can use an item, in Watches."
+    ),
+    "pause_agent": (
+        "Pause the caller's own automatic work before its next step, and say what is still "
+        "running. Only the person can resume it, in Watches."
+    ),
     "review_finding": (
         "Reject a finding that a person says is wrong, for the version they read, with the reason. "
         "Only a person can confirm one, in Artifacts, Slack or Teams."

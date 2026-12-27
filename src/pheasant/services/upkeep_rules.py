@@ -67,6 +67,7 @@ def tasks(
         Task("spending", "Model calls a crash left open", lambda: _open_calls(state), HOUR),
         Task("sends", "Sends a crash left unclear", lambda: _unclear_sends(state), 60.0),
         Task("findings", "Findings whose pages changed", lambda: _findings(context), 60.0),
+        Task("prepared", "Prepared work that is done or too late", lambda: _sweep(context), HOUR),
         Task("reliance", "What relies on each page", lambda: reliance.fill(state), HOUR),
         Task("agent_jobs", "Idle job spaces", lambda: _job_spaces(context), HOUR),
         Task("live_calls", "Live source calls", lambda: _live_calls(state), HOUR),
@@ -119,6 +120,12 @@ def _job_spaces(context: Any) -> None:
     from pheasant.persistence import job_space
 
     job_space.close_idle(context.state, float(context.config.agents.space_idle_hours))
+
+
+def _sweep(context: ServiceContext) -> None:
+    from pheasant.services import prepared
+
+    prepared.sweep(context)
 
 
 def _unclear_sends(state: Any) -> None:

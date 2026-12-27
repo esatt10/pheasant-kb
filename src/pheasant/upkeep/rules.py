@@ -310,6 +310,26 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
         ),
         aged(
             registry.AgedRows(
+                "prepared_items",
+                "Work prepared for people",
+                "28 days after it was used, dismissed or lapsed",
+                "prepared_items",
+                "state<>'open' AND finished_at < ?",
+                lambda env: (ago(env, days=28),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "prepared_outcomes",
+                "What became of prepared work",
+                "180 days",
+                "prepared_outcomes",
+                "at < ?",
+                lambda env: (ago(env, days=180),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
                 "run_keys",
                 "Which changes agents have answered",
                 "answered more than 30 days ago; older changes only reach the digest",

@@ -59,6 +59,10 @@ def _full(context: ServiceContext, current: Any, people: Iterable[str]) -> dict[
     return full
 
 
+def switched_on(context: ServiceContext) -> bool:
+    return bool(context.config.agents.enabled or context.config.agents.schedules_enabled)
+
+
 def offer(
     context: ServiceContext,
     offers: Sequence[Offer],
@@ -66,7 +70,7 @@ def offer(
     reader: str = "",
     events: Sequence[str] = (),
 ) -> dict[str, int]:
-    if not context.config.agents.enabled:
+    if not switched_on(context):
         return {"off": len(offers)}
     current = agent_settings.rules(context)
     return run_store.offer_all(
@@ -160,7 +164,7 @@ class Worker:
 
     def run_once(self) -> str | None:
         context = self.context
-        if not context.config.agents.enabled:
+        if not switched_on(context):
             return None
         current = agent_settings.rules(context)
         kb_id = context.config.knowledge_base_id
