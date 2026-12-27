@@ -330,6 +330,16 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
         ),
         aged(
             registry.AgedRows(
+                "schedule_runs",
+                "Results of scheduled tasks",
+                "90 days after the run",
+                "schedule_runs",
+                "state NOT IN ('waiting','running') AND finished_at < ?",
+                lambda env: (ago(env, days=90),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
                 "run_keys",
                 "Which changes agents have answered",
                 "answered more than 30 days ago; older changes only reach the digest",

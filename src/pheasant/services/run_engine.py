@@ -69,6 +69,7 @@ def offer(
     *,
     reader: str = "",
     events: Sequence[str] = (),
+    outcomes: dict[str, str] | None = None,
 ) -> dict[str, int]:
     if not switched_on(context):
         return {"off": len(offers)}
@@ -81,6 +82,7 @@ def offer(
         reader=reader,
         events=events,
         full=_full(context, current, {item.principal for item in offers}),
+        outcomes=outcomes,
     )
 
 

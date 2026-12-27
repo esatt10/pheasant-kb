@@ -228,6 +228,7 @@ TABLES: dict[str, Kept] = {
     **_rows(WORKING, "activity", "their configured days", "live_calls", "exa_calls"),
     **_rows(WORKING, "access", "30 days after they end", "auth_tokens"),
     **_rows(PERSON, "agents", "one row for each trigger, until it is removed", "run_triggers"),
+    **_rows(PERSON, "agents", "until its owner deletes it", "schedules"),
     **_rows(
         WORKING,
         "agents",
@@ -237,6 +238,7 @@ TABLES: dict[str, Kept] = {
         "agent_people",
         "prepared_items",
         "prepared_outcomes",
+        "schedule_runs",
         "agent_jobs",
         "agent_job_parts",
         "run_keys",

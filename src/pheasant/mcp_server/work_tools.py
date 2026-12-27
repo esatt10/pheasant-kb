@@ -15,6 +15,7 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         job_spaces,
         prepared,
         reliance,
+        schedules,
     )
 
     @mcp.tool(description=WORK_TOOLS["get_brief"])
@@ -159,3 +160,39 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @anticipated
     def pause_agent() -> dict:
         return agent_settings.pause_person(tools.services, acting.person(None), True)
+
+    @mcp.tool(description=WORK_TOOLS["create_schedule"])
+    @anticipated
+    def create_schedule(
+        ask: str,
+        agent: str,
+        tz: str = "UTC",
+        sources: list[str] | None = None,
+        confirm: str | None = None,
+    ) -> dict:
+        return schedules.create(
+            tools.services,
+            schedules.Ask(
+                ask, tz=tz, sources=tuple(sources or ()), confirm=confirm, agent=agent or "an agent"
+            ),
+        )
+
+    @mcp.tool(description=WORK_TOOLS["list_schedules"])
+    @anticipated
+    def list_schedules() -> dict:
+        return schedules.listing(tools.services)
+
+    @mcp.tool(description=WORK_TOOLS["update_schedule"])
+    @anticipated
+    def update_schedule(schedule: str, version: int) -> dict:
+        return schedules.update(tools.services, schedule, version, action="pause")
+
+    @mcp.tool(description=WORK_TOOLS["run_schedule"])
+    @anticipated
+    def run_schedule(schedule: str) -> dict:
+        return schedules.run_now(tools.services, schedule)
+
+    @mcp.tool(description=WORK_TOOLS["get_schedule_results"])
+    @anticipated
+    def get_schedule_results(schedule: str, limit: int = 5) -> dict:
+        return schedules.results(tools.services, schedule, limit=limit, opened=False)

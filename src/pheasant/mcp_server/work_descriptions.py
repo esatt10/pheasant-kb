@@ -44,6 +44,18 @@ WORK_TOOLS: dict[str, str] = {
         "Pause the caller's own automatic work before its next step, and say what is still "
         "running. Only the person can resume it, in Watches."
     ),
+    "create_schedule": (
+        "Propose a task to do later or again, in plain words with the timing in them. The first "
+        "call returns how it was understood; call again with that card's confirm to propose it. "
+        "It runs only after the person saves it on the Scheduled page."
+    ),
+    "list_schedules": "The caller's scheduled tasks: what, when, state, next run and last run.",
+    "update_schedule": (
+        "Pause one of the caller's scheduled tasks, for the version you read. Resuming, changing "
+        "or approving one is for the person, on the Scheduled page."
+    ),
+    "run_schedule": "Run one of the caller's active scheduled tasks now.",
+    "get_schedule_results": "Past results of one scheduled task, newest first, with sources.",
     "review_finding": (
         "Reject a finding that a person says is wrong, for the version they read, with the reason. "
         "Only a person can confirm one, in Artifacts, Slack or Teams."

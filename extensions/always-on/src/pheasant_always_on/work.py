@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from pheasant.persistence import prepared as store
-from pheasant.services import acting, draft_proposals, kb_scope, watch_notices
+from pheasant.services import acting, draft_proposals, kb_scope, schedule_runs, watch_notices
 from pheasant.services.errors import ArtifactNotFound
 from pheasant.services.prepared import DRAFT_FIX, Prepared, place_for, put
 
@@ -71,4 +71,4 @@ def _draft_fix(context: Any, work: Any) -> Any:
     return keep(item(edits, "New wording from the changed pages, for you to check."), store.READY)
 
 
-HANDLERS = {DRAFT_FIX: draft_fix}
+HANDLERS = {DRAFT_FIX: draft_fix, schedule_runs.KIND: schedule_runs.run}

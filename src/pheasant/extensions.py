@@ -109,6 +109,20 @@ class SearchFilter:
 
 
 @dataclass(frozen=True)
+class Places:
+    reachable: Callable[[Any, str], Iterable[Mapping[str, Any]]]
+    post: Callable[[Any, str, str], None]
+    people: Callable[[Any, str], int | None] | None = None
+
+
+@dataclass(frozen=True)
+class ReadyTask:
+    title: str
+    ask: str
+    about: str = ""
+
+
+@dataclass(frozen=True)
 class Extension:
     id: str
     api_version: int
@@ -138,6 +152,8 @@ class Extension:
     search_within: Callable[[Any, Mapping[str, Any]], Any] | None = None
     passage_labels: Callable[[Any, list[dict[str, Any]]], None] | None = None
     owner_agent: Any = None
+    places: Places | None = None
+    ready_tasks: tuple[ReadyTask, ...] = ()
     private_operations: tuple[str, ...] = ()
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None

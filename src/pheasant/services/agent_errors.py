@@ -11,6 +11,8 @@ __all__ = [
     "JobSpaceNotFound",
     "PreparedItemChanged",
     "PreparedItemNotFound",
+    "ScheduleChanged",
+    "ScheduleNotFound",
 ]
 
 
@@ -85,3 +87,16 @@ class PreparedItemChanged(ServiceError):
         super().__init__(
             f"{item_id} is finished or has changed since you opened it; read it again first"
         )
+
+
+class ScheduleNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_SCHEDULE"
+
+    def __init__(self, schedule_id: str) -> None:
+        super().__init__(f"You have no scheduled task {schedule_id}")
+
+
+class ScheduleChanged(ServiceError):
+    status = 409
+    code = "SCHEDULE_CHANGED"

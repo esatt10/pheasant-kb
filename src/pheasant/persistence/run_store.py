@@ -131,6 +131,7 @@ def offer_all(
     events: Sequence[str] = (),
     full: Mapping[str, str] | None = None,
     now: datetime | None = None,
+    outcomes: dict[str, str] | None = None,
 ) -> dict[str, int]:
     moment = now or datetime.now(UTC)
     with _whole(state):
@@ -150,6 +151,8 @@ def offer_all(
         for offer in offers:
             outcome = batch.take(offer)
             tally[outcome] = tally.get(outcome, 0) + 1
+            if outcomes is not None:
+                outcomes[offer.key] = outcome
         batch.write()
         change_events.acknowledge_in(state, reader, events)
     return tally

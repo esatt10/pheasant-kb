@@ -115,11 +115,16 @@ def place_for(context: ServiceContext, wanted: Prepared) -> str:
     return store.READY if today < most else store.DIGEST
 
 
-def put(context: ServiceContext, wanted: Prepared, place: str | None = None) -> dict[str, Any]:
+def put(
+    context: ServiceContext, wanted: Prepared, place: str | None = None, *, asked: bool = False
+) -> dict[str, Any]:
     kb_id = context.knowledge_base()
     with context.state.conn:
         store.lock(context.state, kb_id, wanted.person)
-        settled = place_for(context, wanted) if place in (None, store.READY) else place
+        if asked:
+            settled = store.READY
+        else:
+            settled = place_for(context, wanted) if place in (None, store.READY) else place
         store.lapse(context.state, kb_id, wanted.person, wanted.kind, wanted.subject)
         item_id = store.add(
             context.state,
