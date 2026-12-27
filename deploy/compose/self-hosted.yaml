@@ -218,6 +218,8 @@ assistant:
     max_concurrent_answers: 16
   conflicts:
     mode: 'on'
+  reranker:
+    mode: 'off'
   reuse:
     mode: auto
   retrieval:
