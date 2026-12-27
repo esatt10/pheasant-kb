@@ -188,6 +188,7 @@ def test_only_the_principal_that_added_a_file_may_ask_with_it(
     class Other:
         tenant_id = "other-tenant"
         principal = "someone-else"
+        is_person = True
         groups: list[str] = []
 
     monkeypatch.setattr(identity, "current_identity", lambda: Other())

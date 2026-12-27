@@ -122,7 +122,7 @@ class PheasantTools(
             self.state,
             load_persisted_graph=not self._remote_graph,
         )
-        self.graph = graph_for_config(config, lambda: self.engine.graph_builder.graph)
+        self.graph = graph_for_config(config, self.engine.serving_graph)
         self.jobs = JobRegistry(
             state=self.state,
             kb_id=config.knowledge_base_id,

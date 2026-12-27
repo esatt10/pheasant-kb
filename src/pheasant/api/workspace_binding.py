@@ -4,9 +4,11 @@ import json
 import re
 from typing import Any
 
+from pheasant.api import offload
 from pheasant.persistence import workspace_scope
 from pheasant.services import kb_scope
 from pheasant.services import workspaces as workspace_service
+from pheasant.services.errors import WorkspaceDirectoryUnavailable
 
 HEADER = "x-pheasant-workspace"
 PRINCIPAL_HEADER = "x-pheasant-principal"
@@ -26,26 +28,47 @@ class WorkspaceBinding:
         self.app = app
         self.services = services
 
+    def _resolve(self) -> tuple[Any, str | None, bool, Any]:
+        workspace, override = workspace_service.for_request(self.services, kb_scope.requested())
+        return (
+            workspace,
+            override,
+            workspace_service.is_company_caller(self.services),
+            workspace_service.tenant_of(self.services, workspace),
+        )
+
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope.get("type") not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
         path = str(scope.get("path") or "")
         kb_override: str | None = None
+        company_caller = False
         principal: str | None
         if _INTERNAL.match(path):
             named = _header(scope, HEADER)
             workspace = named if named is not None else workspace_scope.ALL
             principal = _header(scope, PRINCIPAL_HEADER)
+            try:
+                tenant = await offload.lookup(workspace_service.tenant_of, self.services, workspace)
+            except (WorkspaceDirectoryUnavailable, offload.LookupTimedOut):
+                await self._refuse(scope, send, WorkspaceDirectoryUnavailable())
+                return
         else:
             from pheasant.security.identity import current_identity
 
             identity = current_identity()
             principal = (identity.principal or "") if identity is not None else ""
             try:
-                workspace, kb_override = workspace_service.for_request(
-                    self.services, kb_scope.requested()
-                )
+                if workspace_scope.REGION.enforced:
+                    workspace, kb_override, company_caller, tenant = await offload.lookup(
+                        self._resolve
+                    )
+                else:
+                    workspace, kb_override, company_caller, tenant = self._resolve()
+            except (WorkspaceDirectoryUnavailable, offload.LookupTimedOut):
+                await self._refuse(scope, send, WorkspaceDirectoryUnavailable())
+                return
             except Exception as error:
                 if getattr(error, "code", "") != "UNKNOWN_KNOWLEDGE_BASE":
                     raise
@@ -58,16 +81,18 @@ class WorkspaceBinding:
                 return
         kb = kb_scope.requested() or kb_override
         tokens = workspace_scope.set_scope(workspace, kb)
-        tenant = workspace_scope.bind_tenant(workspace_service.tenant_of(self.services, workspace))
+        asked = workspace_scope.bind_request(workspace, company_caller=company_caller)
+        tenant_token = workspace_scope.bind_tenant(tenant)
         kb_token = kb_scope.bind(kb_override) if kb_override else None
         principal_token = workspace_scope.bind_principal(principal)
         try:
             await self.app(scope, receive, send)
         finally:
             workspace_scope.reset_principal(principal_token)
+            workspace_scope.reset_request(asked)
             if kb_token is not None:
                 kb_scope.unbind(kb_token)
-            workspace_scope.reset_tenant(tenant)
+            workspace_scope.reset_tenant(tenant_token)
             workspace_scope.reset_scope(tokens)
 
     @staticmethod
@@ -83,7 +108,7 @@ class WorkspaceBinding:
                 {
                     "detail": str(error),
                     "code": getattr(error, "code", "INVALID_REQUEST"),
-                    "retryable": False,
+                    "retryable": bool(getattr(error, "retryable", False)),
                 }
             ).encode()
         )

@@ -81,7 +81,7 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
     },
     "server": {
         "mcp": {
-            "max_request_body_size_mb": 1024,
+            "max_request_body_size_mb": 128,
             "transports": {"stdio": False, "streamable_http": True, "sse": False},
         },
         "api": {

@@ -21,6 +21,9 @@ _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:~@-]{0,127}$")
 _SCOPE: ContextVar[str | None] = ContextVar("pheasant_workspace_scope", default=None)
 _KB: ContextVar[str | None] = ContextVar("pheasant_workspace_kb", default=None)
 _TENANT: ContextVar[str | None] = ContextVar("pheasant_workspace_tenant", default=None)
+_REQUEST: ContextVar[str | None] = ContextVar("pheasant_request_workspace", default=None)
+_COMPANY_CALLER: ContextVar[bool] = ContextVar("pheasant_company_caller", default=False)
+OPERATOR = "@operator"
 _PRINCIPAL: ContextVar[str | None] = ContextVar("pheasant_request_principal", default=None)
 SYSTEM = "\x00system"
 
@@ -60,6 +63,38 @@ def bound() -> str | None:
 
 def current_kb() -> str | None:
     return _KB.get()
+
+
+def bind_request(workspace: str | None, *, company_caller: bool = False) -> tuple[object, object]:
+    return _REQUEST.set(workspace), _COMPANY_CALLER.set(company_caller)
+
+
+def reset_request(tokens: tuple[object, object]) -> None:
+    request, caller = tokens
+    _COMPANY_CALLER.reset(caller)  # type: ignore[arg-type]
+    _REQUEST.reset(request)  # type: ignore[arg-type]
+
+
+def accountable_principal() -> str | None:
+    if not REGION.enforced:
+        return None
+    from pheasant.security.identity import current_identity
+
+    identity = current_identity()
+    return identity.principal if identity is not None else None
+
+
+def is_company_caller() -> bool:
+    return _COMPANY_CALLER.get()
+
+
+def accountable_workspace() -> str | None:
+    if not REGION.enforced:
+        return None
+    for scope in (_REQUEST.get(), _SCOPE.get()):
+        if scope is not None and scope != ALL:
+            return scope
+    return OPERATOR
 
 
 def bind_tenant(tenant: str | None) -> object:

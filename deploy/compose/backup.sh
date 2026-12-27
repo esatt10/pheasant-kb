@@ -6,6 +6,7 @@ STATE="${STATE_DIR:-/state}"
 MEMORY="${MEMORY_DIR:-/memory}"
 SECRETS="${SECRETS_DIR:-/secrets}"
 WRITERS="${PHEASANT_WRITERS-indexer}"
+CONFIG="${CONFIG_FILE:-/config/pheasant.yaml}"
 
 newest_bin="$(ls -d "${PG_LIB_DIR:-/usr/lib/postgresql}"/*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
 if [ -n "$newest_bin" ]; then
@@ -29,17 +30,51 @@ work="$BACKUPS/.$name.partial"
 mkdir -p "$BACKUPS"
 rm -rf "$work"
 mkdir "$work"
-trap 'rm -rf "$work"' EXIT
+vault=""
+trap 'rm -rf "$work" "$vault"' EXIT
+started="$(date +%s)"
+
+if [ -n "${PHEASANT_BACKUP_PASSPHRASE:-}" ]; then
+    vault="$(mktemp -d)"
+    chmod 0700 "$vault"
+    (umask 077 && printf '%s' "$PHEASANT_BACKUP_PASSPHRASE" > "$vault/passphrase")
+    export GNUPGHOME="$vault"
+    echo "pheasant-kb: encrypting this backup (AES-256, PHEASANT_BACKUP_PASSPHRASE)"
+fi
+
+seal() {
+    if [ -n "$vault" ]; then
+        gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$vault/passphrase" \
+            --symmetric --cipher-algo AES256 --compress-algo none --output "$work/$1.gpg"
+    else
+        cat > "$work/$1"
+    fi
+}
 
 echo "pheasant-kb: dumping the database"
-pg_dump --format=custom --no-owner --file="$work/db.pgdump"
+if [ -n "$vault" ]; then
+    pg_dump --format=custom --no-owner | seal db.pgdump
+else
+    pg_dump --format=custom --no-owner --file="$work/db.pgdump"
+fi
+
+copied() {
+    local dir="$1" code=0
+    shift
+    tar -cz -C "$dir" --anchored --exclude='./.replaced-*' "$@" . || code=$?
+    if [ "$code" = 1 ]; then
+        echo "pheasant-kb: $dir changed during the copy; run a repair sync after restoring" >&2
+        return 0
+    fi
+    return "$code"
+}
 
 archive() {
     local name="$1" dir="$2"
     shift 2
     if [ -d "$dir" ]; then
         echo "pheasant-kb: archiving $dir"
-        tar -czf "$work/$name.tar.gz" -C "$dir" --anchored --exclude='./.replaced-*' "$@" .
+        copied "$dir" "$@" | seal "$name.tar.gz"
     fi
 }
 skip=()
@@ -51,15 +86,28 @@ done
 archive state "$STATE" ${skip[@]+"${skip[@]}"}
 archive memory "$MEMORY"
 (umask 077 && archive secrets "$SECRETS")
+if [ -f "$CONFIG" ]; then
+    (umask 077 && seal config.yaml < "$CONFIG")
+fi
+
+counted() {
+    psql --tuples-only --no-align --command "SELECT count(*) FROM $1" 2>/dev/null || true
+}
 
 {
     echo "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "pg_dump=$(pg_dump --version)"
+    echo "pheasant_image=${PHEASANT_IMAGE:-unknown}"
+    echo "encrypted=$([ -n "$vault" ] && echo yes || echo no)"
+    for table in artifacts chunks graph_nodes graph_edges sources; do
+        echo "rows_$table=$(counted "$table")"
+    done
+    echo "seconds=$(($(date +%s) - started))"
 } > "$work/backup.txt"
-(cd "$work" && sha256sum -- *.pgdump *.tar.gz backup.txt > SHA256SUMS)
+(cd "$work" && sha256sum -- * > .sums && mv .sums SHA256SUMS)
 
 mv "$work" "$BACKUPS/$name"
-trap - EXIT
+trap 'rm -rf "$vault"' EXIT
 
 owner="$(stat -c %u:%g "$BACKUPS")"
 chown -R "$owner" "$BACKUPS/$name" 2>/dev/null || true

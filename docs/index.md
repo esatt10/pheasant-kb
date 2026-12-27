@@ -64,6 +64,7 @@ stack as its reference.
 | Index documents, images and audio well | [Document ingest](how-to/document-ingest.md) · [Structured documents](how-to/structured-documents.md) · [Images and audio](how-to/multimodal-ingest.md) · [OKF bundles](how-to/okf-bundles.md) |
 | Know whether retrieval is any good, and fix it | [Knowledge effectiveness](knowledge-effectiveness.md) · [Retrieval tuning](retrieval-tuning.md) |
 | Host a region for other people | [Host a region](how-to/hosted-regions.md) · [Roles](how-to/roles.md) · [Customer runbook](how-to/customer-runbook.md) |
+| Run it with nothing leaving the network | [Self-hosted profile](pheasant-kb/self-hosted.md) |
 
 ## Understand it
 

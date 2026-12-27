@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict
 
+from pheasant.api import offload
 from pheasant.api.a2a_routes import is_public_card, register_a2a_routes
 from pheasant.api.access_routes import register_access_routes
 from pheasant.api.activity_routes import register_activity_routes
@@ -85,6 +86,7 @@ from pheasant.graph.simple import SimpleMultiDiGraph
 from pheasant.ingestion.landing_service import landing_zone_for_config
 from pheasant.ingestion.pipeline import read_text, utc_now
 from pheasant.jobs import JOBS_CLEAR_PATH, JobClearServiceClient, JobClearServiceError, JobRegistry
+from pheasant.persistence import job_scope, workspace_scope
 from pheasant.persistence.paths import StatePaths
 from pheasant.persistence.state_store import StateStore
 from pheasant.registry.source_registry import SourceRegistry
@@ -106,6 +108,7 @@ from pheasant.security.service_auth import (
 from pheasant.services import (
     ServiceContext,
     ServiceError,
+    config_view,
     graph_views,
     kb_scope,
     live_sources,
@@ -831,7 +834,6 @@ def create_app(
     if config is None:
         config = load_config(resolved_config_path)
     role_policy = resolve_role(config, role)
-    from pheasant.persistence import workspace_scope
 
     workspace_scope.serve_requests()
     if role_policy.role is Role.WORKER:
@@ -1137,11 +1139,13 @@ def create_app(
                     ),
                 },
             )
+        permit = offload.Permit(lambda: limiter.release(path))
         try:
 
             async def continue_request():
                 async def timed_response():
                     response = await call_next(request)
+                    permit.follow(request.method, response)
                     response.headers["X-Pheasant-Server-Request-Ms"] = str(
                         (time.perf_counter() - request.state.server_received_monotonic) * 1000
                     )
@@ -1251,7 +1255,7 @@ def create_app(
                 event.discard = _sampled_out(kind, event, response.status_code, settings)
                 return response
         finally:
-            limiter.release(path)
+            permit.leave()
 
     RESTRICTED_PATHS: frozenset[str] = frozenset({"/health", "/ready", "/metrics"})
     RESTRICTED_PREFIX = "/internal/"
@@ -1710,7 +1714,12 @@ def create_app(
     register_archive_routes(app, services=services)
     register_source_url_routes(app, services=services)
     register_live_source_routes(app, services=services)
-    register_connection_routes(app, services=services, config=config)
+    register_connection_routes(
+        app,
+        services=services,
+        config=config,
+        refresh_identity=identity_service.refresh_identity,
+    )
     register_sync_wait_routes(app, services=services)
     register_sync_pipeline_routes(app, services=services)
     register_sync_control_routes(app, services=services)
@@ -3214,9 +3223,10 @@ def create_app(
 
     @app.delete("/jobs")
     def clear_finished_jobs() -> dict:
+        mine = job_scope.reader() is not None
         cleared = jobs.clear()
         service = app.state.job_clear_service
-        if service is not None:
+        if service is not None and not mine:
             try:
                 cleared += service.clear()
             except JobClearServiceError as exc:
@@ -3920,11 +3930,12 @@ def create_app(
     def get_config() -> dict:
         raw_yaml = None
         path = Path(app.state.config_path)
-        if path.exists():
+        company = workspace_scope.is_company_caller()
+        if path.exists() and not company:
             raw_yaml = path.read_text(encoding="utf-8")
         return {
-            "path": str(path),
-            "effective": config.model_dump(mode="json"),
+            "path": "" if company else str(path),
+            "effective": config_view.effective(config),
             "raw_yaml": raw_yaml,
             "profiles": profile_names(),
         }
@@ -4215,7 +4226,7 @@ def create_app(
 
     @app.get("/config/sections")
     def config_sections() -> dict:
-        effective = config.model_dump(mode="json")
+        effective = config_view.effective(config)
         return {
             "sections": [
                 {

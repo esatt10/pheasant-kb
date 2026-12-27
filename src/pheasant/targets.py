@@ -22,6 +22,7 @@ from pheasant.git_auth import (
 from pheasant.git_auth import (
     signed_by_target as _signed_by_target,
 )
+from pheasant.security import destinations
 
 GIT_HOSTS = ("github.com", "gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht")
 
@@ -416,6 +417,7 @@ def managed_target(source: SourceConfig) -> ResolvedTarget | None:
 
 
 def _git_env(clone_url: str | None = None) -> dict[str, str]:
+    destinations.guard(clone_url)
     from pheasant.connections import ConnectionUnavailable
 
     try:

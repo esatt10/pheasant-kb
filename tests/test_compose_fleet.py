@@ -32,6 +32,7 @@ def test_compose_manifests_live_under_the_deployment_directory() -> None:
         "docker-compose.gtm-render.yml",
         "docker-compose.public.yml",
         "docker-compose.scale.yml",
+        "docker-compose.self-hosted.yml",
         "docker-compose.web-search.yml",
     }
 

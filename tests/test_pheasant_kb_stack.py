@@ -269,7 +269,10 @@ needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 
 FAKE_PG = {
     "pg_dump": (
-        'for a in "$@"; do case "$a" in --file=*) cp "$FAKE_DB" "${a#--file=}";; esac; done\n'
+        '[ "$1" = --version ] && { echo pg_dump 17; exit 0; }\n'
+        'for a in "$@"; do case "$a" in --file=*) cp "$FAKE_DB" "${a#--file=}"; exit 0;;'
+        " esac; done\n"
+        'cat "$FAKE_DB"\n'
     ),
     "pg_restore": (
         'for a in "$@"; do case "$a" in --list) list=1;;'
@@ -374,6 +377,21 @@ def test_a_backup_leaves_out_the_state_folders_it_is_told_to(region: dict[str, P
     assert not [path for path in held if path.startswith(("./pgdata17", "./slots"))]
 
 
+@needs_bash
+@pytest.mark.parametrize(("code", "kept"), [(1, True), (2, False)])
+def test_a_copy_of_a_moving_folder_is_kept_and_a_failed_one_is_not(
+    region: dict[str, Path], code: int, kept: bool
+) -> None:
+    real = shutil.which("tar")
+    stand_in = region["bin"] / "tar"
+    stand_in.write_text(f'#!/bin/bash\n{real} "$@"\nexit {code}\n', encoding="utf-8")
+    stand_in.chmod(0o755)
+    out = _run("backup.sh", region)
+    assert (out.returncode == 0) is kept
+    assert ("changed during the copy" in out.stderr) is kept
+    assert bool(list(region["backups"].glob("pheasant-kb-*"))) is kept
+
+
 def test_a_hosted_regions_credential_key_can_be_brought_to_the_stack() -> None:
     stack = yaml.safe_load(STACK.read_text(encoding="utf-8"))
     environment = stack["services"]["secrets-init"]["environment"]
@@ -445,6 +463,37 @@ def test_restore_into_an_empty_stack_needs_no_force(region: dict[str, Path]) -> 
     assert "timescaledb" not in used and "_timescaledb_catalog" not in used
     assert "TABLE public chunks" in used and "TABLE DATA public chunks" in used
     assert "leaving out 3 TimescaleDB extension entries" in out.stdout
+
+
+@needs_bash
+@pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
+def test_an_encrypted_backup_opens_only_with_its_passphrase(region: dict[str, Path]) -> None:
+    config = region["bin"].parent / "pheasant.yaml"
+    config.write_text("pheasant: {name: region-a}\n", encoding="utf-8")
+    out = _run(
+        "backup.sh", region, PHEASANT_BACKUP_PASSPHRASE="orchard gate", CONFIG_FILE=str(config)
+    )
+    assert out.returncode == 0, out.stderr
+    [folder] = list(region["backups"].iterdir())
+    held = {path.name: path.read_bytes() for path in folder.iterdir()}
+    assert {"db.pgdump.gpg", "state.tar.gz.gpg", "secrets.tar.gz.gpg", "config.yaml.gpg"} <= set(
+        held
+    )
+    assert not [name for name, data in held.items() if b"rows-v1" in data or b"region-a" in data]
+    region["db"].write_text("rows-v2\n", encoding="utf-8")
+    for passphrase, said in (("", "is encrypted"), ("wrong", "does not open")):
+        refused = _run(
+            "restore.sh", region, folder.name, "--force", PHEASANT_BACKUP_PASSPHRASE=passphrase
+        )
+        assert refused.returncode == 1 and said in refused.stderr
+        assert region["db"].read_text() == "rows-v2\n"
+        assert not list(region["state"].glob(".replaced-*"))
+    restored = _run(
+        "restore.sh", region, folder.name, "--force", PHEASANT_BACKUP_PASSPHRASE="orchard gate"
+    )
+    assert restored.returncode == 0, restored.stderr
+    assert region["db"].read_text() == "rows-v1\n"
+    assert "restored in" in restored.stdout and "artifacts: 12 of 12 rows" in restored.stdout
 
 
 def test_backup_and_restore_are_on_demand_only() -> None:

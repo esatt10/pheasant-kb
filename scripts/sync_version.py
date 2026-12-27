@@ -130,7 +130,7 @@ def replacements(version: str) -> list[Replacement]:
             {
                 Path("deploy/compose/docker-compose.public.yml"): 1,
                 Path("deploy/compose/docker-compose.scale.yml"): 7,
-                Path("compose.yaml"): 8,
+                Path("compose.yaml"): 9,
                 Path(".env.example"): 1,
             },
         ),

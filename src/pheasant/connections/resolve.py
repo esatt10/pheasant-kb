@@ -4,9 +4,13 @@ import os
 import threading
 import time
 import weakref
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
-from pheasant.connections import oauth, providers, vault
+from pheasant.connections import oauth, providers, refresh, vault
+from pheasant.persistence import workspace_scope
 
 
 class ConnectionUnavailable(RuntimeError): ...
@@ -15,6 +19,53 @@ class ConnectionUnavailable(RuntimeError): ...
 _lock = threading.Lock()
 _installed: dict[str, Any] = {}
 _snapshot: dict[str, Any] = {"at": 0.0, "rows": None, "state": None}
+_acting: ContextVar[str | None] = ContextVar("pheasant_connection_workspace", default=None)
+
+
+@contextmanager
+def acting_for(workspace_id: str | None) -> Iterator[None]:
+    token = _acting.set(workspace_id)
+    try:
+        yield
+    finally:
+        _acting.reset(token)
+
+
+def workspace_of(source: Any) -> str | None:
+    if not workspace_scope.REGION.enforced:
+        return None
+    name = str(getattr(source, "name", source) or "")
+    if "~" not in name:
+        return workspace_scope.REGION.default_workspace
+    state = installed_state()
+    if state is None:
+        return workspace_scope.NONE
+    try:
+        with workspace_scope.pool():
+            rows = state.rows("SELECT pheasant_workspace_of_source(?) AS w", (name,))
+    except Exception as exc:
+        raise ConnectionUnavailable(
+            f"source {name}: the region could not read which company it belongs to"
+        ) from exc
+    return str(rows[0]["w"] or "") if rows else workspace_scope.NONE
+
+
+@contextmanager
+def for_source(source: Any) -> Iterator[None]:
+    with acting_for(workspace_of(source)):
+        yield
+
+
+def acting() -> str:
+    named = _acting.get()
+    if named is not None:
+        return named
+    scope = workspace_scope.current()
+    return workspace_scope.REGION.default_workspace if scope == workspace_scope.ALL else scope
+
+
+def is_customer() -> bool:
+    return workspace_scope.REGION.enforced and acting() != workspace_scope.REGION.default_workspace
 
 
 def install(config: Any, state: Any) -> None:
@@ -66,6 +117,14 @@ def _rows() -> list[vault.Connection]:
     if state is None:
         return []
     settings = _installed.get("settings")
+    if is_customer():
+        owner = acting()
+        if owner == workspace_scope.NONE:
+            return []
+        try:
+            return vault.rows_of(state, owner)
+        except Exception:
+            return []
     ttl = float(getattr(settings, "cache_seconds", 15) if settings is not None else 15)
     now = time.monotonic()
     with _lock:
@@ -76,7 +135,10 @@ def _rows() -> list[vault.Connection]:
         ):
             return list(_snapshot["rows"])
     try:
-        rows = [row for row in vault.all_rows(state) if row.status == "connected"]
+        if workspace_scope.REGION.enforced:
+            rows = vault.rows_of(state, workspace_scope.REGION.default_workspace)
+        else:
+            rows = [row for row in vault.all_rows(state) if row.status == "connected"]
     except Exception:
         return []
     with _lock:
@@ -104,37 +166,38 @@ def token(row: vault.Connection, fields: dict[str, Any]) -> str | None:
             method = entry.sign_in() if entry else None
             if method is None or method.oauth is None:
                 return str(fields.get("access_token") or "") or None
-            return oauth.access_token_for(
-                method.oauth, fields, persist=lambda renewed: _persist(row, renewed)
-            )
+            return _signed_in_token(row, method.oauth, fields)
         if row.provider == "google_drive":
             return google.access_token_for(fields)
         if row.provider == "microsoft_365":
             from pheasant.connections import microsoft
 
             return microsoft.graph_token(fields)
-    except oauth.OAuthError as exc:
+    except (oauth.OAuthError, refresh.RefreshUnavailable) as exc:
         raise ConnectionUnavailable(f"connection {row.name!r}: {exc}") from exc
     return providers.secret_value(row.provider, fields)
 
 
-def _persist(row: vault.Connection, renewed: dict[str, Any]) -> None:
+def _signed_in_token(row: vault.Connection, spec: Any, fields: dict[str, Any]) -> str:
     state = installed_state()
-    if state is None:
-        return
-    vault.put(
+    if oauth.is_current(fields) or not fields.get("refresh_token") or state is None:
+        return oauth.access_token_for(spec, fields)
+    version = vault.envelope_version_for(row.workspace_id, envelope_version())
+    renewed = refresh.renewed(
         state,
+        row,
         key=key(),
-        name=row.name,
-        provider=row.provider,
-        method=row.method,
-        secret=renewed,
-        details=row.details,
-        now=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        created_by=row.created_by,
-        check=row.check,
+        single_use=spec.single_use_refresh,
+        version=version,
+        redeem=lambda held: oauth.redeem(spec, held),
+        usable=oauth.is_current,
     )
     invalidate()
+    return str(renewed["access_token"])
+
+
+def envelope_version() -> int:
+    return int(getattr(_installed.get("settings"), "envelope_version", 1) or 1)
 
 
 def is_bearer(row: vault.Connection) -> bool:
@@ -149,6 +212,21 @@ def secret(name: str | None) -> str | None:
     value = os.environ.get(name, "").strip()
     if value:
         return value
+    for row in _bound(name):
+        try:
+            found = token(row, opened(row))
+        except ConnectionUnavailable:
+            continue
+        if found:
+            return found
+    return None
+
+
+def connector_secret(name: str | None) -> str | None:
+    if not name:
+        return None
+    if not is_customer():
+        return secret(name)
     for row in _bound(name):
         try:
             found = token(row, opened(row))
@@ -231,8 +309,9 @@ def request_headers(source: Any) -> dict[str, str]:
     name = source_connection(source)
     if not name:
         return headers
-    row, secret_fields = named(name)
-    value = token(row, secret_fields)
+    with for_source(source):
+        row, secret_fields = named(name)
+        value = token(row, secret_fields)
     if not value:
         return headers
     header = str(secret_fields.get("header") or "").strip() or "Authorization"

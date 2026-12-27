@@ -41,7 +41,9 @@ def _actor(request: Request) -> str | None:
     return getattr(identity, "principal", None) or "http"
 
 
-def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> None:
+def register_connection_routes(
+    app: FastAPI, *, services: Any, config: Any, refresh_identity: Any = None
+) -> None:
     @app.get(
         "/connections",
         description=(
@@ -97,7 +99,9 @@ def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> N
         state: str = "", code: str | None = None, error: str | None = None
     ) -> RedirectResponse:
         try:
-            result = connections.finish_sign_in(services, state=state, code=code, error=error)
+            result = connections.finish_sign_in(
+                services, state=state, code=code, error=error, refresh=refresh_identity
+            )
         except SignInExpired as exc:
             query = urlencode({"connection_error": str(exc)})
             return RedirectResponse(f"{connections.DEFAULT_RETURN}?{query}", status_code=303)

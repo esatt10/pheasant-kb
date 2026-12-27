@@ -5,7 +5,9 @@ import inspect
 from typing import Any
 
 from pheasant.extensions import extension_permissions
+from pheasant.persistence.workspace_scope import is_company_caller
 from pheasant.security.authorization import allowed, require_permission, scoped_principal
+from pheasant.security.operations import for_region_only, require_operator_reach
 from pheasant.security.permissions import MCP_PERMISSIONS
 
 
@@ -17,6 +19,7 @@ def authorized(fn):
     @functools.wraps(fn)
     def invoke(*args, **kwargs):
         require_permission(permission)
+        require_operator_reach("mcp", fn.__name__)
         if has_principal:
             bound = signature.bind_partial(*args, **kwargs)
             principal, groups = scoped_principal(
@@ -40,6 +43,7 @@ def list_only_callable_tools(mcp: Any) -> None:
             tool
             for tool in await every_tool()
             if allowed(permissions.get(tool.name, "unclassified"))
+            and not (is_company_caller() and for_region_only("mcp", tool.name))
         ]
 
     mcp.list_tools = list_tools

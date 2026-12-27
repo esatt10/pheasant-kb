@@ -13,6 +13,7 @@ from pheasant.services.errors import (
     UnknownKnowledgeBase,
     UnknownWorkspace,
     WorkspaceConflict,
+    WorkspaceDirectoryUnavailable,
 )
 
 CACHE_SECONDS = 5.0
@@ -43,8 +44,12 @@ def directory(context: Any, *, fresh: bool = False) -> list[dict[str, Any]]:
             return hit[1]
     try:
         rows = [dict(row) for row in state.rows("SELECT * FROM workspaces ORDER BY workspace_id")]
-    except Exception:
-        rows = []
+    except Exception as exc:
+        if workspace_scope.REGION.enforced:
+            with _lock:
+                _cache.pop(cache_key.of(state), None)
+            raise WorkspaceDirectoryUnavailable() from exc
+        return []
     with _lock:
         _cache[cache_key.of(state)] = (now, rows)
     return rows
@@ -63,7 +68,9 @@ def workspace_of_kb(context: Any, kb_id: str | None) -> str:
 
     try:
         row = kb_scope.lifecycle_row(context.state, kb_id)
-    except Exception:
+    except Exception as exc:
+        if workspace_scope.REGION.enforced:
+            raise WorkspaceDirectoryUnavailable() from exc
         row = None
     if row is None:
         from pheasant.services import served_links
@@ -94,6 +101,61 @@ def workspace_of_tenant(context: Any, tenant_id: str | None) -> dict[str, Any] |
     )
 
 
+def is_active(context: Any, workspace_id: str) -> bool:
+    if not workspace_scope.REGION.enforced:
+        return True
+    row = next(
+        (r for r in directory(context, fresh=True) if r["workspace_id"] == workspace_id), None
+    )
+    return row is not None and str(row.get("status") or "active") == "active"
+
+
+def is_pooled(context: Any) -> bool:
+    return workspace_scope.REGION.enforced and len(directory(context)) > 1
+
+
+def speaks_for_region(context: Any) -> bool:
+    from pheasant.security.identity import current_identity
+    from pheasant.services.usage import is_operator
+
+    identity = current_identity()
+    return identity is None or not identity.is_person or is_operator(context.config)
+
+
+def is_company_caller(context: Any) -> bool:
+    return not speaks_for_region(context) and is_pooled(context)
+
+
+def _home_tenants(context: Any) -> set[str]:
+    from pheasant.services.local_account import TENANT
+
+    home = str(getattr(context.config.security.entra, "tenant_id", "") or "").lower()
+    return {home, TENANT.lower()}
+
+
+def _connected_workspace(context: Any, tenant: str) -> str | None:
+    from pheasant.persistence import access_grants
+
+    try:
+        orgs = access_grants.snapshot(context.state, context.config.knowledge_base_id).orgs
+    except Exception as exc:
+        raise WorkspaceDirectoryUnavailable() from exc
+    row = next((row for key, row in orgs.items() if str(key).lower() == tenant), None)
+    return str(row.get("workspace_id") or "") or None if row else None
+
+
+def _unbound_workspace(context: Any, tenant_id: str | None) -> str:
+    default = default_workspace(context)
+    if not is_pooled(context):
+        return default
+    tenant = str(tenant_id or "").lower()
+    if tenant in _home_tenants(context):
+        return default
+    if tenant and _connected_workspace(context, tenant) == default:
+        return default
+    return workspace_scope.NONE
+
+
 def caller_workspace(context: Any) -> str:
     from pheasant.security.identity import current_identity
     from pheasant.services.usage import is_operator
@@ -103,7 +165,7 @@ def caller_workspace(context: Any) -> str:
         return workspace_scope.ALL
     row = workspace_of_tenant(context, getattr(identity, "tenant_id", None))
     if row is None:
-        return default_workspace(context)
+        return _unbound_workspace(context, getattr(identity, "tenant_id", None))
     if row.get("status") != "active":
         return workspace_scope.NONE
     return str(row["workspace_id"])

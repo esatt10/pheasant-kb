@@ -53,19 +53,20 @@ class ExaWebsetConnector(SourceConnector):
         return owner_of(self.source.name, configured)
 
     def _workspace(self, kb: str) -> str:
+        from pheasant.connections import resolve
         from pheasant.persistence import workspace_scope
 
         configured = str(getattr(self.region_config, "knowledge_base_id", "") or "")
+        held = resolve.workspace_of(self.source)
+        if held is not None:
+            return held
         fallback = workspace_scope.REGION.default_workspace or configured or "default"
         if not kb or kb == configured:
             return fallback
-        try:
-            with workspace_scope.pool():
-                rows = self.state.rows(
-                    "SELECT workspace_id FROM knowledge_base_lifecycle WHERE kb_id=?", (kb,)
-                )
-        except Exception:
-            return fallback
+        with workspace_scope.pool():
+            rows = self.state.rows(
+                "SELECT workspace_id FROM knowledge_base_lifecycle WHERE kb_id=?", (kb,)
+            )
         return str(rows[0]["workspace_id"] or fallback) if rows else fallback
 
     def _client(self) -> Any:
@@ -77,7 +78,9 @@ class ExaWebsetConnector(SourceConnector):
         workspace = self._workspace(kb)
         connection = self.source.connector.connection or web.exa_connection
         key = resolve.exact_secret(connection, workspace)
-        if not key and self.source.connector.api_key_env:
+        with resolve.for_source(self.source):
+            customer = resolve.is_customer()
+        if not key and self.source.connector.api_key_env and not customer:
             key = os.environ.get(self.source.connector.api_key_env) or None
         if not key:
             raise ConnectorUnavailable(

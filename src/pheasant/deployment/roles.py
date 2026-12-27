@@ -255,6 +255,25 @@ def _validate_serving_exposure(policy: RolePolicy, config: object) -> None:
     )
 
 
+def _validate_destinations(config: object) -> None:
+    from pheasant.security import destinations
+
+    outbound = getattr(getattr(config, "security", None), "outbound", None)
+    if getattr(outbound, "mode", "open") != "listed":
+        return
+    refused = destinations.unexpected(config)
+    if refused:
+        named = "; ".join(
+            f"{item.capability} calls {item.host} ({item.setting})" for item in refused
+        )
+        raise RoleConfigurationError(
+            "security.outbound.mode is 'listed' and this configuration calls destinations that "
+            f"are neither local nor listed: {named}. Point them at your own servers, turn them "
+            "off, or add the hosts to security.outbound.allow."
+        )
+    destinations.enforce(config)
+
+
 def validate_role(policy: RolePolicy, config: object, *, serves_http: bool = True) -> None:
     if policy.role is Role.API:
         queue = getattr(getattr(config, "sync", None), "queue", None)
@@ -285,6 +304,7 @@ def validate_role(policy: RolePolicy, config: object, *, serves_http: bool = Tru
         _validate_boundary_tokens(config)
     if serves_http:
         _validate_serving_exposure(policy, config)
+    _validate_destinations(config)
 
 
 def describe(policy: RolePolicy) -> dict[str, object]:

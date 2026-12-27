@@ -12,6 +12,7 @@ from pheasant.job_snapshots import (
     _interrupted,
     _refresh_snapshot,
 )
+from pheasant.persistence import job_scope
 
 
 class DurableJobStore:
@@ -77,16 +78,21 @@ class DurableJobStore:
     def list(self, *, limit: int | None = None) -> list[dict]:
         visible = "kb_id=? AND dismissed_at IS NULL"
         fence, params = "", ()
+        workspace = job_scope.reader()
+        own: tuple[str, ...] = ()
+        if workspace is not None:
+            visible += " AND CAST(payload_json AS jsonb) ->> 'workspace_id' = ?"
+            own = (workspace,)
         if limit is not None:
             fence = (
                 " AND (active=1 OR id IN (SELECT id FROM durable_jobs WHERE "
                 + visible
                 + " AND active=0 ORDER BY COALESCE(finished_at,updated_at) DESC,id DESC LIMIT ?))"
             )
-            params = (self.kb_id, max(1, int(limit)))
+            params = (self.kb_id, *own, max(1, int(limit)))
         rows = self.state.rows(
             "SELECT * FROM durable_jobs WHERE " + visible + fence + " ORDER BY updated_at DESC",
-            (self.kb_id, *params),
+            (self.kb_id, *own, *params),
         )
         records = {r["id"]: self._decode(r) for r in rows}
         updated = {r["id"]: r["updated_at"] for r in rows}
