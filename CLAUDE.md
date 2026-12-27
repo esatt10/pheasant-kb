@@ -4644,6 +4644,14 @@ they stay for the lesson, not as a description of the code.
   no promised order. A new workspace's partition would then sometimes lose lz4
   (`workspace_rls._compression`). Name the schema, or use `to_regclass`. It
   passed locally and failed on CI, because the order depends on the plan.
+- **A background thread in a serving process sees only shared rows.** Row
+  security treats a process as the system until `serve_requests()`; after it, a
+  thread that names no scope reads as a request by nobody. The link recovery
+  poller ran that way inside `serve --role indexer`, so a private knowledge
+  base's links were owed for ever, with no log line, and its "still loading"
+  card never left the phone's chat. A new background thread enters
+  `workspace_scope.pool()` and `workspace_scope.system()`, as the embedding
+  catch-up does, and its test calls `serve_requests()` first.
 
 ---
 
