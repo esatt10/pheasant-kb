@@ -374,6 +374,21 @@ class VectorIndexer:
                 return 0
             return self.store.delete(chunk_ids=stale)
 
+    def drop(self, chunk_ids: list[str]) -> int:
+        with self._store_lock:
+            self._group.commit()
+            return self.store.delete(chunk_ids=chunk_ids)
+
+    def close(self) -> None:
+        self._wait_background(raise_error=False)
+        if self._executor is not None:
+            self._executor.shutdown()
+        with self._store_lock:
+            self._group.commit()
+        keeper = getattr(self.store, "maintenance", None)
+        if keeper is not None:
+            keeper.close()
+
     def reset(self) -> int:
         with self._state:
             self._pending = []

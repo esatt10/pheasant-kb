@@ -65,7 +65,32 @@ def main(argv: list[str] | None = None) -> int:
     ensuring = commands.add_parser("ensure", help="create databases that do not exist")
     ensuring.add_argument("--dsn-env", default=DEFAULT_DSN_ENV)
     ensuring.add_argument("databases", nargs="+")
+    from pheasant.deployment import schema_commands
+
+    for name, about in (
+        ("migrate", "bring the tables up to this version with the migration login"),
+        ("grant-runtime", "give a login the least it needs to run pheasant"),
+        ("add-company", "make a company's place in the word index"),
+    ):
+        command = commands.add_parser(name, help=about)
+        command.add_argument("--dsn-env", default=schema_commands.MIGRATION_DSN_ENV)
+        command.add_argument(
+            "--config", default=os.environ.get("PHEASANT_CONFIG", "/config/pheasant.yaml")
+        )
+        command.add_argument(
+            "--lock-timeout", type=float, default=10.0, help="seconds to wait for a table in use"
+        )
+        if name == "grant-runtime":
+            command.add_argument("role")
+        if name == "add-company":
+            command.add_argument("company")
     args = parser.parse_args(argv)
+    if args.command in {"migrate", "grant-runtime", "add-company"}:
+        try:
+            return schema_commands.run(args, _dsn(args.dsn_env))
+        except Exception as exc:  # noqa: BLE001 - a deployment step reads this line
+            print(f"pheasant: {args.command} failed: {exc}", file=sys.stderr)
+            return 1
     if args.command == "wait":
         ok = wait(
             _dsn(args.dsn_env),

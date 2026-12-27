@@ -1,0 +1,21 @@
+services:
+  drill-models:
+    image: ${DRILL_MODELS_IMAGE}
+    entrypoint: ["python", "/models.py"]
+    mem_limit: 128m
+    healthcheck:
+      disable: true
+    volumes:
+      - ${DRILL_FILES}/models.py:/models.py:ro
+    networks:
+      default:
+        aliases: [chat-model, embedding-model]
+  api:
+    image: ${DRILL_API_IMAGE:-${PHEASANT_IMAGE}}
+    ports: !reset []
+  indexer:
+    image: ${DRILL_INDEXER_IMAGE:-${PHEASANT_IMAGE}}
+
+networks:
+  entry:
+    internal: true

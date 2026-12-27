@@ -441,10 +441,30 @@ def workspace_ids(store: Any) -> list[str]:
     return [str(row["workspace_id"]) for row in store.rows("SELECT workspace_id FROM workspaces")]
 
 
+def _partition_missing(workspace: str) -> str:
+    return (
+        f"Company {workspace} has no place in the word index yet, and this process may not change "
+        f"the database. Run `python -m pheasant.deployment.database add-company {workspace}` with "
+        "the migration login, then try again."
+    )
+
+
+def require_partition(store: Any, workspace: str) -> None:
+    from pheasant.persistence import schema_check
+
+    if schema_check.managed(store) or _relkind(store, PARTITIONED) != "p":
+        return
+    if not schema_check.have(store, workspace_scope.partition_table(workspace)):
+        raise schema_check.PartitionMissing(_partition_missing(workspace))
+
+
 def ensure_partitions(store: Any, workspaces: list[str] | None = None) -> list[str]:
     if _relkind(store, PARTITIONED) != "p":
         return []
     made: list[str] = []
+    from pheasant.persistence import schema_check
+
+    may_create = schema_check.managed(store)
     with workspace_scope.pool(), workspace_scope.system():
         existing = {
             str(row["name"])
@@ -462,6 +482,8 @@ def ensure_partitions(store: Any, workspaces: list[str] | None = None) -> list[s
             table = workspace_scope.partition_table(workspace)
             if table in existing:
                 continue
+            if not may_create:
+                raise schema_check.PartitionMissing(_partition_missing(workspace))
             moved = store.rows(
                 f"SELECT count(*) AS n FROM {DEFAULT_PARTITION} WHERE workspace_id = ?",
                 (workspace,),
@@ -579,6 +601,11 @@ def _role(store: Any) -> None:
     schema = store.rows("SELECT has_schema_privilege(?, 'public', 'USAGE') AS ok", (APP_ROLE,))
     if not schema or not schema[0]["ok"]:
         store.conn.execute(f"GRANT USAGE ON SCHEMA public TO {APP_ROLE}")
+    from pheasant.persistence import runtime_role
+
+    if runtime_role.narrowed(store):
+        runtime_role.narrow(store)
+        return
     create = store.rows("SELECT has_schema_privilege(?, 'public', 'CREATE') AS ok", (APP_ROLE,))
     if not create or not create[0]["ok"]:
         store.conn.execute(f"GRANT CREATE ON SCHEMA public TO {APP_ROLE}")

@@ -198,7 +198,7 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
         caretaker.start()
         background.append(caretaker)
     background.append(watchdog.start(cfg, app_obj.state.state, policy.name))
-    if policy.indexes_locally:
+    if policy.indexes_locally and cfg.storage.manage_schema:
         from pheasant.sync.index_builder import IndexBuilder
 
         builder = IndexBuilder(app_obj.state.engine.state)

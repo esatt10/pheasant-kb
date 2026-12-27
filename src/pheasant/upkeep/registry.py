@@ -254,6 +254,13 @@ TABLES: dict[str, Kept] = {
         "tuning_trials",
     ),
     **_rows(
+        WORKING,
+        "search",
+        "one row per embedding index; the one replaced goes after keep_previous_hours",
+        "embedding_spaces",
+        "embedding_pointer",
+    ),
+    **_rows(
         HELD,
         "upkeep",
         "90 days after an item is restored or removed",

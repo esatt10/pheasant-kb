@@ -277,7 +277,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 419 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 425 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1404,6 +1404,14 @@ trades recall, so `python -m pheasant.search.vector_ann_benchmark` measures a
 region's own first. The disk query is always projected, so hits no longer
 carry their vectors into Python.
 
+**A page access control cut short is fetched again, further**
+(`search/widening.py`, up to 4,000 candidates and three rounds, text and vector
+arms). The ACL is applied after the fetch, so a person who may open 10% of a
+company's documents got 29% of their true top ten and at 1% got 4%; both are
+full now (`docs/scale-report.md`). The vector arm checks access on ids before
+it reads any text. Fullness is judged at half the reach, because vectors left
+by deleted documents hydrate to nothing. `tests/test_narrow_access_search.py`.
+
 **One over-fetch.** When a post-filter will drop rows the arms fetch further,
 so `max_results` keeps meaning "give me this many" — and that is
 `ranking.filter_overfetch`, computed in `RankingParameters.overfetch` and
@@ -2423,6 +2431,30 @@ operator provisions, the users decide.
   `<resource>/anthropic`. A Foundry entry with no key is called with the
   managed identity (`chat.resolve_provider`), as embeddings and judgements
   already were. Empty catalog: `config_for` returns the config it was given.
+- **A model switch builds beside the index in service**
+  (`search/embedding_spaces.py`, `persistence/embedding_space_tables.py`:
+  `embedding_spaces`, `embedding_pointer`; `vector_store.side_by_side`, on).
+  The pointer row is the serving model; `level` reconciles the new space to the
+  chunk rows as sets, `check` compares it, and `_cut_over` moves the pointer
+  fenced by its generation. A searcher pins its embedder and store together.
+  The previous space is kept `keep_previous_hours` (72) and reused on a switch
+  back. No pointer, or a width that disagrees: the older replace-in-place path.
+  `tests/test_embedding_spaces.py`.
+- **A region can run on a login that changes no table**
+  (`storage.manage_schema: false`; `deployment/schema_commands.py`,
+  `persistence/schema_check.py`, `persistence/runtime_role.py`). `python -m
+  pheasant.deployment.database migrate | grant-runtime ROLE | add-company ID`
+  run as the owner; a service only verifies and refuses (`SchemaNotReady`).
+  Migrations take `lock_timeout` and retry. A table created on first use goes
+  through `persistence/lazy_tables.py`, or the runtime login fails on it.
+  `tests/test_database_roles.py`.
+- **What was tested is written down** (`docs/compatibility.md`,
+  `docs/scale-report.md`, `docs/pheasant-kb/profiles.md`;
+  `deployment/compatibility.py` checks a live database and broker).
+  Transaction pooling fails: a time limit set on one server session reaches
+  another request (`scripts/qualify_pooler.py`). `scripts/offline_bundle.py`
+  signs an install bundle, `scripts/offline_drill.py` installs, upgrades, mixes
+  versions, rolls back and restores it with no route out.
 - **One embedding model at a time, switched by an Admin**
   (`search/embedding_selection.py`; `PUT /models/embedding`, MCP
   `select_embedding_model`). The choice is a `region_settings` row every
@@ -4530,6 +4562,12 @@ they stay for the lesson, not as a description of the code.
   kind out; and `fluid_cut.resolve` adds its documents to the owner's cut
   outside the digest, so an upload indexing mid-answer does not refuse it.
   `tests/test_composed_kb_storage.py`.
+- **`pg_restore --clean` cannot replace a partitioned table.** It drops each
+  partition's inherited key by name and PostgreSQL refuses, so once companies
+  had partitions every in-place restore failed, after `/state` had already been
+  moved aside. `restore.sh` drops the tables first, in the restore's own
+  transaction, and moves files only once the database is back. The script's
+  tests use a fake `pg_restore`; the offline drill found it.
 - **PostgreSQL's `AVG` is a `numeric`, and `numeric` is not a JSON number.**
   A telemetry overview returned it as it came, the payload carried a
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a

@@ -326,6 +326,17 @@ export interface ModelCatalog {
     state: string;
     ready: boolean;
     can_change: boolean;
+    spaces?: {
+      serving: string;
+      building: {
+        embedding: string;
+        state: string;
+        built: number;
+        expected: number;
+        note: string | null;
+      } | null;
+      previous: { embedding: string; kept_until: string | null } | null;
+    } | null;
   };
 }
 

@@ -13,7 +13,9 @@ on:
 
 permissions:
   actions: read
+  attestations: write
   contents: write
+  id-token: write
   issues: read
   packages: write
   pull-requests: read
@@ -40,7 +42,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Tree equality, not commit equality: a squash merge is a new commit
       # whatever was tested, and the tree is what the image is built from.
@@ -131,7 +133,7 @@ jobs:
           exit 1
 
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           # The release range is "every commit since the last `chore: release`",
@@ -139,12 +141,12 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Ensure CI head is still main
         shell: bash
@@ -222,7 +224,7 @@ jobs:
             --token "${GITHUB_TOKEN}"
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -233,7 +235,7 @@ jobs:
       # the release, and a published tag is never rebuilt: a rebuild would
       # move the digest under every deployment pinned to it.
       - name: Set up QEMU for the database image's arm64 build
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
 
       - name: Resolve the database image tag
         id: postgres
@@ -250,7 +252,7 @@ jobs:
 
       - name: Push the database image
         if: steps.postgres.outputs.exists != 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: deploy/postgres
           platforms: linux/amd64,linux/arm64
@@ -266,13 +268,33 @@ jobs:
       # artifacts still pin the version tag; `latest` exists for the copy-paste
       # one-liner, not for anything that should be reproducible.
       - name: Push semver image
-        uses: docker/build-push-action@v6
+        id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: true
+          provenance: mode=max
+          sbom: true
           tags: |
             ${{ steps.image.outputs.ref }}:${{ steps.version.outputs.version }}
             ${{ steps.image.outputs.ref }}:latest
+
+      # The attestation names the digest, never a tag, so moving a tag cannot
+      # borrow it. `gh attestation verify` checks it before a deployment does.
+      - name: Attest the image
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ steps.image.outputs.ref }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Verify the attestation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh attestation verify \
+            "oci://${{ steps.image.outputs.ref }}@${{ steps.push.outputs.digest }}" \
+            --repo "${GITHUB_REPOSITORY}"
 
       # Read back what the registry actually holds before main is allowed to
       # name it. `--check-ghcr-tags` above proved the version was free; this

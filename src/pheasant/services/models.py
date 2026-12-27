@@ -9,7 +9,7 @@ from typing import Any
 
 from pheasant.connections import environment as connection_environment
 from pheasant.persistence import workspace_scope
-from pheasant.search import embedding_selection
+from pheasant.search import embedding_selection, embedding_spaces
 from pheasant.security.authorization import require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext
@@ -403,6 +403,7 @@ def select_embedding(context: ServiceContext, embedding_id: str) -> dict[str, An
     previous = embedding_selection.active_id(config, context.state)
     identity = current_identity()
     actor = identity.principal if identity is not None else "operator"
+    begun = embedding_spaces.begin(config, context.state, previous, entry.id)
     embedding_selection.select(context.state, config.knowledge_base_id, entry.id, actor)
     embedding_selection.forget(config)
     logger.info("embedding model selected: by=%s from=%s to=%s", actor, previous, entry.id)
@@ -414,6 +415,8 @@ def select_embedding(context: ServiceContext, embedding_id: str) -> dict[str, An
     }
     if previous != entry.id:
         result["reindex"] = _start_reindex(context)
+    if begun is not None:
+        result["index"] = begun
     return {**result, **describe(context)}
 
 
@@ -460,7 +463,9 @@ def follow(context: ServiceContext) -> bool:
 
     def reload() -> None:
         indexer = getattr(engine, "vectors", None) if engine is not None else None
-        if indexer is not None and embedding_selection.in_force(context.config, indexer.embedder):
+        if indexer is not None and embedding_selection.in_force(
+            context.config, indexer.embedder, indexer.store
+        ):
             fresh = engine.vector_searcher()
         else:
             from pheasant.search.vector_store import vector_searcher_from_config
@@ -478,4 +483,5 @@ def follow(context: ServiceContext) -> bool:
         lambda: getattr(searcher.vector, "embedder", None),
         reload,
         key="search",
+        store=lambda: getattr(searcher.vector, "store", None),
     )

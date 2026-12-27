@@ -41,6 +41,7 @@ def _config() -> Any:
     return SimpleNamespace(
         knowledge_base_id="region",
         fleet=SimpleNamespace(enabled=True, slot="kb-01", dsn_env=DIRECTORY),
+        storage=SimpleNamespace(manage_schema=True),
     )
 
 

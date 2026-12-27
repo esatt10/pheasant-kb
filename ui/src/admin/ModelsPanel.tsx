@@ -21,6 +21,16 @@ export function ModelsPanel() {
     return <div className="banner banner--error">{(catalog.error as Error).message}</div>;
   const data = catalog.data!;
   const pending = data.embedding.state === "reindex_pending";
+  const building = data.embedding.spaces?.building ?? null;
+  const previous = data.embedding.spaces?.previous ?? null;
+  const serving = data.embedding.spaces?.serving ?? null;
+  const named = (id: string | null | undefined) =>
+    data.embeddings.find((model) => model.id === id)?.label ?? id ?? "";
+  const status = (id: string, active: boolean) => {
+    if (building && id === serving) return "answering";
+    if (active) return building ? "being built" : pending ? "in force · re-embedding" : "in force";
+    return id === previous?.embedding ? "kept" : "";
+  };
 
   return (
     <>
@@ -29,13 +39,39 @@ export function ModelsPanel() {
         <p className="muted small">
           One embedding model indexes and searches the whole knowledge base. Switching re-embeds
           every passage already indexed (no source is read again), which takes time and costs one
-          embedding call per passage. Until it finishes, semantic search is partial and answers
-          lean on text and graph search.
+          embedding call per passage. The current model keeps answering until the new index is
+          complete.
         </p>
-        {pending ? (
-          <div className="banner banner--warn">
-            Re-embedding with <strong>{data.embedding.active}</strong> is in progress.
+        {building ? (
+          <div
+            className={building.state === "failed" ? "banner banner--error" : "banner banner--warn"}
+            role="status"
+          >
+            {building.state === "failed" ? (
+              <>
+                <strong>{named(building.embedding)}</strong> did not take over.{" "}
+                {building.note ? `${building.note} ` : ""}
+              </>
+            ) : (
+              <>
+                Indexing with <strong>{named(building.embedding)}</strong>:{" "}
+                {building.built.toLocaleString()} of {building.expected.toLocaleString()} passages.{" "}
+              </>
+            )}
+            <strong>{named(serving)}</strong> is still answering.
           </div>
+        ) : pending ? (
+          <div className="banner banner--warn">
+            Re-embedding with <strong>{named(data.embedding.active)}</strong>. Semantic search is
+            partial until it finishes.
+          </div>
+        ) : null}
+        {previous && !building ? (
+          <p className="muted small">
+            The <strong>{named(previous.embedding)}</strong> index is kept
+            {previous.kept_until ? ` until ${new Date(previous.kept_until).toLocaleString()}` : ""}.
+            Switching back reuses it.
+          </p>
         ) : null}
         {select.isError ? (
           <div className="banner banner--error">{(select.error as Error).message}</div>
@@ -62,9 +98,9 @@ export function ModelsPanel() {
                     </td>
                     <td>{model.dimensions ?? "native"}</td>
                     <td>
-                      {model.active ? (
-                        <span className="pill pill--accent">
-                          {pending ? "in force · re-embedding" : "in force"}
+                      {status(model.id, model.active) ? (
+                        <span className={model.active ? "pill pill--accent" : "pill"}>
+                          {status(model.id, model.active)}
                         </span>
                       ) : !model.available ? (
                         <span className="pill pill--warn">no credential here</span>
@@ -74,17 +110,23 @@ export function ModelsPanel() {
                       {!model.active && data.embedding.can_change ? (
                         <Button
                           size="small"
-                          disabled={select.isPending || pending || !model.available}
+                          disabled={
+                            select.isPending ||
+                            (pending && !(building && model.id === serving)) ||
+                            !model.available
+                          }
                           onClick={() => {
                             if (
                               window.confirm(
-                                `Switch the embedding model to ${model.label}? Every indexed passage will be re-embedded.`,
+                                building && model.id === serving
+                                  ? `Keep ${model.label} and stop building the other index?`
+                                  : `Switch the embedding model to ${model.label}? Passages it has not embedded yet will be embedded.`,
                               )
                             )
                               select.mutate(model.id);
                           }}
                         >
-                          Switch to this
+                          {building && model.id === serving ? "Keep this" : "Switch to this"}
                         </Button>
                       ) : null}
                     </td>

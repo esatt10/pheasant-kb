@@ -64,7 +64,7 @@ def select(state: Any, kb_id: str, embedding_id: str, actor: str | None) -> None
         )
 
 
-def _point(settings: Any, entry: Any) -> None:
+def point(settings: Any, entry: Any) -> None:
     settings.enabled = True
     for name in _FIELDS:
         value = getattr(entry, name)
@@ -73,10 +73,14 @@ def _point(settings: Any, entry: Any) -> None:
 
 
 def apply_active(config: Any, state: Any) -> str | None:
-    chosen = active_id(config, state)
+    from pheasant.search import embedding_spaces
+
+    placed = embedding_spaces.serving(config, state)
+    chosen, space = placed if placed is not None else (active_id(config, state), None)
     if chosen is None:
         return None
-    _point(config.search.embeddings, next(e for e in catalog(config) if str(e.id) == chosen))
+    embedding_spaces.place(config, space)
+    point(config.search.embeddings, next(e for e in catalog(config) if str(e.id) == chosen))
     return chosen
 
 
@@ -89,7 +93,7 @@ def space_of(config: Any, entry_id: str | None) -> str | None:
     view = copy.copy(config)
     view.search = copy.copy(config.search)
     view.search.embeddings = copy.copy(config.search.embeddings)
-    _point(view.search.embeddings, entry)
+    point(view.search.embeddings, entry)
     return embedding_fingerprint(view)
 
 
@@ -131,8 +135,13 @@ def stored_space(
     return previous
 
 
-def in_force(config: Any, embedder: Any) -> bool:
+def in_force(config: Any, embedder: Any, store: Any = None) -> bool:
+    from pheasant.search.vector_location import space_for
+
     settings = config.search.embeddings
+    held = getattr(store, "space", None)
+    if held is not None and held != space_for(config):
+        return False
     if embedder is None:
         return not settings.enabled
     if getattr(embedder, "model", None) != settings.model:
@@ -141,7 +150,9 @@ def in_force(config: Any, embedder: Any) -> bool:
     return settings.dimensions is None or width is None or int(width) == int(settings.dimensions)
 
 
-def follow(config: Any, state: Any, embedder: Any, reload: Any, *, key: str = "") -> bool:
+def follow(
+    config: Any, state: Any, embedder: Any, reload: Any, *, key: str = "", store: Any = None
+) -> bool:
     if not catalog(config):
         return False
     now = time.monotonic()
@@ -151,7 +162,7 @@ def follow(config: Any, state: Any, embedder: Any, reload: Any, *, key: str = ""
             return False
         _FOLLOWED[slot] = now
     chosen = apply_active(config, state)
-    if chosen is None or in_force(config, embedder()):
+    if chosen is None or in_force(config, embedder(), store() if store else None):
         return False
     logger.info("Embedding model is now %s; rebuilding the %s vector stack", chosen, key)
     reload()
@@ -164,19 +175,31 @@ def forget(config: Any) -> None:
             del _FOLLOWED[slot]
 
 
-def ensure_space(engine: Any) -> dict | None:
-    config = engine.config
-    if not catalog(config):
-        return None
-    follow(
-        config,
+def follow_engine(engine: Any) -> bool:
+    return follow(
+        engine.config,
         engine.state,
         lambda: getattr(getattr(engine, "vectors", None), "embedder", None),
         lambda: _rebuild_indexer(engine),
         key="indexing",
+        store=lambda: getattr(getattr(engine, "vectors", None), "store", None),
     )
+
+
+def ensure_space(engine: Any) -> dict | None:
+    config = engine.config
+    if not catalog(config):
+        return None
+    with engine.space_lock:
+        if engine.syncing == 0:
+            follow_engine(engine)
     if getattr(engine, "vectors", None) is None:
         return None
+    from pheasant.search import embedding_spaces
+
+    built = embedding_spaces.advance(engine)
+    if built is not None:
+        return built
     from pheasant.sync.fingerprint import EMBEDDING_SCOPE, embedding_fingerprint
 
     current = embedding_fingerprint(config)
@@ -215,6 +238,9 @@ def ensure_space(engine: Any) -> dict | None:
 def _rebuild_indexer(engine: Any) -> None:
     from pheasant.search.vector_store import vector_indexer_from_config
 
+    held = getattr(engine, "vectors", None)
+    if held is not None:
+        held.flush()
     engine.vectors = vector_indexer_from_config(engine.config, background=True, state=engine.state)
 
 
@@ -235,4 +261,7 @@ def status(config: Any, state: Any, *, width: int | None = None) -> dict[str, An
         state_name = "not_indexed"
     else:
         state_name = "reindex_pending"
-    return {"state": state_name, "ready": recorded == current}
+    from pheasant.search import embedding_spaces
+
+    side = embedding_spaces.describe(config, state)
+    return {"state": state_name, "ready": recorded == current, **({"spaces": side} if side else {})}

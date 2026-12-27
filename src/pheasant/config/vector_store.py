@@ -22,8 +22,12 @@ class VectorStoreSettings(ModelMixin):
     ann_nprobes: int = 32
     ann_ef: int = 300
     ann_refine_factor: int | None = 10
+    side_by_side: bool = True
+    keep_previous_hours: float = 72.0
 
     def __post_init__(self) -> None:
+        if float(self.keep_previous_hours) < 0:
+            raise ValueError("search.vector_store.keep_previous_hours cannot be negative")
         dtype = str(self.resident_dtype or "float32").strip().lower()
         if dtype not in RESIDENT_DTYPES:
             raise ValueError(

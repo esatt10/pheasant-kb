@@ -7,6 +7,7 @@ from typing import Any
 REMOTE_SCHEMES = ("az://", "abfs://", "abfss://", "s3://", "gs://", "gcs://", "memory://")
 
 OPTION_PREFIX = "PHEASANT_LANCE_"
+BASE_SPACE = "base"
 
 
 def is_remote(location: Any) -> bool:
@@ -14,7 +15,18 @@ def is_remote(location: Any) -> bool:
     return text.startswith(REMOTE_SCHEMES)
 
 
+def space_for(config: Any) -> str:
+    return str(getattr(config.search.vector_store, "_space", None) or BASE_SPACE)
+
+
 def location_for(config: Any) -> Path | str:
+    base, space = _base_location(config), space_for(config)
+    if space == BASE_SPACE:
+        return base
+    return base / "spaces" / space if isinstance(base, Path) else f"{base}/spaces/{space}"
+
+
+def _base_location(config: Any) -> Path | str:
     settings = config.search.vector_store
     kb_id = config.knowledge_base_id
     uri = getattr(settings, "uri", None)
@@ -51,6 +63,7 @@ def describe(config: Any) -> dict[str, Any]:
         "provider": (config.search.vector_store.provider or "lancedb").lower(),
         "kind": "object_store" if remote else "local",
         "location": str(location),
+        "space": space_for(config),
         "resident": bool(config.search.vector_store.resident),
         "resident_dtype": getattr(config.search.vector_store, "resident_dtype", "float32"),
         "ann_index": config.search.vector_store.ann_index,

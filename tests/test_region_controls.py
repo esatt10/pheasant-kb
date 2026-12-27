@@ -442,7 +442,8 @@ def test_the_fleet_directorys_mirror_is_append_only_too(tmp_path):
     from pheasant.persistence import fleet_store
 
     config = SimpleNamespace(
-        fleet=SimpleNamespace(enabled=True, slot="kb-01", dsn_env="PHEASANT_DATABASE_URL")
+        fleet=SimpleNamespace(enabled=True, slot="kb-01", dsn_env="PHEASANT_DATABASE_URL"),
+        storage=SimpleNamespace(manage_schema=True),
     )
     store = fleet_store.open_store(config)
     try:

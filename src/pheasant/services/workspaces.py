@@ -6,7 +6,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import cache_key, workspace_rls, workspace_scope
+from pheasant.persistence import cache_key, schema_check, workspace_rls, workspace_scope
 from pheasant.services.errors import (
     InvalidWorkspace,
     OperatorRequired,
@@ -302,6 +302,10 @@ def create(
             raise WorkspaceConflict(f"Workspace {workspace_id} already exists.")
         if tenant and workspace_of_tenant(context, tenant) is not None:
             raise WorkspaceConflict(f"Tenant {tenant} is already bound to a workspace.")
+        try:
+            workspace_rls.require_partition(context.state, workspace_id)
+        except schema_check.PartitionMissing as missing:
+            raise WorkspaceConflict(str(missing)) from missing
         if not unit:
             from pheasant.services import fleet
 

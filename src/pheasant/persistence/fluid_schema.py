@@ -4,7 +4,7 @@ import logging
 import threading
 from typing import Any
 
-from pheasant.persistence import cache_key, workspace_scope
+from pheasant.persistence import cache_key, schema_check, workspace_scope
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +64,10 @@ def ensure(state: Any, name: str, schema: str) -> None:
             return
         with workspace_scope.pool(), workspace_scope.system(), state.backend.conn as conn:
             if not _present(conn, COMPLETE[name]):
+                if not schema_check.managed(state):
+                    raise schema_check.SchemaNotReady(
+                        f"the Knowledge Builder tables ({name}) are missing"
+                    )
                 conn.execute("SELECT pg_advisory_xact_lock(721119860)")
                 conn.executescript(schema)
         _READY.add(key)

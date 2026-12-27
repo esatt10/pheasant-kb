@@ -13,6 +13,7 @@ from pheasant.persistence import (
     commit_fence,
     document_history,
     document_writes,
+    embedding_space_tables,
     retired_tables,
 )
 from pheasant.persistence.a2a_tables import REQUIRED_COLUMNS as A2A_REQUIRED_COLUMNS
@@ -50,6 +51,60 @@ _basename = document_writes.basename
 SCHEMA_VERSION = "8"
 
 
+def required_columns() -> dict[str, str | tuple[str, ...]]:
+    return {
+        "artifact_outbox": "revision",
+        "artifacts": "acl",
+        "index_tasks": "id",
+        "source_leases": "source_id",
+        "sync_fingerprints": "scope",
+        "log_tasks": "id",
+        "interaction_events": "answer_text",
+        "memory_candidates": "id",
+        "evaluation_runs": "heartbeat_at",
+        "evaluation_replays": "id",
+        "evaluation_requests": "last_error",
+        "archived_documents": "acl",
+        "sync_runs": "cancel_reason",
+        "sync_requests": "cancel_reason",
+        "auth_tokens": "last_used_at",
+        "oauth_clients": "data_json",
+        "answer_streams": "updated_at",
+        "saved_artifacts": "publication_state",
+        "durable_jobs": "dismissed_at",
+        "artifact_source_migrations": "original_config_json",
+        "artifact_versions": "payload_json",
+        "artifact_publications": "revision_id",
+        "region_settings": "updated_by",
+        "connections": "check_json",
+        "access_grants": "updated_at",
+        "usage_daily": "b9",
+        "artifact_watchers": "pause_reason",
+        "watch_changes": "trigger",
+        "watch_notices": "read_at",
+        "change_cursors": "position_id",
+        "source_guides": "guide_json",
+        "chunks": ("page_end", "private_owner"),
+        "person_defaults": "default_kb",
+        "private_scopes": "owner_principal",
+        **GAP_REQUIRED_COLUMNS,
+        **LIVE_REQUIRED_COLUMNS,
+        **TIMING_REQUIRED_COLUMNS,
+        **commit_fence.REQUIRED_COLUMNS,
+        **ANSWER_REQUIRED_COLUMNS,
+        **GUARD_REQUIRED_COLUMNS,
+        **PACK_REQUIRED_COLUMNS,
+        **SERVED_REQUIRED_COLUMNS,
+        **A2A_REQUIRED_COLUMNS,
+        **TEAM_REQUIRED_COLUMNS,
+        **EXA_REQUIRED_COLUMNS,
+        **document_history.REQUIRED_COLUMNS,
+        **UPKEEP_REQUIRED_COLUMNS,
+        **embedding_space_tables.REQUIRED_COLUMNS,
+        "knowledge_base_lifecycle": "updated_by",
+    }
+
+
 class StateStore:
     def __init__(
         self,
@@ -59,7 +114,9 @@ class StateStore:
         lexical_weights: tuple[float, ...] = (8.0, 3.0, 2.0, 1.0),
         keep_tsvector_index: bool = True,
         keep_history: bool = True,
+        manage_schema: bool = True,
     ):
+        self.manage_schema = manage_schema
         self.keep_history = keep_history
         if backend is None:
             backend = PostgresBackend(resolve_dsn(None))
@@ -101,6 +158,7 @@ class StateStore:
             lexical_weights=weights,
             keep_tsvector_index=bool(getattr(storage, "keep_tsvector_index", True)),
             keep_history=bool(getattr(getattr(storage, "history", None), "enabled", True)),
+            manage_schema=bool(getattr(storage, "manage_schema", True)),
         )
 
     @property
@@ -114,6 +172,11 @@ class StateStore:
     def migrate(self) -> None:
         from pheasant.persistence import workspace_scope
 
+        if not self.manage_schema:
+            from pheasant.persistence import schema_check
+
+            schema_check.require(self)
+            return
         with workspace_scope.system():
             self._migrate_postgres()
 
@@ -183,56 +246,7 @@ class StateStore:
             )
             self.conn.commit()
             version = self.rows("SELECT value FROM pheasant_schema_meta WHERE key=?", ("core",))
-            required: dict[str, str | tuple[str, ...]] = {
-                "artifact_outbox": "revision",
-                "artifacts": "acl",
-                "index_tasks": "id",
-                "source_leases": "source_id",
-                "sync_fingerprints": "scope",
-                "log_tasks": "id",
-                "interaction_events": "answer_text",
-                "memory_candidates": "id",
-                "evaluation_runs": "heartbeat_at",
-                "evaluation_replays": "id",
-                "evaluation_requests": "last_error",
-                "archived_documents": "acl",
-                "sync_runs": "cancel_reason",
-                "sync_requests": "cancel_reason",
-                "auth_tokens": "last_used_at",
-                "oauth_clients": "data_json",
-                "answer_streams": "updated_at",
-                "saved_artifacts": "publication_state",
-                "durable_jobs": "dismissed_at",
-                "artifact_source_migrations": "original_config_json",
-                "artifact_versions": "payload_json",
-                "artifact_publications": "revision_id",
-                "region_settings": "updated_by",
-                "connections": "check_json",
-                "access_grants": "updated_at",
-                "usage_daily": "b9",
-                "artifact_watchers": "pause_reason",
-                "watch_changes": "trigger",
-                "watch_notices": "read_at",
-                "change_cursors": "position_id",
-                "source_guides": "guide_json",
-                "chunks": ("page_end", "private_owner"),
-                "person_defaults": "default_kb",
-                "private_scopes": "owner_principal",
-                **GAP_REQUIRED_COLUMNS,
-                **LIVE_REQUIRED_COLUMNS,
-                **TIMING_REQUIRED_COLUMNS,
-                **commit_fence.REQUIRED_COLUMNS,
-                **ANSWER_REQUIRED_COLUMNS,
-                **GUARD_REQUIRED_COLUMNS,
-                **PACK_REQUIRED_COLUMNS,
-                **SERVED_REQUIRED_COLUMNS,
-                **A2A_REQUIRED_COLUMNS,
-                **TEAM_REQUIRED_COLUMNS,
-                **EXA_REQUIRED_COLUMNS,
-                **document_history.REQUIRED_COLUMNS,
-                **UPKEEP_REQUIRED_COLUMNS,
-                "knowledge_base_lifecycle": "updated_by",
-            }
+            required = required_columns()
             schema_present = all(
                 set((column,) if isinstance(column, str) else column)
                 <= set(self.backend.table_columns(table))
