@@ -111,8 +111,8 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | Tool | Purpose |
 |---|---|
 | `get_brief` | What the knowledge base already knows about a task, in about 1,500 tokens |
-| `leave_findings` | Leave up to ten findings, each citing a page. A person confirms them |
-| `list_findings` | Findings by state: `proposed`, `shared`, `needs_look`, `expired`, `rejected` |
+| `leave_findings` | Leave up to 20 findings, each citing a page. A person confirms them |
+| `list_findings` | Findings by state: `proposed`, `shared`, `needs_a_look`, `expired`, `rejected` |
 | `flag_finding` | Say a shared finding looks wrong. It leaves briefs until a person looks |
 | `review_finding` | Reject a finding a person says is wrong. Confirming is for a person |
 | `open_job`, `claim_work` | A job several agents share, and its next free part |

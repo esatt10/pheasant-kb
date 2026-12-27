@@ -51,7 +51,7 @@ An outside agent can propose. It cannot confirm.
 
 ## Findings
 
-`leave_findings` keeps up to ten at a time. Each cites a page the writer can open.
+`leave_findings` keeps up to 20 at a time. Each cites a page the writer can open.
 
 | State | Meaning |
 |---|---|

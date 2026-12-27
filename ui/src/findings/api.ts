@@ -6,7 +6,7 @@ export interface FindingPage {
   quote?: string | null;
 }
 
-export type FindingState = "proposed" | "shared" | "needs_look" | "expired" | "rejected";
+export type FindingState = "proposed" | "shared" | "needs_a_look" | "expired" | "rejected";
 
 export interface Finding {
   id: string;

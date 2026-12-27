@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { load } from "./load.mjs";
 
@@ -23,6 +24,11 @@ test("a job says what is done and why it ended", () => {
   assert.equal(model.jobProgress({ parts: 0, done: 0, closed_at: null, closed_reason: null }), "No parts");
 });
 
-test("a shared finding is not offered for confirming again", () => {
-  assert.deepEqual(model.STATES.filter((s) => model.canConfirm(s.value)).map((s) => s.value), ["proposed", "needs_look", "rejected", "expired"]);
+test("the page offers exactly the steps the server allows", () => {
+  const python = readFileSync(new URL("../../src/pheasant/services/findings.py", import.meta.url), "utf8");
+  const names = Object.fromEntries([...python.matchAll(/^    "([a-z_]+)",$/gm)].map((m) => [m[1].toUpperCase().replace("NEEDS_A_LOOK", "NEEDS_LOOK"), m[1]]));
+  const allowed = (move) => python.match(new RegExp(`"${move}": \\(\\(([^)]*)\\)`))[1].split(",").map((n) => names[n.trim()]).filter(Boolean).sort();
+  const offered = (rule) => model.STATES.map((s) => s.value).filter(rule).sort();
+  assert.deepEqual(offered(model.canConfirm), allowed("confirm"));
+  assert.deepEqual(offered(model.canReject), allowed("reject"));
 });

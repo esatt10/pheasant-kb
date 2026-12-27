@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Field, SegmentedControl, TextArea, serviceErrorMessage } from "../components/form";
 import { SkeletonRows } from "../components/Skeleton";
 import { findingsApi, type Finding, type FindingState } from "./api";
-import { canConfirm, kindLabel, STATES, whoLeft } from "./model";
+import { canConfirm, canReject, kindLabel, STATES, whoLeft } from "./model";
 import { PageLinks } from "./PageLinks";
 import "./findings.css";
 
@@ -101,7 +101,7 @@ function FindingRow({ finding, canReview }: { finding: Finding; canReview: boole
               </Button>
             </>
           ) : null}
-          {canReview && finding.state !== "rejected" ? (
+          {canReview && canReject(finding.state) ? (
             <Button data-permission="artifacts.manage" onClick={() => ask("reject")}>
               Reject
             </Button>
