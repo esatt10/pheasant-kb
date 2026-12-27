@@ -7130,3 +7130,6 @@ select.text-input {
 .address-check__text {
   display: grid;
 }
+.usedby ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.usedby li { overflow-wrap: anywhere; }
+.usedby__changed { color: var(--warn); }

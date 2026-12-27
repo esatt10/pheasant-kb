@@ -612,27 +612,28 @@ class PheasantTools(
     def memory_list(
         self, knowledge_base: str, scope: str | None = None, current_only: bool = True
     ) -> dict:
-        from pheasant.artifacts.store import MemoryStore, memory_source
+        from pheasant.services import artifact_records, kb_scope
 
         self._require_knowledge_base(knowledge_base)
-        source = memory_source(self.config, self.state)
-        if source is None:
+        with kb_scope.bound(knowledge_base):
+            held = artifact_records.list_records(
+                self.services, scope=scope, current_only=current_only
+            )
+        if held["source"] is None:
             return {"enabled": False, "records": []}
-        records = MemoryStore(source.path).list_records(scope, current_only=current_only)
         try:
             compaction = {str(row["record_id"]): row for row in self.state.memory_compaction_rows()}
         except Exception:
             compaction = {}
         out = []
-        for record in records:
-            payload = record.as_dict()
-            row = compaction.get(record.record_id)
+        for payload in held["records"]:
+            row = compaction.get(payload["record_id"])
             payload["tier"] = str(row["tier"]) if row and row.get("tier") else "hot"
             payload["subsumed_by"] = row.get("subsumed_by") if row else None
             out.append(payload)
         return {
             "enabled": True,
-            "source": source.name,
+            "source": held["source"],
             "records": out,
         }
 
@@ -1288,10 +1289,11 @@ class PheasantTools(
         if not self.config.memory.steering_enabled:
             return {"enabled": False}
         from pheasant.artifacts.policy import MemoryPolicy, utc_now_iso
-        from pheasant.artifacts.steering import load_steering, load_steering_records
+        from pheasant.artifacts.steering import for_caller, load_steering, load_steering_records
+        from pheasant.security.identity import effective_principal
 
         rules = load_steering(
-            load_steering_records(self.state),
+            for_caller(load_steering_records(self.state), effective_principal(None)),
             MemoryPolicy(),
             now=utc_now_iso(),
             enabled=True,

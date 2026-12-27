@@ -258,7 +258,7 @@ def test_http_memory_write_reinforces_like_mcp(tmp_path: Path) -> None:
     try:
         first = client.post(
             "/artifacts/records",
-            json={"text": "Deploy freezes start Friday 5pm.", "scope": "org", "sync": True},
+            json={"text": "Deploy freezes start Friday 5pm.", "scope": "user", "sync": True},
         )
         assert first.status_code == 200, first.text
         assert first.json()["outcome"] == "created"
@@ -266,7 +266,7 @@ def test_http_memory_write_reinforces_like_mcp(tmp_path: Path) -> None:
 
         again = client.post(
             "/artifacts/records",
-            json={"text": "deploy freezes start friday 5pm", "scope": "org", "sync": True},
+            json={"text": "deploy freezes start friday 5pm", "scope": "user", "sync": True},
         )
         assert again.status_code == 200, again.text
         body = again.json()

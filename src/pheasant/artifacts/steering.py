@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from pheasant.artifacts.policy import STEERING_KINDS, MemoryPolicy, admits
+from pheasant.registry.kb_names import owner_of
 
-__all__ = ["STEERING_KINDS", "Steering", "load_steering", "load_steering_records", "parse_rule"]
+__all__ = [
+    "STEERING_KINDS",
+    "Steering",
+    "for_caller",
+    "for_sources",
+    "load_steering",
+    "load_steering_records",
+    "parse_rule",
+]
 
 MAX_ALIAS_TERMS = 8
 MAX_RULES = 64
@@ -125,8 +135,8 @@ def parse_rule(kind: str, text: str) -> tuple[str, Any] | None:
 def load_steering_records(state: Any) -> list[dict[str, Any]]:
     try:
         rows = state.rows(
-            "SELECT m.record_id, m.scope, m.subject, m.kind, m.valid_from, m.valid_until, "
-            "c.chunk_index, c.text "
+            "SELECT m.record_id, m.source_id, m.scope, m.subject, m.kind, m.written_by, "
+            "m.valid_from, m.valid_until, c.chunk_index, c.text "
             "FROM memory_records m JOIN chunks c ON c.artifact_id = m.artifact_id "
             "WHERE m.kind <> 'fact' ORDER BY m.record_id, c.chunk_index"
         )
@@ -144,6 +154,21 @@ def load_steering_records(state: Any) -> list[dict[str, Any]]:
     for record_id, record in records.items():
         record["text"] = " ".join(pieces[record_id])
     return list(records.values())
+
+
+def for_caller(records: list[dict[str, Any]], principal: str | None) -> list[dict[str, Any]]:
+    return [
+        record
+        for record in records
+        if record.get("scope") == "org" or (record.get("written_by") or None) == (principal or None)
+    ]
+
+
+def for_sources(records: list[dict[str, Any]], names: Iterable[str]) -> list[dict[str, Any]]:
+    searched = {owner_of(name, "") for name in names} or {""}
+    if len(searched) > 1:
+        return []
+    return [r for r in records if owner_of(str(r.get("source_id") or ""), "") in searched]
 
 
 def load_steering(

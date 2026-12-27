@@ -264,6 +264,8 @@ pheasant-kb/
 │   ├── web/                   ← web research's two outside calls: search
 │   │                            (SearXNG) and reader (one public page, read
 │   │                            carefully)
+│   ├── speech/                ← Listen: the speech wires, and Markdown
+│   │                            to sentences
 │   ├── sandbox/               ← WASM runtime, sandboxed connector, accel/
 │   ├── deployment/            ← roles, serving durability, mounts,
 │   │                            wake_gate (the api's port while its
@@ -277,7 +279,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 431 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 443 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1011,6 +1013,57 @@ an 8.9 MB `GET /sources` the UI polls every second during a sync. The
 indexer repeats a successful sync child's stderr into its own log, which it
 used to read only on failure. The MCP server's `instructions` and
 `.agents/skills/pheasant-ingest/` tell every agent to wait.
+
+**Agents share what they learn, and a person decides what is shared**
+(`services/briefs.py`, `findings.py`, `job_spaces.py`, `changes.py`;
+`api/work_routes.py`, `mcp_server/work_tools.py`, `/mcp/work`;
+`docs/how-to/agents-share-knowledge.md`). A finding is a `memory_candidates`
+row with rule `agent-finding-v1` and cited pages; confirming one writes an
+ordinary record, and an org record with no evidence, or by an agent, starts
+as one (`artifact_records.submit`; `write` stays direct for internal callers).
+A finding is hidden from anyone who cannot open every page it cites.
+`/mcp/work` lists nine tools under 16 KB (`tests/test_mcp_catalog_budget.py`);
+an extension's `work` profile is answered there and never listed. Every tool
+carries a read-only or change mark (`mcp_server/tool_marks.py`; a new one
+without a mark stops the server). `change_events.settled` reads by
+`(txid, seq)` below the snapshot's xmin, so a cursor never passes an unsaved
+change. A text hit carries its document in `node_id`, not `artifact_id`,
+unless access rules are enforced. `tests/test_agent_knowledge.py`.
+
+**An agent prepares, and one person decides** (`services/prepared.py`,
+`acting.py`, `draft_proposals.py`; `api/agent_work_routes.py`; the runner is
+`extensions/always-on/`). An item is held for one person until they use exactly
+what they read (`version` + `digest`, through `run_engine.approve`); a new kind
+of action is an entry in `prepared.ACTIONS`, and its handler returns a save
+rather than writing. `acting.as_person` binds the owner's identity as it is at
+run time, and `AccessLost` pauses them. **Scheduled tasks**
+(`schedule_rule.py`, `assistant/schedule_words.py`, `services/schedules.py`,
+`schedule_runs.py`) are a rule read from words by patterns, by a model only
+when those find none; code computes the dates and writes the sentence. A run
+is one row per task and due time, offered to the same job queue. A post is a
+prepared item asked for each time. `tests/test_always_on_agent.py`,
+`tests/test_schedules.py`, `tests/test_schedule_rule.py`.
+
+**Listen has one speech service** (`services/speech.py`, `speech_items.py`;
+`speech/` holds the wire adapters and `script.py`, which turns Markdown into
+sentences; `assistant.speech`; `ui/src/speech/`). A clip is one sentence, one
+`speech_clips` row keyed by (kb, provider, model, voice, words): the first to
+claim it pays and everyone else waits for it, and the maker's thread keeps it
+even if the listener leaves. Characters are reserved against the person's day
+(`spend_book`) and the price against the month (`spend_hold`). Items are read
+through their own loaders, so a new `READERS` entry must refuse as the item's
+page does. A later sentence is made inside `asked_as`, a copy of the caller's
+context, because a streamed response runs after the request's bindings are gone.
+Speech is the one destination a `listed` install does not refuse to start over
+(`destinations.OPTIONAL`): Listen says why it is off instead.
+`tests/test_speech.py` and `tests/test_speech_browser.py` run against
+`tests/fake_speech.py`, never the real service.
+
+**Every change is on one feed, and every use of a page is one row**
+(`persistence/change_events.py`, `reliance.py`). Slack, Teams, `list_changes`
+and MCP subscriptions read `change_events`; add a kind there rather than a
+second reader, and record it in the change's own transaction.
+`tests/test_reliance.py`.
 
 **A document can be removed on purpose and stay removed**
 (`services/archive.py`, `sync/archived.py`, table `archived_documents`). The
@@ -2686,8 +2739,8 @@ operator provisions, the users decide.
   fleet places workspaces fill-first (`fleet.unit_capacity`, 80).
   `tests/test_workspace_isolation.py`, `tests/test_workspace_tenants.py`.
 - **Work that runs by itself is bounded before it exists**
-  (`docs/how-to/agent-safeguards.md`; `config/agents.py`, off). Nothing starts
-  a worker yet. *Spending:* every priced call sets its most aside against every
+  (`docs/how-to/agent-safeguards.md`; `config/agents.py`, off). Only the
+  always-on extension starts a worker. *Spending:* every priced call sets its most aside against every
   limit in one transaction before it is sent (`telemetry/spend_hold.hold`,
   `persistence/spend_book.py`), then settles; an unclear outcome counts as its
   most, and an unreachable database is no call. A new paid call needs a

@@ -16,6 +16,7 @@ const PATHS: Record<string, string> = {
   builder: "M3 17h14M5 17v-7h4v7M11 17V6h4v11",
   boards: "M3 3h14v14H3zM7.5 3v14M12.5 3v14",
   more: "M4 10h.01M10 10h.01M16 10h.01",
+  schedule: "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM10 6v4l2.8 1.8",
   watch: "M2 10s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6zM10 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   search: "M8.5 3a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM12.5 12.5L17 17",
   close: "M5 5l10 10M15 5L5 15",

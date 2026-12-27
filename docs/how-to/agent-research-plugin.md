@@ -27,12 +27,14 @@ is. Claude Code asks for two settings at install time:
 
 ## What it adds
 
-`.mcp.json` points the agent at `<region>/mcp`. The plugin's hooks and scripts
-keep the research log:
+`.mcp.json` points the agent at `<region>/mcp/work`, nine tools instead of all of them. To
+add documents or compose files from the same agent, also connect `<region>/mcp/agent`. The
+plugin's hooks and scripts brief each session and keep the research log:
 
 | Part | What it does |
 |---|---|
 | `hooks/hooks.json` `PostToolUse` | After a web search, a web fetch, or a search-like MCP tool, reports it to `log_agent_search` (up to 5 seconds, so it cannot hold the agent) and to the local spool |
+| `hooks/hooks.json` `SessionStart`, `SubagentStart` | Asks for a [brief](agents-share-knowledge.md) and gives up after 2 seconds. It needs the personal key |
 | `hooks/hooks.json` `UserPromptSubmit` | Records the prompt as a session event (asynchronously) |
 | `scripts/log-event` | POSIX `sh`, so it runs in Claude Code's Git Bash on Windows; `headers` prints the bearer header for the MCP connection, and `event`/`prompt` post or spool a row |
 | `skills/pheasant-retrieval`, `pheasant-ingest`, `pheasant-compose` | How to search, add content, and offload a composition |

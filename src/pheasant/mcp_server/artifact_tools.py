@@ -230,11 +230,13 @@ def register_artifact_tools(
         kind: str = "fact",
         principal: str | None = None,
         valid_until: str | None = None,
+        evidence: list[dict[str, Any]] | None = None,
+        reason: str = "",
     ) -> dict:
-        from pheasant.services.artifact_records import WriteRequest, write
+        from pheasant.services.artifact_records import WriteRequest, submit
 
         tools._require_knowledge_base(knowledge_base)
-        return write(
+        return submit(
             tools.services,
             WriteRequest(
                 text,
@@ -247,6 +249,9 @@ def register_artifact_tools(
                 principal,
                 valid_until,
                 channel="mcp",
+                evidence=evidence or (),
+                reason=reason,
+                knowledge_base=knowledge_base,
             ),
         )
 
@@ -258,10 +263,12 @@ def register_artifact_tools(
         current_only: bool = True,
         principal: str | None = None,
     ) -> dict:
+        from pheasant.services import kb_scope
         from pheasant.services.artifact_records import list_records
 
         tools._require_knowledge_base(knowledge_base)
-        return list_records(tools.services, principal, scope=scope, current_only=current_only)
+        with kb_scope.bound(knowledge_base):
+            return list_records(tools.services, principal, scope=scope, current_only=current_only)
 
     @mcp.tool(description=TOOLS["list_artifact_candidates"])
     @anticipated

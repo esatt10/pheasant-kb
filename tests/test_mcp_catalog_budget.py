@@ -13,11 +13,12 @@ from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.mcp_server import profiles, server, skills  # noqa: E402
 from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: E402
 
-OWNER_CEILINGS = {"core": 163_600, "gtm": 20_000}
+OWNER_CEILINGS = {"core": 181_500, "gtm": 21_000}
 NEW_EXTENSION_CEILING = 25_000
+WORK_CEILING = 16_000
 TOOL_CEILING = 7_500
-AGENT_CEILING = 67_600
-AGENT_CORE_CEILING = 54_700
+AGENT_CEILING = 70_300
+AGENT_CORE_CEILING = 56_300
 
 
 class _Facade:
@@ -63,6 +64,16 @@ def test_each_owner_stays_under_its_ceiling(monkeypatch):
     for owner, total in spent.items():
         ceiling = OWNER_CEILINGS.get(owner, NEW_EXTENSION_CEILING)
         assert total <= ceiling, f"{owner}'s tools/list share is {total} bytes, over {ceiling}"
+
+
+def test_the_work_address_lists_nine_small_tools(monkeypatch):
+    tools = listed(build(monkeypatch), profiles.WORK)
+    assert sorted(tool.name for tool in tools) == sorted(
+        "get_brief search_context ask_knowledge_base read_document leave_findings "
+        "flag_finding open_job claim_work list_changes".split()
+    )
+    total = sum(size(tool) for tool in tools)
+    assert total < WORK_CEILING, {tool.name: size(tool) for tool in tools}
 
 
 def test_no_single_definition_outgrows_the_tool_ceiling(monkeypatch):
@@ -127,7 +138,7 @@ def test_without_extensions_the_agent_url_is_the_core_list(monkeypatch):
     tools = listed(mcp, profiles.AGENT)
     assert {tool.name for tool in tools} == set(profiles.AGENT_CORE_TOOLS)
     assert sum(size(tool) for tool in tools) <= AGENT_CORE_CEILING
-    assert list(mcp.pheasant_profiles) == [profiles.AGENT], "no extension, no extension URL"
+    assert list(mcp.pheasant_profiles) == [profiles.AGENT, profiles.WORK]
     assert not extension_tools & {tool.name for tool in listed(mcp)}
 
 

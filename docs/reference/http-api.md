@@ -283,12 +283,50 @@ the record, its scope, subject, when it was asserted, and its tier.
 false` and `as_of` widen to both tiers automatically, same as they already
 widen the validity window.
 
+## Briefs, findings, changes and agent jobs
+
+Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). Everything needs
+`knowledge.use`, except `review`, which needs `artifacts.manage`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/briefs` | A brief for `task`. Optional: `knowledge_base`, `max_tokens`, `since`, `paths` (list the findings on these files instead) |
+| POST | `/briefs/hook` | The same as the JSON a Claude Code hook prints |
+| GET, POST | `/artifacts/findings` | List by `state`, or leave `findings` as `[{text, kind, reason, evidence: [{source, path, quote}]}]` with `agent`, `session`, `job` |
+| GET | `/artifacts/findings/{id}` | One finding |
+| POST | `/artifacts/findings/{id}/flag` | `reason`: a shared finding looks wrong |
+| POST | `/artifacts/records/{id}/review` | `action` (`confirm`, `reject`), the `version` you read, `reason`, and `text` to edit it first |
+| GET | `/changes` | Changes since `cursor`; `kinds` is `documents`, `findings`, `watches`, `drafts`, `gaps`, `conflicts`, `schedules` |
+| GET | `/documents/{id}/reliance` | What uses a document, and what read an older version |
+| GET | `/prepared` | What is ready for you, the digest and the quiet log, each with why |
+| POST | `/prepared/{id}` | `action` (`use`, `not_useful`) with the `version` and `digest` you read, and `edits` or `text` to change it first |
+| PUT | `/agent/me` | `on`: prepare work for you, or stop |
+| POST | `/agent/pause` | `paused`; `everyone` needs `settings.manage` |
+| GET, PUT | `/agent/settings` | The limits; change them or the `mode` (`off`, `counting`, `running`) with `settings.manage` |
+| GET | `/agent/comparison` | Shown items beside those held back. Needs `settings.manage` |
+| GET, POST | `/schedules` | Your tasks, or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
+| POST | `/schedules/try` | Run a task once now as your own question |
+| GET | `/schedules/asks` | Whether `text` asks for work later or again |
+| GET, PUT, DELETE | `/schedules/{id}` | Read, change (`version` with `action` or `ask`) or delete one |
+| POST | `/schedules/{id}/run` | Run it now |
+| GET | `/schedules/{id}/results` | Past results, newest first |
+| GET | `/speech` | Whether [Listen](../how-to/listen.md) is on, why not, and your minutes left today |
+| GET | `/speech/voices` | The voices and the default |
+| POST | `/speech/script` | What would be read, by sentence, with sources and new characters. Free |
+| POST | `/speech` | Streams MP3 of `text`, or of `kind` and `id`; `part` reads one sentence. `503 SPEECH_NOT_CONFIGURED`, `429 SPEECH_DAILY_LIMIT` |
+| POST | `/speech/links` | A link that plays once and ends in minutes |
+| GET | `/speech/links/{ticket}` | Plays that link. The link is the credential |
+| GET, POST | `/agent-jobs` | List yours, or open or join one: `task`, `parts` |
+| GET | `/agent-jobs/{id}` | Its parts and findings |
+| POST | `/agent-jobs/{id}/claim` | Take the next part; with `part`, `epoch` and `done`, extend or finish one |
+| POST | `/agent-jobs/{id}/close` | End it |
+
 ## Artifact records
 
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/artifacts/records/enable` | Provision the records source. Idempotent; the first `POST /artifacts/records` does it too. |
-| POST | `/artifacts/records` | Append one record. Body: `text`, `scope` (`session`/`user`/`org`), `subject`, `supersedes`, `tags`, `kind`, `principal`, `valid_until`, `sync`. Response adds `outcome` (`"created"` \| `"reinforced"` \| `"duplicate"`) and, when a reinforcement changed what is stored, `submitted_text`. |
+| POST | `/artifacts/records` | Append one record. Body: `text`, `scope` (`session`/`user`/`org`), `subject`, `supersedes`, `tags`, `kind`, `principal`, `valid_until`, `sync`. Response adds `outcome` (`"created"` \| `"reinforced"` \| `"duplicate"`) and, when a reinforcement changed what is stored, `submitted_text`. An `org` record needs `evidence` (`[{source, path}]`); without it the answer has `status: "proposed"` and a person confirms it. Name `knowledge_base` when the region has more than one. |
 | GET | `/artifacts/records` | List records. Query: `scope`, `current_only`. Each record carries `tier` (`hot`/`cold`) and `subsumed_by`. |
 | GET | `/artifacts/records/{id}` | Read one record. |
 | POST | `/artifacts/consolidate` | Archive superseded/expired records, prune past `artifacts.learning.max_records`, then re-index. Returns `{"skipped": …}` when consolidation is off — not an error. |

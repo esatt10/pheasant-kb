@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 PLATFORMS = ("slack", "teams")
-KINDS = ("watch_change", "watch_notice", "gap_assigned")
+KINDS = ("watch_change", "watch_notice", "gap_assigned", "prepared")
 CODE_SECONDS = 600
 SENDING_SECONDS = 120.0
 NOT_SURE = "not_sure"

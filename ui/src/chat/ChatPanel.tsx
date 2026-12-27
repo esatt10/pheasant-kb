@@ -37,6 +37,9 @@ import {
 } from "./KeywordReference";
 import { ArtifactCard } from "../artifacts/ArtifactsPanel";
 import { DraftCard, OpenAsDraft } from "../drafts/open";
+import { CheckCard } from "../schedules/CheckCard";
+import { schedulesApi } from "../schedules/api";
+import { mightBeTask } from "../schedules/model";
 import { isLongAnswer } from "../drafts/model";
 import { artifactToast } from "../components/Toast";
 import { McpAppFrame } from "./McpAppFrame";
@@ -59,6 +62,7 @@ import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { LoadBar } from "../activity/LoadCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
+import { Listen } from "../speech/Listen";
 import { dayLabel, settingsLabel, today, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
 import { useCaptureAttach } from "./captureAttach";
 import { useLiveSources } from "../sources/LiveSources";
@@ -290,6 +294,7 @@ export function ChatPanel({
       : voice.data.reason || "not configured on the server"
     : "checking…";
 
+  const arrivedRef = useRef<string | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
   const askEpochRef = useRef(0);
   const stopAsk = () => {
@@ -304,6 +309,8 @@ export function ChatPanel({
       dispatch({ type: "ask-failed", id: latest.id, error: "Stopped." });
     }
   };
+  const [taskAsk, setTaskAsk] = useState<string | null>(null);
+  const [taskSaved, setTaskSaved] = useState(false);
   const ask = useMutation({
     mutationFn: ({
       id,
@@ -328,6 +335,7 @@ export function ChatPanel({
         if (askEpochRef.current !== epoch) return;
         setProgress([]);
         setAnswerPreview("");
+        arrivedRef.current = id;
         dispatch({ type: "answered", id, answer });
       };
       const onStep = (step: WorkflowStep) => {
@@ -377,6 +385,7 @@ export function ChatPanel({
       forgetPending(id);
       setProgress([]);
       setAnswerPreview("");
+      arrivedRef.current = id;
       dispatch({ type: "answered", id, answer });
       if (answer.archive) refreshArchive();
     },
@@ -406,9 +415,14 @@ export function ChatPanel({
     turnRefs.current.get(latest.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [turns, ask.isPending]);
 
-  const submit = (text: string) => {
+  const submit = async (text: string, once = false) => {
     const question = text.trim();
     if (!question || ask.isPending || !routingReady) return;
+    if (!once && attached.length === 0 && mightBeTask(question)) {
+      const found = await schedulesApi.asks(question).catch(() => ({ schedule: false }));
+      if (found.schedule) return setTaskAsk(question);
+    }
+    setTaskAsk(null);
     recordUI("ask", window.location.pathname);
     if (/^@(taxonomy|browse|folders)$/i.test(question)) {
       dispatch({ type: "open-browser", source: sourceFilter, path: "" });
@@ -438,7 +452,7 @@ export function ChatPanel({
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      submit(draft);
+      void submit(draft);
     }
   };
 
@@ -868,6 +882,7 @@ export function ChatPanel({
                 sourceName={sourceFilter}
                 answerId={turn.answerId ?? null}
                 asked={turn.question}
+                arrived={arrivedRef.current === turn.id}
               />
             ) : (
               <div className="msg">
@@ -909,6 +924,21 @@ export function ChatPanel({
 
       <div className="chat__composer">
         <LoadBar only={scopedSources ?? (sourceFilter ? [sourceFilter] : undefined)} />
+        {taskAsk ? (
+          <CheckCard
+            key={taskAsk}
+            text={taskAsk}
+            onSaved={() => {
+              setTaskAsk(null);
+              dispatch({ type: "set-draft", text: "" });
+              setTaskSaved(true);
+            }}
+            onClose={() => setTaskAsk(null)}
+            onAnswerNow={() => void submit(taskAsk, true)}
+          />
+        ) : taskSaved ? (
+          <p className="small" role="status">Saved. <Link to="/schedules">See it on Scheduled</Link></p>
+        ) : null}
         <KeywordReference
           keywords={keywords}
           draft={draft}
@@ -976,7 +1006,7 @@ export function ChatPanel({
           ) : (
             <Button variant="plain"
               className="composer__send"
-              onClick={() => submit(draft)}
+              onClick={() => void submit(draft)}
               disabled={!draft.trim() || !routingReady}
               aria-label="Send"
               title="Send (Enter)"
@@ -1058,6 +1088,7 @@ function AnswerTurn({
   sourceName,
   answerId,
   asked,
+  arrived,
 }: {
   answer: ChatAnswer;
   onUpdated: (answer: ChatAnswer) => void;
@@ -1069,7 +1100,9 @@ function AnswerTurn({
   sourceName: string | null;
   answerId: string | null;
   asked?: string;
+  arrived?: boolean;
 }) {
+  const said = useRef<HTMLDivElement>(null);
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
   const queryClient = useQueryClient();
   const composed = answer.route?.intent === "compose";
@@ -1153,7 +1186,7 @@ function AnswerTurn({
   return (
     <div className="msg">
       <TrustLine answer={answer} onAgain={question ? () => onAsk(question) : undefined} />
-      <div className="msg__answer">
+      <div className="msg__answer" ref={said}>
         {listing && answer.inventory ? (
           <>
             {listing.body ? <AnswerBody text={listing.body} onCite={onCite} /> : null}
@@ -1260,6 +1293,15 @@ function AnswerTurn({
       {answer.error ? <p className="error small">{answer.error}</p> : null}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
+          {answer.answer ? (
+            <Listen
+              item={{ kind: "text", text: answer.answer }}
+              target={said}
+              pages={Object.fromEntries(answer.citations.map((c) => [c.index, c.relative_path ?? c.title ?? ""]))}
+              auto={arrived}
+              answers
+            />
+          ) : null}
           {question && !builtKb && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
             <Button size="small"
               type="button"

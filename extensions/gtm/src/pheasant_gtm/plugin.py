@@ -2,6 +2,7 @@ from pheasant.extensions import (
     Command,
     Extension,
     Provenance,
+    ReadyTask,
     Skill,
     SourceContribution,
     source_settings,
@@ -77,6 +78,20 @@ def background(context):
     return research(context)
 
 
+READY_TASKS = (
+    ReadyTask(
+        "What changed about my companies",
+        "Every weekday at 8, tell me what changed about the companies we research",
+        "New facts, news and roles since the last run, with their pages.",
+    ),
+    ReadyTask(
+        "Companies hiring for a skill",
+        "Every Monday at 8, list the companies whose open roles name a skill we sell to",
+        "One line for each company, with the role that names the skill.",
+    ),
+)
+
+
 def extension() -> Extension:
     return Extension(
         id="gtm",
@@ -85,6 +100,19 @@ def extension() -> Extension:
         http_permissions=HTTP,
         register_mcp=register_mcp,
         mcp_permissions=MCP,
+        mcp_reads=(
+            "query_gtm_catalog",
+            "list_gtm_playbooks",
+            "get_gtm_technology_taxonomy",
+            "list_gtm_technologies",
+            "get_gtm_company",
+            "get_gtm_catalog_activity",
+            "describe_gtm_collection",
+            "inspect_gtm_persistence",
+            "get_gtm_run",
+            "get_gtm_report",
+            "gtm_telemetry",
+        ),
         sources=(GTM_SOURCE,),
         commands=(
             Command(
@@ -104,4 +132,5 @@ def extension() -> Extension:
         upkeep=UPKEEP,
         entity_seeds=entity_seeds,
         page_renderer=page_renderer,
+        ready_tasks=READY_TASKS,
     )

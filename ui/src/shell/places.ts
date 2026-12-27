@@ -63,7 +63,17 @@ export const CORE_PLACES: readonly Place[] = [
     group: "more",
     section: "This knowledge base",
     order: 5,
-    keywords: ["watched", "questions", "changes", "notices", "@watch"],
+    keywords: ["watched", "questions", "changes", "notices", "@watch", "ready for you", "agent"],
+  },
+  {
+    id: "schedules",
+    to: "/schedules",
+    label: "Scheduled",
+    icon: "schedule",
+    group: "more",
+    section: "This knowledge base",
+    order: 6,
+    keywords: ["tasks", "every", "later", "remind", "schedule", "recurring"],
   },
   {
     id: "gaps",

@@ -1,0 +1,8 @@
+.agent { display: grid; align-content: start; gap: 14px; }
+.agent > p, .agent h1, .agent section p { margin: 0; }
+.agent section { display: grid; gap: 8px; }
+.agent h2 { font-size: 15px; margin: 0; }
+.agent__may { margin: 0; display: grid; gap: 6px; max-width: 34em; }
+.agent__may > div { display: flex; justify-content: space-between; gap: 12px; }
+.agent__may dd { margin: 0; text-align: right; }
+.agent__limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; align-items: end; }

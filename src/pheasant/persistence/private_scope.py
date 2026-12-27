@@ -45,6 +45,7 @@ METADATA_ONLY: dict[str, str] = {
     "source_guides": "per-source guides, stored only when shared",
     "document_stewardship": "who added a document",
     "document_contributions": "who added a document",
+    "reliance": "which saved item, finding or brief cites a document",
     "steward_suggestions": "suggested stewards",
     "pending_links": "link work owed",
     "reconcile_outbox": "link work owed",

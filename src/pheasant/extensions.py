@@ -90,7 +90,7 @@ class Skill:
         return files(self.package).joinpath(self.resource).read_text(encoding="utf-8")
 
 
-MCP_PROFILES = frozenset({"agent"})
+MCP_PROFILES = frozenset({"agent", "work"})
 
 
 @dataclass(frozen=True)
@@ -109,6 +109,20 @@ class SearchFilter:
 
 
 @dataclass(frozen=True)
+class Places:
+    reachable: Callable[[Any, str], Iterable[Mapping[str, Any]]]
+    post: Callable[[Any, str, str], None]
+    people: Callable[[Any, str], int | None] | None = None
+
+
+@dataclass(frozen=True)
+class ReadyTask:
+    title: str
+    ask: str
+    about: str = ""
+
+
+@dataclass(frozen=True)
 class Extension:
     id: str
     api_version: int
@@ -123,7 +137,9 @@ class Extension:
     chat_commands: tuple[ChatCommand, ...] = ()
     telemetry: Callable[[Any, float], Mapping[str, Any]] | None = None
     mcp_profiles: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    mcp_reads: tuple[str, ...] = ()
     skills: tuple[Skill, ...] = ()
+    brief: Callable[[Any, Any], Iterable[Mapping[str, Any]]] | None = None
     activity: Callable[[Any, str | None, int], Iterable[Mapping[str, Any]]] | None = None
     background: Callable[[BackgroundContext], Any] | None = None
     clear_activity: Callable[[Any, str | None, str | None], int] | None = None
@@ -136,6 +152,8 @@ class Extension:
     search_within: Callable[[Any, Mapping[str, Any]], Any] | None = None
     passage_labels: Callable[[Any, list[dict[str, Any]]], None] | None = None
     owner_agent: Any = None
+    places: Places | None = None
+    ready_tasks: tuple[ReadyTask, ...] = ()
     private_operations: tuple[str, ...] = ()
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None
@@ -165,6 +183,9 @@ def installed_extensions() -> tuple[Extension, ...]:
             for name in (command.name, *command.aliases)
         ):
             raise RuntimeError(f"Invalid chat keyword declared by extension {extension.id}")
+        unknown = sorted(set(extension.mcp_reads) - set(extension.mcp_permissions))
+        if unknown:
+            raise RuntimeError(f"{extension.id} marks tools it does not serve: {unknown}")
         for profile, names in extension.mcp_profiles.items():
             if profile not in MCP_PROFILES:
                 raise RuntimeError(f"Unknown MCP profile {profile!r} declared by {extension.id}")

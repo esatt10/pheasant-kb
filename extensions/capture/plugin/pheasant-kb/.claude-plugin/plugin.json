@@ -1,7 +1,7 @@
 {
   "name": "pheasant-kb",
-  "version": "1.0.0",
-  "description": "Your pheasant region in Claude Code and Cowork: search and add to your knowledge bases, and keep every web search and fetch your agent makes in your own research log.",
+  "version": "1.1.0",
+  "description": "Your pheasant region in Claude Code and Cowork: each session starts with what your team already knows, and keep every web search and fetch your agent makes in your own research log.",
   "author": {
     "name": "pheasant"
   },

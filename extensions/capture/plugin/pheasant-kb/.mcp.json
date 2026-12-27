@@ -2,7 +2,7 @@
   "mcpServers": {
     "pheasant-kb": {
       "type": "http",
-      "url": "${user_config.region_url}/mcp",
+      "url": "${user_config.region_url}/mcp/work",
       "headersHelper": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/log-event\" headers"
     }
   }

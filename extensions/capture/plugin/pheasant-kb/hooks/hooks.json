@@ -1,5 +1,5 @@
 {
-  "description": "Record every web search and fetch in your own pheasant research log.",
+  "description": "Brief each session from your pheasant region, and record web searches and fetches in your own research log.",
   "hooks": {
     "PostToolUse": [
       {
@@ -47,9 +47,25 @@
         "hooks": [
           {
             "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/log-event\" brief",
+            "timeout": 3
+          },
+          {
+            "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/log-event\" replay",
             "async": true,
             "timeout": 60
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/log-event\" brief",
+            "timeout": 3
           }
         ]
       }

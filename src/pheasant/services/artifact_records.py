@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -9,6 +9,7 @@ from uuid import uuid4
 from pheasant.artifacts.reinforcement import StateReinforcementIndex
 from pheasant.artifacts.store import ArtifactRecordStore, artifact_source
 from pheasant.config.schema import PheasantConfig
+from pheasant.registry.kb_names import owner_of, qualify
 from pheasant.registry.source_registry import SourceRegistry
 from pheasant.security.authorization import require_permission
 from pheasant.security.identity import effective_principal
@@ -22,16 +23,17 @@ ERASED = "erased"
 
 
 def source(context: ServiceContext, *, create: bool = False) -> Any:
-    found = artifact_source(context.config, context.state)
+    config, kb_id = context.config, context.knowledge_base()
+    found = artifact_source(config, context.state, kb_id)
     if found is not None or not create:
         return found
-    config = context.config
-    directory = Path(config.pheasant.state_path) / RECORDS_SOURCE
+    name = qualify(kb_id, RECORDS_SOURCE, config.knowledge_base_id)
+    directory = Path(config.pheasant.state_path) / name
     found = PheasantConfig.model_validate(
         {
             "sources": [
                 {
-                    "name": RECORDS_SOURCE,
+                    "name": name,
                     "type": "artifact",
                     "path": str(directory),
                     "include": ["**/*.md"],
@@ -47,6 +49,11 @@ def source(context: ServiceContext, *, create: bool = False) -> Any:
     SourceRegistry(config, context.state).register_source(found)
     config.sources.append(found)
     return found
+
+
+def pool_of(context: ServiceContext, name: str) -> str | None:
+    owner = owner_of(name, context.config.knowledge_base_id)
+    return None if owner == context.config.knowledge_base_id else owner
 
 
 def indexer_writes(context: ServiceContext, found: Any) -> bool:
@@ -70,7 +77,7 @@ def _hand_to_indexer(
     with context.state.conn:
         artifact_outbox.enqueue(
             context.state,
-            context.config.knowledge_base_id,
+            context.knowledge_base(),
             f"{operation}:{found.name}:{relative}",
             operation,
             {"source": found.name, "path": relative, "content": content},
@@ -97,6 +104,80 @@ class WriteRequest:
     principal: str | None = None
     valid_until: str | None = None
     channel: str = "api"
+    evidence: tuple[dict[str, Any], ...] | list[dict[str, Any]] = ()
+    reason: str = ""
+    agent: str = ""
+    session: str = ""
+    knowledge_base: str | None = None
+    author: str | None = None
+
+
+def submit(context: ServiceContext, request: WriteRequest) -> dict[str, Any]:
+    from pheasant.services import findings, kb_scope
+
+    require_permission("artifacts.manage")
+    with kb_scope.bound(kb_scope.required(context, request.knowledge_base, "a record")):
+        by_agent = request.channel == "mcp" or bool(request.agent)
+        if request.scope != "org" or (request.evidence and not by_agent):
+            pages = findings._pages(context, tuple(request.evidence), request.principal)
+            if pages:
+                listed = "\n".join(f"- [{page['path']}]({page['path']})" for page in pages)
+                request = replace(request, text=f"{request.text}\n\nRests on:\n{listed}")
+            return write(context, request)
+        if request.supersedes:
+            _replaceable(context, request)
+        left = findings.leave(
+            context,
+            findings.LeaveRequest(
+                (
+                    findings.Finding(
+                        request.text.strip(),
+                        request.kind,
+                        tuple(request.evidence),
+                        request.reason,
+                        request.subject,
+                    ),
+                ),
+                agent=request.agent,
+                session=request.session,
+                principal=request.principal,
+                must_cite=False,
+                carry={
+                    "tags": list(request.tags),
+                    "supersedes": request.supersedes,
+                    "valid_until": request.valid_until,
+                },
+            ),
+        )
+    finding = left["findings"][0]
+    return {
+        "status": "proposed",
+        "created": finding["times_left"] == 1,
+        "finding": finding,
+        "artifact_id": None,
+        "note": "It is shared, and found by search, once a person confirms it in Artifacts.",
+    }
+
+
+def _replaceable(context: ServiceContext, request: WriteRequest) -> None:
+    found = source(context)
+    who = effective_principal(request.author or request.principal) or None
+    previous = next(
+        (
+            record
+            for record in (ArtifactRecordStore(found.path).list_records() if found else ())
+            if record.record_id == request.supersedes
+        ),
+        None,
+    )
+    _check_replacement(previous, request, who)
+
+
+def _check_replacement(previous: Any, request: WriteRequest, who: str | None) -> None:
+    if previous is None or not visible(previous, who):
+        raise InvalidRequest("the replaced artifact is unknown or not visible to this principal")
+    if previous.scope != request.scope or previous.written_by != (request.author or who):
+        raise InvalidRequest("a replacement must retain its artifact's scope and writer")
 
 
 def write(context: ServiceContext, request: WriteRequest) -> dict[str, Any]:
@@ -107,18 +188,13 @@ def write(context: ServiceContext, request: WriteRequest) -> dict[str, Any]:
             "no artifact record source could be created; check that /state is writable"
         )
     who = effective_principal(request.principal) or None
-    store = ArtifactRecordStore(found.path)
+    store = ArtifactRecordStore(found.path, pool=pool_of(context, found.name))
     deferred = indexer_writes(context, found)
     if request.supersedes:
         previous = next(
             (r for r in store.list_records() if r.record_id == request.supersedes), None
         )
-        if previous is None or not visible(previous, who):
-            raise InvalidRequest(
-                "the replaced artifact is unknown or not visible to this principal"
-            )
-        if previous.scope != request.scope or previous.written_by != who:
-            raise InvalidRequest("a replacement must retain its artifact's scope and writer")
+        _check_replacement(previous, request, who)
     try:
         record, created = store.append(
             request.text,
@@ -127,7 +203,7 @@ def write(context: ServiceContext, request: WriteRequest) -> dict[str, Any]:
             supersedes=request.supersedes,
             tags=request.tags,
             kind=request.kind,
-            written_by=who,
+            written_by=request.author or who,
             valid_until=request.valid_until,
             reinforcement=StateReinforcementIndex(context.state)
             if context.config.memory.reinforcement_enabled
@@ -146,17 +222,17 @@ def write(context: ServiceContext, request: WriteRequest) -> dict[str, Any]:
     from pheasant.artifacts.publications import keep_version, publish, status
 
     content = {k: v for k, v in record.as_dict().items() if k != "path"}
-    publication = status(context.state, context.config.knowledge_base_id, record.record_id)
+    publication = status(context.state, context.knowledge_base(), record.record_id)
     if record.scope != "session" and (created or publication is None):
         replaced = (
             request.supersedes
             if request.supersedes
-            and status(context.state, context.config.knowledge_base_id, request.supersedes)
+            and status(context.state, context.knowledge_base(), request.supersedes)
             else None
         )
         publish(
             context.state,
-            context.config.knowledge_base_id,
+            context.knowledge_base(),
             record.record_id,
             content,
             receipt={"source": found.name, "outcome": outcome},
@@ -164,7 +240,7 @@ def write(context: ServiceContext, request: WriteRequest) -> dict[str, Any]:
         )
     else:
         with context.state.conn:
-            keep_version(context.state, context.config.knowledge_base_id, record.record_id, content)
+            keep_version(context.state, context.knowledge_base(), record.record_id, content)
     metrics.record_memory_write(outcome, store.last_fold)
     payload = {
         "record": record.as_dict(),
@@ -330,7 +406,7 @@ def _retired(
             "WHERE record_id=? AND source_id=?",
             (now, now, artifact_id, found.name),
         )
-        deprecate(context.state, context.config.knowledge_base_id, artifact_id)
+        deprecate(context.state, context.knowledge_base(), artifact_id)
         from pheasant.services import watch_notices
 
         watch_notices.notify_removal(

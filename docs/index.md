@@ -43,6 +43,10 @@ stack as its reference.
 |---|---|
 | Ask questions and browse sources in the web UI | [Ask your knowledge base](how-to/chat-and-ui.md) |
 | Get longer answers, follow-ups and diagrams | [Answers, conversations and visuals](how-to/conversations-and-visuals.md) |
+| Have an agent prepare work for you | [Always-on agent](how-to/always-on-agent.md) |
+| Have something done later or again | [Scheduled tasks](how-to/scheduled-tasks.md) |
+| Hear an answer or a draft read aloud | [Listen](how-to/listen.md) |
+| Let agents share what they learn | [Agents share knowledge](how-to/agents-share-knowledge.md) |
 | Answer from the web when the sources fall short | [Web research](how-to/web-research.md) |
 | Ask what the knowledge base held on a past date | [Time travel](how-to/time-travel.md) |
 | Keep the disk and memory in hand, restore a held file | [Upkeep](how-to/upkeep.md) |

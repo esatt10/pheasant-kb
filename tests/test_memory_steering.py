@@ -319,3 +319,17 @@ def test_multi_word_alias_triggers_actually_fire() -> None:
     assert "fileservice" not in steering.expand(["daemon", "process"])
     assert "flock" in steering.expand(["router"])
     assert fired == sorted(fired)
+
+
+def test_a_personal_or_session_rule_affects_only_its_writer() -> None:
+    from pheasant.artifacts.steering import for_caller
+
+    records = [
+        {"record_id": "1", "scope": "user", "kind": "exclusion", "written_by": "ana"},
+        {"record_id": "2", "scope": "session", "kind": "exclusion", "written_by": "ana"},
+        {"record_id": "3", "scope": "org", "kind": "exclusion", "written_by": "ana"},
+        {"record_id": "4", "scope": "user", "kind": "exclusion", "written_by": None},
+    ]
+    assert [r["record_id"] for r in for_caller(records, "ana")] == ["1", "2", "3"]
+    assert [r["record_id"] for r in for_caller(records, "ben")] == ["3"]
+    assert [r["record_id"] for r in for_caller(records, None)] == ["3", "4"]

@@ -569,6 +569,7 @@ def _unreadable_match(config: Any, state: Any, gap: dict[str, Any]) -> dict[str,
 def _alias_match(state: Any, gap: dict[str, Any]) -> dict[str, Any] | None:
     rows = state.rows(
         "SELECT id, text FROM memory_candidates WHERE status='pending' AND kind='alias' "
+        "AND rule_id <> 'agent-finding-v1' "
         "ORDER BY last_seen DESC LIMIT 200",
         (),
     )
