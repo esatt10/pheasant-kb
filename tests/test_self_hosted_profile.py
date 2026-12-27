@@ -160,6 +160,7 @@ def test_it_answers_from_a_local_model_and_says_so_when_that_model_stops(
     monkeypatch.setenv("PHEASANT_LOCAL_MODEL_KEY", "local")
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.setenv(name, "a hosted key that must never be used")
+    pytest.importorskip("lancedb")
     folder = tmp_path / "ws"
     folder.mkdir()
     (folder / "guide.md").write_text("# Gateway\n\nThe gateway rotates credentials nightly.\n")

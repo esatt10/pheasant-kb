@@ -180,6 +180,8 @@ def test_every_shipped_config_names_its_table() -> None:
         "deploy/compose/pheasant-kb.yaml",
         "deploy/compose/answers/pheasant-kb.json",
         "deploy/compose/foundry/pheasant-kb.foundry.yaml",
+        "deploy/compose/self-hosted.yaml",
+        "deploy/compose/answers/self-hosted.json",
     }
 
 

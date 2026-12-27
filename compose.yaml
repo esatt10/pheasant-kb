@@ -282,7 +282,7 @@ services:
         PGPASSWORD: ${POSTGRES_PASSWORD:-pheasant}
         PGDATABASE: pheasant
         PHEASANT_BACKUP_PASSPHRASE: ${PHEASANT_BACKUP_PASSPHRASE:-}
-      PHEASANT_IMAGE: ${PHEASANT_IMAGE:-ghcr.io/esatt10/pheasant:2.11.3}
+      PHEASANT_IMAGE: ${PHEASANT_IMAGE:-ghcr.io/esatt10/pheasant:2.12.0}
       PHEASANT_BACKUP_STATE_EXCLUDE: ${PHEASANT_BACKUP_STATE_EXCLUDE:-}
     depends_on:
       postgres:
