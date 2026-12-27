@@ -2177,10 +2177,13 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   chat's `@watch` / `@unwatch`, the UI's Watches page). A watched question is a
   `saved_artifacts` row of kind `question`; its id is the watch id and each
   watcher is one row, so any artifact can be watched. The re-check is a
-  consumer of the change feed, a cursor per consumer over `sync_events`
-  (`change_feed.Runner` under one `__watches__` lease; a failing consumer keeps
-  its cursor), which any other "after a sync" feature should reuse rather than
-  poll. Its evidence is fingerprinted from the ordinary search run as the
+  consumer of the change feed over `sync_events` (`change_feed.Runner` under one
+  `__watches__` lease), which any other "after a sync" feature should reuse
+  rather than poll. Each consumer acknowledges each event by id
+  (`change_acks`), never by time: a cursor on `(finished_at, id)` skipped an
+  event stamped earlier and committed later. A failing consumer waits 1
+  minute, then 5, then sets that event aside. A re-check saves only over the
+  payload it read, so a person's edit wins (`watch_recheck.ChangedMeanwhile`). Its evidence is fingerprinted from the ordinary search run as the
   owner (documents, their sha256, chunks); an unchanged fingerprint calls no
   model, a changed one re-asks through `services.assistant.answer` (channel
   `watches`) and a different answer is the next version with a
@@ -2682,6 +2685,20 @@ operator provisions, the users decide.
   `workspace_id` with searches, chunks indexed and chunks stored meters; a
   fleet places workspaces fill-first (`fleet.unit_capacity`, 80).
   `tests/test_workspace_isolation.py`, `tests/test_workspace_tenants.py`.
+- **Work that runs by itself is bounded before it exists**
+  (`docs/how-to/agent-safeguards.md`; `config/agents.py`, off). Nothing starts
+  a worker yet. *Spending:* every priced call sets its most aside against every
+  limit in one transaction before it is sent (`telemetry/spend_hold.hold`,
+  `persistence/spend_book.py`), then settles; an unclear outcome counts as its
+  most, and an unreachable database is no call. A new paid call needs a
+  `hold(...)` around it. *Events:* a document write records `change_events` in
+  its own transaction with its cause (`persistence/change_events.py`). *Jobs:*
+  `persistence/run_store.py` and `services/run_engine.py` make one job per
+  trigger, person and version, claimed by epoch; pause is read before every
+  call, save and send (`telemetry/run_scope.py`); an approval is bound to a
+  version and an unclear send is never repeated. `tests/test_agent_runs.py`
+  holds RUN-1 to RUN-11 with `tests/test_spend_reservations.py`,
+  `tests/test_change_events.py` and `tests/test_watched_questions.py`.
 - **An operator holds a kill switch and a monthly spend limit**
   (`telemetry/spend.py`, `services/region_controls.py`, `region_settings`
   section `region_controls`; `GET`/`PUT /region/controls`, MCP

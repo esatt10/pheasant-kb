@@ -1285,6 +1285,37 @@ See [Upkeep](how-to/upkeep.md).
 
 ---
 
+## `agents` (work that runs by itself)
+
+See [Agent safeguards](how-to/agent-safeguards.md). Off by default. Every number is a
+starting value; all but the two switches can be changed while the region runs.
+
+| Key | Type | Default | Purpose |
+|---|---|---|---|
+| `enabled` | bool | `false` | Allow an agent that prepares work by itself. Turning it on starts with counting only. |
+| `schedules_enabled` | bool | `false` | Allow scheduled tasks. |
+| `trial_hours` | number | `24` | How long counting runs before a person can let it run. |
+| `join_seconds` | number | `120` | Changes to one item within this time become one job. |
+| `max_jobs_per_change` | integer | `20` | The rest become digest lines. |
+| `max_documents_per_sync` | integer | `200` | A sync that changes more makes no jobs. |
+| `max_event_age_hours` | number | `24` | Older changes go to the digest. |
+| `max_cause_depth` | integer | `2` | How long a chain of causes may be. An agent's own writes never wake an agent. |
+| `jobs_per_person_per_hour` | integer | `4` | Counted in PostgreSQL, across every process. |
+| `max_running` | integer | `2` | Jobs running at once in this install. |
+| `retry_seconds` | list | `[60, 300]` | Waits between tries; two waits mean three tries. |
+| `pause_after_failures` | integer | `3` | Jobs set aside in a row before their trigger pauses. |
+| `job_seconds` | number | `600` | The longest one job may work. |
+| `claim_seconds` | number | `60` | A worker silent this long loses its job. |
+| `item_limit` | number | `0.25` | The most one prepared item may cost, retries included. |
+| `scheduled_run_limit` | number | `0.50` | The most one scheduled run may cost. |
+| `person_daily_limit`, `person_weekly_limit` | number | `1`, `5` | The most one person's work may cost. |
+| `monthly_limit` | number | `50` | The most all work that runs by itself may cost in a month, inside `models.monthly_spend_limit`. |
+| `notice_share` | number | `0.8` | The share of a limit at which its owner is told. |
+| `ready_items_per_day` | integer | `3` | Prepared items shown to one person in a day. |
+| `speech_minutes_per_day` | number | `30` | New speech one person may make in a day. |
+
+---
+
 ## `security`
 
 | Key | Type | Example | Notes |
