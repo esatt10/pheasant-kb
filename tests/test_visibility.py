@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -504,6 +506,49 @@ def test_idle_recovery_rotates_past_a_failing_source(
         assert other and other.source_id == "other"
         assert reconcile_outbox.lag(engine.state, config.knowledge_base_id)["pending"] == 2
     finally:
+        owner.stop()
+        engine.close()
+
+
+def test_a_serving_indexer_recovers_the_links_of_a_private_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant.persistence import private_scope, workspace_scope
+    from pheasant.sync import enrich_passes, link_recovery
+
+    monkeypatch.setenv("PHEASANT_INDEPENDENT_LINKS", "1")
+    config = _config(tmp_path, queue=True)
+    config.storage.row_security = True
+    config.sync.concurrency.index_lanes = 4
+    engine = SyncEngine(config)
+    state, kb = engine.state, config.knowledge_base_id
+    owner = PartitionOwnership(state, "private-owner")
+    offered: list[IndexTask] = []
+    found = threading.Event()
+
+    class Lanes:
+        def run(self) -> None:
+            found.wait(15)
+
+        def offer_recovery(self, task: IndexTask, work: Any, *, concurrent: bool) -> bool:
+            offered.append(task)
+            found.set()
+            return True
+
+    try:
+        owner.step()
+        private_scope.mark(state, kb_id=kb, source_id="notes", path_prefix="", owner="dana@x.test")
+        private_scope.restamp(state, source_ids=["notes"])
+        visibility.issue(state, "notes")
+        with monkeypatch.context() as patch:
+            patch.setattr(enrich_passes, "link", lambda *args: False)
+            engine.sync_source("notes", "incremental")
+        workspace_scope.serve_requests()
+        assert not state.rows("SELECT 1 FROM sources WHERE id='notes'")
+        link_recovery.run(Lanes(), SimpleNamespace(ownership=owner), None, engine)
+        assert [task.source_id for task in offered][:1] == ["notes"]
+    finally:
+        workspace_scope.REGION.serving = False
         owner.stop()
         engine.close()
 

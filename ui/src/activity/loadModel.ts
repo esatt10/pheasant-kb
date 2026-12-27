@@ -35,6 +35,20 @@ export function finished(coverage: LoadCoverage): boolean {
   return coverage.words.state === "ready" && ["ready", "off"].includes(coverage.meaning.state) && coverage.links.state === "ready";
 }
 
+export function askable(coverage: LoadCoverage): boolean {
+  return coverage.words.state === "ready" && ["ready", "off"].includes(coverage.meaning.state);
+}
+
+export function stillDismissed(dismissed: string[], loading: readonly LoadItem[]): string[] {
+  const kept = dismissed.filter((name) => loading.some((item) => item.source === name));
+  return kept.length === dismissed.length ? dismissed : kept;
+}
+
+export function barText(loading: readonly LoadItem[]): string {
+  if (loading.length === 1) return headline(loading[0]);
+  return `${loading.length} sources are still loading. You can ask about what has been read so far.`;
+}
+
 export function headline(item: LoadItem): string {
   const { words, meaning, links } = item.coverage;
   if (words.state !== "ready") {

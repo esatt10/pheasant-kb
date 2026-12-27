@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { LoadStage } from "../api/types";
 import { Button } from "../components/form";
 import { useActivity } from "./ActivityProvider";
-import { headline, loadItems, receiptText, stageText, waitText, type LoadItem } from "./loadModel";
+import { askable, barText, headline, loadItems, receiptText, stageText, stillDismissed, waitText, type LoadItem } from "./loadModel";
 import { caption } from "./model";
+import { sourceLabel } from "../util/sourceLabel";
 
 const STAGES = [
   ["words", "Words"],
@@ -14,11 +15,10 @@ const STAGES = [
 ] as const;
 
 export function LoadCard({ only }: { only?: readonly string[] }) {
-  const { items } = useActivity();
-  const loading = useMemo(
-    () => loadItems(items).filter((item) => !only?.length || only.includes(item.source)),
-    [items, only],
-  );
+  const { items, listing } = useActivity();
+  const unfinished = useMemo(() => loadItems(items), [items]);
+  const { dismissed, dismiss } = useDismissed("page", unfinished, listing !== null);
+  const loading = unfinished.filter((item) => (!only?.length || only.includes(item.source)) && !dismissed.includes(item.source));
   const names = loading.map((item) => item.source).join("\n");
   const [seen, setSeen] = useState<string[]>([]);
   useEffect(() => {
@@ -32,28 +32,102 @@ export function LoadCard({ only }: { only?: readonly string[] }) {
       <div role="status" className="load-card__status">
         {loading.map((item) => (
           <p key={item.source} className="load-card__headline">
-            <strong>{item.source}</strong> {headline(item)}
+            <strong>{sourceLabel(item.source)}</strong> {headline(item)}
           </p>
         ))}
         {done.map((name) => (
           <p key={name} className="load-card__headline">
-            <strong>{name}</strong> Finished loading.
+            <strong>{sourceLabel(name)}</strong> Finished loading.
           </p>
         ))}
       </div>
       {loading.map((item) => (
-        <LoadRow key={item.source} item={item} detail={items.find((one) => one.source === item.source && one.active)} />
+        <div key={item.source} className="load-card__loading">
+          <LoadRow item={item} detail={items.find((one) => one.source === item.source && one.active)} />
+          <Button
+            size="small"
+            variant="ghost"
+            aria-label={`Dismiss ${sourceLabel(item.source)}`}
+            onClick={() => {
+              dismiss([item.source]);
+              setSeen((before) => before.filter((one) => one !== item.source));
+            }}
+          >
+            Dismiss
+          </Button>
+        </div>
       ))}
       {done.map((name) => (
         <div key={name} className="load-card__done">
           <LoadedLine source={name} />
-          <Button size="small" variant="ghost" aria-label={`Dismiss ${name}`} onClick={() => setSeen((before) => before.filter((one) => one !== name))}>
+          <Button size="small" variant="ghost" aria-label={`Dismiss ${sourceLabel(name)}`} onClick={() => setSeen((before) => before.filter((one) => one !== name))}>
             Dismiss
           </Button>
         </div>
       ))}
     </section>
   );
+}
+
+export function LoadBar({ only }: { only?: readonly string[] }) {
+  const { items, listing } = useActivity();
+  const behind = useMemo(() => loadItems(items).filter((item) => !askable(item.coverage)), [items]);
+  const { dismissed, dismiss } = useDismissed("chat", behind, listing !== null);
+  const [open, setOpen] = useState(false);
+  const loading = behind.filter((item) => (!only?.length || only.includes(item.source)) && !dismissed.includes(item.source));
+  if (!loading.length) return null;
+  return (
+    <section className="load-card load-card--bar" aria-label="What is loading">
+      <div className="load-card__bar">
+        <p role="status" className="load-card__headline">
+          {loading.length === 1 ? <strong>{sourceLabel(loading[0].source)} </strong> : null}
+          {barText(loading)}
+        </p>
+        <Button size="small" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Details
+        </Button>
+        <Button variant="icon" aria-label="Dismiss what is loading" onClick={() => dismiss(loading.map((item) => item.source))}>
+          ×
+        </Button>
+      </div>
+      {open ? (
+        <div className="load-card__more">
+          {loading.map((item) => (
+            <div key={item.source}>
+              {loading.length > 1 ? <strong className="small">{sourceLabel(item.source)}</strong> : null}
+              <LoadRow item={item} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function readDismissed(key: string): string[] {
+  try {
+    const held: unknown = JSON.parse(sessionStorage.getItem(key) ?? "[]");
+    return Array.isArray(held) ? held.filter((name): name is string => typeof name === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function useDismissed(place: "chat" | "page", loading: readonly LoadItem[], known: boolean) {
+  const key = `pheasant.load-dismissed.${place}`;
+  const [dismissed, setDismissed] = useState<string[]>(() => readDismissed(key));
+  useEffect(() => {
+    if (known) setDismissed((before) => stillDismissed(before, loading));
+  }, [known, loading]);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(dismissed));
+    } catch {
+      return;
+    }
+  }, [key, dismissed]);
+  const dismiss = useCallback((names: string[]) => setDismissed((before) => [...new Set([...before, ...names])]), []);
+  return { dismissed, dismiss };
 }
 
 function LoadRow({ item, detail }: { item: LoadItem; detail?: Parameters<typeof caption>[0] }) {
