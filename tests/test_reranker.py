@@ -11,7 +11,6 @@ import pytest
 from pheasant.assistant import reranking
 from pheasant.assistant.retrieval import PheasantRetriever
 from pheasant.config.assistant_reranker import AssistantRerankerSettings
-from pheasant.config.flagship import default_config
 from pheasant.config.schema import PheasantConfig
 from pheasant.security import destinations
 from pheasant.telemetry import usage
@@ -163,7 +162,7 @@ def test_an_attached_file_stays_first(monkeypatch: Any) -> None:
 def test_it_is_on_for_pheasant_kb_and_needs_a_foundry_resource() -> None:
     assert PheasantConfig().assistant.reranker.mode == "off"
     assert reranking.from_config(PheasantConfig()) is None
-    flagship = default_config()
+    flagship = PheasantConfig.model_validate({"pheasant": {"name": "kb", "defaults": "flagship"}})
     assert flagship.assistant.reranker.mode == "auto"
     assert reranking.from_config(flagship) is None
     flagship.assistant.base_url = f"{RESOURCE}/openai/v1"
