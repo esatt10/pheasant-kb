@@ -38,8 +38,11 @@ first ten. The summary shows it times 100.
 
 ## Reading a result
 
-- **The range.** `± 4` is the 95% range from the choice of questions. Search
-  gives the same results twice, so luck in the run is not part of it.
+- **The range.** `± 4` is the 95% range from the choice of questions.
+- **Building twice moves a score a little.** Two full runs of one commit gave
+  different scores for 1 of 240 prose questions and 11 of 500 code questions,
+  and moved the mixed scores by 0.3 and 0.2 points. Read a change
+  of that size as nothing.
 - **Mixed against its best part.** Compared question by question. Below zero
   means that turning the other parts off would serve this set better.
 - **Since saved.** Against `benchmarks/public/baseline.json`, question by
