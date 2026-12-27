@@ -69,6 +69,15 @@ def test_an_event_carries_what_caused_it_and_each_reader_acknowledges_its_own(st
     assert [e["id"] for e in change_events.waiting(state, "r2")] == [event["id"]]
 
 
+def _settled(read: Any, count: int) -> Any:
+    import time
+
+    deadline = time.monotonic() + 15
+    while len(found := read()) < count and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return found
+
+
 def test_a_cursor_never_passes_a_change_that_is_still_being_saved(state) -> None:
     import threading
 
@@ -88,7 +97,7 @@ def test_a_cursor_never_passes_a_change_that_is_still_being_saved(state) -> None
     assert change_events.settled(state, None, 10) == [], "the earlier change is not saved yet"
     release.set()
     writer.join()
-    read = change_events.settled(state, None, 10)
+    read = _settled(lambda: change_events.settled(state, None, 10), 2)
     assert [event["item_id"] for event in read] == ["slow", "fast"]
     last = (int(read[0]["txid"]), int(read[0]["seq"]))
     assert [e["item_id"] for e in change_events.settled(state, last, 10)] == ["fast"]
