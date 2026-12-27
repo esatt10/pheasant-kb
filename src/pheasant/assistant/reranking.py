@@ -42,7 +42,7 @@ class Reranker:
     model: str
     base_url: str
     api_key_env: str
-    candidates: int = 50
+    candidates: int = 20
     max_queries: int = 4
     passage_chars: int = 4000
     timeout: float = 2.5
@@ -165,7 +165,7 @@ def rerank_batches(
 ) -> tuple[list[list[Any]], list[dict[str, Any]]]:
     def one(index: int) -> tuple[list[Any], dict[str, Any]]:
         started = time.perf_counter()
-        pool, pinned = _pool(batches[index], reranker.candidates)
+        pool, pinned = _pool(batches[index], max(reranker.candidates, keep))
         timing: dict[str, Any] = {
             "mode": "rerank",
             "phase": "rerank",

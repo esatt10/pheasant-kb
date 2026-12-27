@@ -101,17 +101,17 @@ def test_an_answers_search_is_reranked_over_a_wider_pool(monkeypatch: Any) -> No
     found = _retriever(_config(), search).multi_search(
         ["q"], modes=["hybrid"], limit=10, on_fanout=timings.append
     )
-    assert search.limits == [50]
-    assert [p.chunk_id for p in found] == [f"c{i}" for i in range(49, 39, -1)]
+    assert search.limits == [20]
+    assert [p.chunk_id for p in found] == [f"c{i}" for i in range(19, 9, -1)]
     assert found[0].score == pytest.approx(1 / 60)
     call = seen[0]
     assert call["url"] == f"{RESOURCE}/providers/cohere/v2/rerank"
     assert call["headers"]["api-key"] == "k"
-    assert (call["model"], call["query"], call["top_n"]) == ("cohere-rerank-v5-fast", "q", 50)
+    assert (call["model"], call["query"], call["top_n"]) == ("cohere-rerank-v5-fast", "q", 20)
     assert call["documents"][0].startswith("doc 0\nwhole text of c0")
     assert max(len(text) for text in call["documents"]) <= 4000
     assert counted == [(usage.RERANK, "cohere-rerank-v5-fast", 7)]
-    assert [t["passages"] for t in timings if t["phase"] == "rerank"] == [50]
+    assert [t["passages"] for t in timings if t["phase"] == "rerank"] == [20]
 
 
 @pytest.mark.parametrize("failure", [TimeoutError("late"), ValueError("bad reply")])
@@ -130,14 +130,40 @@ def test_a_missing_deployment_is_asked_once(monkeypatch: Any) -> None:
     retriever.multi_search(["first"], limit=10)
     retriever.multi_search(["second"], limit=10)
     assert len(seen) == 1
-    assert search.limits == [50, 10]
+    assert search.limits == [20, 10]
 
 
 def test_each_query_is_reranked_on_its_own_words(monkeypatch: Any) -> None:
     seen = _answering(monkeypatch)
     _retriever(_config(), _Search()).multi_search(["a", "b"], modes=["text", "graph"], limit=5)
     assert sorted(call["query"] for call in seen) == ["a", "b"]
-    assert all(len(call["documents"]) == 50 for call in seen)
+    assert all(len(call["documents"]) == 10 for call in seen)
+
+
+@pytest.mark.parametrize(("candidates", "sent"), [(20, 20), (2, 20), (60, 60)])
+def test_reranking_shares_its_pool_and_never_loses_passages(
+    monkeypatch: Any, candidates: int, sent: int
+) -> None:
+    seen = _answering(monkeypatch)
+    search = _Search(100)
+    plain = search.search_context
+
+    def apart(kb: str, query: str, mode: str, limit: int, *a: Any, **k: Any) -> Any:
+        found = plain(kb, query, mode, limit)
+        for hit in found["results"]:
+            hit["node_id"], hit["chunk_id"] = (
+                f"{mode}-{hit['node_id']}",
+                f"{mode}-{hit['chunk_id']}",
+            )
+        return found
+
+    search.search_context = apart  # type: ignore[method-assign]
+    found = _retriever(_config(candidates=candidates), search).multi_search(
+        ["q"], modes=["text", "vector"], limit=10
+    )
+    assert search.limits == [max(10, candidates // 2)] * 2
+    assert len(seen[0]["documents"]) == sent
+    assert len(found) == 20
 
 
 @pytest.mark.parametrize(

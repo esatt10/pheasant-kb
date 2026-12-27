@@ -11,7 +11,7 @@ class AssistantRerankerSettings(ModelMixin):
     model: str = "rerank-3-lite"
     base_url: str = "https://api.voyageai.com/v1"
     api_key_env: str = "VOYAGE_API_KEY"
-    candidates: int = 50
+    candidates: int = 20
     max_queries: int = 4
     passage_chars: int = 4000
     timeout_seconds: float = 2.5

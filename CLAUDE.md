@@ -2027,7 +2027,9 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   (`docs/pheasant-kb/foundry.md`). `tests/test_azure_foundry.py`.
 - **The passages an answer reads are reranked** (`assistant.reranker`,
   `assistant/reranking.py`; `auto` on pheasant-kb, `off` on standalone, and
-  inactive without `VOYAGE_API_KEY` or a Foundry address). `multi_search` fetches 50 per search,
+  inactive without `VOYAGE_API_KEY` or a Foundry address). `multi_search` shares
+  `candidates` (20) between its modes, so text + vector fetch the 10 each they always did (50 each scored
+  0.940 against 0.936 on SciFact and slowed every search),
   Voyage rerank-3-lite (or Cohere on Foundry) orders their whole chunk text per query, and the same
   number of passages as before goes on, wearing the pool's own sorted scores,
   so merging, carrying and expansion see one scale. Agentic answers only:

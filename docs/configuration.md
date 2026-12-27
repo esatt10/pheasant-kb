@@ -2505,7 +2505,7 @@ rewrite cost 27–29 s each time it fired, which cancelled the saving.
 ### `assistant.reranker` — reorder the passages an answer reads
 
 Before an answer is written, a reranking model reads the question beside the
-top 50 passages search found and puts the best first. The answer then reads as
+passages search found and puts the best first. The answer then reads as
 many passages as it did before, chosen from the reordered list. It runs in the
 agentic workflow only. Plain search (`search_context`, `POST /search`,
 `@search`) is never reranked.
@@ -2516,15 +2516,17 @@ agentic workflow only. Plain search (`search_context`, `POST /search`,
 | `model` | string | `rerank-3-lite` | On Foundry, the deployment name, such as `cohere-rerank-v5-fast`. |
 | `base_url` | string | `https://api.voyageai.com/v1` | Voyage, or the root of an Azure AI Foundry resource for Cohere's rerankers. |
 | `api_key_env` | string | `VOYAGE_API_KEY` | The variable holding the key. |
-| `candidates` | 2–200 | `50` | Passages reranked for each search. |
+| `candidates` | 2–200 | `20` | Passages reranked for each question, shared between its search modes: with keyword and vector search, 10 from each. More makes each search slower. |
 | `max_queries` | int | `4` | A step that runs more searches than this, such as composing an artifact, keeps the fused order. |
 | `passage_chars` | int | `4000` | How much of each passage the model reads. |
 | `timeout_seconds` | float | `2.5` | A late or failed call keeps the fused order, and the answer's steps say so. |
 
 A 401, 403 or 404 turns reranking off in that process until it restarts. On
-SciFact (300 claims, 5,183 abstracts, nDCG@10), the fused order scored 0.881,
-Voyage rerank-3-lite 0.944 and Cohere Rerank v5 Fast 0.940. With four calls at
-once, Voyage took 0.28 s at p50 and 0.45 s at p95; Cohere on Foundry took
+SciFact (300 claims, 5,183 abstracts, nDCG@10), the fused order scored 0.881.
+Reranking its top 50 scored 0.944 with Voyage rerank-3-lite and 0.940 with
+Cohere Rerank v5 Fast. The default, 10 keyword and 10 vector results, scored
+0.936 with Voyage and fetches no more than search did before. A single hybrid
+search of 20 scored 0.922. On 50 passages with four calls at once, Voyage took 0.28 s at p50 and 0.45 s at p95; Cohere on Foundry took
 1.0 s and 1.4 s.
 
 Reranking sends each question and its top passages to Voyage. Voyage may train

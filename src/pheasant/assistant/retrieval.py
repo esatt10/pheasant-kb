@@ -545,7 +545,9 @@ class PheasantRetriever:
         reranker = self.reranker if query_label == "query" else None
         if reranker is not None and not reranker.covers(queries):
             reranker = None
-        fetch = limit if reranker is None else max(limit, reranker.candidates)
+        fetch = limit
+        if reranker is not None:
+            fetch = max(limit, -(-reranker.candidates // len(modes)))
         merged: dict[str, Passage] = {}
         pairs = [
             (query_index, query, mode)
