@@ -35,6 +35,7 @@ from pheasant.evaluation.public.vectors import serving
 from tests.conftest import ADMIN_DSN_ENV, REPO_ROOT
 
 SETS = REPO_ROOT / "benchmarks" / "public"
+PLAIN_STORE = {"provider": "numpy"}
 TOPICS = ("heron", "lantern", "quarry", "saffron", "tundra", "velvet", "walnut", "zephyr")
 
 
@@ -229,7 +230,9 @@ def test_private_data_counts_what_stays_readable() -> None:
 def test_a_real_region_is_scored_and_leaves_nothing_behind(vectors: dict[str, Any]) -> None:
     chosen = _set()
     before = {name for name in os.environ if name.startswith("PHEASANT_BENCHMARK_")}
-    with throwaway(os.environ[ADMIN_DSN_ENV], chosen.documents, vectors) as region:
+    with throwaway(
+        os.environ[ADMIN_DSN_ENV], chosen.documents, vectors, store=PLAIN_STORE
+    ) as region:
         region.sync("full")
         folder = region.folder
         assert region.size()["documents"] == len(chosen.documents)
@@ -249,7 +252,9 @@ def test_the_drills_run_against_a_region_that_enforces_access(vectors: dict[str,
     chosen = _set()
     documents, questions = drills.corpus(chosen, size=40)
     allowed = drills.grants(list(documents))
-    with throwaway(os.environ[ADMIN_DSN_ENV], documents, vectors, readers=allowed) as region:
+    with throwaway(
+        os.environ[ADMIN_DSN_ENV], documents, vectors, readers=allowed, store=PLAIN_STORE
+    ) as region:
         region.sync("full")
         access = drills.access(region, list(documents), questions, allowed, probes=4)
         changes = drills.changes(region, documents, questions, count=5)

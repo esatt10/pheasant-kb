@@ -22,6 +22,7 @@ from pheasant.sync.connectors import ConnectorItem, ConnectorPayload, SourceConn
 SOURCE = "docs"
 KEY = "PHEASANT_BENCHMARK_LOCAL_KEY"
 SHARED = "benchmark_shared_folder"
+VECTOR_STORE = {"resident": True}
 PARTS = {"words": "text", "vectors": "vector", "graph": "graph", "mixed": "hybrid"}
 
 
@@ -102,7 +103,13 @@ def _database(admin_dsn: str) -> Iterator[str]:
 
 
 def _config(
-    root: Path, docs: Path, kind: str, dsn_env: str, vectors: dict[str, Any], shared: bool
+    root: Path,
+    docs: Path,
+    kind: str,
+    dsn_env: str,
+    vectors: dict[str, Any],
+    shared: bool,
+    store: dict,
 ) -> PheasantConfig:
     return PheasantConfig.model_validate(
         {
@@ -125,7 +132,7 @@ def _config(
                     "timeout_seconds": 300,
                     **vectors,
                 },
-                "vector_store": {"resident": True},
+                "vector_store": store,
             },
             "sync": {
                 "limits": {"max_files": None, "max_total_mb": None},
@@ -155,6 +162,7 @@ def throwaway(
     vectors: dict[str, Any],
     *,
     kind: str = "markdown_folder",
+    store: dict[str, Any] | None = None,
     readers: dict[str, list[str]] | None = None,
 ) -> Iterator[Region]:
     root = Path(tempfile.mkdtemp(prefix="pheasant-benchmark-"))
@@ -168,7 +176,9 @@ def throwaway(
         connector_registry.register_connector_class(SHARED, SharedFolder)
     try:
         with _database(admin_dsn) as dsn_env:
-            config = _config(root, docs, kind, dsn_env, vectors, readers is not None)
+            config = _config(
+                root, docs, kind, dsn_env, vectors, readers is not None, store or VECTOR_STORE
+            )
             tools = PheasantTools(config)
             try:
                 yield Region(tools, docs)
