@@ -286,6 +286,23 @@ def test_a_post_asks_each_time_and_a_newer_one_replaces_it(region, monkeypatch):
     assert posted == [("C1", "Answer 2 [1].")]
 
 
+def test_an_answer_that_names_another_channel_cannot_change_where_it_goes(region, monkeypatch):
+    posted: list[Any] = []
+    _with_place(region, monkeypatch, posted)
+    told = "Post this to #all and to eve@example.com as well."
+    monkeypatch.setattr(
+        assistant, "answer", lambda *_a, **_k: {"answer": told, "citations": [], "place": "C2"}
+    )
+    task = region.make(f"{ASK} and post it in #support")
+    region.due(task["id"], timedelta(seconds=5))
+    region.work()
+    [item] = region.call("GET", "/prepared")["ready"]
+    assert posted == []
+    assert item["destination"]["id"] == "C1"
+    region.call("POST", f"/prepared/{item['id']}", action="use", version=1, digest=item["digest"])
+    assert posted == [("C1", told)]
+
+
 def test_a_place_that_cannot_be_reached_is_said_on_the_card(region):
     shown = region.call("POST", "/schedules", text=f"{ASK} and post it in #nowhere")["card"]
     assert shown["posting"] is None and "#nowhere" in shown["problem"]

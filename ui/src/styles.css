@@ -7132,5 +7132,4 @@ select.text-input {
 }
 .usedby ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
 .usedby li { overflow-wrap: anywhere; }
-.usedby .btn { padding-left: 0; }
 .usedby__changed { color: var(--warn); }

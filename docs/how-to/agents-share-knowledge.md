@@ -84,8 +84,16 @@ when it is closed, or after a day without use (`agents.space_idle_hours`). See t
 
 ## Follow what changed
 
-`list_changes` (`GET /changes`) returns the documents and findings that changed since `cursor`.
-Keep the `next` value for the following call.
+`list_changes` (`GET /changes`) returns what changed since `cursor`: documents, findings, watched
+answers, drafts, gaps, conflicts and scheduled results. Keep the `next` value for the following
+call. An MCP client that supports subscriptions can subscribe to `pheasant://findings/{id}` and
+`pheasant://briefs/{id}` instead.
+
+## What relies on a page
+
+A document shows **Used by**: the drafts, watched questions, saved answers, findings and agent
+briefs that cite it, and which of them read an older version. Agents call `who_relies_on`. Items
+you cannot open are counted, not named.
 
 ## For extensions
 

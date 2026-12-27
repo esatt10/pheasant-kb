@@ -14,6 +14,7 @@ export function logSays(line: Pick<LogLine, "day" | "label" | "changes" | "examp
 
 export function usedSays(week: PreparedView["week"]): string {
   const held = week.held_back ? ` ${week.held_back} held back to compare.` : "";
+  if (!week.ready) return `Nothing was ready this week.${held}`;
   return `This week: used ${week.used} of ${week.ready}.${held}`;
 }
 

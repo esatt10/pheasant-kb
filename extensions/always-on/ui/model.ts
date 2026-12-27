@@ -7,7 +7,7 @@ export const MAY: readonly (readonly [string, string])[] = [
   ["Prepare new wording for a draft", "By itself"],
   ["Change anything", "Waits for you"],
   ["Post in Slack", "Asks each time"],
-  ["Send outside, delete", "Always asks"],
+  ["Send outside, delete", "Never"],
 ];
 
 export const LIMITS: readonly { name: string; label: string }[] = [

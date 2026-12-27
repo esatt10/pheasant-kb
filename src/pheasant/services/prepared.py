@@ -316,6 +316,7 @@ def act(
         raise PreparedItemNotFound(item_id)
     if action == "not_useful":
         store.finish(context.state, held, store.NOT_USEFUL)
+        _audit(context, held, who, store.NOT_USEFUL)
         return {"item": item_id, "state": store.NOT_USEFUL}
     if action != "use":
         raise InvalidRequest("action must be use or not_useful")
@@ -351,6 +352,8 @@ def act(
         )
     except run_store.ItemChanged as exc:
         raise PreparedItemChanged(item_id) from exc
+    if not sent["already"]:
+        _audit(context, held, who, str(sent["state"]))
     if sent["state"] == "sent":
         store.finish(context.state, held, store.EDITED if changed else store.USED)
     elif sent["state"] == run_store.NOT_SURE:
@@ -360,6 +363,11 @@ def act(
             "UPDATE prepared_items SET version=version+1 WHERE id=? AND state='open'", (item_id,)
         )
     return {"item": item_id, **sent}
+
+
+def _audit(context: ServiceContext, held: dict[str, Any], who: str, outcome: str) -> None:
+    details = {"agent": "always-on", "work": held["kind"], "outcome": outcome}
+    run_engine.note(context, "agent.item", str(held["id"]), who, details)
 
 
 def _chosen(

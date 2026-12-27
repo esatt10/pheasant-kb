@@ -17510,7 +17510,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Send your watch and gap notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned ([] stops them).\nQuiet hours are HH:MM in tz.",
+    "description": "Send your watch, gap and ready-item notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned, prepared ([] stops them).\nQuiet hours are HH:MM in tz.",
     "inputSchema": {
      "properties": {
       "kinds": {
@@ -24226,7 +24226,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Send your watch and gap notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned ([] stops them).\nQuiet hours are HH:MM in tz.",
+    "description": "Send your watch, gap and ready-item notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned, prepared ([] stops them).\nQuiet hours are HH:MM in tz.",
     "inputSchema": {
      "properties": {
       "kinds": {

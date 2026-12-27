@@ -191,11 +191,23 @@ class Worker:
             lambda writer: self._beat(writer, claim, scope),
             max(0.2, current.claim_seconds / 4),
         ).start()
+        self._audit(claim, "started")
         try:
-            return self._work(claim, scope, current)
+            outcome = self._work(claim, scope, current)
+            self._audit(claim, outcome)
+            return outcome
         finally:
             beat.stop()
             self._notice_budget(claim, current)
+
+    def _audit(self, claim: Claim, outcome: str) -> None:
+        note(
+            self.context,
+            "agent.job",
+            claim.id,
+            claim.principal,
+            {"agent": self.agent, "work": claim.kind, "item": claim.item_id, "outcome": outcome},
+        )
 
     @staticmethod
     def _beat(writer: Any, claim: Claim, scope: RunScope) -> bool:
@@ -250,6 +262,25 @@ class Worker:
                     )
         except Exception:  # noqa: BLE001 - a notice never fails the work it is about
             logger.warning("a budget notice could not be written", exc_info=True)
+
+
+def note(
+    context: ServiceContext, action: str, entity: str, person: str, details: dict[str, Any]
+) -> None:
+    from pheasant.services import audit
+
+    try:
+        audit.record(
+            context.state,
+            action,
+            "agent_work",
+            entity,
+            knowledge_base=context.config.knowledge_base_id,
+            details={**details, "for": person},
+            actor=person,
+        )
+    except Exception:  # noqa: BLE001 - the work itself is already recorded
+        logger.warning("an audit row could not be written", exc_info=True)
 
 
 def approve(

@@ -1,7 +1,8 @@
 # Agent safeguards
 
-These rules hold for any work pheasant starts by itself. The agent and the scheduler
-ship switched off, and nothing in this release starts them.
+These rules hold for any work pheasant starts by itself: the
+[always-on agent](always-on-agent.md) and [scheduled tasks](scheduled-tasks.md). Both ship
+switched off.
 
 ## Spending
 

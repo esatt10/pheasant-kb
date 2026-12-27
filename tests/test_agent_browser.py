@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,6 +17,7 @@ from pheasant.services import (
     run_engine,
     schedule_runs,
 )
+from tests.drafting import seed
 from tests.fake_realtime import serve, stop
 from tests.test_findings_browser import SIZES, _fits
 from tests.test_receipt_browser import DIST, browser  # noqa: F401
@@ -47,9 +47,7 @@ def region(loaded_config: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict
         }
 
     monkeypatch.setattr(assistant, "answer", answer)
-    (Path(loaded_config.sources[0].path) / "restarts.md").write_text(
-        "# Restarts\n\nThe filewatch daemon restarts nightly at 03:00 UTC.\n", encoding="utf-8"
-    )
+    seed(loaded_config)
     app = create_app(loaded_config)
     services = app.state.services
     services.engine.sync_source("architecture-notes", "full")
