@@ -26,6 +26,11 @@ transaction as the change. A reader acknowledges each event by id, so two change
 the opposite order to their times both arrive. A reader that fails waits 1 minute, then 5,
 then sets that event aside and goes on.
 
+A reader that keeps a cursor instead sees a change once every transaction that began before it
+on the same PostgreSQL server has ended, so it never passes one that is still being saved. A
+long transaction delays it; nothing is lost. After restoring a database backup, start such a
+reader again without its cursor.
+
 ## Jobs
 
 - One trigger, person and document version make one job, however often the event arrives.
