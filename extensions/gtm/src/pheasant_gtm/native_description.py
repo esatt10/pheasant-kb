@@ -38,7 +38,7 @@ RESEARCHED = 1
 _ANSWER_SLOTS = threading.BoundedSemaphore(
     max(1, int(os.getenv("PHEASANT_GTM_ANSWER_SLOTS", "4") or 4))
 )
-DECISION_MODEL = "ms-decision-1"
+DECISION_MODELS = ("ms-decision-1-1", "ms-decision-1")
 WRITER_MODEL = "gpt-6-luna"
 ESCALATION_MODEL = "gpt-6.1-terra"
 _PAGE_KEY = re.compile(r"-([0-9a-f]{24})\.txt$")
@@ -182,7 +182,13 @@ def models(config, policy: Enrichment) -> Models:
     escalation = _catalog_id(chat, policy.escalation_model, ESCALATION_MODEL)
     return Models(
         writer=_catalog_id(chat, policy.model, WRITER_MODEL),
-        decision=_catalog_id(decisions, policy.decision_model, DECISION_MODEL),
+        decision=next(
+            filter(
+                None,
+                (_catalog_id(decisions, policy.decision_model, name) for name in DECISION_MODELS),
+            ),
+            None,
+        ),
         escalation=escalation,
     )
 

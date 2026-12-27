@@ -45,7 +45,7 @@ data already indexed is stored under it.
 
 Your copy only needs the keys you change. `pheasant-kb.yaml` is pheasant's
 default configuration written out in full, so a copy holding just
-`assistant: {model: gpt-6-sol}` is pheasant-kb with a different model. Every
+`assistant: {model: gpt-6.2-sol}` is pheasant-kb with a different model. Every
 other key is documented in the [configuration reference](../configuration.md),
 and [Defaults](../configuration.md#defaults-pheasant-kb-or-standalone) lists
 what pheasant-kb sets.
@@ -60,7 +60,7 @@ usually make.
 | `assistant.decisions.mode` | `beta` | Evidence and acceptance judgements through OpenAI's Decisions API. `off` restores model-written judgements. |
 | `search.embeddings.model` | `text-embedding-3-small`, 1,536 dimensions | Changing the model or dimensions re-embeds every chunk on the next sync. |
 | `ingestion.captioner.model` | `gpt-6-luna` | Image captions. |
-| `ingestion.transcriber.model` | `whisper-1` | Audio transcripts. |
+| `ingestion.transcriber.model` | `gpt-transcribe` | Audio transcripts. |
 
 To use a different provider for answers, set `assistant.provider` (`anthropic`,
 `gemini` or any OpenAI-compatible `base_url`) and pass its key through. The

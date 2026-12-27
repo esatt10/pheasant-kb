@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextvars
+import re
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any, TypedDict
@@ -10,6 +11,7 @@ from pheasant.assistant.catalog import OPENAI_WIRE
 from pheasant.assistant.decisions import Decider, DecisionUnavailable
 from pheasant.assistant.workflows import WorkflowStep, drafting
 from pheasant.assistant.workflows.decision_questions import (
+    CITED,
     CRITERIA,
     GROUNDED,
     GROUNDED_COMPOSE,
@@ -24,6 +26,10 @@ from pheasant.assistant.workflows.decision_questions import (
 
 ACCEPT_DOCUMENT_CHARS = 16_000
 ACCEPT_TOTAL_CHARS = 120_000
+SETTLED_FLOOR = 0.5
+MAX_CITED_QUESTIONS = 32
+CITED_PREFIX = "cited_"
+_MARKER = re.compile(r"\[(\d{1,3})\]")
 
 
 def miss_of(choice: Any, sufficient: bool) -> str:
@@ -470,7 +476,7 @@ def accept_node(state: dict, ctx: dict) -> dict:
     if not gap or update.get("repair_pending"):
         return update
     decider: Decider | None = ctx.get("decider")
-    threshold = decider.accept_threshold if decider is not None else 1.0
+    threshold = max(decider.accept_threshold, SETTLED_FLOOR) if decider is not None else 1.0
     accepted = (update.get("acceptance") or {}).get("accepted") is True
     cited = any(c.get("used") and c.get("index") is not None for c in state.get("citations") or [])
     if (
@@ -493,6 +499,59 @@ def accept_node(state: dict, ctx: dict) -> dict:
         return {**update, "pending_gap": "", "grade": grade}
     decisions.record("gap", "kept")
     return {**update, "answer": with_gap(str(state.get("answer") or ""), gap), "pending_gap": ""}
+
+
+def acceptance_questions(
+    decider: Decider, answer: str, indices: list[int], *, compose: bool = False
+) -> list[dict[str, Any]]:
+    questions = [
+        decisions.predicate("grounded", GROUNDED + (GROUNDED_COMPOSE if compose else "")),
+        decisions.predicate("responsive", RESPONSIVE),
+    ]
+    if decider.citation_threshold is None or compose:
+        return questions
+    marked = {int(n) for n in _MARKER.findall(answer)} & set(indices)
+    return questions + [
+        decisions.predicate(f"{CITED_PREFIX}{n}", CITED.format(index=n))
+        for n in sorted(marked)[:MAX_CITED_QUESTIONS]
+    ]
+
+
+def citation_support(result: Any, questions: list[dict[str, Any]]) -> dict[int, float | None]:
+    names = [q["name"] for q in questions if q["name"].startswith(CITED_PREFIX)]
+    return {int(name.removeprefix(CITED_PREFIX)): result.probability(name) for name in names}
+
+
+def unsupported_citations(decider: Decider, cited: dict[int, float | None]) -> list[int]:
+    bar = decider.citation_threshold
+    if bar is None:
+        return []
+    return [n for n, probability in cited.items() if probability is None or probability < bar]
+
+
+def acceptance_report(
+    decider: Decider, result: Any, questions: list[dict[str, Any]]
+) -> dict[str, Any]:
+    grounded, responsive = result.probability("grounded"), result.probability("responsive")
+    cited = citation_support(result, questions)
+    unsupported = unsupported_citations(decider, cited)
+    bar = decider.accept_threshold
+    unjudged = grounded is None or responsive is None or None in cited.values()
+    report: dict[str, Any] = {
+        "accepted": None if unjudged else grounded >= bar and responsive >= bar and not unsupported,
+        "grounded": grounded,
+        "responsive": responsive,
+        "threshold": bar,
+    }
+    if cited:
+        report["citations"] = {str(n): probability for n, probability in cited.items()}
+        report["citation_threshold"] = decider.citation_threshold
+        report["unsupported"] = unsupported
+    return report
+
+
+def _markers(indices: list[int]) -> str:
+    return ", ".join(f"[{n}]" for n in indices)
 
 
 def _judge_answer(state: dict, ctx: dict) -> dict:
@@ -526,13 +585,12 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
     for header, text in zip(headers, fitted, strict=True):
         lines += [header, text, ""]
     trimmed = sum(len(text) for text in passages) - sum(len(text) for text in fitted)
-    questions = [
-        decisions.predicate(
-            "grounded",
-            GROUNDED + (GROUNDED_COMPOSE if state.get("intent") == "compose" else ""),
-        ),
-        decisions.predicate("responsive", RESPONSIVE),
-    ]
+    questions = acceptance_questions(
+        decider,
+        answer,
+        [int(citation["index"]) for citation in used],
+        compose=state.get("intent") == "compose",
+    )
     gap = str(state.get("pending_gap") or "")
     if gap:
         questions.append(decisions.predicate("settled", SETTLED))
@@ -544,13 +602,15 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
             return {"decision_log": _log(state, {**entry, "mode": "shadow"})}
         return _accept_step(state, f"decisions unavailable ({reason}); answer not judged", entry)
     grounded, responsive = result.probability("grounded"), result.probability("responsive")
-    if grounded is None or responsive is None:
+    cited = citation_support(result, questions)
+    if grounded is None or responsive is None or None in cited.values():
         reason, entry = _unavailable("accept", "the acceptance questions were refused")
         if shadow:
             return {"decision_log": _log(state, {**entry, "mode": "shadow"})}
         return _accept_step(state, f"decisions unavailable ({reason}); answer not judged", entry)
     threshold = decider.accept_threshold
-    accepted = grounded >= threshold and responsive >= threshold
+    unsupported = unsupported_citations(decider, cited)
+    accepted = grounded >= threshold and responsive >= threshold and not unsupported
     repairs = int(state.get("repairs") or 0)
     settled = result.probability("settled") if gap else None
     entry = {
@@ -559,6 +619,14 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
         "responsive": round(responsive, 4),
         **({"settled": round(settled, 4), "gap": gap} if settled is not None else {}),
         "threshold": threshold,
+        **(
+            {
+                "citations": {str(n): round(p, 4) for n, p in cited.items() if p is not None},
+                "citation_threshold": decider.citation_threshold,
+            }
+            if cited
+            else {}
+        ),
         "seconds": round(result.seconds, 3),
         "input_tokens": result.input_tokens,
         "repairs": repairs,
@@ -566,6 +634,8 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
         **({"passages_cut_chars": trimmed} if trimmed else {}),
     }
     scores = f"grounded p={grounded:.2f}, responsive p={responsive:.2f}"
+    if unsupported:
+        scores += f"; not stated by its own passage: {_markers(unsupported)}"
     if trimmed:
         scores += f"; passages cut by {trimmed:,} characters to fit the judge"
     if shadow:
@@ -595,6 +665,8 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
         problems = []
         if grounded < threshold:
             problems.append("to make claims its cited passages do not state")
+        if unsupported:
+            problems.append(f"to cite {_markers(unsupported)} for something it does not state")
         if responsive < threshold:
             problems.append("not to answer the question that was asked")
         decisions.record("accept", "repaired", result.seconds)

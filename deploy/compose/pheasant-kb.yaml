@@ -86,7 +86,7 @@ ingestion:
     api_key_env: OPENAI_API_KEY
   transcriber:
     provider: openai-spec
-    model: whisper-1
+    model: gpt-transcribe
     base_url: https://api.openai.com/v1
     api_key_env: OPENAI_API_KEY
   extractor:
@@ -221,6 +221,8 @@ assistant:
     max_concurrent_answers: 16
   conflicts:
     mode: 'on'
+  reranker:
+    mode: auto
   reuse:
     mode: auto
   retrieval:

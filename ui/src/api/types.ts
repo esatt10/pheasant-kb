@@ -711,13 +711,14 @@ export interface GraphFact {
 
 export interface QueryFanoutTiming {
   mode: string;
-  phase: "search" | "embedding" | "facts" | "figures";
+  phase: "search" | "embedding" | "rerank" | "facts" | "figures";
   query_index?: number | null;
   query_label?: string;
   query_count?: number;
   duration_seconds: number;
   passages?: number;
   items?: number;
+  failed?: boolean;
 }
 
 export interface WorkflowStep {

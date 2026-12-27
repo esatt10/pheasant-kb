@@ -214,6 +214,7 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
         },
         "latency": {"max_concurrent_answers": 16},
         "conflicts": {"mode": "on"},
+        "reranker": {"mode": "auto"},
         "reuse": {"mode": "auto"},
         "retrieval": {
             "max_rounds": 2,

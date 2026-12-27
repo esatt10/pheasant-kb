@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +12,8 @@ HOST_SUFFIXES = (".services.ai.azure.com", ".openai.azure.com", ".cognitiveservi
 OPENAI_V1_PATH = "/openai/v1"
 
 SYSTEMONE_PATH = "/providers/microsoft/v1/systemone"
+
+RERANK_PATH = "/providers/cohere/v2/rerank"
 
 
 def is_foundry_url(url: str | None) -> bool:
@@ -60,5 +62,21 @@ def openai_v1_url(url: str) -> str:
     return resource_root(url) + OPENAI_V1_PATH
 
 
+TRANSCRIPTION_API_VERSION = "2025-04-01-preview"
+
+
+def transcription_url(base: str, model: str) -> str:
+    if not is_foundry_url(base):
+        return f"{base}/audio/transcriptions"
+    return (
+        f"{resource_root(base)}/openai/deployments/{quote(model, safe='')}/audio/transcriptions"
+        f"?api-version={TRANSCRIPTION_API_VERSION}"
+    )
+
+
 def systemone_url(url: str) -> str:
     return resource_root(url) + SYSTEMONE_PATH
+
+
+def rerank_url(url: str) -> str:
+    return resource_root(url) + RERANK_PATH

@@ -330,13 +330,13 @@ ingestion:
   # Image captioning — built only when `include` admits an image extension.
   captioner:
     provider: stub        # "stub" (deterministic, offline) | "openai-spec"
-    model: gpt-4o-mini
+    model: gpt-6-luna
     base_url: https://api.openai.com/v1
     api_key_env: OPENAI_API_KEY   # env var NAME; the key never lands in config
   # Audio transcription — built only when `include` admits an audio extension.
   transcriber:
     provider: stub        # "stub" (deterministic, offline) | "openai-spec"
-    model: whisper-1
+    model: gpt-transcribe
     base_url: https://api.openai.com/v1
     api_key_env: OPENAI_API_KEY
 
@@ -575,7 +575,7 @@ assistant:
   # "auto" picks the first provider whose key env var is set on the container
   # (ANTHROPIC_API_KEY, then OPENAI_API_KEY, then GEMINI_API_KEY).
   provider: auto
-  # model: claude-sonnet-5      # provider default when unset
+  # model: claude-sonnet-5-6      # provider default when unset
   # base_url: https://api.anthropic.com
   # api_key_env: ANTHROPIC_API_KEY   # env var NAME; the key never lands in config
   # Let a UI user paste their own key for the life of a browser session. It is

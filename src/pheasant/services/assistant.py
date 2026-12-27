@@ -740,13 +740,8 @@ def assess_evidence(
             lines = [f"QUESTION: {question}", "", "ANSWER:", answer_text, "", "PASSAGES:"]
             for index, (title, text) in enumerate(items, start=1):
                 lines += [f"[{index}] {title}", text, ""]
-            accepted = decider.decide(
-                "\n".join(lines),
-                [
-                    decisions.predicate("grounded", gates.GROUNDED),
-                    decisions.predicate("responsive", gates.RESPONSIVE),
-                ],
-            )
+            asked = gates.acceptance_questions(decider, answer_text, list(range(1, len(items) + 1)))
+            accepted = decider.decide("\n".join(lines), asked)
     except decisions.DecisionUnavailable as exc:
         decisions.record("assess", "unavailable")
         if decider.unavailable_reason:
@@ -786,13 +781,5 @@ def assess_evidence(
             for index in range(1, len(shown) + 1)
         ]
     if accepted is not None:
-        grounded, responsive = accepted.probability("grounded"), accepted.probability("responsive")
-        result["answer"] = {
-            "accepted": None
-            if grounded is None or responsive is None
-            else grounded >= decider.accept_threshold and responsive >= decider.accept_threshold,
-            "grounded": grounded,
-            "responsive": responsive,
-            "threshold": decider.accept_threshold,
-        }
+        result["answer"] = gates.acceptance_report(decider, accepted, asked)
     return result

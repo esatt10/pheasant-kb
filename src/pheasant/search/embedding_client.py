@@ -23,6 +23,7 @@ from urllib.request import Request, urlopen
 import numpy as np
 
 from pheasant import foundry
+from pheasant.config import model_abilities
 from pheasant.connections import secret
 from pheasant.telemetry.spans import instrument
 
@@ -143,6 +144,10 @@ def _checkin(key: tuple, connection: http.client.HTTPConnection) -> None:
 
 @instrument("http.embeddings", attributes={"server.service": "embeddings"}, require_parent=True)
 def _transport(request: Request, timeout: float) -> bytes:
+    return send(request, timeout)
+
+
+def send(request: Request, timeout: float) -> bytes:
     from urllib.request import getproxies, proxy_bypass
 
     parts = urlsplit(request.full_url)
@@ -373,6 +378,7 @@ class OpenAISpecEmbedder:
         self.model = model
         self.api_key_env = api_key_env
         self.dimensions = int(dimensions) if dimensions else None
+        self.abilities = model_abilities.embedding(model)
         self.batch_size = max(1, int(batch_size or 64))
         self.timeout = timeout
         self.max_retries = max(0, int(max_retries))
@@ -397,9 +403,15 @@ class OpenAISpecEmbedder:
         self._rate_gate.configure(ceiling)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
+        return self._embed_all(texts, self.abilities.document_label)
+
+    def embed_queries(self, queries: list[str]) -> list[list[float]]:
+        return self._embed_all(queries, self.abilities.query_label)
+
+    def _embed_all(self, texts: list[str], label: str | None) -> list[list[float]]:
         vectors: list[list[float]] = []
         for start in range(0, len(texts), self.batch_size):
-            vectors.extend(self._embed_batch(texts[start : start + self.batch_size]))
+            vectors.extend(self._embed_batch(texts[start : start + self.batch_size], label))
         return vectors
 
     def _post_with_retry(self, request: Request) -> dict[str, Any]:
@@ -544,10 +556,12 @@ class OpenAISpecEmbedder:
             sleep_with_budget(wait)
             delay = min(delay * 2, _MAX_BACKOFF_SECONDS)
 
-    def _embed_batch(self, batch: list[str]) -> list[list[float]]:
+    def _embed_batch(self, batch: list[str], label: str | None = None) -> list[list[float]]:
         body: dict[str, Any] = {"model": self.model, "input": list(batch)}
         if self.dimensions:
-            body["dimensions"] = self.dimensions
+            body[self.abilities.size_field] = self.dimensions
+        if label:
+            body["input_type"] = label
         if self._base64:
             body["encoding_format"] = "base64"
         headers = {"Content-Type": "application/json", "User-Agent": "pheasant/0.1"}

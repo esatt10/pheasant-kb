@@ -39,6 +39,7 @@ class DecisionModelSettings(ModelMixin):
     sufficient_threshold: float | None = None
     relevant_threshold: float | None = None
     accept_threshold: float | None = None
+    citation_threshold: float | None = None
     input_price: float | None = None
     output_price: float | None = None
     cached_input_price: float | None = None
