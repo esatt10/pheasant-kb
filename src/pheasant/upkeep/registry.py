@@ -239,6 +239,7 @@ TABLES: dict[str, Kept] = {
         "prepared_items",
         "prepared_outcomes",
         "schedule_runs",
+        "speech_clips",
         "agent_jobs",
         "agent_job_parts",
         "run_keys",

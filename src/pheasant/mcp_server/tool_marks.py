@@ -28,7 +28,7 @@ READS = frozenset(
     list_document_versions list_documents list_exa_calls list_fleet list_gaps list_jobs
     list_knowledge_bases list_models list_pilot_boards list_pilot_task_history
     list_pipeline_documents list_quality_issues list_sensitive_findings list_snapshots
-    list_sources list_sync_pipelines list_tables list_tuning_bundles list_tuning_trials
+    list_sources list_voices list_sync_pipelines list_tables list_tuning_bundles list_tuning_trials
     list_usage_sessions list_verifications list_watch_changes list_watch_notices list_watches
     preview_exa_webset preview_retrieval query_table read_document reconcile_ingest scan_source
     search_builder_concepts search_composition search_context search_context_batch
@@ -42,7 +42,7 @@ CHANGES = frozenset(
     apply_pilot_entity_change apply_pilot_task_promotion apply_tuning_bundle ask_composition
     ask_knowledge_base ask_pilot_task ask_table assess_evidence cancel_retrieval_tuning
     claim_work flag_finding leave_findings open_job pause_agent review_finding
-    create_schedule update_schedule run_schedule
+    create_schedule update_schedule run_schedule read_aloud
     cancel_sync check_draft compose_artifact configure_answer_reuse configure_artifacts
     configure_model_routing configure_sync_defaults configure_sync_pipeline
     configure_web_research configure_web_search conflicts connect_organization connect_service

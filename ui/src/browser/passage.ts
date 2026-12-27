@@ -7,6 +7,8 @@ const HIGHLIGHT = "pheasant-cite";
 
 const CAPTURE_HIGHLIGHT = "pheasant-capture";
 
+const SPEECH_HIGHLIGHT = "pheasant-speech";
+
 const SEPARATOR = "\u0000";
 
 const KEPT = /[\p{L}\p{N}]/u;
@@ -158,6 +160,23 @@ export function highlightPassage(root: Element, passage: string, scroll: boolean
   CSS.highlights.set(HIGHLIGHT, new Highlight(...rangesFor(mapped, start, end)));
   if (scroll) mapped.nodes[start].parentElement?.scrollIntoView({ block: "center" });
   return true;
+}
+
+export function markSpoken(root: Element, sentence: string): boolean {
+  if (!supported()) return false;
+  const mapped = mapTextNodes(root);
+  const span = locatePassage(mapped.text, normalizeForMatch(sentence));
+  if (!span) {
+    CSS.highlights.delete(SPEECH_HIGHLIGHT);
+    return false;
+  }
+  CSS.highlights.set(SPEECH_HIGHLIGHT, new Highlight(...rangesFor(mapped, span[0], span[1])));
+  mapped.nodes[span[0]].parentElement?.scrollIntoView({ block: "nearest" });
+  return true;
+}
+
+export function clearSpoken() {
+  if (supported()) CSS.highlights.delete(SPEECH_HIGHLIGHT);
 }
 
 function rangesFor(mapped: Mapped, start: number, end: number): Range[] {

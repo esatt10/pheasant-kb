@@ -21,7 +21,8 @@ CHUNKS_INDEXED, CHUNKS_STORED = "chunks_indexed", "chunks_stored"
 RERANK = "rerank"
 MODEL_KINDS = (CHAT, DECISION, EMBEDDING, RERANK)
 WEB_SEARCH = "web_search"
-PRICED_KINDS = (*MODEL_KINDS, WEB_SEARCH)
+SPEECH = "speech"
+PRICED_KINDS = (*MODEL_KINDS, WEB_SEARCH, SPEECH)
 
 _CHANNEL: ContextVar[str] = ContextVar("pheasant_usage_channel", default="")
 Key = tuple[str, str, str, str, str, str, str]

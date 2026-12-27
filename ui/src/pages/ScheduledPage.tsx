@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Button, Field, TextArea, serviceErrorMessage } from "../components/form";
 import { SkeletonRows } from "../components/Skeleton";
 import { AnswerText } from "../schedules/AnswerText";
+import { Listen } from "../speech/Listen";
 import { CheckCard } from "../schedules/CheckCard";
 import { schedulesApi, type Task, type TaskAction, type TaskRun } from "../schedules/api";
 import { GROUPS, day, groupOf, runSays, whyHere } from "../schedules/model";
@@ -120,16 +121,28 @@ function Results({ task }: { task: Task }) {
   });
   if (found.isLoading) return <SkeletonRows label="Loading results" />;
   if (found.isError) return <p className="error small" role="alert">{serviceErrorMessage(found.error)}</p>;
-  return <ol className="tasks__runs">{(found.data?.results ?? []).map((run) => <RunRow key={run.id} run={run} zone={task.rule.tz} />)}</ol>;
+  return <ol className="tasks__runs">{(found.data?.results ?? []).map((run) => <RunRow key={run.id} run={run} zone={task.rule.tz} schedule={task.id} />)}</ol>;
 }
 
-function RunRow({ run, zone }: { run: TaskRun; zone: string }) {
+function RunRow({ run, zone, schedule }: { run: TaskRun; zone: string; schedule: string }) {
+  const here = useRef<HTMLLIElement>(null);
   const count = Object.values(run.changed).reduce<number>((sum, pages) => sum + (Array.isArray(pages) ? pages.length : 0), 0);
   return (
-    <li>
+    <li ref={here}>
       <p className="small"><strong>{day(run.due_at, zone)}</strong>: {runSays(run)}{count ? `, ${count} changed ${count === 1 ? "page" : "pages"}` : ""}</p>
       {run.error ? <p className="small tasks__why">{run.error}</p> : null}
-      {run.answer ? <AnswerText answer={run.answer} citations={run.citations} /> : null}
+      {run.answer ? (
+        <>
+          <AnswerText answer={run.answer} citations={run.citations} />
+          <div className="msg__actions">
+            <Listen
+              item={{ kind: "scheduled", id: `${schedule}/${run.id}` }}
+              target={here}
+              pages={Object.fromEntries(run.citations.map((c) => [c.index ?? 0, c.relative_path ?? c.title ?? ""]))}
+            />
+          </div>
+        </>
+      ) : null}
     </li>
   );
 }

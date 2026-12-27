@@ -182,7 +182,7 @@ def shape(held: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _open_pages(context: ServiceContext, found: list[dict[str, Any]], who: str) -> list[dict]:
+def readable(context: ServiceContext, found: list[dict[str, Any]], who: str) -> list[dict]:
     from pheasant.services.inventory_detail import _rows_for
 
     wanted = {(str(s.get("source")), str(s.get("path"))) for i in found for s in i["sources"]}
@@ -213,7 +213,7 @@ def overview(context: ServiceContext, principal: str | None = None) -> dict[str,
     person = store.person_row(context.state, context.config.knowledge_base_id, who)
     if person is not None:
         acting.remember(context, who)
-    found = _open_pages(context, store.items(context.state, kb_id, who), who)
+    found = readable(context, store.items(context.state, kb_id, who), who)
     lines = _lines(context, who)
     digest = [line for line in lines if not line["quiet"]]
     quiet = [line for line in lines if line["quiet"]]

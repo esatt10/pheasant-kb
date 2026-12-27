@@ -196,3 +196,21 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @anticipated
     def get_schedule_results(schedule: str, limit: int = 5) -> dict:
         return schedules.results(tools.services, schedule, limit=limit, opened=False)
+
+    @mcp.tool(description=WORK_TOOLS["read_aloud"])
+    @anticipated
+    def read_aloud(
+        text: str = "", kind: str = "text", id: str = "", voice: str | None = None
+    ) -> dict:
+        from pheasant.services import speech
+        from pheasant.services.identity import IdentityService
+
+        base = IdentityService(tools.services.config, tools.services.state).public_url()
+        return speech.link(tools.services, speech.Ask(kind, id, text, voice), base)
+
+    @mcp.tool(description=WORK_TOOLS["list_voices"])
+    @anticipated
+    def list_voices() -> dict:
+        from pheasant.services import speech
+
+        return speech.voices(tools.services)

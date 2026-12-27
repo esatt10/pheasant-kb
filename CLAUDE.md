@@ -264,6 +264,8 @@ pheasant-kb/
 │   ├── web/                   ← web research's two outside calls: search
 │   │                            (SearXNG) and reader (one public page, read
 │   │                            carefully)
+│   ├── speech/                ← Listen: the speech wires, and Markdown
+│   │                            to sentences
 │   ├── sandbox/               ← WASM runtime, sandboxed connector, accel/
 │   ├── deployment/            ← roles, serving durability, mounts,
 │   │                            wake_gate (the api's port while its
@@ -277,7 +279,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 441 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 443 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1041,6 +1043,21 @@ when those find none; code computes the dates and writes the sentence. A run
 is one row per task and due time, offered to the same job queue. A post is a
 prepared item asked for each time. `tests/test_always_on_agent.py`,
 `tests/test_schedules.py`, `tests/test_schedule_rule.py`.
+
+**Listen has one speech service** (`services/speech.py`, `speech_items.py`;
+`speech/` holds the wire adapters and `script.py`, which turns Markdown into
+sentences; `assistant.speech`; `ui/src/speech/`). A clip is one sentence, one
+`speech_clips` row keyed by (kb, provider, model, voice, words): the first to
+claim it pays and everyone else waits for it, and the maker's thread keeps it
+even if the listener leaves. Characters are reserved against the person's day
+(`spend_book`) and the price against the month (`spend_hold`). Items are read
+through their own loaders, so a new `READERS` entry must refuse as the item's
+page does. A later sentence is made inside `asked_as`, a copy of the caller's
+context, because a streamed response runs after the request's bindings are gone.
+Speech is the one destination a `listed` install does not refuse to start over
+(`destinations.OPTIONAL`): Listen says why it is off instead.
+`tests/test_speech.py` and `tests/test_speech_browser.py` run against
+`tests/fake_speech.py`, never the real service.
 
 **Every change is on one feed, and every use of a page is one row**
 (`persistence/change_events.py`, `reliance.py`). Slack, Teams, `list_changes`
