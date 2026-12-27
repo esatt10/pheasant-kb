@@ -7040,6 +7040,55 @@ select.text-input {
   margin: 0;
 }
 
+.load-card__loading {
+  display: grid;
+  gap: calc(6px * var(--sp));
+  justify-items: end;
+}
+
+.load-card__loading > .load-card__row,
+.load-card__more {
+  width: 100%;
+  min-width: 0;
+}
+
+.load-card--bar {
+  width: 100%;
+  max-width: var(--chat-column);
+  margin: 0 auto calc(8px * var(--sp));
+  padding: calc(4px * var(--sp)) calc(4px * var(--sp)) calc(4px * var(--sp)) calc(12px * var(--sp));
+  gap: calc(6px * var(--sp));
+}
+
+.load-card__bar {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--sp));
+}
+
+.load-card__bar > .load-card__headline {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: max(12px, calc(13px * var(--fs)));
+  line-height: 1.35;
+}
+
+.load-card__more {
+  display: grid;
+  gap: calc(10px * var(--sp));
+  max-height: min(30dvh, 240px);
+  overflow-y: auto;
+  padding: 0 calc(8px * var(--sp)) calc(6px * var(--sp)) 0;
+}
+
+.load-card--bar .load-card__stages {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .load-card__stage dt {
   color: var(--text-soft);
   font-size: max(12px, calc(12px * var(--fs)));

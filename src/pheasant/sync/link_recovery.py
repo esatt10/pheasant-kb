@@ -9,7 +9,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pheasant.persistence import commit_fence
+from pheasant.persistence import commit_fence, workspace_scope
 from pheasant.sync.partitions import partition_of
 from pheasant.sync.queue import IndexTask
 
@@ -128,13 +128,14 @@ def run(lanes: Any, queue: Any, worker: Any, engine: Any) -> None:
         retries: dict[str, float] = {}
         while not done.wait(1 if independent else 15):
             try:
-                task = pending(
-                    engine.state,
-                    engine.config.knowledge_base_id,
-                    ownership,
-                    age=0 if independent else 60,
-                    after=after,
-                )
+                with workspace_scope.pool(), workspace_scope.system():
+                    task = pending(
+                        engine.state,
+                        engine.config.knowledge_base_id,
+                        ownership,
+                        age=0 if independent else 60,
+                        after=after,
+                    )
                 if task is None:
                     continue
                 after = task.source_id

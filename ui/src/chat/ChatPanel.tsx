@@ -57,7 +57,7 @@ import { SourceStrip, citedFile, openable } from "./SourceStrip";
 import type { OpenFile } from "../state/browserNavigation";
 import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
-import { LoadCard } from "../activity/LoadCard";
+import { LoadBar } from "../activity/LoadCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
 import { dayLabel, settingsLabel, today, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
 import { useCaptureAttach } from "./captureAttach";
@@ -908,7 +908,7 @@ export function ChatPanel({
       </div>
 
       <div className="chat__composer">
-        <LoadCard only={scopedSources ?? (sourceFilter ? [sourceFilter] : undefined)} />
+        <LoadBar only={scopedSources ?? (sourceFilter ? [sourceFilter] : undefined)} />
         <KeywordReference
           keywords={keywords}
           draft={draft}
