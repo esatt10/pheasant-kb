@@ -43,6 +43,8 @@ def test_one_card_says_what_can_be_asked(browser: Any, region: dict) -> None:  #
             card.wait_for(timeout=30_000)
             status = card.get_by_role("status").inner_text()
             assert "ask about all of it by words now" in status
+            if path == "/":
+                card.get_by_role("button", name="Details").click()
             shown = card.inner_text().lower()
             assert "41%" in shown and not any(word in shown for word in JARGON)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
