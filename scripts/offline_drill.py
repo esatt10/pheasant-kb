@@ -23,13 +23,18 @@ SIZES = {
     "PHEASANT_LOCAL_MODEL_KEY": "local",
 }
 ASK = """
-import json, sys, urllib.request
+import json, sys, urllib.error, urllib.request
 token = open('/run/pheasant/secrets/api-token').read().strip()
 method, path, body = sys.argv[1], sys.argv[2], sys.argv[3]
 request = urllib.request.Request('http://127.0.0.1:8765' + path, method=method,
     data=body.encode() if body else None,
     headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
-print(urllib.request.urlopen(request, timeout=30).read().decode())
+try:
+    print(urllib.request.urlopen(request, timeout=30).read().decode())
+except urllib.error.HTTPError as exc:
+    if exc.code != 409:
+        raise
+    print('{}')
 """
 REACH = """
 import socket
@@ -84,10 +89,21 @@ class Drill:
         return found
 
     def up(self, **extra: str) -> str:
-        self.compose(
-            "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "240", **extra
-        )
-        return self.compose("ps", "--format", "{{.Service}}={{.Image}}", **extra).replace("\n", " ")
+        self.compose("up", "-d", "--no-build", "--pull", "never", **extra)
+        deadline = time.monotonic() + 240
+        for service in ("api", "indexer", "graph", "logger"):
+            path = "/ready" if service in {"api", "graph"} else "/health"
+            probe = ("curl", "-fsS", "-m", "10", f"http://127.0.0.1:8765{path}")
+            while True:
+                try:
+                    self.compose("exec", "-T", service, *probe, **extra)
+                    break
+                except RuntimeError:
+                    if time.monotonic() > deadline:
+                        raise
+                    time.sleep(1)
+        listed = self.compose("ps", "--format", "{{.Service}}={{.Image}}", **extra)
+        return " ".join(sorted(listed.split()))
 
     def ask(self, method: str, path: str, body: Any = None) -> Any:
         sent = json.dumps(body) if body is not None else ""
