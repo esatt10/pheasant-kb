@@ -19,7 +19,7 @@ from pheasant.a2a import protocol as p
 from pheasant.persistence import a2a_store as store
 from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.security.identity import current_identity
-from pheasant.services import ServiceContext, a2a_answer, a2a_publish, a2a_push
+from pheasant.services import ServiceContext, a2a_answer, a2a_knowledge, a2a_publish, a2a_push
 from pheasant.services.errors import (
     AmbiguousDocument,
     AssistantBusy,
@@ -356,6 +356,9 @@ def _begin(
         run.agent = served[0]
         run.asked = run.agent.structured(message)
         refusal = refusal or run.agent.refusal(message)
+    elif run.row["endpoint"] != a2a_publish.WORKSPACE:
+        run.agent = a2a_knowledge.agent_for(kb_ids, question, message.metadata)
+        run.asked = run.agent.asked if run.agent and a2a_answer.plain(question) else None
     if refusal:
         _move(context, run, p.REJECTED, refusal)
         return
@@ -555,7 +558,7 @@ def _answer(
 
 
 def _rows(context: ServiceContext, run: Run, spent: Any, started: float) -> None:
-    if not _move(context, run, p.WORKING, "Reading your AI history"):
+    if not _move(context, run, p.WORKING, getattr(run.agent, "working", "Reading your AI history")):
         return
     try:
         found = run.agent.read(context, run.asked)

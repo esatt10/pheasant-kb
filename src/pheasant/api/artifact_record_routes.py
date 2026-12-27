@@ -18,6 +18,11 @@ class RecordBody(BaseModel):
     kind: str = "fact"
     principal: str | None = None
     valid_until: str | None = None
+    evidence: list[dict[str, Any]] = []
+    reason: str = ""
+    agent: str = ""
+    session: str = ""
+    knowledge_base: str | None = None
 
 
 def register_record_routes(app: FastAPI, services: Any) -> None:
@@ -54,7 +59,7 @@ def register_record_routes(app: FastAPI, services: Any) -> None:
 
     @app.post("/artifacts/records")
     def write_artifact_record(body: RecordBody) -> dict:
-        return records.write(services, records.WriteRequest(**body.model_dump()))
+        return records.submit(services, records.WriteRequest(**body.model_dump()))
 
     @app.get("/artifacts/records")
     def list_artifact_records(

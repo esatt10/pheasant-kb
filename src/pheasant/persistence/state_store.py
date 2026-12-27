@@ -16,6 +16,8 @@ from pheasant.persistence import (
     document_history,
     document_writes,
     embedding_space_tables,
+    finding_columns,
+    job_space,
     retired_tables,
     run_tables,
     spend_book,
@@ -99,6 +101,7 @@ def required_columns() -> dict[str, str | tuple[str, ...]]:
         **change_events.REQUIRED_COLUMNS,
         **answer_slots.REQUIRED_COLUMNS,
         **run_tables.REQUIRED_COLUMNS,
+        **job_space.REQUIRED_COLUMNS,
         **ANSWER_REQUIRED_COLUMNS,
         **GUARD_REQUIRED_COLUMNS,
         **PACK_REQUIRED_COLUMNS,
@@ -821,8 +824,8 @@ class StateStore:
         principal: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
-        clauses: list[str] = []
-        params: list[Any] = []
+        clauses: list[str] = ["rule_id <> ?"]
+        params: list[Any] = [finding_columns.RULE]
         if status:
             clauses.append("status = ?")
             params.append(status)
@@ -848,8 +851,8 @@ class StateStore:
             "SELECT id, rule_id, params_hash, scope, subject, kind, text, written_by, "
             "evidence_json, observations, sessions, first_seen, last_seen, status, "
             "admitted_by, record_id, decided_at "
-            "FROM memory_candidates WHERE id = ?",
-            (candidate_id,),
+            "FROM memory_candidates WHERE id = ? AND rule_id <> ?",
+            (candidate_id, finding_columns.RULE),
         )
         return dict(rows[0]) if rows else None
 
@@ -864,23 +867,28 @@ class StateStore:
     ) -> bool:
         rows = self.execute_returning(
             "UPDATE memory_candidates SET status=?, admitted_by=?, record_id=?, "
-            "decided_at=? WHERE id=? AND status='pending' RETURNING id",
-            (str(status), str(admitted_by), record_id, str(when), str(candidate_id)),
+            "decided_at=? WHERE id=? AND status='pending' AND rule_id <> ? RETURNING id",
+            (
+                *(str(status), str(admitted_by), record_id, str(when)),
+                *(str(candidate_id), finding_columns.RULE),
+            ),
         )
         return bool(rows)
 
     def expire_memory_candidates(self, *, older_than: str) -> int:
         rows = self.execute_returning(
             "UPDATE memory_candidates SET status='expired', decided_at=? "
-            "WHERE status='pending' AND last_seen < ? RETURNING id",
-            (str(older_than), str(older_than)),
+            "WHERE status='pending' AND last_seen < ? AND rule_id <> ? RETURNING id",
+            (str(older_than), str(older_than), finding_columns.RULE),
         )
         return len(rows)
 
     def memory_candidate_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
         for row in self.rows(
-            "SELECT status, COUNT(*) AS c FROM memory_candidates GROUP BY status", ()
+            "SELECT status, COUNT(*) AS c FROM memory_candidates WHERE rule_id <> ? "
+            "GROUP BY status",
+            (finding_columns.RULE,),
         ):
             counts[str(row["status"])] = int(row["c"])
         return counts

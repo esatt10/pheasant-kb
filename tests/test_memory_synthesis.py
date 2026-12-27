@@ -251,6 +251,8 @@ def test_params_hash_cache_is_checked_before_any_call() -> None:
 def test_synthesized_record_inherits_the_cluster_writer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from pheasant.services import artifact_records
+
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     _install_fake_model(monkeypatch, "Alice's favorite color is blue and she lives in Denver.")
 
@@ -274,7 +276,7 @@ def test_synthesized_record_inherits_the_cluster_writer(
         result = tools.memory_synthesize("synthesis-test")
         assert result["synthesized"] == 1
         new_id = result["records"][0]
-        listing = tools.memory_list("synthesis-test", current_only=False)
+        listing = artifact_records.list_records(tools.services, "alice", current_only=False)
         new_record = next(r for r in listing["records"] if r["record_id"] == new_id)
         assert new_record["written_by"] == "alice"
     finally:
@@ -409,7 +411,7 @@ def test_http_memory_synthesize_matches_mcp(
             "/artifacts/records",
             json={
                 "text": "The staging cluster runs in us-east-2.",
-                "scope": "org",
+                "scope": "user",
                 "subject": "infra",
             },
         )
@@ -417,7 +419,7 @@ def test_http_memory_synthesize_matches_mcp(
             "/artifacts/records",
             json={
                 "text": "The staging cluster is owned by platform.",
-                "scope": "org",
+                "scope": "user",
                 "subject": "infra",
             },
         )

@@ -90,7 +90,7 @@ class Skill:
         return files(self.package).joinpath(self.resource).read_text(encoding="utf-8")
 
 
-MCP_PROFILES = frozenset({"agent"})
+MCP_PROFILES = frozenset({"agent", "work"})
 
 
 @dataclass(frozen=True)
@@ -123,7 +123,9 @@ class Extension:
     chat_commands: tuple[ChatCommand, ...] = ()
     telemetry: Callable[[Any, float], Mapping[str, Any]] | None = None
     mcp_profiles: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    mcp_reads: tuple[str, ...] = ()
     skills: tuple[Skill, ...] = ()
+    brief: Callable[[Any, Any], Iterable[Mapping[str, Any]]] | None = None
     activity: Callable[[Any, str | None, int], Iterable[Mapping[str, Any]]] | None = None
     background: Callable[[BackgroundContext], Any] | None = None
     clear_activity: Callable[[Any, str | None, str | None], int] | None = None
@@ -165,6 +167,9 @@ def installed_extensions() -> tuple[Extension, ...]:
             for name in (command.name, *command.aliases)
         ):
             raise RuntimeError(f"Invalid chat keyword declared by extension {extension.id}")
+        unknown = sorted(set(extension.mcp_reads) - set(extension.mcp_permissions))
+        if unknown:
+            raise RuntimeError(f"{extension.id} marks tools it does not serve: {unknown}")
         for profile, names in extension.mcp_profiles.items():
             if profile not in MCP_PROFILES:
                 raise RuntimeError(f"Unknown MCP profile {profile!r} declared by {extension.id}")

@@ -169,7 +169,7 @@ def test_http_memory_write_and_list(tmp_path: Path) -> None:
     try:
         resp = client.post(
             "/artifacts/records",
-            json={"text": "Deploy freezes start Friday 5pm.", "scope": "org", "sync": True},
+            json={"text": "Deploy freezes start Friday 5pm.", "scope": "user", "sync": True},
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -177,13 +177,13 @@ def test_http_memory_write_and_list(tmp_path: Path) -> None:
         assert body["record"]["schema_version"] == MEMORY_RECORD_VERSION
         assert body["sync"]["indexed_artifacts"] == 1
 
-        listing = client.get("/artifacts/records", params={"scope": "org"})
+        listing = client.get("/artifacts/records", params={"scope": "user"})
         assert listing.status_code == 200
         assert [r["text"] for r in listing.json()["records"]] == [
             "Deploy freezes start Friday 5pm."
         ]
 
-        bad = client.post("/artifacts/records", json={"text": "", "scope": "org"})
+        bad = client.post("/artifacts/records", json={"text": "", "scope": "user"})
         assert bad.status_code == 422
     finally:
         app.state.engine.close()
@@ -350,13 +350,13 @@ def test_http_consolidate_endpoint(tmp_path: Path) -> None:
     client = fastapi_testclient.TestClient(app)
     try:
         first = client.post(
-            "/artifacts/records", json={"text": "v1 of the fact", "scope": "org"}
+            "/artifacts/records", json={"text": "v1 of the fact", "scope": "user"}
         ).json()
         client.post(
             "/artifacts/records",
             json={
                 "text": "v2 of the fact",
-                "scope": "org",
+                "scope": "user",
                 "supersedes": first["record"]["record_id"],
             },
         )

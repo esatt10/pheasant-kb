@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+WORK_TOOLS: dict[str, str] = {
+    "get_brief": (
+        "Call this first. What the knowledge base already knows about a task: confirmed findings, "
+        "what was tried, open disagreements, and changes after `since` (ISO time). About 1,500 "
+        "tokens, no model. Empty text comes with a reason."
+    ),
+    "leave_findings": (
+        "Leave what you learned for the next agent. Each finding is {text, kind, evidence, "
+        "reason}: kind is fact, decision, dead_end or how_to; evidence is [{source, path, quote}] "
+        "and is required. A person confirms it before others see it."
+    ),
+    "flag_finding": (
+        "Say a shared finding is wrong or out of date, and why. It leaves briefs until a person "
+        "looks."
+    ),
+    "open_job": (
+        "Open a job for several agents, split into parts, or join one with `job`. Returns the "
+        "brief, the parts and the findings left so far. close=true ends it."
+    ),
+    "claim_work": (
+        "Take the next open part of a job; no one else gets it. Finish with that part, its epoch, "
+        "done=true and a result, and the next part comes back. The epoch without done extends "
+        "the claim."
+    ),
+    "list_changes": (
+        "Changed documents and findings since `cursor` (the last call's `next`). kinds: "
+        "documents, findings."
+    ),
+    "list_findings": (
+        "Findings by state: proposed (waiting for a person), shared, needs_a_look, expired or "
+        "rejected, with who left each and what it cites."
+    ),
+    "review_finding": (
+        "Reject a finding that a person says is wrong, for the version they read, with the reason. "
+        "Only a person can confirm one, in Artifacts, Slack or Teams."
+    ),
+}

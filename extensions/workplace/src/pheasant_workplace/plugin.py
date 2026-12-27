@@ -34,6 +34,7 @@ def extension() -> Extension:
         http_permissions=HTTP,
         register_mcp=register_mcp,
         mcp_permissions=MCP,
+        mcp_reads=("list_workplace_bindings",),
         migrations=MIGRATIONS,
         ui_routes=("/workplace",),
         public_paths=PUBLIC,

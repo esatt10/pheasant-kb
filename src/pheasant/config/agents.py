@@ -31,6 +31,9 @@ class AgentsSettings(ModelMixin):
     notice_share: float = 0.8
     ready_items_per_day: int = 3
     speech_minutes_per_day: float = 30.0
+    finding_unused_days: int = 28
+    space_idle_hours: float = 24.0
+    claim_minutes: float = 15.0
 
     def __post_init__(self) -> None:
         for item in fields(self):

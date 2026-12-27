@@ -292,6 +292,24 @@ def members_of(state: Any, kb_id: str) -> frozenset[str]:
     return _cached(state, f"members:{kb_id}", load)
 
 
+def required(context: Any, requested_kb: str | None, what: str = "this") -> str:
+    from pheasant.services.errors import KnowledgeBaseRequired
+
+    if (requested_kb or "").strip() or _REQUESTED.get():
+        return resolve(context, requested_kb)
+    rows = context.state.rows(
+        "SELECT * FROM knowledge_base_lifecycle WHERE status='active' ORDER BY kb_id"
+    )
+    others = [
+        str(row["kb_id"])
+        for row in map(dict, rows)
+        if not is_storage(row) and visible(row, context.state, context.config)
+    ]
+    if others:
+        raise KnowledgeBaseRequired(what, [context.config.knowledge_base_id, *others])
+    return resolve(context)
+
+
 def resolve(context: Any, requested_kb: str | None = None) -> str:
     from pheasant.services.errors import UnknownKnowledgeBase
 

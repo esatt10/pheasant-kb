@@ -4,7 +4,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.artifacts.store import MemoryRecord, MemoryStore, memory_source
+from pheasant.artifacts.store import MemoryRecord, MemoryStore, memory_source, record_owners
 from pheasant.telemetry import metrics
 
 MEMORY_TARGETED_ARCHIVE_MAX = 500
@@ -15,19 +15,31 @@ def run_memory_maintenance(engine: Any, *, now: datetime | None = None) -> dict[
     settings = getattr(config, "memory", None)
     if settings is None or not settings.consolidation_enabled:
         return None
-    source = memory_source(config, getattr(engine, "state", None))
-    if source is None:
+    state = getattr(engine, "state", None)
+    source = memory_source(config, state)
+    pooled = [
+        memory_source(config, state, owner)
+        for owner in (record_owners(config, state) if state is not None else ())
+        if owner != config.knowledge_base_id
+    ]
+    if source is None and not pooled:
         return None
     started = time.perf_counter()
     try:
-        return _run(engine, config, settings, source, now=now)
+        others = [_retain(engine, settings, each, now=now)[0] for each in pooled if each]
+        if source is None:
+            return {**others[0], "others": others[1:]}
+        result = _run(engine, config, settings, source, now=now)
+        return {**result, "others": others} if others else result
     finally:
         metrics.REGISTRY.observe(
             "pheasant_memory_maintenance_seconds", time.perf_counter() - started
         )
 
 
-def _run(engine: Any, config: Any, settings: Any, source: Any, *, now: datetime | None) -> dict:
+def _retain(
+    engine: Any, settings: Any, source: Any, *, now: datetime | None
+) -> tuple[dict[str, Any], MemoryStore, list[MemoryRecord], list[str]]:
     store = MemoryStore(source.path)
     kept = _restored_by_a_person(engine)
     records = [r for r in store.list_records() if r.path is None or str(r.path) not in kept]
@@ -41,13 +53,17 @@ def _run(engine: Any, config: Any, settings: Any, source: Any, *, now: datetime 
         records=records,
     )
     result: dict[str, Any] = {"source": source.name, "report": report.as_dict()}
-    pruned = _prune_to_capacity(engine, store, settings, now=now)
+    pruned = _prune_to_capacity(engine, store, settings, now=now, held=set(by_id))
     if pruned:
         result["pruned"] = pruned
     archived_ids = [*report.archived_superseded, *report.archived_expired, *pruned]
     if archived_ids:
         result["sync"] = _drop_archived(engine, store, source, by_id, archived_ids)
+    return result, store, records, archived_ids
 
+
+def _run(engine: Any, config: Any, settings: Any, source: Any, *, now: datetime | None) -> dict:
+    result, store, records, archived_ids = _retain(engine, settings, source, now=now)
     if getattr(settings, "compaction_enabled", False):
         archived = set(archived_ids)
         live_records = [r for r in records if r.record_id not in archived]
@@ -173,7 +189,9 @@ def _record_scope_gauge(engine: Any) -> None:
             )
 
 
-def _prune_to_capacity(engine: Any, store: MemoryStore, settings: Any, *, now=None) -> list[str]:
+def _prune_to_capacity(
+    engine: Any, store: MemoryStore, settings: Any, *, now=None, held: set[str]
+) -> list[str]:
     from pheasant.artifacts.policy import STEERING_KINDS
     from pheasant.artifacts.salience import (
         over_capacity,
@@ -189,7 +207,7 @@ def _prune_to_capacity(engine: Any, store: MemoryStore, settings: Any, *, now=No
         "org": getattr(settings, "org_max_records", None),
     }
     max_per_subject = getattr(settings, "max_records_per_subject", None)
-    rows = engine.state.memory_salience_rows()
+    rows = [r for r in engine.state.memory_salience_rows() if str(r["record_id"]) in held]
     if not rows:
         return []
 

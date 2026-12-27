@@ -14,7 +14,7 @@ from pheasant.api.app import create_app  # noqa: E402
 from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.mcp_server.tools import PheasantTools  # noqa: E402
 from pheasant.persistence import workspace_scope  # noqa: E402
-from pheasant.services import kb_scope, workspaces  # noqa: E402
+from pheasant.services import briefs, kb_scope, workspaces  # noqa: E402
 from pheasant.telemetry.usage import METER  # noqa: E402
 from tests.test_entra_identity import BASE, CLIENT, TENANT, Tenant  # noqa: E402
 
@@ -214,3 +214,62 @@ def test_usage_is_metered_per_workspace(region: dict[str, Any]) -> None:
     assert by["region"]["searches"] == 1
     assert seen["totals"]["searches"] == 3
     assert {c["channel"] for c in seen["by_channel"]} <= {"api", "ui", "mcp"}
+
+
+def test_agents_of_one_company_see_nothing_of_another(region: dict[str, Any]) -> None:
+    client, kim, bob, op = (region[name] for name in ("client", "kim", "bob", "op"))
+    contoso = {**op, HEADER: KB}
+    left = client.post(
+        "/artifacts/findings",
+        json={
+            "agent": "codex",
+            "findings": [
+                {
+                    "text": "The zeppelin launch window opens on the ninth",
+                    "evidence": [{"source": "notes", "path": "plan.md"}],
+                }
+            ],
+        },
+        headers=contoso,
+    )
+    assert left.status_code == 200, left.text
+    note = left.json()["findings"][0]
+    shared = client.post(
+        f"/artifacts/records/{note['id']}/review",
+        json={"action": "confirm", "version": note["version"]},
+        headers=contoso,
+    )
+    assert shared.status_code == 200, shared.text
+    job = client.post(
+        "/agent-jobs", json={"task": "Plan the zeppelin launch", "parts": ["dates"]}, headers=kim
+    )
+    assert job.status_code == 200, job.text
+    space = job.json()["job"]
+    brief = {"task": "Plan the zeppelin launch window"}
+    told = client.post("/briefs", json=brief, headers=kim).json()
+    assert "ninth" in told["text"] and {s["title"] for s in told["sections"]} >= {briefs.PAGES}
+    assert client.get(f"/agent-jobs/{space}", headers=kim).status_code == 200
+
+    def reads(headers: dict[str, str]) -> list[Any]:
+        return [
+            client.post("/briefs", json=brief, headers=headers),
+            client.post("/briefs/hook", json=brief, headers=headers),
+            client.get("/artifacts/findings?state=shared", headers=headers),
+            client.get(f"/artifacts/findings/{note['id']}", headers=headers),
+            client.post(
+                f"/artifacts/findings/{note['id']}/flag", json={"reason": "wrong"}, headers=headers
+            ),
+            client.get("/changes", headers=headers),
+            client.get("/agent-jobs", headers=headers),
+            client.get(f"/agent-jobs/{space}", headers=headers),
+            client.post(f"/agent-jobs/{space}/claim", json={}, headers=headers),
+            client.post(f"/agent-jobs/{space}/close", headers=headers),
+        ]
+
+    for answer in reads(bob):
+        assert answer.status_code in (200, 403, 404), answer.text
+        for word in ("ninth", "plan.md", KB):
+            assert word not in answer.text, answer.request.url
+        if answer.status_code == 200:
+            assert note["id"] not in answer.text and space not in answer.text
+    assert [answer.status_code for answer in reads({**bob, HEADER: KB})] == [404] * 10

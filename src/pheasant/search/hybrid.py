@@ -186,9 +186,20 @@ class HybridSearch:
         steering = None
         steering_on = self.steering_enabled if steering_kinds is None else bool(steering_kinds)
         if steering_on and (memory_index or extra_steering_records):
-            from pheasant.artifacts.steering import load_steering, load_steering_records
+            from pheasant.artifacts.steering import (
+                for_caller,
+                for_sources,
+                load_steering,
+                load_steering_records,
+            )
+            from pheasant.security.identity import effective_principal
 
-            records = load_steering_records(self.store.state)
+            records = for_caller(
+                load_steering_records(self.store.state), effective_principal(principal)
+            )
+            records = for_sources(
+                records, [name for name in (source_name, *(source_names or ())) if name]
+            )
             records.extend(extra_steering_records or [])
             steering = (
                 load_steering(

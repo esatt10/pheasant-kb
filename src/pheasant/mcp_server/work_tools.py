@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+from typing import Any
+
+from pheasant.mcp_server.work_descriptions import WORK_TOOLS
+
+
+def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
+    from pheasant.services import briefs, changes, findings, job_spaces
+
+    @mcp.tool(description=WORK_TOOLS["get_brief"])
+    @anticipated
+    def get_brief(
+        task: str,
+        knowledge_base: str | None = None,
+        max_tokens: int = briefs.DEFAULT_TOKENS,
+        since: str | None = None,
+    ) -> dict:
+        found = briefs.build(
+            tools.services,
+            briefs.BriefRequest(task, knowledge_base, max_tokens, since),
+        )
+        return {
+            key: found[key] for key in ("knowledge_base", "text", "items", "left_out", "reason")
+        }
+
+    @mcp.tool(description=WORK_TOOLS["leave_findings"])
+    @anticipated
+    def leave_findings(
+        findings: list[dict[str, Any]],
+        knowledge_base: str | None = None,
+        agent: str = "",
+        session: str = "",
+        job: str | None = None,
+    ) -> dict:
+        return _findings.leave(
+            tools.services,
+            _findings.LeaveRequest(
+                _findings.parse(findings), agent, session, knowledge_base, None, job
+            ),
+        )
+
+    _findings = findings
+
+    @mcp.tool(description=WORK_TOOLS["flag_finding"])
+    @anticipated
+    def flag_finding(
+        finding: str, reason: str, knowledge_base: str | None = None, agent: str = ""
+    ) -> dict:
+        return _findings.flag(
+            tools.services, finding, reason, agent=agent, knowledge_base=knowledge_base
+        )
+
+    @mcp.tool(description=WORK_TOOLS["open_job"])
+    @anticipated
+    def open_job(
+        task: str = "",
+        parts: list[str] | None = None,
+        job: str | None = None,
+        knowledge_base: str | None = None,
+        agent: str = "",
+        close: bool = False,
+    ) -> dict:
+        if close:
+            return job_spaces.close(tools.services, job or "", knowledge_base=knowledge_base)
+        return job_spaces.open_space(
+            tools.services,
+            job_spaces.OpenRequest(
+                task=task,
+                parts=tuple(parts or ()),
+                job=job,
+                agent=agent,
+                knowledge_base=knowledge_base,
+            ),
+        )
+
+    @mcp.tool(description=WORK_TOOLS["claim_work"])
+    @anticipated
+    def claim_work(
+        job: str,
+        agent: str = "",
+        part: int | None = None,
+        epoch: int | None = None,
+        done: bool = False,
+        result: str = "",
+        knowledge_base: str | None = None,
+    ) -> dict:
+        return job_spaces.claim(
+            tools.services,
+            job_spaces.ClaimRequest(job, agent, part, epoch, done, result, knowledge_base),
+        )
+
+    @mcp.tool(description=WORK_TOOLS["list_changes"])
+    @anticipated
+    def list_changes(
+        cursor: str | None = None,
+        kinds: list[str] | None = None,
+        knowledge_base: str | None = None,
+        limit: int = changes.LIMIT,
+    ) -> dict:
+        return changes.list_changes(
+            tools.services, cursor=cursor, kinds=kinds, knowledge_base=knowledge_base, limit=limit
+        )
+
+    @mcp.tool(description=WORK_TOOLS["list_findings"])
+    @anticipated
+    def list_findings(
+        state: str | None = "proposed", knowledge_base: str | None = None, limit: int = 50
+    ) -> dict:
+        return _findings.list_findings(
+            tools.services, state=state, knowledge_base=knowledge_base, limit=limit
+        )
+
+    @mcp.tool(description=WORK_TOOLS["review_finding"])
+    @anticipated
+    def review_finding(
+        finding: str,
+        version: int,
+        reason: str,
+        action: str = "reject",
+        knowledge_base: str | None = None,
+    ) -> dict:
+        return _findings.review(
+            tools.services,
+            finding,
+            action,
+            version,
+            reason=reason,
+            knowledge_base=knowledge_base,
+            by_agent=True,
+        )

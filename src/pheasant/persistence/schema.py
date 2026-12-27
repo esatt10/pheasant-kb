@@ -15,6 +15,7 @@ from pheasant.persistence.exa_calls import SCHEMA as EXA_CALLS_SCHEMA
 from pheasant.persistence.gap_store import GAP_SCHEMA
 from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
+from pheasant.persistence.job_space import SCHEMA as JOB_SCHEMA
 from pheasant.persistence.live_schema import LIVE_SCHEMA
 from pheasant.persistence.pack_tables import PACK_SCHEMA
 from pheasant.persistence.run_tables import SCHEMA as RUN_SCHEMA
@@ -1152,7 +1153,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
 CORE_SCHEMA += PACK_SCHEMA + SERVED_SCHEMA + A2A_SCHEMA
-CORE_SCHEMA += TIMINGS_SCHEMA
+CORE_SCHEMA += TIMINGS_SCHEMA + JOB_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA + SPEND_SCHEMA + CHANGE_SCHEMA + SLOT_SCHEMA + RUN_SCHEMA
 CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA + UPKEEP_SCHEMA + EMBEDDING_SPACES_SCHEMA
 

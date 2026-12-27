@@ -12,6 +12,7 @@ from typing import Protocol, runtime_checkable
 
 from pheasant.artifacts.normalize import acl_class_for, normalized_digest
 from pheasant.config.schema import PheasantConfig, SourceConfig, SourceType
+from pheasant.registry.kb_names import owner_of
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,10 @@ MEMORY_RECORD_VERSION = 2
 VALID_SCOPES = ("session", "user", "org")
 
 DEFAULT_KIND = "fact"
-VALID_KINDS = ("fact", "alias", "preference", "exclusion")
+VALID_KINDS = (
+    *("fact", "decision", "dead_end", "how_to"),
+    *("alias", "preference", "exclusion"),
+)
 
 _FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.S)
 
@@ -89,20 +93,30 @@ def _digest_input(
     return base + ("|" + "|".join(extras) if extras else "")
 
 
-def artifact_source(config: PheasantConfig, state: object | None = None) -> SourceConfig | None:
+def artifact_source(
+    config: PheasantConfig, state: object | None = None, kb_id: str | None = None
+) -> SourceConfig | None:
+    configured = config.knowledge_base_id
+    owner = kb_id or configured
     for source in config.sources:
-        if source.enabled and source.type in {SourceType.memory, SourceType.artifact}:
+        if (
+            source.enabled
+            and source.type in {SourceType.memory, SourceType.artifact}
+            and owner_of(source.name, configured) == owner
+        ):
             return source
     if state is None:
         return None
     try:
         rows = state.rows(  # type: ignore[attr-defined]
-            "SELECT config_json FROM sources WHERE type IN ('memory','artifact') "
+            "SELECT name, config_json FROM sources WHERE type IN ('memory','artifact') "
             "AND enabled=1 ORDER BY name"
         )
     except Exception:  # pragma: no cover - defensive; a missing table is not fatal
         return None
     for row in rows:
+        if owner_of(str(row["name"]), configured) != owner:
+            continue
         try:
             import json
 
@@ -113,6 +127,13 @@ def artifact_source(config: PheasantConfig, state: object | None = None) -> Sour
         config.sources.append(resolved)
         return resolved
     return None
+
+
+def record_owners(config: PheasantConfig, state: object) -> list[str]:
+    rows = state.rows(  # type: ignore[attr-defined]
+        "SELECT name FROM sources WHERE type IN ('memory','artifact') AND enabled=1"
+    )
+    return sorted({owner_of(str(row["name"]), config.knowledge_base_id) for row in rows})
 
 
 @dataclass(frozen=True)
@@ -182,8 +203,9 @@ def _supersession_instants(records: list[MemoryRecord]) -> dict[str, str]:
 
 
 class ArtifactRecordStore:
-    def __init__(self, root: Path | str):
+    def __init__(self, root: Path | str, *, pool: str | None = None):
         self.root = Path(root)
+        self.pool = pool
         self._record_cache: dict[Path, tuple[int, int, MemoryRecord]] = {}
         self.last_outcome: str | None = None
         self.last_fold: str | None = None
@@ -220,8 +242,11 @@ class ArtifactRecordStore:
         valid_from = _checked_instant("valid_from", valid_from) or asserted_at
         valid_until = _checked_instant("valid_until", valid_until)
         digest = hashlib.blake2b(
-            _digest_input(
-                scope, subject, text, kind, written_by, valid_from, valid_until, asserted_at
+            (
+                _digest_input(
+                    scope, subject, text, kind, written_by, valid_from, valid_until, asserted_at
+                )
+                + (f"|kb={self.pool}" if self.pool else "")
             ).encode(),
             digest_size=8,
         ).hexdigest()

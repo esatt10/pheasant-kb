@@ -1144,7 +1144,8 @@ TOOLS: dict[str, str] = {
         "\n"
         "Facts are searchable knowledge. Alias, preference and exclusion artifacts\n"
         "steer retrieval. Repeated content reinforces an existing artifact; a\n"
-        "correction names supersedes. Uses ordinary deterministic indexing."
+        "correction names supersedes. An org artifact is a proposal until a person\n"
+        "confirms it; evidence is [{source, path}]. Uses ordinary deterministic indexing."
     ),
     "record_evidence": (
         "Record what came of a result: cited, selected, accepted, rejected, validated.\n"
