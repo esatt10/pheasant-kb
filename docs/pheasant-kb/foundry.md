@@ -42,7 +42,8 @@ Two things are the same in every row:
 3. For judgements, deploy Microsoft-Decision-1.1. Azure refuses deployment
    names that contain "Microsoft", so the example calls it `ms-decision-1-1`.
 4. For reranking, deploy Cohere Rerank v5 Fast as `cohere-rerank-v5-fast`.
-   Without it, answers keep the fused search order.
+   This keeps reranking on your resource; pheasant-kb's own default is Voyage
+   (`VOYAGE_API_KEY`), which was faster in our test.
 5. Copy a key from the resource's **Keys and Endpoint** page.
 
 New subscriptions often start with no quota for these models, so request quota

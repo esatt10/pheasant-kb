@@ -105,6 +105,7 @@ def resolve_role(config: object, override: str | None = None) -> RolePolicy:
 
 _MODEL_KEY_ENVS: tuple[str, ...] = (
     "OPENAI_API_KEY",
+    "VOYAGE_API_KEY",
     "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
     "AZURE_FOUNDRY_API_KEY",

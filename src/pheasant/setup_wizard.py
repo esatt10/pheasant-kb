@@ -451,7 +451,7 @@ def build_sections() -> list[Section]:
                     prompt="Rerank the passages an answer reads?",
                     kind="choice",
                     choices=[
-                        Choice("auto", "auto", "Rerank when a Foundry resource is configured."),
+                        Choice("auto", "auto", "Rerank with Voyage when VOYAGE_API_KEY is set."),
                         Choice("off", "off", "Keep the fused search order."),
                     ],
                     advanced=True,

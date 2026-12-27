@@ -28,7 +28,13 @@ def _circuit() -> Any:
 def _config(**reranker: Any) -> PheasantConfig:
     config = PheasantConfig()
     config.assistant.reranker = AssistantRerankerSettings(
-        mode="auto", base_url=RESOURCE, api_key_env="RERANK_TEST_KEY", **reranker
+        mode="auto",
+        **{
+            "model": "cohere-rerank-v5-fast",
+            "base_url": RESOURCE,
+            "api_key_env": "RERANK_TEST_KEY",
+            **reranker,
+        },
     )
     return config
 
@@ -159,19 +165,42 @@ def test_an_attached_file_stays_first(monkeypatch: Any) -> None:
     assert len(seen[0]["documents"]) == 3
 
 
-def test_it_is_on_for_pheasant_kb_and_needs_a_foundry_resource() -> None:
+def test_voyage_is_asked_in_its_own_format(monkeypatch: Any) -> None:
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setenv("VOYAGE_API_KEY", "v")
+
+    def send(request: Any, timeout: float) -> bytes:
+        body = json.loads(request.data)
+        seen.append({"url": request.full_url, "auth": request.get_header("Authorization"), **body})
+        rows = [{"index": i, "relevance_score": 0.5} for i in (2, 0, 1)]
+        return json.dumps({"data": rows, "usage": {"total_tokens": 9}}).encode()
+
+    counted: list[Any] = []
+    monkeypatch.setattr(reranking, "send", send)
+    monkeypatch.setattr(reranking.METER, "model_call", lambda *a: counted.append(a))
+    config = PheasantConfig()
+    config.assistant.reranker = AssistantRerankerSettings(mode="auto")
+    found = _retriever(config, _Search(3)).multi_search(["q"], limit=10)
+    assert [p.chunk_id for p in found] == ["c2", "c0", "c1"]
+    assert seen[0]["url"] == "https://api.voyageai.com/v1/rerank"
+    assert (seen[0]["auth"], seen[0]["model"], seen[0]["top_k"]) == ("Bearer v", "rerank-3-lite", 3)
+    assert counted == [(usage.RERANK, "rerank-3-lite", 9)]
+
+
+def test_it_is_on_for_pheasant_kb_once_there_is_a_key(monkeypatch: Any) -> None:
+    monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
     assert PheasantConfig().assistant.reranker.mode == "off"
-    assert reranking.from_config(PheasantConfig()) is None
     flagship = PheasantConfig.model_validate({"pheasant": {"name": "kb", "defaults": "flagship"}})
     assert flagship.assistant.reranker.mode == "auto"
     assert reranking.from_config(flagship) is None
-    flagship.assistant.base_url = f"{RESOURCE}/openai/v1"
-    flagship.assistant.api_key_env = "AZURE_FOUNDRY_API_KEY"
+    assert not [d for d in destinations.inventory(flagship) if d.capability == "reranking"]
+    monkeypatch.setenv("VOYAGE_API_KEY", "v")
     found = reranking.from_config(flagship)
     assert found is not None
-    assert (found.model, found.api_key_env) == ("cohere-rerank-v5-fast", "AZURE_FOUNDRY_API_KEY")
+    assert found.model == "rerank-3-lite"
     listed = [d for d in destinations.inventory(flagship) if d.capability == "reranking"]
-    assert [d.host for d in listed] == ["contoso.services.ai.azure.com"]
+    assert [d.host for d in listed] == ["api.voyageai.com"]
+    assert reranking.from_config(PheasantConfig()) is None
     assert reranking.from_config(SimpleNamespace()) is None
 
 

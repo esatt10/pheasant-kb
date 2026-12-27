@@ -2512,17 +2512,25 @@ agentic workflow only. Plain search (`search_context`, `POST /search`,
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `mode` | `auto` \| `off` | `off`; pheasant-kb `auto` | `auto` reranks when `base_url`, or else the assistant's, is on an Azure AI Foundry host, and does nothing otherwise. |
-| `model` | string | `cohere-rerank-v5-fast` | The deployment name. |
-| `base_url`, `api_key_env` | string | the assistant's | The Foundry resource and the variable holding its key. |
+| `mode` | `auto` \| `off` | `off`; pheasant-kb `auto` | `auto` reranks when the reranker's key is set (or `base_url` is a Foundry resource) and does nothing otherwise. |
+| `model` | string | `rerank-3-lite` | On Foundry, the deployment name, such as `cohere-rerank-v5-fast`. |
+| `base_url` | string | `https://api.voyageai.com/v1` | Voyage, or the root of an Azure AI Foundry resource for Cohere's rerankers. |
+| `api_key_env` | string | `VOYAGE_API_KEY` | The variable holding the key. |
 | `candidates` | 2–200 | `50` | Passages reranked for each search. |
 | `max_queries` | int | `4` | A step that runs more searches than this, such as composing an artifact, keeps the fused order. |
 | `passage_chars` | int | `4000` | How much of each passage the model reads. |
 | `timeout_seconds` | float | `2.5` | A late or failed call keeps the fused order, and the answer's steps say so. |
 
 A 401, 403 or 404 turns reranking off in that process until it restarts. On
-SciFact (300 claims, 5,183 abstracts, nDCG@10), the fused order scored 0.881
-and Cohere Rerank v5 Fast 0.940. A call took 1.0 s at p50 and 1.4 s at p95.
+SciFact (300 claims, 5,183 abstracts, nDCG@10), the fused order scored 0.881,
+Voyage rerank-3-lite 0.944 and Cohere Rerank v5 Fast 0.940. With four calls at
+once, Voyage took 0.28 s at p50 and 0.45 s at p95; Cohere on Foundry took
+1.0 s and 1.4 s.
+
+Reranking sends each question and its top passages to Voyage. Voyage may train
+on them until an admin opts out in its dashboard, so opt out before you set
+the key.
+
 Files attached to a question always stay first. Ranking rules from artifact
 records shape which passages reach the reranker, which then sets their order.
 

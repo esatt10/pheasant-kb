@@ -48,8 +48,14 @@ class Reranker:
     timeout: float = 2.5
 
     @property
+    def on_foundry(self) -> bool:
+        return foundry.is_foundry_url(self.base_url)
+
+    @property
     def endpoint(self) -> str:
-        return foundry.rerank_url(self.base_url)
+        if self.on_foundry:
+            return foundry.rerank_url(self.base_url)
+        return f"{self.base_url.rstrip('/')}/rerank"
 
     @property
     def available(self) -> bool:
@@ -69,7 +75,7 @@ class Reranker:
             "model": self.model,
             "query": query,
             "documents": documents,
-            "top_n": len(documents),
+            "top_n" if self.on_foundry else "top_k": len(documents),
         }
         headers = {"Content-Type": "application/json", "User-Agent": "pheasant/0.1"}
         headers.update(foundry.credential_headers(self.endpoint, secret(self.api_key_env) or ""))
@@ -86,29 +92,28 @@ class Reranker:
             raise
         finally:
             record_active_timing("rerank_request", time.perf_counter() - started, model=self.model)
-        billed = (data.get("meta") or {}).get("billed_units") or {}
-        METER.model_call(RERANK, self.model, billed.get("input_tokens"))
+        if self.on_foundry:
+            tokens = ((data.get("meta") or {}).get("billed_units") or {}).get("input_tokens")
+        else:
+            tokens = (data.get("usage") or {}).get("total_tokens")
+        METER.model_call(RERANK, self.model, tokens)
         note_model_used(self.model)
-        order = [int(item["index"]) for item in data["results"]]
+        order = [int(item["index"]) for item in data["results" if self.on_foundry else "data"]]
         if sorted(order) != list(range(len(documents))):
             raise ValueError("the reranker did not return every passage once")
         return order
 
 
 def from_config(config: Any) -> Reranker | None:
-    assistant = getattr(config, "assistant", None)
-    settings = getattr(assistant, "reranker", None)
+    settings = getattr(getattr(config, "assistant", None), "reranker", None)
     if settings is None or settings.mode == "off":
         return None
-    base = settings.base_url or getattr(assistant, "base_url", None)
-    if not foundry.is_foundry_url(base):
+    if not foundry.is_foundry_url(settings.base_url) and not secret(settings.api_key_env):
         return None
     return Reranker(
         model=settings.model,
-        base_url=str(base),
-        api_key_env=str(
-            settings.api_key_env or getattr(assistant, "api_key_env", None) or foundry.API_KEY_ENV
-        ),
+        base_url=settings.base_url,
+        api_key_env=settings.api_key_env,
         candidates=int(settings.candidates),
         max_queries=int(settings.max_queries),
         passage_chars=int(settings.passage_chars),

@@ -8,9 +8,9 @@ from pheasant.config.model import ModelMixin
 @dataclass
 class AssistantRerankerSettings(ModelMixin):
     mode: str = "off"
-    model: str = "cohere-rerank-v5-fast"
-    base_url: str | None = None
-    api_key_env: str | None = None
+    model: str = "rerank-3-lite"
+    base_url: str = "https://api.voyageai.com/v1"
+    api_key_env: str = "VOYAGE_API_KEY"
     candidates: int = 50
     max_queries: int = 4
     passage_chars: int = 4000

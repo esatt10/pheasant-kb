@@ -9,6 +9,7 @@ x-kb-env: &kb-env
   PHEASANT_INDEX_WORKER_TOKEN_FILE: /run/pheasant/secrets/worker-token
   PHEASANT_INGESTION_SERVICE_TOKEN_FILE: /run/pheasant/secrets/ingestion-token
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
   GITHUB_TOKEN: ${GITHUB_TOKEN:-}
   GH_TOKEN: ${GH_TOKEN:-}
 
