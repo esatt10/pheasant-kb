@@ -1091,7 +1091,7 @@ never chains, and the result reports the first pass under
 `details.follow_up`. GTM uses it to describe a company **from its indexed
 pages** (`extensions/gtm/.../native_description.py`): each narrative field is
 `services.assistant.answer` scoped by `path_prefix` to `<company>/pages`, with
-ms-decision-1 judging, gpt-6-luna writing and gpt-6.1-terra as a capped
+ms-decision-1-1 (else ms-decision-1) judging, gpt-6-luna writing and gpt-6.1-terra as a capped
 escalation (`target.enrichment`). Its first search is worded without the
 company (`options.search_question`, a core answering option: the first
 search's wording when there is no history rewrite), so one embedding per field
@@ -4347,6 +4347,16 @@ they stay for the lesson, not as a description of the code.
   own config has to say so too (`test_mcp_apps.py`), and the test of the
   setting uses a stub. Found from the gaps between timestamped lines in the
   CI log, then `--durations`.
+- **A better judge can be worse at the question you ask it.** Decision 1.1
+  matched Decision 1 on sufficiency and relevance and accepted answers that
+  cite the wrong passage (accept AUC .832 against .935 on the same claims),
+  because "is this supported by the passages it cites" let the support come
+  from another passage. Asked about each cited passage alone
+  (`assistant.decisions.citation_threshold`) it beats the older judge. The
+  bars are separate because the lowest of many scores is low by chance: one
+  shared bar refused 26 of 30 good answers with eight citations. Calibrate on
+  answers with as many citations as real ones have. What a model accepts
+  (effort levels, size field, query label) is `config/model_abilities.py`.
 - **A test file name is a namespace too.** `tests/test_decision_gates.py`
   already held the `pheasant.decision` GateSet invariant, and writing the
   Decisions API tests to the same name replaced it; the new suite is

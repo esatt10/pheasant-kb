@@ -10,6 +10,8 @@ import re
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -134,6 +136,74 @@ def scifact_examples(cache: Path, claims: int, seed: int) -> list[dict[str, Any]
     return out
 
 
+def several_citation_examples(
+    examples: list[dict[str, Any]], seed: int, count: int = 60
+) -> list[dict[str, Any]]:
+    single = [e for e in examples if e["gate"] == "accept" and e.get("kind") == "grounded"]
+    rng = random.Random(seed)
+    out: list[dict[str, Any]] = []
+    for size in (4, 8):
+        for _ in range(count if len(single) >= size else 0):
+            parts = rng.sample(single, size)
+            wrong = rng.randrange(size)
+            passages: list[dict[str, str]] = []
+            good, bad = [], []
+            for position, part in enumerate(parts):
+                own = len(passages) + 1
+                passages += part["passages"]
+                sentence = str(part["answer"]).rsplit("[1]", 1)[0]
+                good.append(f"{sentence}[{own}]")
+                bad.append(f"{sentence}[{own + 1 if position == wrong else own}]")
+            for lines, label in ((good, True), (bad, False)):
+                out.append(
+                    {
+                        "gate": "accept",
+                        "question": " ".join(str(part["question"]) for part in parts),
+                        "answer": "\n".join(lines),
+                        "passages": passages,
+                        "label": label,
+                        "kind": f"{size}_citations_{'grounded' if label else 'miscited'}",
+                        "size": size,
+                    }
+                )
+    return out
+
+
+def choose_two_bars(
+    samples: list[tuple[float, float, bool, int]], *, false_positive_cost: float
+) -> dict[str, Any]:
+    if not samples:
+        return {"threshold": None, "reason": "no labelled samples"}
+    counts = Counter(size for *_rest, size in samples)
+    grid = [step / 40 for step in range(1, 40)]
+
+    def cost(bars: tuple[float, float]) -> float:
+        total = 0.0
+        for overall, cited, label, size in samples:
+            passed = overall >= bars[0] and cited >= bars[1]
+            if passed != label:
+                total += (1.0 if label else false_positive_cost) / counts[size]
+        return total
+
+    accept, citation = min(product(grid, grid), key=cost)
+    wrong = [
+        (passed, label)
+        for overall, cited, label, _size in samples
+        if (passed := overall >= accept and cited >= citation) != label
+    ]
+    positives = sum(1 for _o, _c, label, _s in samples if label)
+    return {
+        "threshold": accept,
+        "citation_threshold": citation,
+        "false_positives": sum(1 for passed, _label in wrong if passed),
+        "false_negatives": sum(1 for passed, _label in wrong if not passed),
+        "accuracy": (len(samples) - len(wrong)) / len(samples),
+        "samples": len(samples),
+        "positives": positives,
+        "negatives": len(samples) - positives,
+    }
+
+
 def _abstract(row: dict[str, Any]) -> str:
     return " ".join(row.get("abstract") or [])
 
@@ -146,7 +216,7 @@ def _doc(row: dict[str, Any], start: int = 0) -> dict[str, str]:
     }
 
 
-def ask(decider: Any, example: dict[str, Any]) -> list[tuple[float, bool]]:
+def ask(decider: Any, example: dict[str, Any]) -> list[tuple[Any, ...]]:
     from pheasant.assistant import decisions
     from pheasant.assistant.workflows import decision_gates as gates
 
@@ -173,21 +243,27 @@ def ask(decider: Any, example: dict[str, Any]) -> list[tuple[float, bool]]:
         ]
     if example["gate"] == "accept":
         lines = [f"QUESTION: {question}", "", "ANSWER:", str(example["answer"]), "", "PASSAGES:"]
-        for i, passage in enumerate(example["passages"], start=1):
+        answer = str(example["answer"])
+        shown = range(1, len(example["passages"]) + 1)
+        if example.get("size"):
+            shown = [i for i in shown if f"[{i}]" in answer]
+        for i in shown:
+            passage = example["passages"][i - 1]
             lines += [
                 f"[{i}] {passage.get('title') or ''}",
                 str(passage.get("text") or "")[:4000],
                 "",
             ]
-        result = decider.decide(
-            "\n".join(lines),
-            [
-                decisions.predicate("grounded", gates.GROUNDED),
-                decisions.predicate("responsive", gates.RESPONSIVE),
-            ],
-        )
+        questions = gates.acceptance_questions(decider, answer, list(shown))
+        result = decider.decide("\n".join(lines), questions)
         both = min(result.probability("grounded"), result.probability("responsive"))
-        return [(both, bool(example["label"]))]
+        if decider.citation_threshold is None:
+            return [(both, bool(example["label"]))]
+        cited = gates.citation_support(result, questions).values()
+        if None in cited:
+            return []
+        size = int(example.get("size") or 1)
+        return [(both, min(cited, default=1.0), bool(example["label"]), size)]
     raise ValueError(f"unknown gate {example['gate']!r}")
 
 
@@ -275,6 +351,14 @@ def main() -> int:
     parser.add_argument("--relevance-fn-cost", type=float, default=5.0)
     parser.add_argument("--sufficiency-fp-cost", type=float, default=2.0)
     parser.add_argument("--accept-fp-cost", type=float, default=2.0)
+    parser.add_argument(
+        "--citations",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="also ask whether each cited passage states its claim, and set citation_threshold; "
+        "on for --api systemone",
+    )
+    parser.add_argument("--parallel", type=int, default=1, help="requests in flight at once")
     parser.add_argument("--out", type=Path, help="write samples and results as JSON here")
     args = parser.parse_args()
 
@@ -294,28 +378,48 @@ def main() -> int:
     if not examples:
         parser.error("give --scifact and/or --labels")
 
+    citations = args.api == "systemone" if args.citations is None else args.citations
+    if citations:
+        examples += several_citation_examples(examples, args.seed)
     decider = Decider(
-        api_key=key, model=args.model, base_url=args.base_url, api=args.api, timeout=30.0
+        api_key=key,
+        model=args.model,
+        base_url=args.base_url,
+        api=args.api,
+        timeout=30.0,
+        citation_threshold=0.0 if citations else None,
     )
-    samples: dict[str, list[tuple[float, bool]]] = {gate: [] for gate in GATE_SETTING}
+    samples: dict[str, list[tuple[Any, ...]]] = {gate: [] for gate in GATE_SETTING}
     kinds: Counter[str] = Counter()
     failures = 0
     started = time.perf_counter()
-    for example in examples:
+
+    def judged(example: dict[str, Any]) -> list[tuple[Any, ...]] | DecisionUnavailable:
         try:
-            for probability, label in ask(decider, example):
-                if probability is not None:
-                    samples[example["gate"]].append((probability, label))
-            kinds[f"{example['gate']}:{example.get('kind', 'label')}"] += 1
+            return ask(decider, example)
         except DecisionUnavailable as exc:
+            return exc
+
+    with ThreadPoolExecutor(max(1, args.parallel)) as pool:
+        answers = list(pool.map(judged, examples))
+    for example, found in zip(examples, answers, strict=True):
+        if isinstance(found, DecisionUnavailable):
             failures += 1
-            print(f"  unavailable: {exc}", file=sys.stderr)
+            print(f"  unavailable: {found}", file=sys.stderr)
+            continue
+        samples[example["gate"]] += [row for row in found if row[0] is not None]
+        kinds[f"{example['gate']}:{example.get('kind', 'label')}"] += 1
     costs = {
         "relevance": {"false_negative_cost": args.relevance_fn_cost},
         "sufficiency": {"false_positive_cost": args.sufficiency_fp_cost},
         "accept": {"false_positive_cost": args.accept_fp_cost},
     }
-    results = {gate: choose_threshold(samples[gate], **costs[gate]) for gate in GATE_SETTING}
+    results = {
+        gate: choose_two_bars(samples[gate], **costs[gate])
+        if citations and gate == "accept"
+        else choose_threshold(samples[gate], **costs[gate])
+        for gate in GATE_SETTING
+    }
     print(
         f"{len(examples)} labelled examples, {failures} unavailable, "
         f"{time.perf_counter() - started:.1f}s; {dict(kinds)}"
@@ -325,8 +429,9 @@ def main() -> int:
         if best.get("threshold") is None:
             print(f"{gate:<12} no samples")
             continue
-        positives = sorted(p for p, label in samples[gate] if label)
-        negatives = sorted(p for p, label in samples[gate] if not label)
+        label_at = 2 if "citation_threshold" in best else 1
+        positives = sorted(row[0] for row in samples[gate] if row[label_at])
+        negatives = sorted(row[0] for row in samples[gate] if not row[label_at])
         print(
             f"{gate:<12} threshold={best['threshold']:.3f}  accuracy={best['accuracy']:.3f}  "
             f"FP={best['false_positives']} FN={best['false_negatives']}  "
@@ -336,7 +441,9 @@ def main() -> int:
     print("\nassistant:\n  decisions:")
     for gate, best in results.items():
         if best.get("threshold") is not None:
-            print(f"    {GATE_SETTING[gate]}: {best['threshold']:.2f}")
+            print(f"    {GATE_SETTING[gate]}: {best['threshold']:.3f}")
+        if best.get("citation_threshold") is not None:
+            print(f"    citation_threshold: {best['citation_threshold']:.3f}")
     if args.out:
         args.out.write_text(
             json.dumps({"results": results, "samples": samples, "kinds": kinds}, indent=1),

@@ -75,7 +75,7 @@
   "ingestion.captioner.base_url": "https://api.openai.com/v1",
   "ingestion.captioner.api_key_env": "OPENAI_API_KEY",
   "ingestion.transcriber.provider": "openai-spec",
-  "ingestion.transcriber.model": "whisper-1",
+  "ingestion.transcriber.model": "gpt-transcribe",
   "ingestion.transcriber.base_url": "https://api.openai.com/v1",
   "ingestion.transcriber.api_key_env": "OPENAI_API_KEY",
   "ingestion.extractor.provider": "auto",

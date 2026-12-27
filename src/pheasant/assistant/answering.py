@@ -15,6 +15,7 @@ from pheasant.assistant.chat import (
 from pheasant.assistant.figure_markers import number_figures as number_figures
 from pheasant.assistant.figure_markers import verify_figures as verify_figures
 from pheasant.assistant.redraw import redraw_handle as redraw_handle
+from pheasant.config import model_abilities
 from pheasant.connections import environment as connection_environment
 from pheasant.search.criteria import scoped_sources
 
@@ -518,9 +519,10 @@ def answer_question(
     is_openai = getattr(llm, "provider", None) in OPENAI_WIRE
 
     def effective_effort(requested: Any, model: str | None) -> str | None:
-        if not is_openai or model != "gpt-6-luna":
+        default = model_abilities.chat(model).default_effort
+        if not is_openai or default is None:
             return None
-        return str(requested) if requested is not None else "medium"
+        return str(requested) if requested is not None else default
 
     effective_answer_effort = effective_effort(assistant_effort, result.model)
     effective_planner_effort = effective_effort(planner_effort or assistant_effort, result.model)

@@ -334,7 +334,7 @@ class SearchSettings(ModelMixin):
 @dataclass
 class CaptionerSettings(ModelMixin):
     provider: str = "stub"
-    model: str = "gpt-4o-mini"
+    model: str = "gpt-6-luna"
     base_url: str = "https://api.openai.com/v1"
     api_key_env: str = "OPENAI_API_KEY"
     prompt: str = "Describe this image in one concise sentence for search indexing."
@@ -343,7 +343,7 @@ class CaptionerSettings(ModelMixin):
 @dataclass
 class TranscriberSettings(ModelMixin):
     provider: str = "stub"
-    model: str = "whisper-1"
+    model: str = "gpt-transcribe"
     base_url: str = "https://api.openai.com/v1"
     api_key_env: str = "OPENAI_API_KEY"
 

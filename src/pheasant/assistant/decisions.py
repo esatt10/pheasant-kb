@@ -183,6 +183,7 @@ class Decider:
     sufficient_threshold: float = 0.25
     relevant_threshold: float = 0.2
     accept_threshold: float = 0.55
+    citation_threshold: float | None = None
     prune_min_keep: int = 3
     draft_reasoning_effort: str | None = "low"
     max_repairs: int = 1
@@ -257,6 +258,11 @@ class Decider:
                 "sufficient": self.sufficient_threshold,
                 "relevant": self.relevant_threshold,
                 "accept": self.accept_threshold,
+                **(
+                    {"citation": self.citation_threshold}
+                    if self.citation_threshold is not None
+                    else {}
+                ),
             },
             "draft_reasoning_effort": self.draft_reasoning_effort,
             "max_repairs": self.max_repairs,
@@ -268,7 +274,7 @@ class Decider:
         if reason:
             raise DecisionUnavailable(reason)
         if self.api == "systemone" and not foundry.is_foundry_url(self.base):
-            reason = "Microsoft-Decision-1 needs a Foundry resource in assistant.decisions.base_url"
+            reason = "System One needs a Foundry resource in assistant.decisions.base_url"
             with _UNAVAILABLE_LOCK:
                 _UNAVAILABLE[(self.endpoint, self.model)] = reason
             raise DecisionUnavailable(reason)
@@ -370,6 +376,7 @@ def resolve_decider(
         sufficient_threshold=float(getattr(decisions, "sufficient_threshold", 0.25)),
         relevant_threshold=float(getattr(decisions, "relevant_threshold", 0.2)),
         accept_threshold=float(getattr(decisions, "accept_threshold", 0.55)),
+        citation_threshold=getattr(decisions, "citation_threshold", None),
         prune_min_keep=int(getattr(decisions, "prune_min_keep", 3)),
         draft_reasoning_effort=getattr(decisions, "draft_reasoning_effort", "low"),
         max_repairs=int(getattr(decisions, "max_repairs", 1)),

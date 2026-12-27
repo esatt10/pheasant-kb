@@ -48,6 +48,7 @@ from pheasant.assistant.workflows.compose import (
     synthesis_window,
 )
 from pheasant.assistant.workflows.evidence import gather as gather_evidence
+from pheasant.config import model_abilities
 
 logger = logging.getLogger(__name__)
 
@@ -740,7 +741,7 @@ def combined_grade_and_answer_node(state: AgentState, ctx: dict) -> dict:
             request is not None
             and request.on_draft is not None
             and getattr(llm, "provider", None) in OPENAI_WIRE
-            and getattr(llm, "model_id", None) == "gpt-6-luna"
+            and model_abilities.chat(getattr(llm, "model_id", None)).streams_json
         ):
             from pheasant.assistant.streaming import JsonAnswerPreview
 

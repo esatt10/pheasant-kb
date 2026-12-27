@@ -73,7 +73,7 @@ class OpenAISpecTranscriber:
         api_key = secret(self.api_key_env) or ""
         headers.update(foundry.credential_headers(self.base_url, api_key))
         request = Request(
-            f"{self.base_url}/audio/transcriptions",
+            foundry.transcription_url(self.base_url, self.model),
             data=body,
             headers=headers,
             method="POST",

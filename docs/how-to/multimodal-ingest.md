@@ -53,7 +53,7 @@ Both default to `stub` (offline, deterministic, network-free).
 ingestion:
   captioner:
     provider: stub                 # "stub" | "openai-spec"
-    model: gpt-4o-mini             # used by openai-spec
+    model: gpt-6-luna             # used by openai-spec
     base_url: https://api.openai.com/v1
     api_key_env: OPENAI_API_KEY    # env var NAME; key never lands in config
     prompt: "Describe this image in one concise sentence for search indexing."
@@ -72,7 +72,7 @@ ingestion:
 ingestion:
   transcriber:
     provider: stub                 # "stub" | "openai-spec"
-    model: whisper-1               # used by openai-spec
+    model: gpt-transcribe               # used by openai-spec
     base_url: https://api.openai.com/v1
     api_key_env: OPENAI_API_KEY    # env var NAME; key never lands in config
 ```

@@ -23,6 +23,7 @@ from pheasant.assistant.catalog import (
 from pheasant.assistant.catalog import (
     resolve_auto_provider as catalog_resolve_auto_provider,
 )
+from pheasant.config import model_abilities
 from pheasant.telemetry.spans import instrument
 from pheasant.telemetry.usage import METER
 
@@ -176,7 +177,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
     "anthropic": ProviderSpec(
         id="anthropic",
         label="Anthropic",
-        default_model="claude-sonnet-5",
+        default_model="claude-sonnet-5-6",
         default_base_url="https://api.anthropic.com",
         api_key_env="ANTHROPIC_API_KEY",
         key_hint="sk-ant-…",
@@ -192,7 +193,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
     "gemini": ProviderSpec(
         id="gemini",
         label="Google Gemini",
-        default_model="gemini-2.5-flash",
+        default_model="gemini-3.8-flash",
         default_base_url="https://generativelanguage.googleapis.com/v1beta",
         api_key_env="GEMINI_API_KEY",
         key_hint="AIza…",
@@ -454,9 +455,10 @@ def _openai(
         token_field: max_tokens,
     }
     if reasoning_effort is not None:
-        if model != "gpt-6-luna":
+        efforts = model_abilities.chat(model).reasoning_efforts
+        if not efforts:
             raise ProviderError(f"reasoning_effort is not enabled for {label} model {model!r}")
-        if reasoning_effort not in {"none", "low"}:
+        if reasoning_effort not in efforts:
             raise ProviderError(f"unsupported reasoning_effort {reasoning_effort!r}")
         payload["reasoning_effort"] = reasoning_effort
     if json_mode:

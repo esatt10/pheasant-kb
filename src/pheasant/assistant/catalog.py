@@ -18,7 +18,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
     "anthropic": ProviderSpec(
         "anthropic",
         "Anthropic",
-        "claude-sonnet-5",
+        "claude-sonnet-5-6",
         "https://api.anthropic.com",
         "ANTHROPIC_API_KEY",
         "sk-ant-…",
@@ -29,7 +29,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
     "gemini": ProviderSpec(
         "gemini",
         "Google Gemini",
-        "gemini-2.5-flash",
+        "gemini-3.8-flash",
         "https://generativelanguage.googleapis.com/v1beta",
         "GEMINI_API_KEY",
         "AIza…",

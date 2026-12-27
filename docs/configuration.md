@@ -78,7 +78,7 @@ standalone is selected:
 | `search.vector_store.ann_index` | `ivf_hnsw_sq` | `none` |
 | `search.wasm_relationship_search` | `true` | `false` |
 | `ingestion.captioner.provider` | `openai-spec` | `stub` |
-| `ingestion.captioner.model` | `gpt-6-luna` | `gpt-4o-mini` |
+| `ingestion.captioner.model` | `gpt-6-luna` | `gpt-6-luna` |
 | `ingestion.transcriber.provider` | `openai-spec` | `stub` |
 | `ingestion.extractor.html_text` | `true` | `false` |
 | `ingestion.landing_service_url` | `http://indexer:8765` | unset |
@@ -720,12 +720,12 @@ other text; an authored sidecar (`<image>.caption.txt` /
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `captioner.provider` | string | `stub` | `stub` (deterministic, offline, default — caption = template over file name + digest of bytes) or `openai-spec` (vision-capable chat model, `POST {base_url}/chat/completions` with an `image_url` part). |
-| `captioner.model` | string | `gpt-4o-mini` | Vision model name (only used by `openai-spec`). |
+| `captioner.model` | string | `gpt-6-luna` | Vision model name (only used by `openai-spec`). |
 | `captioner.base_url` | string | `https://api.openai.com/v1` | OpenAI-spec endpoint base. |
 | `captioner.api_key_env` | string | `OPENAI_API_KEY` | Env var name holding the key; the key itself never lands in config. |
 | `captioner.prompt` | string | `Describe this image in one concise sentence for search indexing.` | Prompt sent with each image. |
 | `transcriber.provider` | string | `stub` | `stub` (deterministic, offline, default — no audio library, no network) or `openai-spec` (`POST {base_url}/audio/transcriptions`, multipart upload). |
-| `transcriber.model` | string | `whisper-1` | Speech-to-text model name (only used by `openai-spec`). |
+| `transcriber.model` | string | `gpt-transcribe` | Speech-to-text model name (only used by `openai-spec`). |
 | `transcriber.base_url` | string | `https://api.openai.com/v1` | OpenAI-spec endpoint base. |
 | `transcriber.api_key_env` | string | `OPENAI_API_KEY` | Env var name holding the key. |
 
@@ -1171,7 +1171,7 @@ See [Multi-modal ingest](how-to/multimodal-ingest.md) for the full walkthrough.
 | Key | Default (captioner) | Default (transcriber) |
 |---|---|---|
 | `provider` | `stub` | `stub` |
-| `model` | `gpt-4o-mini` | `whisper-1` |
+| `model` | `gpt-6-luna` | `gpt-transcribe` |
 | `base_url` | `https://api.openai.com/v1` | `https://api.openai.com/v1` |
 | `api_key_env` | `OPENAI_API_KEY` | `OPENAI_API_KEY` |
 | `prompt` | (caption instruction) | — |
@@ -1385,7 +1385,7 @@ are the only models and nothing here is consulted.
 |---|---|---|---|
 | `chat` | list | `[]` | Answering models: `id`, `label`, `family`, `provider` (`openai` \| `azure` \| `anthropic` \| `gemini`), `model`, `base_url`, `api_key_env`, `description`, `max_output_tokens`, optional `reasoning_level` (`low`, `medium`, `high`, a routing capability hint). |
 | `default_chat` | string \| null | `null` | The `id` used when a caller names none. Unset: `assistant.*` as configured. |
-| `decisions` | list | `[]` | Judgement models: `id`, `api` (`decisions` \| `systemone`), `model`, `base_url`, `api_key_env`, and its own `sufficient_threshold` / `relevant_threshold` / `accept_threshold`. |
+| `decisions` | list | `[]` | Judgement models: `id`, `api` (`decisions` \| `systemone`), `model`, `base_url`, `api_key_env`, and its own `sufficient_threshold` / `relevant_threshold` / `accept_threshold` / `citation_threshold`. |
 | `default_decision` | string \| null | `null` | The `id` used when a caller names none. |
 | `embeddings` | list | `[]` | Embedding models the region can index with: `id`, `provider`, `model`, `base_url`, `api_key_env`, `dimensions`. |
 | `default_embedding` | string \| null | `null` | What a new region indexes with. A running region's choice is a row in `/state`, changed with `PUT /models/embedding`. |
@@ -2105,7 +2105,7 @@ default and works fully offline.
 |---|---|---|---|
 | `enabled` | bool | `true` | `false` makes `/assistant/chat` return 403. |
 | `provider` | str | `auto` | `auto` \| `anthropic` \| `openai` \| `gemini` \| `azure` \| `none`. `auto` picks the first provider whose key env var is set, in the order Anthropic → OpenAI → Gemini; it never picks `azure`, which needs `base_url` too. |
-| `model` | str \| null | `null` | Provider default when unset (`claude-sonnet-5`, `gpt-6-luna`, `gemini-2.5-flash`). For `azure` it is the Foundry *deployment* name (default `gpt-6-luna`). |
+| `model` | str \| null | `null` | Provider default when unset (`claude-sonnet-5-6`, `gpt-6-luna`, `gemini-3.8-flash`). For `azure` it is the Foundry *deployment* name (default `gpt-6-luna`). |
 | `base_url` | str \| null | `null` | Point at a gateway or self-hosted OpenAI-spec endpoint. Required for `azure`: the Foundry resource (`https://<resource>.services.ai.azure.com`, its `/openai/v1`, or a project endpoint). |
 | `api_key_env` | str \| null | `null` | Read the key from a differently-named variable. Defaults to the provider's own (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `AZURE_FOUNDRY_API_KEY`). |
 | `allow_session_keys` | bool | `true` | Let a UI user paste a key for their browser session. Held in server memory behind an opaque token — never written to config, `/state`, or logs; dropped on expiry, revoke, or restart. Set `false` to require the env var. |
@@ -2226,7 +2226,7 @@ so a change applies to the next question with no restart and no re-index.
 ```yaml
 assistant:
   provider: openai
-  model: gpt-6-sol
+  model: gpt-6.2-sol
   retrieval:
     max_rounds: 3
     max_context_passages: 16
@@ -2410,11 +2410,12 @@ p50 for a sufficiency check that took 1.20 s through `/chat/completions`.
 | `sufficient_threshold` | 0–1 | `0.25` | Evidence is sufficient at or above this probability. |
 | `relevant_threshold` | 0–1 | `0.2` | `prune` only: passages below it are left out, never below `prune_min_keep`. |
 | `accept_threshold` | 0–1 | `0.55` | Both "grounded" and "responsive" must reach it. |
+| `citation_threshold` | 0–1 \| null | `null` | When set, the acceptance check also asks, for each passage the answer cites, whether that passage states what it is cited for, and rejects the answer if any falls below this. Needed by Microsoft-Decision-1.1, which otherwise lets an answer cite the wrong passage. Unset asks nothing extra. Never applied to a composed artifact. |
 | `draft_reasoning_effort` | `none` \| `low` \| null | `low` | Effort for the first draft (`gpt-6-luna` only). |
 | `max_repairs` | integer | `1` | Rewrites after a rejected draft. |
 | `repair_efforts` | list of `none` \| `low` \| `full` | `[low]` | Effort for each rewrite in turn (`gpt-6-luna` only); a rewrite past the end of the list is at `full`, the assistant's own effort. `[]` rewrites at full effort, which was the default before it was measured; `[low]` with `max_repairs: 2` escalates to full effort only if the cheap rewrite is rejected too. Measured below. |
 | `context_tokens` | int ≥ 4096 | `32768` | The judge's context in tokens. A judgement's input is fitted to it rather than sent whole: passages that fit their share keep every character and the rest share what remains, and the acceptance step says how much was cut. An answer longer than the context on its own is not sent (`answer not judged`). Before this, a composed artifact's check read every document the writer read and was refused with a 422. |
-| `api` | `decisions` \| `systemone` | `decisions` | `decisions` is OpenAI's Decisions API, on api.openai.com or a `gpt-6-luna` deployment on Azure AI Foundry. `systemone` is Microsoft-Decision-1 on Foundry (`{resource}/providers/microsoft/v1/systemone`), translated to and from the same questions; recalibrate the thresholds for it. See [Use Azure AI Foundry models](pheasant-kb/foundry.md). |
+| `api` | `decisions` \| `systemone` | `decisions` | `decisions` is OpenAI's Decisions API, on api.openai.com or a `gpt-6-luna` deployment on Azure AI Foundry. `systemone` is Microsoft-Decision-1.1 (or 1) on Foundry (`{resource}/providers/microsoft/v1/systemone`), translated to and from the same questions; recalibrate the thresholds for it. See [Use Azure AI Foundry models](pheasant-kb/foundry.md). |
 | `model`, `base_url`, `api_key_env`, `timeout_seconds` | | `gpt-6-luna`, inherited, inherited, `10` | The key is `api_key_env` if named, else the answering model's own credential when that is OpenAI or Azure AI Foundry (`provider: azure`), else `OPENAI_API_KEY`. With no key, a Foundry `base_url` is called with the process's managed identity where it has one (a Foundry resource with `local_auth_enabled = false`). On Foundry `model` is the deployment name. |
 
 In `beta`, nothing is written until the evidence is judged sufficient, so a

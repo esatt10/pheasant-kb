@@ -14,10 +14,10 @@ and keep a config file of your own, and removing those lines switches back.
 | pheasant calls | Setting | Foundry endpoint | Deploy |
 |---|---|---|---|
 | Answers and query planning | `assistant` (`provider: azure`) | `{resource}/openai/v1/chat/completions` | A chat model: `gpt-6-luna`, or a Foundry model such as MAI-Thinking-1 |
-| Evidence and answer judgements | `assistant.decisions` | `{resource}/openai/v1/decisions` (`api: decisions`) or `{resource}/providers/microsoft/v1/systemone` (`api: systemone`) | `gpt-6-luna`, or Microsoft-Decision-1 |
+| Evidence and answer judgements | `assistant.decisions` | `{resource}/openai/v1/decisions` (`api: decisions`) or `{resource}/providers/microsoft/v1/systemone` (`api: systemone`) | Microsoft-Decision-1.1 (recommended), or `gpt-6-luna` |
 | Embeddings | `search.embeddings` | `{resource}/openai/v1/embeddings` | `text-embedding-3-small` |
 | Image captions | `ingestion.captioner` | `{resource}/openai/v1/chat/completions` | A vision-capable chat model (`gpt-6-luna`) |
-| Audio transcripts | `ingestion.transcriber` | `{resource}/openai/v1/audio/transcriptions` | `whisper` (or `gpt-4o-transcribe`) |
+| Audio transcripts | `ingestion.transcriber` | `{resource}/openai/deployments/{model}/audio/transcriptions` | `gpt-transcribe` |
 | The composer's dictation | `assistant.voice` | `{resource}/openai/v1/realtime?intent=transcription`, relayed by the api (`transport: auto` relays a Foundry host) | `gpt-live-transcribe` (GlobalStandard) |
 
 Two things are the same in every row:
@@ -35,12 +35,11 @@ Two things are the same in every row:
 1. In the [Foundry portal](https://ai.azure.com), create or choose a Foundry
    resource. Its endpoint is `https://<resource>.services.ai.azure.com`.
 2. Deploy the models from the table above, keeping their default deployment
-   names: `gpt-6-luna`, `text-embedding-3-small` and `whisper`. Skip `whisper`
-   if your sources hold no audio, and set
+   names: `gpt-6-luna`, `text-embedding-3-small` and `gpt-transcribe`. Skip
+   `gpt-transcribe` if your sources hold no audio, and set
    `ingestion.transcriber.provider: stub` instead.
-3. To use Microsoft-Decision-1 for judgements, deploy it too. Azure refuses
-   deployment names that contain "Microsoft", so call it something like
-   `ms-decision-1`.
+3. For judgements, deploy Microsoft-Decision-1.1. Azure refuses deployment
+   names that contain "Microsoft", so the example calls it `ms-decision-1-1`.
 4. Copy a key from the resource's **Keys and Endpoint** page.
 
 New subscriptions often start with no quota for these models, so request quota
@@ -95,7 +94,7 @@ search:
     dimensions: 1536
 ingestion:
   captioner:   {base_url: …, api_key_env: AZURE_FOUNDRY_API_KEY, model: gpt-6-luna}
-  transcriber: {base_url: …, api_key_env: AZURE_FOUNDRY_API_KEY, model: whisper}
+  transcriber: {base_url: …, api_key_env: AZURE_FOUNDRY_API_KEY, model: gpt-transcribe}
 assistant:
   provider: azure
   base_url: https://contoso-ai.services.ai.azure.com/openai/v1
@@ -104,8 +103,12 @@ assistant:
   retrieval:
     grader_model: gpt-6-luna
   decisions:
-    api: decisions                     # or systemone (Microsoft-Decision-1), below
-    model: gpt-6-luna
+    api: systemone                     # Microsoft-Decision-1.1, below
+    model: ms-decision-1-1
+    sufficient_threshold: 0.12
+    relevant_threshold: 0.41
+    accept_threshold: 0.20
+    citation_threshold: 0.05
 ```
 
 `base_url` accepts the resource root, a project endpoint
@@ -159,31 +162,50 @@ still asks it for JSON where it needs JSON, and drops that request if the model
 rejects it. A model that spends its output budget on reasoning before it
 writes gets extra room automatically, as it does on any provider.
 
-### Judgements from Microsoft-Decision-1
+### Judgements from Microsoft-Decision-1.1
 
 ```yaml
 assistant:
   decisions:
     api: systemone
-    model: ms-decision-1        # your deployment's name
+    model: ms-decision-1-1      # your deployment's name
+    sufficient_threshold: 0.12
+    relevant_threshold: 0.41
+    accept_threshold: 0.20
+    citation_threshold: 0.05
 ```
 
-Microsoft-Decision-1 does not use OpenAI's Decisions API. It answers
+Microsoft-Decision-1.1 does not use OpenAI's Decisions API. It answers
 **System One** questions (`noul`, `choice`, `score`) about a `state`, at
 `{resource}/providers/microsoft/v1/systemone`. pheasant translates its
 questions to that format and the answers back. The gates do not change, and
 `assess_evidence` over MCP and HTTP uses the same path.
 
-**Recalibrate the thresholds before relying on it.** The shipped
-`sufficient_threshold` (0.25) and `accept_threshold` (0.55) were set from
-GPT-6 Luna's probabilities on SciFact's expert labels. A different model's
-probabilities sit on a different scale. Run the same calibration against your
-deployment and copy the thresholds it prints into the config:
+**Set all four thresholds.** pheasant's defaults were set from GPT-6 Luna's
+probabilities, and a different model's sit on a different scale. The values
+above are 1.1's, calibrated on 120 SciFact claims with expert labels.
+
+`citation_threshold` matters most. Asked only whether an answer is supported,
+1.1 often accepts one that cites the wrong passage. With it set, pheasant also
+asks about each cited passage on its own. On claims held out from choosing the
+thresholds:
+
+| Judge | Bad answers passed (of 120) | Good answers refused (of 60) |
+|---|---|---|
+| Microsoft-Decision-1, before | 8 | 16 |
+| Microsoft-Decision-1.1, no citation questions | 5 | 41 |
+| Microsoft-Decision-1.1, with them | 9 | 2 |
+
+At the values above, answers with many citations are still refused more often:
+12 of 60 good ones with four citations, and 12 of 60 with eight. A refused answer is rewritten once, not
+withheld. Microsoft retires Microsoft-Decision-1 on 2027-02-04.
+
+To calibrate against your own deployment:
 
 ```bash
 python scripts/calibrate_decisions.py --api systemone \
   --base-url https://contoso-ai.services.ai.azure.com \
-  --model ms-decision-1 --api-key-env AZURE_FOUNDRY_API_KEY \
+  --model ms-decision-1-1 --parallel 8 --claims 120 --api-key-env AZURE_FOUNDRY_API_KEY \
   --scifact .cache/scifact --out calibration.json
 ```
 
@@ -194,10 +216,24 @@ and records whether they agree with the model-written ones
 
 ### Embeddings
 
-This guide found no Microsoft (MAI) embedding model on Foundry's OpenAI
-surface, so the example keeps `text-embedding-3-small` deployed on Foundry. Any embedding deployment that
+The example keeps `text-embedding-3-small` deployed on Foundry. Any embedding deployment that
 answers `/openai/v1/embeddings` works. A different model means re-embedding
 (above).
+
+**Voyage models** (`voyage-4-lite` and the rest of that family) work wherever
+an OpenAI-shaped `/embeddings` route serves them. pheasant sends their own size
+field (`output_dimension`) and marks each text as a `query` or a `document`.
+On Foundry they run only on managed GPU compute, billed by the hour whether or
+not it is used, so Voyage's own API is the cheaper route:
+
+```yaml
+search:
+  embeddings:
+    base_url: https://api.voyageai.com/v1
+    api_key_env: VOYAGE_API_KEY
+    model: voyage-4-lite
+    dimensions: 1024
+```
 
 ## Data privacy
 
@@ -242,10 +278,9 @@ code or commented examples does not itself send data to Anthropic.
 - **UI-pasted keys.** pheasant-kb turns these off (`allow_session_keys:
   false`). Where they are on, a pasted Foundry key goes to the resource in
   `assistant.base_url`.
-- **Not tested against a live resource.** The request formats follow
-  Microsoft's Foundry documentation and an open-source gateway that serves
-  both judgement endpoints. Run step 4's checks and a few questions before you
-  depend on this.
+- **Tested live on 2026-12-27** in East US 2: System One judgements
+  (Microsoft-Decision-1 and 1.1), embeddings and `gpt-transcribe`. The
+  Decisions API on `gpt-6-luna` is refused in that region.
 
 ## Other deployment shapes
 

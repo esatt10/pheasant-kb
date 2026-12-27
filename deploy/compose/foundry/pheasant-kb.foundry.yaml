@@ -20,7 +20,7 @@ ingestion:
     provider: openai-spec
     base_url: https://YOUR-RESOURCE.services.ai.azure.com/openai/v1
     api_key_env: AZURE_FOUNDRY_API_KEY
-    model: whisper
+    model: gpt-transcribe
 
 assistant:
   provider: azure
@@ -30,5 +30,9 @@ assistant:
   retrieval:
     grader_model: gpt-6-luna
   decisions:
-    api: decisions
-    model: gpt-6-luna
+    api: systemone
+    model: ms-decision-1-1
+    sufficient_threshold: 0.12
+    relevant_threshold: 0.41
+    accept_threshold: 0.20
+    citation_threshold: 0.05

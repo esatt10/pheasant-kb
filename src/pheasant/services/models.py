@@ -370,7 +370,12 @@ def config_for(config: Any, chat: str | None = None, decision: str | None = None
                 api_key_env=decision_entry.api_key_env or current.api_key_env,
                 **{
                     name: getattr(decision_entry, name)
-                    for name in ("sufficient_threshold", "relevant_threshold", "accept_threshold")
+                    for name in (
+                        "sufficient_threshold",
+                        "relevant_threshold",
+                        "accept_threshold",
+                        "citation_threshold",
+                    )
                     if getattr(decision_entry, name) is not None
                 },
             ),

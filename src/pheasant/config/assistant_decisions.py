@@ -21,6 +21,7 @@ class AssistantDecisionsSettings(ModelMixin):
     relevant_threshold: float = 0.2
     prune_min_keep: int = 3
     accept_threshold: float = 0.55
+    citation_threshold: float | None = None
     draft_reasoning_effort: str | None = "low"
     max_repairs: int = 1
     repair_efforts: list[str] = field(default_factory=lambda: list(DEFAULT_REPAIR_EFFORTS))
@@ -36,8 +37,16 @@ class AssistantDecisionsSettings(ModelMixin):
         unknown = set(self.gates) - {"sufficiency", "followup", "prune", "accept"}
         if unknown:
             raise ValueError(f"assistant.decisions.gates has unknown gate(s): {sorted(unknown)}")
-        for name in ("sufficient_threshold", "relevant_threshold", "accept_threshold"):
-            value = float(getattr(self, name))
+        for name in (
+            "sufficient_threshold",
+            "relevant_threshold",
+            "accept_threshold",
+            "citation_threshold",
+        ):
+            value = getattr(self, name)
+            if value is None and name == "citation_threshold":
+                continue
+            value = float(value)
             if not 0.0 <= value <= 1.0:
                 raise ValueError(f"assistant.decisions.{name} must be between 0 and 1")
         if self.draft_reasoning_effort not in {None, "none", "low"}:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +58,18 @@ def openai_v1_url(url: str) -> str:
     if OPENAI_V1_PATH in path:
         return resource_root(url) + path[: path.index(OPENAI_V1_PATH) + len(OPENAI_V1_PATH)]
     return resource_root(url) + OPENAI_V1_PATH
+
+
+TRANSCRIPTION_API_VERSION = "2025-04-01-preview"
+
+
+def transcription_url(base: str, model: str) -> str:
+    if not is_foundry_url(base):
+        return f"{base}/audio/transcriptions"
+    return (
+        f"{resource_root(base)}/openai/deployments/{quote(model, safe='')}/audio/transcriptions"
+        f"?api-version={TRANSCRIPTION_API_VERSION}"
+    )
 
 
 def systemone_url(url: str) -> str:
