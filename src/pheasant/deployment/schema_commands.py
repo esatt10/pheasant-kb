@@ -117,6 +117,11 @@ def run(args: Any, dsn: str) -> int:
     config = _config(args.config)
     if args.command == "migrate":
         report = migrate_politely(config, dsn, args.lock_timeout)
+        from pheasant.persistence import fleet_store
+
+        if fleet_store.open_store(config) is not None:
+            report["fleet_directory"] = "ready"
+            fleet_store.close_all()
         print(json.dumps(report, indent=2))
         return 0 if report["ready"] else 1
     store = open_store(config, with_lock_limit(dsn, args.lock_timeout))

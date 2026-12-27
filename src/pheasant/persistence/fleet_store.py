@@ -82,6 +82,9 @@ _FAILED: dict[str, tuple[float, str]] = {}
 _ADMINS: dict[tuple[int, str], tuple[float, list[dict[str, Any]]]] = {}
 
 
+FLEET_TABLES = ("fleet_slots", "fleet_requests", "fleet_workspaces")
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -106,10 +109,16 @@ def open_store(config: Any) -> Any | None:
             raise FleetDirectoryUnavailable(failed[1])
         store = StateStore(backend=open_backend(dsn, pool_size=2, scoped=False))
         try:
-            store.backend.executescript(FLEET_SCHEMA)
-            from pheasant.persistence import usage_ledger
+            from pheasant.persistence import schema_check, usage_ledger
 
-            usage_ledger.protect(store)
+            if config.storage.manage_schema:
+                store.backend.executescript(FLEET_SCHEMA)
+                usage_ledger.protect(store)
+            elif not all(schema_check.have(store, table) for table in FLEET_TABLES):
+                raise schema_check.SchemaNotReady(
+                    f"The fleet directory is not ready. Run `{schema_check.MIGRATE_COMMAND}` "
+                    f"with {fleet.dsn_env} set to the login that owns it."
+                )
         except Exception as exc:
             store.close()
             _FAILED[target] = (time.monotonic() + OPEN_RETRY_SECONDS, str(exc))

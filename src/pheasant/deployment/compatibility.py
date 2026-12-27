@@ -185,7 +185,8 @@ async def _nats(servers: list[str]) -> dict[str, Any]:
         servers, connect_timeout=5, allow_reconnect=False, max_reconnect_attempts=1, error_cb=quiet
     )
     try:
-        info = {"version": str(client.connected_server_version)}
+        held = client.connected_server_version
+        info: dict[str, Any] = {"version": f"{held.major}.{held.minor}.{held.patch}"}
         try:
             account = await client.jetstream().account_info()
             info["store"] = int(getattr(account.limits, "max_storage", 0) or 0)
@@ -228,11 +229,11 @@ def nats(servers: list[str]) -> list[Finding]:
 
 
 def report(config: Any) -> dict[str, Any]:
-    from pheasant.persistence.backends import resolve_dsn
+    from pheasant.persistence.secrets import resolve_dsn
 
     found = postgres(config, resolve_dsn(config.storage))
     if config.sync.queue.enabled:
-        found += nats(list(config.sync.queue.servers))
+        found += nats(list(config.sync.queue.nats_servers))
     worst = FAIL if any(one.status == FAIL for one in found) else WARN
     if all(one.status == OK for one in found):
         worst = OK

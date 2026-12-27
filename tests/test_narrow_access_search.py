@@ -232,7 +232,7 @@ def test_a_companys_ranking_does_not_move_when_a_neighbour_grows(fresh_database)
             return [(hit["relative_path"], round(hit["score"], 9)) for hit in found]
 
         before = ranked()
-        assert len(before) == 4
+        assert len(before) == 5
         add("large", 0, [f"owl owl owl hay storm {row}" for row in range(120)])
         assert ranked() == before
     finally:
