@@ -11,6 +11,7 @@ import re
 import struct
 import threading
 import time
+from collections.abc import Callable, Collection
 from concurrent.futures import Future
 from dataclasses import replace
 from datetime import timedelta
@@ -858,6 +859,7 @@ class VectorSearcher:
         overfetch: float = DEFAULT_FILTER_OVERFETCH,
         source_names: list[str] | None = None,
         exclude_sources: list[str] | None = None,
+        keep: Callable[[list[str]], Collection[str]] | None = None,
     ) -> list[dict[str, Any]]:
         if not (query or "").strip():
             return []
@@ -880,6 +882,9 @@ class VectorSearcher:
                 hits = held.store.search(query_vec, k=fetch)
             hits = [hit for hit in hits if scope.admits(hit[2].get("source_id"))]
         hits = hits[:max_results]
+        if keep is not None:
+            admitted = {"", *keep([str(hit[2].get("artifact_id") or "") for hit in hits])}
+            hits = [hit for hit in hits if str(hit[2].get("artifact_id") or "") in admitted]
         if not hits:
             return []
         placeholders = ",".join("?" for _ in hits)

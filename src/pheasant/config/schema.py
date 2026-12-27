@@ -264,6 +264,7 @@ class StorageSettings(ModelMixin):
     lexical_index: str = "pg_textsearch"
     keep_tsvector_index: bool = True
     row_security: bool = False
+    manage_schema: bool = True
     history: HistorySettings = field(default_factory=HistorySettings)
 
 

@@ -14,6 +14,7 @@ from decimal import Decimal, localcontext
 from pathlib import PurePosixPath
 from typing import Any
 
+from pheasant.persistence import lazy_tables
 from pheasant.security import content_guard as guard
 from pheasant.security.authorization import effective_identity, permissions
 from pheasant.services import (
@@ -421,10 +422,7 @@ def query(
         }
         lineage = _lineage(receipt_payload, table)
         with context.state.conn:
-            context.state.conn.execute(
-                "CREATE TABLE IF NOT EXISTS table_pilot_receipts(id TEXT PRIMARY KEY,"
-                "owner TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL)"
-            )
+            lazy_tables.ensure(context.state, "table_pilot_receipts")
             receipt_id = uuid.uuid4().hex
             context.state.conn.execute(
                 "INSERT INTO table_pilot_receipts VALUES(?,?,?,?)",
@@ -500,11 +498,7 @@ def query(
     if len(json.dumps(lineage, ensure_ascii=False).encode()) > 1_900_000:
         raise ValueError("complete table lineage exceeds the output limit")
     with context.state.conn:
-        context.state.conn.execute(
-            "CREATE TABLE IF NOT EXISTS table_pilot_receipts(id TEXT PRIMARY KEY,"
-            "owner TEXT NOT NULL,"
-            "payload TEXT NOT NULL,created_at TEXT NOT NULL)"
-        )
+        lazy_tables.ensure(context.state, "table_pilot_receipts")
         receipt_id = uuid.uuid4().hex
         context.state.conn.execute(
             "INSERT INTO table_pilot_receipts VALUES(?,?,?,?)",

@@ -5,29 +5,15 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import lazy_tables
+
 PILOT_ORIGINS = 50
 MAX_COMPILED_ORIGINS = 500
 MAX_COMPILED_FETCH = 5000
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS fluid_cut_masks (
-  cut_hash TEXT NOT NULL,
-  revision_fingerprint TEXT NOT NULL,
-  artifact_id TEXT NOT NULL,
-  source_id TEXT NOT NULL,
-  relative_path TEXT NOT NULL,
-  sha256 TEXT NOT NULL,
-  compiled_at TEXT NOT NULL,
-  PRIMARY KEY(cut_hash, artifact_id)
-);
-CREATE INDEX IF NOT EXISTS idx_fluid_cut_masks_source
-  ON fluid_cut_masks(cut_hash, source_id, relative_path);
-"""
-
 
 def initialize(state: Any) -> None:
-    with state.backend.conn as conn:
-        conn.executescript(SCHEMA)
+    lazy_tables.ensure(state, "fluid_cut_masks")
 
 
 def mask_hash(documents: list[dict[str, Any]]) -> str:

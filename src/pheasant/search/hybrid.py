@@ -5,7 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
-from functools import wraps
+from functools import partial, wraps
 from typing import Any
 
 from pheasant.artifacts.policy import (
@@ -234,7 +234,7 @@ class HybridSearch:
         )
         if mode in {"hybrid", "text"}:
 
-            def search_text() -> list[dict[str, Any]]:
+            def search_text(reach: int = fetch_n) -> list[dict[str, Any]]:
                 state = getattr(self.store, "state", None)
                 dialect = getattr(state, "dialect", None)
                 admitted = False
@@ -261,7 +261,7 @@ class HybridSearch:
                     return self.store.search(
                         query,
                         source_name=source_name,
-                        max_results=fetch_n,
+                        max_results=reach,
                         section=section,
                         memory_policy=policy if memory_index else None,
                         memory_now=memory_now,
@@ -293,15 +293,20 @@ class HybridSearch:
                 jobs["graph"] = lambda: _within(self.graph_arm_seconds, search_nodes)
         held = getattr(self.store, "state", None)
         if mode in {"hybrid", "vector"} and pack_index.answers(self.vector, held):
-            jobs["vector"] = lambda: pack_index.search(
-                self.vector,
-                held,
-                query,
-                source_name=source_name,
-                max_results=fetch_n,
-                **_scope_kwargs(source_names, exclude_sources),
-                overfetch=ranking.filter_overfetch,
-            )
+
+            def search_vectors(reach: int = fetch_n, **narrow: Any) -> list[dict[str, Any]]:
+                return pack_index.search(
+                    self.vector,
+                    held,
+                    query,
+                    source_name=source_name,
+                    max_results=reach,
+                    **_scope_kwargs(source_names, exclude_sources),
+                    overfetch=ranking.filter_overfetch,
+                    **narrow,
+                )
+
+            jobs["vector"] = search_vectors
 
         if live is not None:
             jobs = {**(jobs if live.local else {}), "live": lambda: live.run(query, max_results)}
@@ -345,9 +350,12 @@ class HybridSearch:
         text_results = collected.get("text", [])
         graph_results = collected.get("graph", [])
         vector_results = collected.get("vector", [])
+        came = {"text": len(text_results), "vector": len(vector_results)}
         live_results, live_report = collected.get("live") or ([], [])
         from pheasant.persistence.pack_tables import partial_sources
         from pheasant.persistence.visibility import admit
+        from pheasant.search.criteria import source_of
+        from pheasant.search.widening import until_enough
 
         if past is not None:
             vector_results = held_then(self.store.state, vector_results)
@@ -356,8 +364,6 @@ class HybridSearch:
         state = getattr(self.store, "state", None)
         visible = admit(state, all_hits) if state is not None else all_hits
         if exclude_sources:
-            from pheasant.search.criteria import source_of
-
             excluded_sources = set(exclude_sources)
             visible = [hit for hit in visible if source_of(hit) not in excluded_sources]
         admitted = {id(hit) for hit in visible}
@@ -446,6 +452,61 @@ class HybridSearch:
             text_results = [r for r in text_results if visible(r)]
             vector_results = [r for r in vector_results if visible(r)]
             graph_results = [r for r in graph_results if visible(r)]
+
+            def kept(name: str, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                if name == "vector":
+                    if past is not None:
+                        found = held_then(self.store.state, found)
+                    if sectioned:
+                        found = [
+                            r for r in found if section_matches(r.get("heading_path"), section)
+                        ]
+                    if scoped:
+                        found = scope_hits(path_prefix, found, [], exclude=exclude)[0]
+                    if memory_index:
+                        found = [r for r in found if memory_admits(r)]
+                found = admit(self.store.state, found)
+                if exclude_sources:
+                    found = [r for r in found if source_of(r) not in excluded_sources]
+                permitted([subject(r) for r in found if r.get("node_id")])
+                return [r for r in found if visible(r)]
+
+            def permitted(names: list[str]) -> set[str]:
+                acls.update(self.store.state.artifact_acls(sorted(set(names) - set(acls) - {""})))
+                return {
+                    name
+                    for name in names
+                    if name in acls
+                    and is_allowed(acls[name], identities, default_public=default_public)
+                }
+
+            def wider(name: str, reach: int) -> tuple[int, list[dict[str, Any]]]:
+                if name == "text":
+                    found = jobs["text"](reach)
+                    return len(found), found
+                seen: list[int] = []
+
+                def keep(names: list[str]) -> set[str]:
+                    seen.append(len(names))
+                    return permitted(names)
+
+                found = jobs["vector"](reach, keep=keep)
+                return max([len(found), *seen]), found
+
+            first = {"text": text_results, "vector": vector_results}
+            text_results, vector_results = (
+                until_enough(
+                    partial(wider, name),
+                    partial(kept, name),
+                    first=first[name],
+                    came=came[name],
+                    reach=fetch_n,
+                    wanted=max_results,
+                )
+                if name in jobs
+                else first[name]
+                for name in ("text", "vector")
+            )
             _filter_stage("acl")
 
         if memory_index and policy.mode == "prefer":
