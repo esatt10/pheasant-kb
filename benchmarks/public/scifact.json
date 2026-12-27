@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "scifact",
+  "title": "SciFact, scientific claims against abstracts",
+  "ability": "Search over prose",
+  "reader": "scifact",
+  "metric": "ndcg_at_10",
+  "files": {
+    "data.tar.gz": {
+      "url": "https://scifact.s3-us-west-2.amazonaws.com/release/latest/data.tar.gz",
+      "sha256": "11c621288d41ac144d29b13b0f8503b3820b7d6e8b1f6ff24dff335c196d76be"
+    }
+  },
+  "homepage": "https://github.com/allenai/scifact",
+  "license": {
+    "name": "CC BY 4.0 for the claims; abstracts from S2ORC, as the release distributes them",
+    "url": "https://github.com/allenai/scifact/blob/master/LICENSE.md",
+    "commercial_use": true
+  },
+  "tuning_questions": {
+    "first_with_evidence": 60,
+    "why": "The tuning fixture (benchmarks/scifact-retrieval.json) uses these 60 dev claims, so they are never scored here."
+  }
+}

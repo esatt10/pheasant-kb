@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "name": "presidio",
+  "title": "Presidio research, 1,500 made-up sentences with marked private data",
+  "ability": "Private data and secrets",
+  "reader": "presidio",
+  "metric": "masked",
+  "files": {
+    "synth_dataset_v2.json": {
+      "url": "https://raw.githubusercontent.com/microsoft/presidio-research/0cee07641b217475642b3d662308d67e99b027f2/data/synth_dataset_v2.json",
+      "sha256": "ec08a771ba8135314cafb60752b2295212222ba3a4cd75d73811839c699e0012"
+    }
+  },
+  "homepage": "https://github.com/microsoft/presidio-research",
+  "license": {
+    "name": "MIT",
+    "url": "https://github.com/microsoft/presidio-research/blob/master/LICENSE",
+    "commercial_use": true
+  }
+}

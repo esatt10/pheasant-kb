@@ -119,6 +119,10 @@ otel = [
 # network — which is what keeps the offline suite network-free by construction
 # rather than by mocking a tracking server.
 tuning = ["mlflow>=2.14"]
+# The free vector model behind `pheasant eval bench` (all-MiniLM-L6-v2 on the
+# CPU). Only the benchmark run needs it, so no region carries it.
+# onnxruntime is MIT, tokenizers Apache-2.0.
+benchmark = ["onnxruntime>=1.20", "tokenizers>=0.20"]
 dev = [
   "pytest>=8.2",
   "pytest-asyncio>=0.23",
