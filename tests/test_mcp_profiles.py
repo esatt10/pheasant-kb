@@ -44,6 +44,9 @@ def test_the_agent_url_is_the_core_list_plus_what_extensions_nominate(monkeypatc
 def test_each_extension_url_serves_its_tools_and_the_core_minimum(monkeypatch):
     mcp = build(monkeypatch)
     for extension in extensions.installed_extensions():
+        if extension.register_mcp is None:
+            assert extension.id not in mcp.pheasant_profiles and not extension.mcp_permissions
+            continue
         served = {tool.name for tool in listed(mcp, extension.id)}
         assert served == set(extension.mcp_permissions) | set(profiles.EXTENSION_CORE_TOOLS)
         assert mcp.pheasant_profiles[extension.id].path == f"/mcp/{extension.id}"
@@ -240,6 +243,8 @@ def test_each_url_lists_its_profile_over_http(region):
     for path in ("/mcp/agent", "/mcp/agent/"):
         assert names(region, path) == set(profiles.AGENT_CORE_TOOLS) | nominated(), path
     for extension in extensions.installed_extensions():
+        if extension.register_mcp is None:
+            continue
         expected = set(extension.mcp_permissions) | set(profiles.EXTENSION_CORE_TOOLS)
         assert names(region, f"/mcp/{extension.id}") == expected
     assert names(region, "/mcp/") == full, "a profile request leaves /mcp as it was"

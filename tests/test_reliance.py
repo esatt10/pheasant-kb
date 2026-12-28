@@ -15,6 +15,7 @@ from pheasant.security.identity import ENTRA_SSO, Identity, bind_identity, reset
 from pheasant.services import artifacts, briefs, changes, findings, watch_notices
 from pheasant.services import reliance as service
 from tests.fake_realtime import serve, stop
+from tests.feed import until
 
 pytestmark = pytest.mark.module_database
 
@@ -127,9 +128,11 @@ def test_work_saved_before_the_record_existed_is_filled_in_once(region: Any) -> 
 def test_a_notice_reaches_only_its_person_through_the_feed(region: Any) -> None:
     before = changes.list_changes(region.services, kinds=["watches"], principal="ana")["next"]
     watch_notices.about_agents(region.services, "ana", "job-1", "budget_most")
-    mine = changes.list_changes(region.services, cursor=before, kinds=["watches"], principal="ana")[
-        "changes"
-    ]
+    mine = until(
+        lambda: changes.list_changes(
+            region.services, cursor=before, kinds=["watches"], principal="ana"
+        )["changes"]
+    )
     assert [change["kind"] for change in mine] == [change_events.NOTICE]
     others = changes.list_changes(
         region.services, cursor=before, kinds=["watches"], principal="ben"

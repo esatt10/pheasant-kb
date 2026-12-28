@@ -21,6 +21,7 @@ from pheasant.services.errors import (
     JobClosed,
     JobSpaceNotFound,
 )
+from tests.feed import until
 
 pytestmark = pytest.mark.module_database
 
@@ -146,7 +147,15 @@ def test_safe_4_a_finding_is_hidden_from_anyone_who_cannot_open_every_page(regio
         findings.get(region.services, left["id"], principal="ben")
     listed = client.get("/artifacts/findings", params={"state": "shared", "principal": "ben"})
     assert left["id"] not in listed.text
-    feed = changes.list_changes(region.services, principal="ben", limit=200)["changes"]
+
+    def seen(who: str) -> list[dict[str, Any]]:
+        return changes.list_changes(region.services, principal=who, limit=200)["changes"]
+
+    def told(feed: list[dict[str, Any]]) -> bool:
+        return left["id"] in {change.get("finding") for change in feed}
+
+    assert told(until(lambda: seen("ana"), told))
+    feed = seen("ben")
     assert left["id"] not in {change.get("finding") for change in feed}
     assert "docs/payroll.md" not in {f"{c.get('source')}/{c.get('path')}" for c in feed}
 
@@ -288,22 +297,20 @@ def test_a_lost_claim_cannot_finish_the_part(region):
 
 
 def test_the_change_list_continues_from_its_cursor(region):
-    start = changes.list_changes(region.services, principal="ana", limit=200)
-    while start["more"]:
-        start = changes.list_changes(
-            region.services, principal="ana", cursor=start["next"], limit=200
-        )
     left = _leave(region, "Credit notes use the same ledger rounding.")
-    deadline = time.monotonic() + 15
-    page = changes.list_changes(region.services, principal="ana", cursor=start["next"])
-    while not page["changes"] and time.monotonic() < deadline:
-        time.sleep(0.05)
-        page = changes.list_changes(region.services, principal="ana", cursor=start["next"])
-    assert [(c["kind"], c["finding"]) for c in page["changes"]] == [
-        ("finding.proposed", left["id"])
-    ]
-    after = changes.list_changes(region.services, principal="ana", cursor=page["next"])
-    assert after["changes"] == [] and after["next"] == page["next"]
+    cursor: str | None = None
+    heard: list[dict[str, Any]] = []
+
+    def mine() -> list[str]:
+        nonlocal cursor
+        page = changes.list_changes(region.services, principal="ana", cursor=cursor, limit=3)
+        cursor = page["next"]
+        heard.extend(page["changes"])
+        return [c["kind"] for c in heard if c.get("finding") == left["id"]]
+
+    assert until(mine) == ["finding.proposed"]
+    for _ in range(3):
+        assert mine() == ["finding.proposed"], "a cursor never hands back a change twice"
     with pytest.raises(InvalidRequest):
         changes.list_changes(region.services, cursor="yesterday")
 
@@ -329,7 +336,7 @@ def test_every_route_answers(region, client):
     assert client.post(url, json=body).json()["state"] == "shared"
     twice = client.post(url, json=body)
     assert twice.status_code == 409 and twice.json()["code"] == "FINDING_CHANGED"
-    assert client.get("/changes", params={"kinds": "findings"}).json()["changes"]
+    assert until(lambda: client.get("/changes", params={"kinds": "findings"}).json()["changes"])
     job = client.post("/agent-jobs", json={"task": TASK, "parts": ["a", "b"]}).json()
     claimed = client.post(f"/agent-jobs/{job['job']}/claim", json={"agent": "x"}).json()
     assert claimed["claimed"]["title"] == "a"
