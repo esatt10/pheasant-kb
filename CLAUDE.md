@@ -264,6 +264,8 @@ pheasant-kb/
 │   ├── web/                   ← web research's two outside calls: search
 │   │                            (SearXNG) and reader (one public page, read
 │   │                            carefully)
+│   ├── speech/                ← Listen: the speech wires, and Markdown
+│   │                            to sentences
 │   ├── sandbox/               ← WASM runtime, sandboxed connector, accel/
 │   ├── deployment/            ← roles, serving durability, mounts,
 │   │                            wake_gate (the api's port while its
@@ -277,7 +279,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 427 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 453 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -856,7 +858,12 @@ as a `reconcile_outbox` row (`sync/reconcile.py`) after the source's own
 documents are visible, reported as `links.catching_up` and a "catching up"
 pill. On multi-lane indexers, `PHEASANT_INDEPENDENT_LINKS=1` lets a
 separate writer consume fenced link work in a spare bulk lane. This is
-opt-in. See `docs/how-to/worker-fleet.md` for recovery and rollback.
+opt-in. Another source's commit during a pass no longer discards it:
+`persistence/link_input.py` checks, under the write lock, only the rows the
+new links depend on and whether another pass finished meanwhile, and marks
+the pass done in the transaction that saves it (`mark_done`, never
+`complete`: leaving a nested `with state.conn` commits the outer
+transaction). `tests/test_link_progress.py`. See `docs/how-to/worker-fleet.md` for recovery and rollback.
 The UI's receipts (`ui/src/activity/receipt.ts`, `state/receipts.ts`,
 `components/WriteReceipts.tsx`) move to searchable only on a `visible` answer
 for that exact token, never on a job's state; `tests/test_receipt_browser.py`
@@ -1011,6 +1018,57 @@ an 8.9 MB `GET /sources` the UI polls every second during a sync. The
 indexer repeats a successful sync child's stderr into its own log, which it
 used to read only on failure. The MCP server's `instructions` and
 `.agents/skills/pheasant-ingest/` tell every agent to wait.
+
+**Agents share what they learn, and a person decides what is shared**
+(`services/briefs.py`, `findings.py`, `job_spaces.py`, `changes.py`;
+`api/work_routes.py`, `mcp_server/work_tools.py`, `/mcp/work`;
+`docs/how-to/agents-share-knowledge.md`). A finding is a `memory_candidates`
+row with rule `agent-finding-v1` and cited pages; confirming one writes an
+ordinary record, and an org record with no evidence, or by an agent, starts
+as one (`artifact_records.submit`; `write` stays direct for internal callers).
+A finding is hidden from anyone who cannot open every page it cites.
+`/mcp/work` lists nine tools under 16 KB (`tests/test_mcp_catalog_budget.py`);
+an extension's `work` profile is answered there and never listed. Every tool
+carries a read-only or change mark (`mcp_server/tool_marks.py`; a new one
+without a mark stops the server). `change_events.settled` reads by
+`(txid, seq)` below the snapshot's xmin, so a cursor never passes an unsaved
+change. A text hit carries its document in `node_id`, not `artifact_id`,
+unless access rules are enforced. `tests/test_agent_knowledge.py`.
+
+**An agent prepares, and one person decides** (`services/prepared.py`,
+`acting.py`, `draft_proposals.py`; `api/agent_work_routes.py`; the runner is
+`extensions/always-on/`). An item is held for one person until they use exactly
+what they read (`version` + `digest`, through `run_engine.approve`); a new kind
+of action is an entry in `prepared.ACTIONS`, and its handler returns a save
+rather than writing. `acting.as_person` binds the owner's identity as it is at
+run time, and `AccessLost` pauses them. **Scheduled tasks**
+(`schedule_rule.py`, `assistant/schedule_words.py`, `services/schedules.py`,
+`schedule_runs.py`) are a rule read from words by patterns, by a model only
+when those find none; code computes the dates and writes the sentence. A run
+is one row per task and due time, offered to the same job queue. A post is a
+prepared item asked for each time. `tests/test_always_on_agent.py`,
+`tests/test_schedules.py`, `tests/test_schedule_rule.py`.
+
+**Listen has one speech service** (`services/speech.py`, `speech_items.py`;
+`speech/` holds the wire adapters and `script.py`, which turns Markdown into
+sentences; `assistant.speech`; `ui/src/speech/`). A clip is one sentence, one
+`speech_clips` row keyed by (kb, provider, model, voice, words): the first to
+claim it pays and everyone else waits for it, and the maker's thread keeps it
+even if the listener leaves. Characters are reserved against the person's day
+(`spend_book`) and the price against the month (`spend_hold`). Items are read
+through their own loaders, so a new `READERS` entry must refuse as the item's
+page does. A later sentence is made inside `asked_as`, a copy of the caller's
+context, because a streamed response runs after the request's bindings are gone.
+Speech is the one destination a `listed` install does not refuse to start over
+(`destinations.OPTIONAL`): Listen says why it is off instead.
+`tests/test_speech.py` and `tests/test_speech_browser.py` run against
+`tests/fake_speech.py`, never the real service.
+
+**Every change is on one feed, and every use of a page is one row**
+(`persistence/change_events.py`, `reliance.py`). Slack, Teams, `list_changes`
+and MCP subscriptions read `change_events`; add a kind there rather than a
+second reader, and record it in the change's own transaction.
+`tests/test_reliance.py`.
 
 **A document can be removed on purpose and stay removed**
 (`services/archive.py`, `sync/archived.py`, table `archived_documents`). The
@@ -2177,10 +2235,13 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   chat's `@watch` / `@unwatch`, the UI's Watches page). A watched question is a
   `saved_artifacts` row of kind `question`; its id is the watch id and each
   watcher is one row, so any artifact can be watched. The re-check is a
-  consumer of the change feed, a cursor per consumer over `sync_events`
-  (`change_feed.Runner` under one `__watches__` lease; a failing consumer keeps
-  its cursor), which any other "after a sync" feature should reuse rather than
-  poll. Its evidence is fingerprinted from the ordinary search run as the
+  consumer of the change feed over `sync_events` (`change_feed.Runner` under one
+  `__watches__` lease), which any other "after a sync" feature should reuse
+  rather than poll. Each consumer acknowledges each event by id
+  (`change_acks`), never by time: a cursor on `(finished_at, id)` skipped an
+  event stamped earlier and committed later. A failing consumer waits 1
+  minute, then 5, then sets that event aside. A re-check saves only over the
+  payload it read, so a person's edit wins (`watch_recheck.ChangedMeanwhile`). Its evidence is fingerprinted from the ordinary search run as the
   owner (documents, their sha256, chunks); an unchanged fingerprint calls no
   model, a changed one re-asks through `services.assistant.answer` (channel
   `watches`) and a different answer is the next version with a
@@ -2206,6 +2267,40 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `receipt` (seconds, calls, tokens, cached share, operator cost). Both off
   on the standalone table, so its payloads are byte-identical.
   `tests/test_evidence_conflicts.py`, `tests/test_answer_reuse.py`.
+- **The chat corrects, manages and undoes** (`services/corrections.py`,
+  `persistence/corrections.py`, `assistant/corrected.py`; `services/manage_talk.py` with
+  `assistant/manage_words.py`; `services/unanswered.py`; `services/document_uses.py`). A
+  correction is a row in an append-only ledger (triggers refuse change), folded per subject
+  and read at the request's `as_of`, so a question about a day before it gets the old answer.
+  Search and answers carry it as evidence; an extension's `Corrector` (GTM's
+  `pheasant_gtm/corrections.py`) also changes the field, and undo restores the override that
+  was there. Reuse keys mix in the ledger's generation. Every change said in the chat is a
+  card whose code digests the action, its later steps and the target's state (never counts,
+  which move while a source is read);
+  `POST /agent/actions` refuses a stale one, and an agent never confirms. Undoing an
+  unanswered mark withdraws it from its gap and brings back the web pages it left out.
+  Document uses are buffered off the request path into a one-year log and daily totals kept
+  for good. `tests/test_corrections.py`, `test_gtm_corrections.py`, `test_manage_from_chat.py`,
+  `test_unanswered_undo.py`, `test_source_usage_log.py`, `test_chat_corrections_browser.py`.
+- **A plain request is read by a model, once a cheap judge says it is one**
+  (`assistant/request_reader.py`, `services/request_plan.py`). Order in `agent_talk._request`:
+  a sure correction, a single exact phrase (`manage_words`), then the Decisions judge
+  (`WANTS_CHANGE`, 0.3; a word list when there is none), then one JSON plan over
+  `OPERATIONS` plus each extension's `chat_actions` (GTM's companies). The plan names things;
+  `manage_talk.settle` resolves them and refuses what is not there, so the model cannot act
+  or invent. Several steps ride one card as `then`, bound by its code; `everything` stops at
+  any step with a warning. An unusable reply falls back to the phrases, then to a question.
+  `@agent` skips the judge. A new operation needs an `OPERATIONS` row, `_FIELDS`, a card and
+  a doer. `tests/test_plain_requests.py`.
+- **Talking to the agent is one operation drawn per channel** (`services/agent_talk.py`,
+  words in `assistant/agent_words.py`, text form `services/agent_talk_text.py`; `POST
+  /agent/talk`, MCP `talk_to_agent`, the Ask chat through `ui/src/agent/`, Slack blocks and
+  Teams cards in `extensions/workplace/.../cards.py`). A reply is typed parts plus the same
+  as text. Whole phrases are read with no model; anything else is a question for
+  `services.assistant.answer`. An agent may look, propose and pause, never decide. Buttons
+  carry a version-bound code. A new part type needs an entry in `TEXTS`, a case in
+  `ReplyParts.tsx`, and a look in `cards.py`. `tests/test_agent_talk.py`,
+  `tests/test_chat_cards.py`.
 - **Slack and Teams are an extension with public webhooks**
   (`extensions/workplace/`; `Extension.public_paths`). A public path skips
   the API token and the suspension check at the front door, so the handler
@@ -2682,6 +2777,20 @@ operator provisions, the users decide.
   `workspace_id` with searches, chunks indexed and chunks stored meters; a
   fleet places workspaces fill-first (`fleet.unit_capacity`, 80).
   `tests/test_workspace_isolation.py`, `tests/test_workspace_tenants.py`.
+- **Work that runs by itself is bounded before it exists**
+  (`docs/how-to/agent-safeguards.md`; `config/agents.py`, off). Only the
+  always-on extension starts a worker. *Spending:* every priced call sets its most aside against every
+  limit in one transaction before it is sent (`telemetry/spend_hold.hold`,
+  `persistence/spend_book.py`), then settles; an unclear outcome counts as its
+  most, and an unreachable database is no call. A new paid call needs a
+  `hold(...)` around it. *Events:* a document write records `change_events` in
+  its own transaction with its cause (`persistence/change_events.py`). *Jobs:*
+  `persistence/run_store.py` and `services/run_engine.py` make one job per
+  trigger, person and version, claimed by epoch; pause is read before every
+  call, save and send (`telemetry/run_scope.py`); an approval is bound to a
+  version and an unclear send is never repeated. `tests/test_agent_runs.py`
+  holds RUN-1 to RUN-11 with `tests/test_spend_reservations.py`,
+  `tests/test_change_events.py` and `tests/test_watched_questions.py`.
 - **An operator holds a kill switch and a monthly spend limit**
   (`telemetry/spend.py`, `services/region_controls.py`, `region_settings`
   section `region_controls`; `GET`/`PUT /region/controls`, MCP

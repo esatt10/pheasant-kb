@@ -5,6 +5,8 @@ from typing import Any
 from pheasant.services import ServiceContext, answer_reuse
 from pheasant.services.answer_reuse import Probe
 
+_NOT_DOCUMENTS = frozenset({"served", "correction"})
+
 
 def begin(
     context: ServiceContext,
@@ -106,7 +108,9 @@ def finish(
             ident = current_identity()
             owner = ident.principal.lower() if ident and ident.principal else "shared-token"
             run_id = str(payload.get("run_id") or payload.get("answer_id") or uuid.uuid4().hex)
-            cites = [c for c in payload.get("citations") or [] if c.get("origin") != "served"]
+            cites = [
+                c for c in payload.get("citations") or [] if c.get("origin") not in _NOT_DOCUMENTS
+            ]
             occs = [
                 {
                     "origin": kb_id,

@@ -16,6 +16,7 @@ from pheasant.assistant.providers import note_model_used
 from pheasant.connections import secret
 from pheasant.request_budget import record_active_timing, remaining_seconds
 from pheasant.search.embedding_client import send
+from pheasant.telemetry import spend_hold
 from pheasant.telemetry.spans import instrument
 from pheasant.telemetry.spend import GUARD
 from pheasant.telemetry.usage import METER, RERANK
@@ -65,6 +66,11 @@ class Reranker:
     def covers(self, queries: list[str]) -> bool:
         return self.available and 0 < len(queries) <= self.max_queries
 
+    def _billed(self, data: dict[str, Any]) -> Any:
+        if self.on_foundry:
+            return ((data.get("meta") or {}).get("billed_units") or {}).get("input_tokens")
+        return (data.get("usage") or {}).get("total_tokens")
+
     def order(self, query: str, documents: list[str]) -> list[int]:
         GUARD.check()
         left = remaining_seconds()
@@ -84,7 +90,9 @@ class Reranker:
         )
         started = time.perf_counter()
         try:
-            data = json.loads(_transport(request, timeout))
+            with spend_hold.hold(RERANK, self.model, request_bytes=len(request.data or b"")):
+                data = json.loads(_transport(request, timeout))
+                METER.model_call(RERANK, self.model, self._billed(data))
         except HTTPError as exc:
             if exc.code in _PERMANENT:
                 with _LOCK:
@@ -92,11 +100,6 @@ class Reranker:
             raise
         finally:
             record_active_timing("rerank_request", time.perf_counter() - started, model=self.model)
-        if self.on_foundry:
-            tokens = ((data.get("meta") or {}).get("billed_units") or {}).get("input_tokens")
-        else:
-            tokens = (data.get("usage") or {}).get("total_tokens")
-        METER.model_call(RERANK, self.model, tokens)
         note_model_used(self.model)
         order = [int(item["index"]) for item in data["results" if self.on_foundry else "data"]]
         if sorted(order) != list(range(len(documents))):
@@ -142,7 +145,7 @@ def _pool(batches: list[list[Any]], candidates: int) -> tuple[list[Any], list[An
     for batch in batches:
         for rank, passage in enumerate(batch):
             key = passage.key()
-            if passage.raw.get("origin") == "attachment":
+            if passage.raw.get("origin") in ("attachment", "correction"):
                 pinned.setdefault(key, passage)
                 continue
             held = ranked.get(key)

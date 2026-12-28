@@ -36,6 +36,7 @@ class RowWorkingSet(SimpleMultiDiGraph):
         self._seen_pairs: set[tuple[str, str]] = set()
         self._seen_out: set[str] = set()
         self._deleted: set[str] = set()
+        self.read_pairs: set[tuple[str, str]] = set()
         self.reference_catalog = None
         self.catalog_dirty_nodes: set[str] = set()
         self.catalog_dirty_origins: set[str] = set()
@@ -50,6 +51,12 @@ class RowWorkingSet(SimpleMultiDiGraph):
                 self._search_blobs[key] = _search_blob(attrs)
             self._seen_nodes.update(ids)
         return {key: self._nodes[key] for key in node_ids if key in self._nodes}
+
+    def held_node(self, node):
+        held = self._nodes.get(node)
+        if held is None and self.reference_catalog is not None:
+            held = self.reference_catalog.nodes.get(node)
+        return held
 
     def has_node(self, node):
         self.prefetch_nodes([node])
@@ -74,6 +81,7 @@ class RowWorkingSet(SimpleMultiDiGraph):
         if source in self._pending_removed_nodes or target in self._pending_removed_nodes:
             return
         if parallel:
+            self.read_pairs.add(pair)
             self._edges[pair] = {key: dict(attrs) for key, attrs in parallel.items()}
             self._link(source, target)
 
@@ -281,6 +289,7 @@ class RowWorkingSet(SimpleMultiDiGraph):
         self._type_counts.clear()
         self._seen_nodes.clear()
         self._seen_pairs.clear()
+        self.read_pairs.clear()
         self._seen_out.clear()
         self._deleted.clear()
         self._edge_count = 0

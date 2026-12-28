@@ -4,7 +4,7 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from pheasant.persistence import batches, commit_fence, document_history
+from pheasant.persistence import batches, change_events, commit_fence, document_history
 
 ARTIFACT_COLUMNS = (
     *("id", "source_id", "type", "path", "relative_path", "mime_type", "size_bytes", "sha256"),
@@ -53,6 +53,8 @@ def replace_chunks(
     ids = [str(artifact["id"]) for artifact, _chunks in documents]
     with store.conn:
         commit_fence.check(store)
+        artifacts = [artifact for artifact, _chunks in documents]
+        before = change_events.held(store, artifacts, fresh=fresh)
         kept: dict[str, str] = {}
         if not fresh:
             held = _held(store, ids)
@@ -115,6 +117,7 @@ def replace_chunks(
                 },
                 on_batch=on_batch,
             )
+        change_events.indexed(store, artifacts, before)
 
 
 def _term_rows(artifact_id: str, source_id: str, terms: list[dict[str, Any]]) -> list[tuple]:

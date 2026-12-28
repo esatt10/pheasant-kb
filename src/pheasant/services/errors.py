@@ -565,6 +565,7 @@ def database_exception_types() -> tuple[type[BaseException], ...]:
     return (pg_driver.OperationalError, pg8000.exceptions.InterfaceError)
 
 
+from pheasant.services.agent_errors import *  # noqa: E402,F401,F403 (agents)
 from pheasant.services.answer_errors import *  # noqa: E402,F401,F403 (conflicts)
 from pheasant.services.entity_errors import *  # noqa: E402,F401,F403 (entity registry)
 from pheasant.services.guard_errors import *  # noqa: E402,F401,F403 (content guard)
@@ -573,6 +574,7 @@ from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' r
 from pheasant.services.live_errors import *  # noqa: E402,F401,F403 (live sources)
 from pheasant.services.pack_errors import *  # noqa: E402,F401,F403 (knowledge packs)
 from pheasant.services.served_errors import *  # noqa: E402,F401,F403 (serving)
+from pheasant.services.speech_errors import *  # noqa: E402,F401,F403 (Listen)
 from pheasant.services.stewardship_errors import *  # noqa: E402,F401,F403 (stewardship)
 from pheasant.services.workspace_errors import *  # noqa: E402,F401,F403 (workspaces)
 

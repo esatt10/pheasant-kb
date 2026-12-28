@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import urllib.parse
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -85,6 +86,39 @@ def register_workplace_routes(app: FastAPI, *, services: Any) -> None:
             if store.link(services, "slack", found["team"], found["user"]) is None:
                 name = slack.user_name(found["user"])
             incoming = conversation.Incoming(platform="slack", user_name=name, **found)
+            conversation.handle(services, incoming, outlet, identity_service)
+
+        _in_background(work)
+        return {"ok": True}
+
+    @app.post("/workplace/slack/actions")
+    async def slack_actions(request: Request) -> Any:
+        body = await request.body()
+        if not slack.configured()["signing_secret"]:
+            return JSONResponse({"detail": "Slack is not configured on this region"}, 503)
+        if not slack.verify(
+            body,
+            request.headers.get("x-slack-request-timestamp"),
+            request.headers.get("x-slack-signature"),
+        ):
+            return JSONResponse({"detail": "signature did not verify"}, 401)
+        try:
+            form = urllib.parse.parse_qs(body.decode("utf-8"))
+            payload = json.loads(form["payload"][0])
+        except (KeyError, ValueError):
+            return JSONResponse({"detail": "not a Slack action"}, 400)
+        found = slack.clicked(payload)
+        if found is None:
+            return {"ok": True}
+        action = payload["actions"][0]
+        named = f"{found['user']}:{action.get('action_ts')}:{action.get('action_id')}"
+        if not store.first_delivery(services, "slack", named):
+            return {"ok": True}
+        identity_service = _identity_service(request)
+        outlet = slack.Outlet(found["channel"], found["thread"], found["user"])
+
+        def work() -> None:
+            incoming = conversation.Incoming(platform="slack", **found)
             conversation.handle(services, incoming, outlet, identity_service)
 
         _in_background(work)

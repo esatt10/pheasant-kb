@@ -43,6 +43,9 @@ def status(services: Any, base_url: str = "") -> dict[str, Any]:
         "slack": {
             "configured": slack.configured(),
             "events_url": f"{base}/workplace/slack/events" if base else "/workplace/slack/events",
+            "actions_url": f"{base}/workplace/slack/actions"
+            if base
+            else "/workplace/slack/actions",
         },
         "teams": {
             "configured": teams.configured(),

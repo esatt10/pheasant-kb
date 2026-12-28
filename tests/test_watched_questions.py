@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -297,9 +297,31 @@ def test_the_change_feed_starts_now_and_hands_each_sync_over_once(context) -> No
     assert [c.changed_content for c in changes] == [False, True, True]
 
 
-def test_a_failing_consumer_keeps_its_cursor(context) -> None:
+def test_a_failing_consumer_waits_then_sets_the_event_aside_and_goes_on(context) -> None:
     kb = context.config.knowledge_base_id
-    feed = change_feed.Runner(context.state, kb)
+    feed = change_feed.Runner(context.state, kb, retry_seconds=(0, 0))
+    calls: list[list[str]] = []
+
+    def broken(changes):
+        calls.append([change.id for change in changes])
+        if "bad" in calls[-1]:
+            raise RuntimeError("down")
+
+    feed.register("broken", broken)
+    feed.tick()
+    at = datetime.now(UTC).isoformat()
+    _event(context, "bad", "docs", at, indexed_artifacts=1)
+    for _ in range(5):
+        feed.tick()
+    assert calls == [["bad"]] * 3, "tried three times in all, then set aside"
+    _event(context, "good", "docs", at, indexed_artifacts=1)
+    assert feed.tick() == {"broken": 1}
+    row = context.state.rows("SELECT state, attempts, error FROM change_acks WHERE event_id='bad'")
+    assert dict(row[0]) == {"state": "set_aside", "attempts": 3, "error": "RuntimeError: down"}
+
+
+def test_a_failing_consumer_is_not_asked_again_before_its_wait(context) -> None:
+    feed = change_feed.Runner(context.state, context.config.knowledge_base_id)
     calls: list[int] = []
 
     def broken(changes):
@@ -308,11 +330,68 @@ def test_a_failing_consumer_keeps_its_cursor(context) -> None:
 
     feed.register("broken", broken)
     feed.tick()
-    later = (datetime.now(UTC) + timedelta(seconds=5)).isoformat()
-    _event(context, "000009", "docs", later, indexed_artifacts=1)
+    _event(context, "one", "docs", datetime.now(UTC).isoformat(), indexed_artifacts=1)
     feed.tick()
     feed.tick()
-    assert calls == [1, 1], "the same event is offered again after a failure"
+    assert calls == [1]
+
+
+def test_two_changes_saved_in_the_opposite_order_to_their_times_both_arrive(context) -> None:
+    kb = context.config.knowledge_base_id
+    seen: dict[str, list[str]] = {"a": [], "b": []}
+    feed = change_feed.Runner(context.state, kb)
+    for name, box in seen.items():
+        feed.register(name, lambda changes, box=box: box.extend(c.id for c in changes))
+    feed.tick()
+    _event(context, "later", "docs", "2027-03-01T10:00:05+00:00", indexed_artifacts=1)
+    feed.tick()
+    _event(context, "earlier", "docs", "2027-03-01T10:00:00+00:00", indexed_artifacts=1)
+    feed.tick()
+    assert seen == {"a": ["later", "earlier"], "b": ["later", "earlier"]}
+
+
+def test_a_position_from_before_carries_over_once(context) -> None:
+    kb = context.config.knowledge_base_id
+    _event(context, "read", "docs", "2026-12-01T00:00:00+00:00", indexed_artifacts=1)
+    _event(context, "unread", "docs", "2026-12-02T00:00:00+00:00", indexed_artifacts=1)
+    context.state.execute(
+        "INSERT INTO change_cursors(consumer, kb_id, position_at, position_id, updated_at) "
+        "VALUES('old',?,?,?,?)",
+        (kb, "2026-12-01T00:00:00+00:00", "read", "2026-12-01T00:00:00+00:00"),
+    )
+    assert [c.id for c in change_feed.pending(context.state, kb, "old")] == ["unread"]
+
+
+def test_a_persons_edit_during_a_re_check_survives(context, answering, evidence) -> None:
+    watch_id = _watch(context, "ana@example.com")["id"]
+    watch_recheck.recheck(context, {"docs"})
+    evidence["entries"][0]["sha256"] = "b"
+    answering["answer"] = "Refunds take 9 days [1]."
+    real, edits = watch_recheck._answer, []
+
+    def edited_meanwhile(*args, **kwargs):
+        found = real(*args, **kwargs)
+        if not edits:
+            edits.append(1)
+            row = context.state.rows(
+                "SELECT payload_json FROM saved_artifacts WHERE id=?", (watch_id,)
+            )
+            payload = {**json.loads(row[0]["payload_json"]), "note": "by hand"}
+            context.state.execute(
+                "UPDATE saved_artifacts SET payload_json=? WHERE id=?",
+                (json.dumps(payload), watch_id),
+            )
+        return found
+
+    watch_recheck._answer = edited_meanwhile
+    try:
+        watch_recheck.recheck(context, {"docs"})
+    finally:
+        watch_recheck._answer = real
+    row = context.state.rows("SELECT payload_json FROM saved_artifacts WHERE id=?", (watch_id,))
+    payload = json.loads(row[0]["payload_json"])
+    assert payload["note"] == "by hand"
+    assert payload["answer"].startswith("Refunds take 9 days"), "the re-check tried once more"
 
 
 def test_the_consumer_ignores_the_artifacts_source(context, answering, evidence) -> None:

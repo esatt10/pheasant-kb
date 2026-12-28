@@ -373,7 +373,7 @@ export interface VoiceSession {
 export interface AnswerKeyword {
   keyword: string;
   aliases: string[];
-  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch" | "command" | "live" | "live_source" | "web" | "as_of";
+  kind: "agent" | "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch" | "command" | "live" | "live_source" | "web" | "as_of";
   group: string;
   summary: string;
   example: string;

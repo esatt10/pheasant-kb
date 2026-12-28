@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pheasant.persistence import change_events
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, audit
 from pheasant.services.errors import ArtifactNotFound, InvalidRequest
@@ -171,25 +172,28 @@ def lapse(context: ServiceContext, record: dict[str, Any], reason: str) -> bool:
     from pheasant.services.watches import MAX_ANSWER_CHARS, _ordered_id
 
     payload = record.get("payload") or {}
-    context.state.execute(
-        "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, question, title, "
-        "reason, actor, batch_id, last_answer, restorable, created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        (
-            _ordered_id("wn"),
-            _kb(context),
-            str(lapsed[0]["verified_by"]),
-            artifact_id,
-            payload.get("question"),
-            record.get("title"),
-            LAPSED_REASON,
-            None,
-            None,
-            str(payload.get("answer") or "")[:MAX_ANSWER_CHARS],
-            0,
-            _iso(_now()),
-        ),
+    notice = (
+        _ordered_id("wn"),
+        _kb(context),
+        str(lapsed[0]["verified_by"]),
+        artifact_id,
+        payload.get("question"),
+        record.get("title"),
+        LAPSED_REASON,
+        None,
+        None,
+        str(payload.get("answer") or "")[:MAX_ANSWER_CHARS],
+        0,
+        _iso(_now()),
     )
+    with context.state.conn:
+        context.state.conn.execute(
+            "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, question, title, "
+            "reason, actor, batch_id, last_answer, restorable, created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            notice,
+        )
+        change_events.noticed(context.state, [notice])
     audit.record(
         context.state,
         "answer.verification_lapsed",

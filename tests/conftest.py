@@ -245,6 +245,9 @@ def _make_database(template: str) -> str:
 
 
 def _drop_database(name: str) -> None:
+    from pheasant.telemetry.spend import GUARD
+
+    GUARD.unbind()
     _admin_execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 

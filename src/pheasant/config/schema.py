@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, get_args, get_origin, get_type_hints
 
 from pheasant.config.a2a import A2ASettings
+from pheasant.config.agents import AgentsSettings
 from pheasant.config.artifact_learning import (
     MemoryFormationSettings as MemoryFormationSettings,
 )
@@ -21,6 +22,7 @@ from pheasant.config.artifact_learning import (
 from pheasant.config.assistant_answers import AssistantConflictSettings, AssistantReuseSettings
 from pheasant.config.assistant_decisions import AssistantDecisionsSettings
 from pheasant.config.assistant_reranker import AssistantRerankerSettings
+from pheasant.config.assistant_speech import AssistantSpeechSettings
 from pheasant.config.assistant_voice import AssistantVoiceSettings
 from pheasant.config.assistant_web import AssistantWebSettings
 from pheasant.config.connections import ConnectionSettings
@@ -537,6 +539,7 @@ class AssistantSettings(ModelMixin):
     decisions: AssistantDecisionsSettings = field(default_factory=AssistantDecisionsSettings)
     reranker: AssistantRerankerSettings = field(default_factory=AssistantRerankerSettings)
     voice: AssistantVoiceSettings = field(default_factory=lambda: AssistantVoiceSettings())
+    speech: AssistantSpeechSettings = field(default_factory=lambda: AssistantSpeechSettings())
     web: AssistantWebSettings = field(default_factory=lambda: AssistantWebSettings())
     conflicts: AssistantConflictSettings = field(default_factory=AssistantConflictSettings)
     reuse: AssistantReuseSettings = field(default_factory=AssistantReuseSettings)
@@ -943,6 +946,7 @@ class PheasantConfig(ModelMixin):
     assistant: AssistantSettings = field(default_factory=AssistantSettings)
     evaluation: EvaluationSettings = field(default_factory=EvaluationSettings)
     upkeep: UpkeepSettings = field(default_factory=UpkeepSettings)
+    agents: AgentsSettings = field(default_factory=AgentsSettings)
     tuning: TuningSettings = field(default_factory=TuningSettings)
     readiness: ReadinessSettings = field(default_factory=ReadinessSettings)
     artifacts: ArtifactsSettings = field(default_factory=ArtifactsSettings)

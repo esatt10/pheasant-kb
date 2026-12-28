@@ -16,6 +16,7 @@ import { CancelSyncButton } from "../components/CancelSyncButton";
 import { ProgressBar, formatBytes } from "../components/SyncProgress";
 import { SkeletonRows } from "../components/Skeleton";
 import { useUiExtensions } from "../extensions";
+import { AgentJobs } from "../findings/AgentJobs";
 import { dismissTransfer, useBackground, type Transfer } from "../state/background";
 import { usePermissions } from "../state/permissions";
 
@@ -127,6 +128,7 @@ export function ActivityPage() {
           </section> : null}
           <LoadCard />
           {can("sources.manage") ? <SyncPreview onStarted={refresh} /> : null}
+          <AgentJobs />
           <div className="activity__tools">
             <div className="chip-row" role="group" aria-label="Show">
               <FilterChip value="all" current={filter} onPick={setFilter} label="All" count={items.length} />

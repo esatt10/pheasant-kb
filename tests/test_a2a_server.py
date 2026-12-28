@@ -636,3 +636,38 @@ def test_answers_wait_for_arrivals_to_be_acknowledged_first(monkeypatch) -> None
     monkeypatch.setattr(a2a_tasks, "ARRIVALS_FIRST_SECONDS", 0.05)
     with a2a_tasks.arriving():
         a2a_tasks._arrivals_first()
+
+
+def test_an_outside_agent_gets_a_brief_and_can_only_propose(region, monkeypatch) -> None:
+    def never(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a brief or a finding needs no model")
+
+    monkeypatch.setattr(assistant, "answer", never)
+    assert {"brief", "propose-finding"} <= {skill["id"] for skill in card(region, SHARED)["skills"]}
+    task = ask(
+        region,
+        SHARED,
+        "Plan the zeppelin launch window",
+        message={"metadata": {"skillId": "brief"}},
+    )["result"]["task"]
+    assert task["status"]["state"] == p.COMPLETED
+    assert "launch.md" in json.dumps(task["artifacts"])
+    proposal = ask(
+        region,
+        SHARED,
+        "The zeppelin launch window opens on the ninth",
+        message={
+            "metadata": {
+                "skillId": "propose-finding",
+                "agent": "partner",
+                "evidence": [{"source": "notes", "path": "launch.md"}],
+            }
+        },
+    )["result"]["task"]
+    assert proposal["status"]["state"] == p.COMPLETED
+    left = proposal["artifacts"][0]["parts"][0]["data"]
+    assert left["state"] == "proposed"
+    sharing = ask(
+        region, SHARED, "x", message={"metadata": {"skillId": "propose-finding", "evidence": []}}
+    )["result"]["task"]
+    assert sharing["status"]["state"] == p.REJECTED

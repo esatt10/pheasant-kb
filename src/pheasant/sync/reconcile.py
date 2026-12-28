@@ -43,7 +43,7 @@ def link_inputs(
         return "full", changed
     inputs = changed.copy()
     for row in owed_rows:
-        if row.get("mode") == "full" or not row.get("changed"):
+        if row.get("mode") == "full" or row.get("changed") is None:
             return "full", changed
         inputs.update(row["changed"])
         if len(inputs) > reconcile_outbox.MAX_CHANGED:
@@ -64,7 +64,11 @@ def save_source_graph(engine: Any, source_name: str, *, isolated: bool = False) 
 
 
 def make_visible(
-    engine: Any, source_name: str, manifest: dict[str, Any], mode: str, changed_ids: Any
+    engine: Any,
+    source_name: str,
+    manifest: dict[str, Any],
+    mode: str,
+    changed_ids: Any,
 ) -> int | None:
     kb = engine.config.knowledge_base_id
     save_source_graph(engine, source_name)
@@ -76,7 +80,7 @@ def make_visible(
         lance_version=commit_fence.lance_version(engine.vectors),
         outbox={
             "mode": mode,
-            "changed": sorted(changed_ids) if changed_ids else None,
+            "changed": sorted(changed_ids) if changed_ids is not None else None,
             "partition": partition_of(kb, source_name),
         },
     )

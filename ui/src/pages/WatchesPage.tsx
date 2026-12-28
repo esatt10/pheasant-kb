@@ -1,17 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Select } from "../components/form";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Watch, WatchChange, WatchNotice } from "../api/types";
 import { verificationLabel } from "../util/verification";
 import { useSession } from "../state/session";
+import { preparedApi } from "../watches/api";
+import { PauseBar } from "../watches/PauseBar";
+import { ReadyForYou } from "../watches/ReadyForYou";
+import "../watches/ready.css";
+
+const VIEWS = ["ready", "questions", "notices"] as const;
+type View = (typeof VIEWS)[number];
 
 export function WatchesPage() {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [open, setOpen] = useState<string | null>(params.get("watch"));
   const watches = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), refetchInterval: 60_000 });
   const notices = useQuery({ queryKey: ["watches", "notices"], queryFn: () => api.watchNotices() });
+  const prepared = useQuery({ queryKey: ["prepared"], queryFn: preparedApi.view, refetchInterval: 15_000 });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["watches"] });
   const update = useMutation({
     mutationFn: ({ id, changes }: { id: string; changes: { state?: "active" | "paused"; seen?: boolean } }) =>
@@ -23,24 +32,43 @@ export function WatchesPage() {
 
   const list = watches.data?.watches ?? [];
   const unreadNotices = (notices.data?.notices ?? []).filter((notice) => !notice.read);
+  const agent = prepared.data;
+  const waiting = agent?.ready.length ?? 0;
+  const asked = params.get("view");
+  const view: View =
+    VIEWS.find((name) => name === asked) ??
+    (params.get("item") || (!params.get("watch") && (agent?.available || waiting)) ? "ready" : "questions");
+  const counted = (label: string, count: number) => (count ? `${label} (${count})` : label);
+  const labels: Record<View, string> = {
+    ready: counted("Ready for you", waiting),
+    questions: "Questions",
+    notices: counted("Notices", unreadNotices.length),
+  };
   return (
     <div className="page watches">
       <h1>Watches</h1>
-      <p className="muted">
-        Questions you watch are asked again after a sync when the documents behind their answer change. Type
-        <code> @watch </code> before a question in the chat, or use Watch on an answer.
-      </p>
-      {watches.data && !watches.data.enabled ? (
-        <p className="msg__hint">Watching is turned off for this knowledge base.</p>
+      {agent ? <PauseBar view={agent} /> : null}
+      <div className="segmented watches__tabs" role="tablist" aria-label="View">
+        {VIEWS.map((name) => (
+          <Button key={name} variant="plain" role="tab" aria-selected={view === name} className="segmented__item" onClick={() => setParams({ view: name })}>
+            {labels[name]}
+          </Button>
+        ))}
+      </div>
+      {view === "ready" ? (
+        agent ? <ReadyForYou view={agent} chosen={params.get("item")} /> : prepared.isError ? (
+          <p className="error" role="alert">{(prepared.error as Error).message}</p>
+        ) : <p className="muted">Loading…</p>
       ) : null}
-      {unreadNotices.length > 0 ? (
+      {view === "notices" ? (
         <section className="watches__notices" aria-label="Notices">
           <div className="watches__notices-head">
             <h2>Notices</h2>
-            <Button size="small" onClick={() => readAll.mutate()} disabled={readAll.isPending}>
+            <Button size="small" onClick={() => readAll.mutate()} disabled={readAll.isPending || !unreadNotices.length}>
               Mark all read
             </Button>
           </div>
+          {unreadNotices.length ? null : <p className="muted">You have no unread notices.</p>}
           <ul>
             {unreadNotices.map((notice) => (
               <NoticeRow key={notice.id} notice={notice} />
@@ -48,28 +76,39 @@ export function WatchesPage() {
           </ul>
         </section>
       ) : null}
-      {watches.isLoading ? <p className="muted">Loading…</p> : null}
-      {watches.isError ? <p className="error">{(watches.error as Error).message}</p> : null}
-      {watches.data && list.length === 0 ? <p className="muted">You are not watching anything yet.</p> : null}
-      <ul className="watches__list">
-        {list.map((watch) => (
-          <li key={watch.id} className={`watches__item${watch.unread ? " watches__item--unread" : ""}`}>
-            <WatchRow
-              watch={watch}
-              open={open === watch.id}
-              onToggle={() => setOpen(open === watch.id ? null : watch.id)}
-              onSeen={() => update.mutate({ id: watch.id, changes: { seen: true } })}
-              onPause={() =>
-                update.mutate({ id: watch.id, changes: { state: watch.state === "active" ? "paused" : "active" } })
-              }
-              onUnwatch={() => unwatch.mutate(watch.id)}
-              busy={update.isPending || unwatch.isPending}
-            />
-          </li>
-        ))}
-      </ul>
-      {update.isError ? <p className="error small">{(update.error as Error).message}</p> : null}
-      {unwatch.isError ? <p className="error small">{(unwatch.error as Error).message}</p> : null}
+      {view === "questions" ? (
+        <>
+          <p className="muted">
+            Questions you watch are asked again after a sync when the documents behind their answer change. Type
+            <code> @watch </code> before a question in the chat, or use Watch on an answer.
+          </p>
+          {watches.data && !watches.data.enabled ? (
+            <p className="msg__hint">Watching is turned off for this knowledge base.</p>
+          ) : null}
+          {watches.isLoading ? <p className="muted">Loading…</p> : null}
+          {watches.isError ? <p className="error">{(watches.error as Error).message}</p> : null}
+          {watches.data && list.length === 0 ? <p className="muted">You are not watching anything yet.</p> : null}
+          <ul className="watches__list">
+            {list.map((watch) => (
+              <li key={watch.id} className={`watches__item${watch.unread ? " watches__item--unread" : ""}`}>
+                <WatchRow
+                  watch={watch}
+                  open={open === watch.id}
+                  onToggle={() => setOpen(open === watch.id ? null : watch.id)}
+                  onSeen={() => update.mutate({ id: watch.id, changes: { seen: true } })}
+                  onPause={() =>
+                    update.mutate({ id: watch.id, changes: { state: watch.state === "active" ? "paused" : "active" } })
+                  }
+                  onUnwatch={() => unwatch.mutate(watch.id)}
+                  busy={update.isPending || unwatch.isPending}
+                />
+              </li>
+            ))}
+          </ul>
+          {update.isError ? <p className="error small">{(update.error as Error).message}</p> : null}
+          {unwatch.isError ? <p className="error small">{(unwatch.error as Error).message}</p> : null}
+        </>
+      ) : null}
     </div>
   );
 }

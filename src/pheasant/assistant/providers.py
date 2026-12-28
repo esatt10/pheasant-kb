@@ -5,7 +5,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -24,6 +24,7 @@ from pheasant.assistant.catalog import (
     resolve_auto_provider as catalog_resolve_auto_provider,
 )
 from pheasant.config import model_abilities
+from pheasant.telemetry import spend_hold
 from pheasant.telemetry.spans import instrument
 from pheasant.telemetry.usage import METER
 
@@ -212,6 +213,18 @@ PROVIDERS = CATALOG_PROVIDERS
 AUTO_ORDER = CATALOG_AUTO_ORDER
 
 
+def paid_call(
+    model: str | None, payload: dict, output_tokens: int, *, kind: str = "chat"
+) -> AbstractContextManager[spend_hold.Hold]:
+    note_model_call(model)
+    return spend_hold.hold(
+        kind,
+        model,
+        request_bytes=len(json.dumps(payload, ensure_ascii=False).encode("utf-8")),
+        output_tokens=output_tokens,
+    )
+
+
 def _http_json(
     url: str,
     payload: dict,
@@ -226,6 +239,7 @@ def _http_json(
                 raise ProviderError(str(exc)) from exc.__cause__
             note_model_retry()
             time.sleep(CONNECTION_RETRY_DELAYS[attempt])
+            spend_hold.renew(exc)
     raise AssertionError("unreachable")  # pragma: no cover
 
 
@@ -404,14 +418,14 @@ def _anthropic(
         headers.update(foundry.credential_headers(base, key))
     if key:
         headers["x-api-key"] = key
-    note_model_call(model)
-    data = _http_json(f"{base}/v1/messages", payload, headers, timeout)
-    reported = data.get("usage") or {}
-    _record_usage(
-        reported.get("input_tokens"),
-        reported.get("output_tokens"),
-        cached_input_tokens=reported.get("cache_read_input_tokens"),
-    )
+    with paid_call(model, payload, max_tokens):
+        data = _http_json(f"{base}/v1/messages", payload, headers, timeout)
+        reported = data.get("usage") or {}
+        _record_usage(
+            reported.get("input_tokens"),
+            reported.get("output_tokens"),
+            cached_input_tokens=reported.get("cache_read_input_tokens"),
+        )
     if data.get("stop_reason") == "refusal":
         raise ProviderError("the model declined to answer this question")
     parts = [
@@ -429,6 +443,19 @@ def _anthropic(
             )
         raise ProviderError("empty response from Anthropic")
     return text
+
+
+def _record_openai_usage(data: dict) -> None:
+    reported = data.get("usage") or {}
+    prompt_details = reported.get("prompt_tokens_details") or {}
+    completion_details = reported.get("completion_tokens_details") or {}
+    _record_usage(
+        reported.get("prompt_tokens"),
+        reported.get("completion_tokens"),
+        cached_input_tokens=prompt_details.get("cached_tokens"),
+        reasoning_tokens=completion_details.get("reasoning_tokens"),
+        cached_included=True,
+    )
 
 
 def _openai(
@@ -470,12 +497,13 @@ def _openai(
     url = f"{base}/chat/completions"
     while True:
         try:
-            note_model_call(model)
-            data = (
-                _http_chat_stream(url, payload, headers, timeout, on_delta)
-                if on_delta is not None
-                else _http_json(url, payload, headers, timeout)
-            )
+            with paid_call(model, payload, max_tokens):
+                data = (
+                    _http_chat_stream(url, payload, headers, timeout, on_delta)
+                    if on_delta is not None
+                    else _http_json(url, payload, headers, timeout)
+                )
+                _record_openai_usage(data)
             break
         except ProviderError as exc:
             reason = str(exc)
@@ -490,16 +518,6 @@ def _openai(
                 payload.pop("stream_options")
             else:
                 raise
-    reported = data.get("usage") or {}
-    prompt_details = reported.get("prompt_tokens_details") or {}
-    completion_details = reported.get("completion_tokens_details") or {}
-    _record_usage(
-        reported.get("prompt_tokens"),
-        reported.get("completion_tokens"),
-        cached_input_tokens=prompt_details.get("cached_tokens"),
-        reasoning_tokens=completion_details.get("reasoning_tokens"),
-        cached_included=True,
-    )
     choices = data.get("choices") or []
     choice = choices[0] if choices else {}
     message = choice.get("message") or {}
@@ -521,6 +539,16 @@ def _openai(
             raise ProviderError("the model declined to answer this question")
         raise ProviderError(f"empty response from {label}")
     return text
+
+
+def _record_gemini_usage(data: dict) -> None:
+    reported = data.get("usageMetadata") or {}
+    _record_usage(
+        reported.get("promptTokenCount"),
+        reported.get("candidatesTokenCount"),
+        cached_input_tokens=reported.get("cachedContentTokenCount"),
+        reasoning_tokens=reported.get("thoughtsTokenCount"),
+    )
 
 
 def _gemini(
@@ -545,22 +573,17 @@ def _gemini(
     headers = {"x-goog-api-key": key}
     url = f"{base}/models/{model}:generateContent"
     try:
-        note_model_call(model)
-        data = _http_json(url, payload, headers, timeout)
+        with paid_call(model, payload, max_tokens):
+            data = _http_json(url, payload, headers, timeout)
+            _record_gemini_usage(data)
     except ProviderError as exc:
         if "responseMimeType" not in generation or "responseMimeType" not in str(exc):
             raise
         note_model_retry()
         generation.pop("responseMimeType")
-        note_model_call(model)
-        data = _http_json(url, payload, headers, timeout)
-    reported = data.get("usageMetadata") or {}
-    _record_usage(
-        reported.get("promptTokenCount"),
-        reported.get("candidatesTokenCount"),
-        cached_input_tokens=reported.get("cachedContentTokenCount"),
-        reasoning_tokens=reported.get("thoughtsTokenCount"),
-    )
+        with paid_call(model, payload, max_tokens):
+            data = _http_json(url, payload, headers, timeout)
+            _record_gemini_usage(data)
     candidates = data.get("candidates") or []
     parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
     text = "".join(part.get("text", "") for part in parts if not part.get("thought")).strip()

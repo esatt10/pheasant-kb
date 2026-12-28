@@ -85,6 +85,7 @@ class FleetTools:
         source: str | None = None,
         place: str | None = None,
         pack: dict[str, Any] | None = None,
+        name: str | None = None,
     ) -> dict:
         from pheasant.services import (
             kb_access,
@@ -130,6 +131,7 @@ class FleetTools:
                 self.services,
                 kb_id,
                 kbs.UpdateRequest(
+                    name=name,
                     description=description,
                     ttl_days=ttl_days,
                     visibility=visibility,
@@ -208,6 +210,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         source: str | None = None,
         place: str | None = None,
         pack: dict[str, Any] | None = None,
+        name: str | None = None,
     ) -> dict:
         return tools.manage_knowledge_base(
             knowledge_base,
@@ -225,6 +228,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             source,
             place,
             pack,
+            name,
         )
 
     @mcp.tool(description=TOOLS["request_capacity"])

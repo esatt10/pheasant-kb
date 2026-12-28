@@ -5,7 +5,7 @@ import logging
 from collections.abc import Iterable
 from typing import Any
 
-from pheasant.persistence import commit_fence, time_travel
+from pheasant.persistence import change_events, commit_fence, time_travel
 
 logger = logging.getLogger(__name__)
 
@@ -435,6 +435,7 @@ def _settle(store: Any, source_id: str) -> None:
         "AND a.id = v.artifact_id AND v.sha256 IS NOT DISTINCT FROM a.sha256",
         params,
     )
+    change_events.removed_by_full_sync(store, source_id)
     execute(
         f"UPDATE chunk_versions SET staged=0, search_vector = {_vector()} "
         "WHERE source_id=? AND staged=1",

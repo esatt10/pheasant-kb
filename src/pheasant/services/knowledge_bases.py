@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -10,7 +9,7 @@ from typing import Any
 from pheasant.registry.kb_names import KB_ID, SEP, invalidate, local_name, qualify
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import current_identity
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_rename
 from pheasant.services.errors import (
     ConfiguredKnowledgeBase,
     InvalidRequest,
@@ -22,6 +21,7 @@ from pheasant.services.errors import (
     UnknownKnowledgeBase,
 )
 from pheasant.services.kb_dependencies import impact, name_taken, refuse_unacknowledged
+from pheasant.services.kb_rename import slug
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,7 @@ class CreateRequest:
 @dataclass(frozen=True)
 class UpdateRequest:
     description: str | None = None
+    name: str | None = None
     ttl_days: int | None = None
     visibility: str | None = None
     pinned: bool | None = None
@@ -65,11 +66,6 @@ def _parse(text: str | None) -> datetime | None:
     if not text:
         return None
     return datetime.fromisoformat(str(text).replace("Z", "+00:00"))
-
-
-def slug(name: str) -> str:
-    text = re.sub(r"[^a-z0-9]+", "-", (name or "").strip().lower()).strip("-")
-    return text[:48].strip("-")
 
 
 def _settings(context: ServiceContext) -> Any:
@@ -508,6 +504,7 @@ def describe(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 def update(context: ServiceContext, kb_id: str, request: UpdateRequest) -> dict[str, Any]:
     row = _require_pooled(context, kb_id)
     _require_manager(row)
+    renamed = kb_rename.checked(context, kb_id, request.name)
     values: dict[str, Any] = {}
     if request.ttl_days is not None:
         expires = _expiry(context, int(request.ttl_days), _now())
@@ -536,6 +533,8 @@ def update(context: ServiceContext, kb_id: str, request: UpdateRequest) -> dict[
             "UPDATE knowledge_bases SET description=?, updated_at=? WHERE id=?",
             (request.description, _iso(_now()), kb_id),
         )
+    if renamed is not None:
+        kb_rename.rename(context, kb_id, renamed)
     return describe(context, kb_id)
 
 

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.config.assistant_web import MODES, AssistantWebSettings
-from pheasant.persistence import time_travel
+from pheasant.persistence import feedback_undo, time_travel
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, web_verdict
 from pheasant.services.errors import InvalidRequest
@@ -647,9 +647,20 @@ def _keep(
     if paths:
         from pheasant.sync import provenance
 
+        kb_id = context.knowledge_base(getattr(request, "knowledge_base", None))
+        added = set(result.get("added") or ())
+        feedback_undo.brought(
+            context.state,
+            kb_id,
+            str(result.get("source_name")),
+            {url: path for url, path in paths.items() if url in added},
+            getattr(request, "answer_id", None),
+            str(getattr(request, "question", "") or "").strip(),
+            asker.principal if asker is not None else None,
+        )
         provenance.kept(
             context.state,
-            context.knowledge_base(getattr(request, "knowledge_base", None)),
+            kb_id,
             str(result.get("source_name")),
             paths,
             asker.principal if asker is not None else None,
@@ -722,6 +733,7 @@ def keep_pages(
     state = context.state
     exists = bool(state.get_source(name)) and not state.source_removed(name)
     rest = list(urls)
+    added: list[str] = []
     if not exists:
         first = rest.pop(0)
         bare = current(context).keep_source
@@ -735,10 +747,12 @@ def keep_pages(
                 knowledge_base=knowledge_base,
             ),
         )
+        added.append(first)
         if not rest:
             indexing = context.indexing
             return {
                 "source_name": name,
+                "added": added,
                 "sync": indexing.start_sync(name) if indexing is not None else None,
             }
     result = edit_urls(
@@ -750,7 +764,8 @@ def keep_pages(
             allow_private=False,
         ),
     )
-    return {"source_name": name, "sync": result.get("sync")}
+    added += result["added"]
+    return {"source_name": name, "added": added, "sync": result.get("sync")}
 
 
 def _step(

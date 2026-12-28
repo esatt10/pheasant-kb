@@ -212,11 +212,12 @@ def test_a_multi_chunk_rule_is_reassembled_in_chunk_order() -> None:
     conn = sqlite3.connect(":memory:")
     conn.executescript(
         """
-        CREATE TABLE memory_records (record_id TEXT, artifact_id TEXT, scope TEXT,
-            subject TEXT, kind TEXT, valid_from TEXT, valid_until TEXT);
+        CREATE TABLE memory_records (record_id TEXT, artifact_id TEXT, source_id TEXT, scope TEXT,
+            subject TEXT, kind TEXT, written_by TEXT, valid_from TEXT, valid_until TEXT);
         CREATE TABLE chunks (artifact_id TEXT, chunk_index INTEGER, text TEXT);
         INSERT INTO memory_records VALUES
-            ('r1', 'a1', 'user', 'vocab', 'alias', '2026-01-01T00:00:00Z', NULL);
+            ('r1', 'a1', 'artifact-records', 'user', 'vocab', 'alias', NULL,
+             '2026-01-01T00:00:00Z', NULL);
         """
     )
     conn.execute("INSERT INTO chunks VALUES ('a1', 1, '-> pheasant-flock, flock')")

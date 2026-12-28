@@ -3,10 +3,10 @@ import { Button, Checkbox, Select, TextArea, TextInput } from "../components/for
 import { trackWrite } from "../state/receipts";
 import { recordUI } from "../telemetry";
 import { sourceLabel } from "../util/sourceLabel";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { atHome } from "../api/home";
 import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
@@ -37,6 +37,11 @@ import {
 } from "./KeywordReference";
 import { ArtifactCard } from "../artifacts/ArtifactsPanel";
 import { DraftCard, OpenAsDraft } from "../drafts/open";
+import { hear } from "../agent/hear";
+import { changesState, onlyAQuestion } from "../agent/talkModel";
+import { TalkOpening } from "../agent/TalkOpening";
+import { learningApi, type Correction, type CorrectionDraft } from "../learning/api";
+import { markedSays, pagesOf } from "../learning/model";
 import { isLongAnswer } from "../drafts/model";
 import { artifactToast } from "../components/Toast";
 import { McpAppFrame } from "./McpAppFrame";
@@ -59,11 +64,16 @@ import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { LoadBar } from "../activity/LoadCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
+import { Listen } from "../speech/Listen";
 import { dayLabel, settingsLabel, today, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
 import { useCaptureAttach } from "./captureAttach";
 import { useLiveSources } from "../sources/LiveSources";
 
 export type { ChatTurn } from "../state/session";
+
+const ReplyParts = lazy(() => import("../agent/ReplyParts").then((module) => ({ default: module.ReplyParts })));
+const CorrectionCard = lazy(() => import("../learning/CorrectionCard").then((module) => ({ default: module.CorrectionCard })));
+const CorrectionSaved = lazy(() => import("../learning/CorrectionCard").then((module) => ({ default: module.CorrectionSaved })));
 
 interface ChatPanelProps {
   status?: AssistantStatus;
@@ -78,7 +88,7 @@ interface ChatPanelProps {
   compact?: boolean;
 }
 
-const STEP_LABELS: Record<string, string> = {
+export const STEP_LABELS: Record<string, string> = {
   plan: "Planning the search…",
   retrieve: "Searching your sources…",
   hybrid: "Broadening the search with hybrid retrieval…",
@@ -125,6 +135,16 @@ export function ChatPanel({
   const { state, dispatch } = useSession();
   const { turns, draft, sourceFilter, sourceTypeFilter, workflow, answerDepth, pathScope, browser } = state;
   useCaptureAttach();
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const said = params.get("say");
+    if (said === null) return;
+    dispatch({ type: "set-draft", text: said });
+    const kept = new URLSearchParams(params);
+    kept.delete("say");
+    setParams(kept, { replace: true });
+    textareaRef.current?.focus();
+  }, [params]);
   const scopedSources =
     !pathScope && sourceFilter && state.alsoSources.length ? [sourceFilter, ...state.alsoSources] : null;
   const omitted = excludedInScope(state.excluded, pathScope?.source ?? sourceFilter, pathScope);
@@ -290,19 +310,27 @@ export function ChatPanel({
       : voice.data.reason || "not configured on the server"
     : "checking…";
 
+  const arrivedRef = useRef<string | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
   const askEpochRef = useRef(0);
   const stopAsk = () => {
+    listenFor(null);
     askEpochRef.current += 1;
     askAbortRef.current?.abort();
     askAbortRef.current = null;
     setProgress([]);
     setAnswerPreview("");
     const latest = state.turns[state.turns.length - 1];
-    if (latest && !latest.answer && !latest.error) {
+    if (latest && !latest.answer && !latest.error && !latest.talk) {
       forgetPending(latest.id);
       dispatch({ type: "ask-failed", id: latest.id, error: "Stopped." });
     }
+  };
+  const [hearing, setHearing] = useState<string | null>(null);
+  const hearingRef = useRef<string | null>(null);
+  const listenFor = (id: string | null) => {
+    hearingRef.current = id;
+    setHearing(id);
   };
   const ask = useMutation({
     mutationFn: ({
@@ -328,6 +356,7 @@ export function ChatPanel({
         if (askEpochRef.current !== epoch) return;
         setProgress([]);
         setAnswerPreview("");
+        arrivedRef.current = id;
         dispatch({ type: "answered", id, answer });
       };
       const onStep = (step: WorkflowStep) => {
@@ -377,6 +406,7 @@ export function ChatPanel({
       forgetPending(id);
       setProgress([]);
       setAnswerPreview("");
+      arrivedRef.current = id;
       dispatch({ type: "answered", id, answer });
       if (answer.archive) refreshArchive();
     },
@@ -390,6 +420,9 @@ export function ChatPanel({
     },
   });
 
+  const busy = ask.isPending || hearing !== null;
+  const newest = turns[turns.length - 1];
+
   const resumed = useRef(false);
   useEffect(() => {
     if (resumed.current) return;
@@ -401,14 +434,14 @@ export function ChatPanel({
   }, []);
 
   useEffect(() => {
-    const latest = turns[turns.length - 1];
+    const latest = newest;
     if (!latest) return;
     turnRefs.current.get(latest.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [turns, ask.isPending]);
+  }, [newest?.id, Boolean(newest?.answer || newest?.talk), busy]);
 
-  const submit = (text: string) => {
+  const submit = async (text: string, straight = false) => {
     const question = text.trim();
-    if (!question || ask.isPending || !routingReady) return;
+    if (!question || busy || !routingReady) return;
     recordUI("ask", window.location.pathname);
     if (/^@(taxonomy|browse|folders)$/i.test(question)) {
       dispatch({ type: "open-browser", source: sourceFilter, path: "" });
@@ -416,9 +449,23 @@ export function ChatPanel({
     dictation.cancel();
     const id = `${Date.now()}-${turns.length}`;
     const answerId = newAnswerId();
-    rememberPending({ id, question, answerId, askedAt: Date.now() });
     dispatch({ type: "ask", id, question, answerId });
     if (textareaRef.current) textareaRef.current.style.height = "auto";
+    if (!straight && attached.length === 0 && !onlyAQuestion(question)) {
+      listenFor(id);
+      const talk = await hear(question, turns, scopedSources ?? (sourceFilter ? [sourceFilter] : []), state.conversationId);
+      if (hearingRef.current !== id) return;
+      listenFor(null);
+      if (talk) {
+        dispatch({ type: "talked", id, talk });
+        if (changesState(talk.intent)) {
+          void queryClient.invalidateQueries({ queryKey: ["prepared"] });
+          void queryClient.invalidateQueries({ queryKey: ["schedules"] });
+        }
+        return;
+      }
+    }
+    rememberPending({ id, question, answerId, askedAt: Date.now() });
     const attachments = attached.map((a) => a.receipt_id);
     setAttached([]);
     ask.mutate({ id, question, answerId, attachments });
@@ -438,7 +485,7 @@ export function ChatPanel({
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      submit(draft);
+      void submit(draft);
     }
   };
 
@@ -836,6 +883,7 @@ export function ChatPanel({
                   ? "Answers are grounded in your indexed sources and cite the passages they came from."
                   : "Nothing is indexed yet. Add a source and it becomes answerable here."}
             </p>
+            {contentKnown ? <TalkOpening onSay={(text) => void submit(text)} /> : null}
           </div>
         ) : null}
 
@@ -846,6 +894,7 @@ export function ChatPanel({
               if (el) turnRefs.current.set(turn.id, el);
               else turnRefs.current.delete(turn.id);
             }}
+            data-turn={turn.question}
           >
             <div className="msg msg--user">
               <div className="msg__bubble">{turn.question}</div>
@@ -856,18 +905,36 @@ export function ChatPanel({
                   {turn.error}
                 </div>
               </div>
+            ) : turn.talk ? (
+              <div className="msg talk__reply">
+                <Suspense fallback={null}><ReplyParts
+                  parts={turn.talk.parts}
+                  onShown={turn.id === newest?.id ? () => turnRefs.current.get(turn.id)?.scrollIntoView({ block: "start" }) : undefined}
+                  onSay={(text) => void submit(text)}
+                  onAsk={(text) => void submit(text, true)}
+                  onSettled={(at, parts) => dispatch({ type: "talk-settled", id: turn.id, at, parts })}
+                /></Suspense>
+                {turn.id === newest?.id ? (
+                  <p className="talk__instead">
+                    <Button variant="ghost" size="small" disabled={busy} onClick={() => void submit(turn.question, true)}>Ask it as a question instead</Button>
+                  </p>
+                ) : null}
+              </div>
             ) : turn.answer ? (
               <AnswerTurn
+                marked={turn.marked ?? null}
+                onMarked={(marked) => dispatch({ type: "marked", id: turn.id, marked })}
                 answer={turn.answer}
                 drawn={turn.drawn ?? null}
                 onDrawn={(drawn) => dispatch({ type: "visual-drawn", id: turn.id, drawn })}
                 onCitationClick={onCitationClick}
-                onAsk={submit}
+                onAsk={(text) => void submit(text, true)}
                 onUpdated={(answer) => dispatch({ type: "answered", id: turn.id, answer })}
                 sessionId={sessionId}
                 sourceName={sourceFilter}
                 answerId={turn.answerId ?? null}
                 asked={turn.question}
+                arrived={arrivedRef.current === turn.id}
               />
             ) : (
               <div className="msg">
@@ -876,6 +943,8 @@ export function ChatPanel({
                   {progress.length > 0
                     ? STEP_LABELS[progress[progress.length - 1].name] ??
                       progress[progress.length - 1].name
+                    : hearing === turn.id
+                      ? "Reading what you want…"
                     : workflow === "simple"
                       ? "Searching your sources…"
                       : "Planning the search…"}
@@ -948,8 +1017,8 @@ export function ChatPanel({
                 : sourceTypeFilter
                   ? `Ask about your ${sourceTypeFilter} sources…`
                   : compact
-                  ? "Ask anything"
-                  : "Ask anything — or start with @ for @pheasant, @table, @doc, @search…"
+                  ? "Ask, or say what to change"
+                  : "Ask, or say what to change. Start with @ for @table, @doc, @search…"
             }
             onChange={(event) => {
               dispatch({ type: "set-draft", text: event.target.value });
@@ -963,7 +1032,7 @@ export function ChatPanel({
           {voice.data?.available || dictation.state !== "off" ? (
             <MicButton control={dictation} unavailable={dictation.state === "off" ? micUnavailable : null} />
           ) : null}
-          {ask.isPending ? (
+          {busy ? (
             <Button variant="plain"
               type="button"
               className="composer__send composer__stop"
@@ -976,7 +1045,7 @@ export function ChatPanel({
           ) : (
             <Button variant="plain"
               className="composer__send"
-              onClick={() => submit(draft)}
+              onClick={() => void submit(draft)}
               disabled={!draft.trim() || !routingReady}
               aria-label="Send"
               title="Send (Enter)"
@@ -1047,7 +1116,7 @@ function routingTitle(routing: NonNullable<ChatAnswer["model_routing"]>): string
   return `${routing.selected ?? "default"} from ${routing.candidates.join(", ")}${answer}${why}`;
 }
 
-function AnswerTurn({
+export function AnswerTurn({
   answer,
   drawn,
   onDrawn,
@@ -1058,8 +1127,14 @@ function AnswerTurn({
   sourceName,
   answerId,
   asked,
+  arrived,
+  onOpened,
+  marked,
+  onMarked,
 }: {
   answer: ChatAnswer;
+  marked?: { pages: number } | null;
+  onMarked?: (marked: { pages: number } | null) => void;
   onUpdated: (answer: ChatAnswer) => void;
   drawn: VisualResponse | null;
   onDrawn: (drawn: VisualResponse) => void;
@@ -1069,7 +1144,10 @@ function AnswerTurn({
   sourceName: string | null;
   answerId: string | null;
   asked?: string;
+  arrived?: boolean;
+  onOpened?: () => void;
 }) {
+  const said = useRef<HTMLDivElement>(null);
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
   const queryClient = useQueryClient();
   const composed = answer.route?.intent === "compose";
@@ -1096,7 +1174,25 @@ function AnswerTurn({
         question,
         session_id: state.conversationId ?? undefined,
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gaps"] }),
+    onSuccess: (made) => {
+      onMarked?.({ pages: made.web_pages?.left_out.length ?? 0 });
+      forgetMarks();
+    },
+  });
+  const forgetMarks = () => {
+    for (const key of ["gaps", "marks", "sources"]) void queryClient.invalidateQueries({ queryKey: [key] });
+  };
+  const undoMark = useMutation({
+    mutationFn: () => learningApi.undoMark({ interaction_id: answerId ?? "" }),
+    onSuccess: () => {
+      onMarked?.(null);
+      forgetMarks();
+    },
+  });
+  const [fix, setFix] = useState<{ draft: CorrectionDraft } | { made: Correction } | null>(null);
+  const correct = useMutation({
+    mutationFn: () => learningApi.draft({ question, answer: answer.answer, answer_id: answerId, documents: pagesOf(answer) }),
+    onSuccess: (draft) => setFix({ draft }),
   });
   const watchedAlready = Boolean(answer.watch && "id" in answer.watch);
   const watch = useMutation({
@@ -1141,10 +1237,13 @@ function AnswerTurn({
     answer.inventory?.page && answer.inventory.page.total > 0 && !browsed
       ? listingText(answer.answer)
       : null;
-  const openFile = (file: OpenFile) => dispatch({ type: "open-file", file });
+  const openFile = (file: OpenFile) => {
+    dispatch({ type: "open-file", file });
+    onOpened?.();
+  };
   const selectCitation = (citation: Citation | undefined) => {
     onCitationClick(citation?.node_id);
-    if (citation && state.browser.open && openable(citation)) {
+    if (citation && (state.browser.open || onOpened) && openable(citation)) {
       openFile(citedFile(citation));
     }
   };
@@ -1153,7 +1252,7 @@ function AnswerTurn({
   return (
     <div className="msg">
       <TrustLine answer={answer} onAgain={question ? () => onAsk(question) : undefined} />
-      <div className="msg__answer">
+      <div className="msg__answer" ref={said}>
         {listing && answer.inventory ? (
           <>
             {listing.body ? <AnswerBody text={listing.body} onCite={onCite} /> : null}
@@ -1189,7 +1288,10 @@ function AnswerTurn({
       {answer.artifact ? (
         <ArtifactCard
           artifact={answer.artifact}
-          onOpen={() => dispatch({ type: "open-artifact", id: answer.artifact?.id ?? null })}
+          onOpen={() => {
+            dispatch({ type: "open-artifact", id: answer.artifact?.id ?? null });
+            onOpened?.();
+          }}
         />
       ) : null}
       {answer.draft ? <DraftCard draft={answer.draft} /> : null}
@@ -1236,7 +1338,10 @@ function AnswerTurn({
         <p className="msg__hint">
           <Button size="small"
             type="button"
-            onClick={() => dispatch({ type: "open-browser", source: browsed.source, path: browsed.path })}
+            onClick={() => {
+              dispatch({ type: "open-browser", source: browsed.source, path: browsed.path });
+              onOpened?.();
+            }}
             title="Show this folder in the source browser beside the chat"
           >
             Open in the taxonomy view
@@ -1260,6 +1365,15 @@ function AnswerTurn({
       {answer.error ? <p className="error small">{answer.error}</p> : null}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
+          {answer.answer ? (
+            <Listen
+              item={{ kind: "text", text: answer.answer }}
+              target={said}
+              pages={Object.fromEntries(answer.citations.map((c) => [c.index, c.relative_path ?? c.title ?? ""]))}
+              auto={arrived}
+              answers
+            />
+          ) : null}
           {question && !builtKb && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
             <Button size="small"
               type="button"
@@ -1297,21 +1411,48 @@ function AnswerTurn({
               {draw.isPending ? "Drawing…" : "Draw a diagram"}
             </Button>
           ) : null}
-          {question && answerId ? (
+          {question && answer.answer && !fix ? (
+            <Button size="small"
+              type="button"
+              onClick={() => correct.mutate()}
+              pending={correct.isPending}
+              title="Give the right answer. It is used from now on"
+            >
+              Correct this
+            </Button>
+          ) : null}
+          {question && answerId && !marked ? (
             <Button variant="ghost" size="small"
               type="button"
               onClick={() => notAnswered.mutate()}
-              disabled={notAnswered.isPending || notAnswered.isSuccess}
+              pending={notAnswered.isPending}
               title="Report that this did not answer the question, so it shows up in Knowledge gaps"
             >
-              {notAnswered.isSuccess ? "Reported unanswered" : notAnswered.isPending ? "Reporting…" : "Report unanswered"}
+              Mark unanswered
             </Button>
           ) : null}
+          {marked ? (
+            <span className="msg__marked" role="status">
+              {markedSays(marked.pages)}{" "}
+              <Button size="small" type="button" pending={undoMark.isPending} onClick={() => undoMark.mutate()} title="This did answer the question">
+                Undo
+              </Button>
+            </span>
+          ) : null}
+          {correct.isError ? <span className="error small">{(correct.error as Error).message}</span> : null}
+          {undoMark.isError ? <span className="error small">{(undoMark.error as Error).message}</span> : null}
           {watch.isError ? <span className="error small">{(watch.error as Error).message}</span> : null}
           {saveReport.isError ? <span className="error small">{(saveReport.error as Error).message}</span> : null}
           {draw.isError ? <span className="error small">{(draw.error as Error).message}</span> : null}
           {notAnswered.isError ? <span className="error small">{(notAnswered.error as Error).message}</span> : null}
         </div>
+      ) : null}
+      {fix ? (
+        <Suspense fallback={null}>{"draft" in fix ? (
+          <CorrectionCard draft={fix.draft} onSaved={(made) => setFix({ made })} onClose={() => setFix(null)} />
+        ) : (
+          <CorrectionSaved made={fix.made} onAskAgain={() => onAsk(question)} />
+        )}</Suspense>
       ) : null}
       <HowAnswered answer={answer}>
         <div className="msg__meta">

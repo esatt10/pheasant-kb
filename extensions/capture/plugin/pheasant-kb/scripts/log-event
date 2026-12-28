@@ -78,8 +78,45 @@ flush() {
   rm -rf "$lock"
 }
 
+field() {
+  rest="${2#*\"$1\"}"
+  [ "$rest" = "$2" ] && return 0
+  rest="${rest#*\"}"
+  printf '%s' "${rest%%\"*}"
+}
+
+brief() {
+  input="$(cat)"
+  hook="$(field hook_event_name "$input")"
+  root="${CLAUDE_PROJECT_DIR:-$PWD}"
+  last="$(git -C "$root" log -1 --decorate=short --format='%D: %s' 2>/dev/null | tr -d '\000-\037')"
+  task="${root##*/}: ${last#HEAD -> }"
+  helper="$(field agent_type "$input")"
+  [ "$hook" = "SubagentStart" ] && [ -n "$helper" ] && task="$task ($helper)"
+  mark="$data/briefed-$(printf '%s' "$root" | cksum | cut -d ' ' -f 1)"
+  body="{\"hook\":\"${hook:-SessionStart}\",\"task\":$(quoted "$task")"
+  body="$body,\"session\":\"$(field session_id "$input")\""
+  kb="$(setting knowledge_base)"
+  [ -n "$kb" ] && body="$body,\"knowledge_base\":$(quoted "$kb")"
+  since="$(cat "$mark" 2>/dev/null)"
+  [ -n "$since" ] && body="$body,\"since\":\"$since\""
+  now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  answer="$(printf '%s}' "$body" | curl -sS -f -m 2 -X POST \
+    -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+    --data-binary @- "$region/briefs/hook" 2>/dev/null)" || return 0
+  case "$answer" in
+    '{"hookSpecificOutput"'*) printf '%s\n' "$answer" ;;
+    *) return 0 ;;
+  esac
+  [ "$hook" = "SubagentStart" ] && return 0
+  mkdir -p "$data" && printf '%s' "$now" > "$mark"
+}
+
 log_setting="$(lower "$(setting log)")"
 case "$mode" in
+  brief)
+    [ "$(lower "$(setting brief)")" = "off" ] && exit 0
+    brief ;;
   event)
     input="$(cat)"
     [ -n "$input" ] || exit 0

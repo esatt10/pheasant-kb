@@ -4,6 +4,7 @@ const loaders = {
   "/graph": () => import("../pages/GraphPage").then((m) => ({ default: m.GraphPage })),
   "/builder": () => import("../pages/BuilderPage").then((m) => ({ default: m.BuilderPage })),
   "/watches": () => import("../pages/WatchesPage").then((m) => ({ default: m.WatchesPage })),
+  "/schedules": () => import("../pages/ScheduledPage").then((m) => ({ default: m.ScheduledPage })),
   "/artifacts": () => import("../pages/ArtifactsPage").then((m) => ({ default: m.ArtifactsPage })),
   "/evaluation": () => import("../pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })),
   "/gaps": () => import("../pages/GapsPage").then((m) => ({ default: m.GapsPage })),
@@ -15,6 +16,7 @@ const loaders = {
 export const GraphPage = lazy(loaders["/graph"]);
 export const BuilderPage = lazy(loaders["/builder"]);
 export const WatchesPage = lazy(loaders["/watches"]);
+export const ScheduledPage = lazy(loaders["/schedules"]);
 export const ArtifactsPage = lazy(loaders["/artifacts"]);
 export const EvaluationPage = lazy(loaders["/evaluation"]);
 export const GapsPage = lazy(loaders["/gaps"]);

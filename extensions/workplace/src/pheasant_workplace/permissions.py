@@ -1,9 +1,11 @@
 SLACK_EVENTS = "/workplace/slack/events"
+SLACK_ACTIONS = "/workplace/slack/actions"
 TEAMS_MESSAGES = "/workplace/teams/messages"
-PUBLIC = (SLACK_EVENTS, TEAMS_MESSAGES)
+PUBLIC = (SLACK_EVENTS, SLACK_ACTIONS, TEAMS_MESSAGES)
 
 HTTP = {
     ("POST", SLACK_EVENTS): "knowledge.use",
+    ("POST", SLACK_ACTIONS): "knowledge.use",
     ("POST", TEAMS_MESSAGES): "knowledge.use",
     ("GET", "/workplace/status"): "settings.manage",
     ("GET", "/workplace/settings"): "settings.manage",

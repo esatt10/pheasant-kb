@@ -414,9 +414,22 @@ class OpenAISpecEmbedder:
             vectors.extend(self._embed_batch(texts[start : start + self.batch_size], label))
         return vectors
 
+    def _meter(self, payload: Any) -> None:
+        from pheasant.telemetry.usage import EMBEDDING, METER
+
+        reported = payload.get("usage") if isinstance(payload, dict) else None
+        if isinstance(reported, dict):
+            METER.model_call(
+                EMBEDDING,
+                self.model,
+                reported.get("prompt_tokens") or reported.get("total_tokens"),
+            )
+
     def _post_with_retry(self, request: Request) -> dict[str, Any]:
         from pheasant import cancel_scope
+        from pheasant.telemetry import spend_hold
         from pheasant.telemetry.spend import GUARD
+        from pheasant.telemetry.usage import EMBEDDING
 
         cancel_scope.check()
         GUARD.check()
@@ -461,7 +474,9 @@ class OpenAISpecEmbedder:
                 timeout = self.timeout if remaining is None else min(self.timeout, remaining)
                 _record_embedding_provider_request()
                 _ANSWERED.headers = None
-                payload = json.loads(_transport(request, timeout).decode("utf-8"))
+                with spend_hold.hold(EMBEDDING, self.model, request_bytes=len(request.data or b"")):
+                    payload = json.loads(_transport(request, timeout).decode("utf-8"))
+                    self._meter(payload)
                 if remaining_seconds() is not None and (remaining_seconds() or 0) <= 0:
                     raise DeadlineExceeded("assistant request deadline exceeded")
             except HTTPError as exc:  # noqa: PERF203 - retry loop
@@ -535,15 +550,6 @@ class OpenAISpecEmbedder:
             else:
                 self._rate_gate.succeeded()
                 self._rate_gate.observe(_limit_headers())
-                reported = payload.get("usage") if isinstance(payload, dict) else None
-                if isinstance(reported, dict):
-                    from pheasant.telemetry.usage import EMBEDDING, METER
-
-                    METER.model_call(
-                        EMBEDDING,
-                        self.model,
-                        reported.get("prompt_tokens") or reported.get("total_tokens"),
-                    )
                 return payload
             transient_attempt += 1
             logger.warning(

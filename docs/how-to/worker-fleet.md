@@ -337,12 +337,15 @@ second and spaces attempts on the same manifest at least 30 seconds apart
 within that process. Queued edits take priority. A source with pending links
 shows **Catching up**. A drained broker queue alone cannot prove completion.
 
-The isolated writer checks the graph contents again under the database
-write lock, including batches committed since the last announced generation.
-If those inputs changed during resolution, it discards the graph delta and
-leaves the outbox entry pending for retry. An unrelated graph update can
-also cause a retry because this check covers the entire knowledge base.
-Measure retries under sustained writes before enabling the option.
+Other sources can commit while a link pass runs. Under the database write
+lock, the isolated writer then checks only what its links depend on: the
+nodes and edges it is about to write, the documents at both ends of each new
+link, and whether another source's link pass finished meanwhile. If none of
+those changed, the links are saved and the outbox entry is completed in the
+same transaction. Otherwise the pass is discarded, the entry stays pending
+and it is tried again. The log line `Drawing links for <source> again` counts
+those retries. A document that another source adds during the pass is linked
+by that source's own pass, which is still owed.
 
 Measure memory, database connections, link age and live edit times before
 enabling this option on a busy fleet. Both processes still share storage.

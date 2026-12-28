@@ -461,7 +461,8 @@ def test_fenced_lane_can_publish_before_any_link_pass(
 
         def race(*args):
             complete = original(*args)
-            rows.apply_delta(kb, node_upserts=[("other", {"type": "document"})])
+            changed = [("other", {"type": "document"}), ("stale", {"type": "note"})]
+            rows.apply_delta(kb, node_upserts=changed)
             engine.graph_builder.upsert_node("stale", "document", "Stale", {})
             return complete
 
@@ -469,7 +470,8 @@ def test_fenced_lane_can_publish_before_any_link_pass(
             patch.setattr(enrich_passes, "link", race)
             assert engine.apply_index_task(pending).status == "skipped"
         assert _wait(engine, token)["links"]["catching_up"]
-        assert not state.rows("SELECT 1 FROM graph_nodes WHERE kb_id=? AND node_id='stale'", (kb,))
+        [kept] = state.rows("SELECT type FROM graph_nodes WHERE kb_id=? AND node_id='stale'", (kb,))
+        assert kept["type"] == "note"
         assert engine.apply_index_task(pending).status == "healthy"
         assert state.rows("SELECT 1 FROM graph_nodes WHERE kb_id=? AND node_id='other'", (kb,))
         assert not _wait(engine, token)["links"]["catching_up"]

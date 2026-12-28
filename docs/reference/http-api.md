@@ -283,12 +283,51 @@ the record, its scope, subject, when it was asserted, and its tier.
 false` and `as_of` widen to both tiers automatically, same as they already
 widen the validity window.
 
+## Briefs, findings, changes and agent jobs
+
+Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). Everything needs
+`knowledge.use`, except `review`, which needs `artifacts.manage`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/briefs` | A brief for `task`. Optional: `knowledge_base`, `max_tokens`, `since`, `paths` (list the findings on these files instead) |
+| POST | `/briefs/hook` | The same as the JSON a Claude Code hook prints |
+| GET, POST | `/artifacts/findings` | List by `state`, or leave `findings` as `[{text, kind, reason, evidence: [{source, path, quote}]}]` with `agent`, `session`, `job` |
+| GET | `/artifacts/findings/{id}` | One finding |
+| POST | `/artifacts/findings/{id}/flag` | `reason`: a shared finding looks wrong |
+| POST | `/artifacts/records/{id}/review` | `action` (`confirm`, `reject`), the `version` you read, `reason`, and `text` to edit it first |
+| GET | `/changes` | Changes since `cursor`; `kinds` is `documents`, `findings`, `watches`, `drafts`, `gaps`, `conflicts`, `schedules` |
+| GET | `/documents/{id}/reliance` | What uses a document, and what read an older version |
+| GET | `/prepared` | What is ready for you, the digest and the quiet log, each with why |
+| POST | `/prepared/{id}` | `action` (`use`, `not_useful`) with the `version` and `digest` you read, and `edits` or `text` to change it first |
+| PUT | `/agent/me` | `on`: prepare work for you, or stop |
+| POST | `/agent/pause` | `paused`; `everyone` needs `settings.manage` |
+| POST | `/agent/talk` | Say something to the agent: a question, *what's ready*, *my tasks*, *pause*, or a task with its timing. Returns typed `parts` and the same as `text`. See [Talk to the agent](../how-to/talk-to-the-agent.md) |
+| GET, PUT | `/agent/settings` | The limits; change them or the `mode` (`off`, `counting`, `running`) with `settings.manage` |
+| GET | `/agent/comparison` | Shown items beside those held back. Needs `settings.manage` |
+| GET, POST | `/schedules` | Your tasks, or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
+| POST | `/schedules/try` | Run a task once now as your own question |
+| GET | `/schedules/asks` | Whether `text` asks for work later or again |
+| GET, PUT, DELETE | `/schedules/{id}` | Read, change (`version` with `action` or `ask`) or delete one |
+| POST | `/schedules/{id}/run` | Run it now |
+| GET | `/schedules/{id}/results` | Past results, newest first |
+| GET | `/speech` | Whether [Listen](../how-to/listen.md) is on, why not, and your minutes left today |
+| GET | `/speech/voices` | The voices and the default |
+| POST | `/speech/script` | What would be read, by sentence, with sources and new characters. Free |
+| POST | `/speech` | Streams MP3 of `text`, or of `kind` and `id`; `part` reads one sentence. `503 SPEECH_NOT_CONFIGURED`, `429 SPEECH_DAILY_LIMIT` |
+| POST | `/speech/links` | A link that plays once and ends in minutes |
+| GET | `/speech/links/{ticket}` | Plays that link. The link is the credential |
+| GET, POST | `/agent-jobs` | List yours, or open or join one: `task`, `parts` |
+| GET | `/agent-jobs/{id}` | Its parts and findings |
+| POST | `/agent-jobs/{id}/claim` | Take the next part; with `part`, `epoch` and `done`, extend or finish one |
+| POST | `/agent-jobs/{id}/close` | End it |
+
 ## Artifact records
 
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/artifacts/records/enable` | Provision the records source. Idempotent; the first `POST /artifacts/records` does it too. |
-| POST | `/artifacts/records` | Append one record. Body: `text`, `scope` (`session`/`user`/`org`), `subject`, `supersedes`, `tags`, `kind`, `principal`, `valid_until`, `sync`. Response adds `outcome` (`"created"` \| `"reinforced"` \| `"duplicate"`) and, when a reinforcement changed what is stored, `submitted_text`. |
+| POST | `/artifacts/records` | Append one record. Body: `text`, `scope` (`session`/`user`/`org`), `subject`, `supersedes`, `tags`, `kind`, `principal`, `valid_until`, `sync`. Response adds `outcome` (`"created"` \| `"reinforced"` \| `"duplicate"`) and, when a reinforcement changed what is stored, `submitted_text`. An `org` record needs `evidence` (`[{source, path}]`); without it the answer has `status: "proposed"` and a person confirms it. Name `knowledge_base` when the region has more than one. |
 | GET | `/artifacts/records` | List records. Query: `scope`, `current_only`. Each record carries `tier` (`hot`/`cold`) and `subsumed_by`. |
 | GET | `/artifacts/records/{id}` | Read one record. |
 | POST | `/artifacts/consolidate` | Archive superseded/expired records, prune past `artifacts.learning.max_records`, then re-index. Returns `{"skipped": …}` when consolidation is off — not an error. |
@@ -298,6 +337,20 @@ widen the validity window.
 | POST | `/artifacts/synthesize` | LLM-merge a near-duplicate cluster deterministic compaction could not resolve into one canonical record, subsuming the inputs. Off by default (`artifacts.learning.synthesis.enabled`) and never automatic — only this call runs it. `{"skipped": …}` when disabled, no memory source, or no model reachable; otherwise `{"attempted","synthesized","cached","records"}`. |
 
 See [Agent records](../how-to/agent-records.md).
+
+## Corrections and usage
+
+See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-usage.md).
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/corrections` | The ledger, newest first. `state` (`active`, `proposed`, `replaced`, `undone`), `source_name`, `path`, `as_of`, `limit`, `offset` |
+| POST | `/corrections` | `{"correct", "question", "wrong", "documents", "target"}`. `target` (`extension`, `source`, `id`, `field`) also changes that field |
+| POST | `/corrections/draft` | What a correction would change, for a person to check |
+| POST | `/corrections/{correction_id}/undo` | Undo one. The ledger keeps both |
+| POST | `/corrections/{correction_id}/decision` | `{"action": "accept"}` or `"reject"` for one an agent proposed |
+| GET | `/usage/sources` | Times found, used in answers and opened. Every source, or the documents of `source_name`, or one `path` with its log. `days`, `sort` (`cited`, `found`, `opened`, `last_used`, `unused`) |
+| POST | `/agent/actions` | `{"action", "code", "then", "everything"}` from an `action` part of `/agent/talk`: does what the card showed; `parts` holds the next step's card. `409 ACTION_CHANGED` if it changed since |
 
 ## Knowledge gaps
 
@@ -314,7 +367,9 @@ The same service backs the MCP tools `list_gaps`, `describe_gap`,
 | GET | `/gaps/{gap_id}` | One gap with `asks`, `history`, `cause_detail` and the `actions` the caller may take. `404 UNKNOWN_GAP` for an id it does not hold. |
 | POST | `/gaps/{gap_id}/actions` | Body: `action` (`assign`, `add_source`, `write_record`, `accept_alias`, `fix_applied`, `reject`, `reopen`) and its field (`owner`, `target`, `text`, `candidate_id`, `reason`). Needs `artifacts.manage`. Returns `{action, result, gap}`. |
 | POST | `/gaps/{gap_id}/recheck` | Ask the question again now. `{closed, document, gap}`: it closes only if a document the asks did not reach covers it. |
-| POST | `/interactions/{interaction_id}/feedback` | `{"verdict": "not_answered", "question": …, "reason": …, "session_id": …}`. Records the mark and puts the question in its gap at once. The web UI's **Not answered** button under an answer sends it. |
+| POST | `/interactions/{interaction_id}/feedback` | `{"verdict": "not_answered", "question": …, "reason": …, "session_id": …}`. Records the mark and puts the question in its gap at once. The web UI's **Mark unanswered** button under an answer sends it. `web_pages.left_out` names pages found for that answer that are no longer synced. |
+| GET | `/feedback` | Answers marked unanswered, newest first, with who undid which. `undone` filters. |
+| POST | `/feedback/undo` | `{"feedback_id"}` or `{"interaction_id"}`. Takes a mark back, closes its gap if nobody else reported it, and brings its web pages back. |
 
 See [Knowledge gaps](../how-to/knowledge-gaps.md).
 
@@ -393,6 +448,7 @@ the API token or a sign-in like any route.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/workplace/slack/events` | Slack's Events API: `@pheasant <question>` in a thread or a direct message is answered in the thread with numbered citations; `@pheasant save` keeps the thread as a document. Signed with `PHEASANT_SLACK_SIGNING_SECRET`; a retry of one event is answered once. |
+| POST | `/workplace/slack/actions` | A button pressed in Slack. Signed like events; one press acts once. |
 | POST | `/workplace/teams/messages` | The Bot Framework messaging endpoint, verified against Microsoft's signing keys and `PHEASANT_TEAMS_APP_ID`. Same commands as Slack. |
 | GET | `/workplace/status` | App credentials present (never their values), the URLs to give each platform, bindings and links (`settings.manage`). |
 | GET / PUT | `/workplace/settings` | `public_url`, `unbound_channels` (`refuse` or `allow`), `direct_messages`, `save_source` (`settings.manage` to change). |

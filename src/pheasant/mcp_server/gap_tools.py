@@ -85,10 +85,13 @@ class GapTools:
         interaction_id: str | None = None,
         reason: str | None = None,
         session_id: str | None = None,
+        undo: bool = False,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
-        from pheasant.services import gaps
+        from pheasant.services import gaps, unanswered
 
+        if undo:
+            return unanswered.undo(self.services, None, interaction_id, knowledge_base)
         return gaps.mark_unanswered(
             self.services,
             gaps.UnansweredMark(
@@ -150,5 +153,8 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         interaction_id: str | None = None,
         reason: str | None = None,
         session_id: str | None = None,
+        undo: bool = False,
     ) -> dict:
-        return tools.mark_unanswered(knowledge_base, question, interaction_id, reason, session_id)
+        return tools.mark_unanswered(
+            knowledge_base, question, interaction_id, reason, session_id, undo
+        )

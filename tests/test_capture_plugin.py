@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -39,7 +40,7 @@ def test_manifest_declares_settings_server_and_hooks() -> None:
     assert config["personal_key"]["sensitive"] is True
     assert config["personal_key"]["required"] is False
     server = _json(PLUGIN / ".mcp.json")["mcpServers"]["pheasant-kb"]
-    assert server["type"] == "http" and server["url"] == "${user_config.region_url}/mcp"
+    assert server["type"] == "http" and server["url"] == "${user_config.region_url}/mcp/work"
     assert "headers" not in server and "log-event" in server["headersHelper"]
     hooks = _json(PLUGIN / "hooks" / "hooks.json")["hooks"]
     post = hooks["PostToolUse"][0]
@@ -59,6 +60,10 @@ def test_manifest_declares_settings_server_and_hooks() -> None:
     assert first["input"]["idempotency_key"] == "${tool_use_id}"
     assert fallback["type"] == "command" and fallback["async"] is True
     assert all(h["async"] for h in hooks["UserPromptSubmit"][0]["hooks"])
+    for event in ("SessionStart", "SubagentStart"):
+        brief = hooks[event][0]["hooks"][0]
+        assert brief["command"].endswith('log-event" brief') and brief["timeout"] == 3
+        assert "async" not in brief
     marketplace = _json(ROOT / ".claude-plugin" / "marketplace.json")
     entry = next(p for p in marketplace["plugins"] if p["name"] == "pheasant-kb")
     assert (ROOT / entry["source"]).resolve() == PLUGIN.resolve()
@@ -258,3 +263,54 @@ def test_headers_helper_uses_the_personal_key_or_leaves_oauth(tmp_path: Path) ->
         [sh, SCRIPT.as_posix(), "headers"], env=base, capture_output=True, text=True
     )
     assert json.loads(signed_in.stdout) == {}
+
+
+def test_a_session_opens_with_the_brief_or_without_one(tmp_path: Path) -> None:
+    asked: list[dict[str, Any]] = []
+    answer = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "known"}}
+    slow = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            return
+
+        def do_POST(self) -> None:
+            asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            assert self.path == "/briefs/hook"
+            if slow.is_set():
+                time.sleep(8)
+            body = json.dumps(answer, separators=(",", ":")).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    repo = tmp_path / 'my "repo'.replace('"', "")
+    repo.mkdir()
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q", "-b", "fix-rounding"], check=True)
+    subprocess.run(
+        [*git, "commit", "-q", "--allow-empty", "-m", 'Round "half up" \\ totals'], check=True
+    )
+    hook = {"session_id": "s-1", "hook_event_name": "SessionStart", "source": "startup"}
+    try:
+        done = _run(tmp_path, port, "brief", hook, repo=repo)
+        assert json.loads(done.stdout) == answer
+        assert asked[0]["task"] == 'my repo: fix-rounding: Round "half up" \\ totals'
+        assert asked[0]["hook"] == "SessionStart" and asked[0]["session"] == "s-1"
+        assert "since" not in asked[0]
+        helper = {**hook, "hook_event_name": "SubagentStart", "agent_type": "Explore"}
+        _run(tmp_path, port, "brief", helper, repo=repo)
+        assert asked[1]["task"].endswith("(Explore)") and asked[1]["since"].endswith("Z")
+        slow.set()
+        began = time.monotonic()
+        assert _run(tmp_path, port, "brief", hook, repo=repo).stdout == ""
+        assert time.monotonic() - began < 7
+        (repo / ".pheasant-kb").write_bytes(b"brief: off\n")
+        assert _run(tmp_path, port, "brief", hook, repo=repo).stdout == "" and len(asked) == 3
+    finally:
+        server.shutdown()
+    assert _run(tmp_path, port, "brief", hook).stdout == ""

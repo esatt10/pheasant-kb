@@ -99,6 +99,25 @@ def run_command(args):
     return run(args)
 
 
+def brief(context, request):
+    from pheasant.security.authorization import allowed
+    from pheasant_capture import agent_log
+
+    if not allowed("knowledge.use"):
+        return
+    found = agent_log.prior_searches(context, str(request.task)[:400], days=7, limit=5)
+    for search in found["searches"][:3]:
+        pages = [str(result.get("url")) for result in search["results"][:3] if result.get("url")]
+        if search.get("query") and pages:
+            yield {
+                "section": "Already searched",
+                "type": "search",
+                "id": str(search.get("event_id") or search["query"]),
+                "text": f"“{search['query']}” found {', '.join(pages)}",
+                "why": "one of your agents searched for it in the last 7 days",
+            }
+
+
 def hit_annotations(context, hits):
     from pheasant_capture.highlights import annotate
     from pheasant_capture.trail import annotate as annotate_trail
@@ -165,6 +184,17 @@ def extension() -> Extension:
         http_permissions=HTTP,
         register_mcp=register_mcp,
         mcp_permissions=MCP,
+        mcp_reads=(
+            "get_context_channel",
+            "get_capture_guide",
+            "list_browser_jobs",
+            "describe_browser_job",
+            "list_captures",
+            "get_capture",
+            "list_trail",
+            "prior_searches",
+            "agent_searches",
+        ),
         commands=(
             Command(
                 "capture",
@@ -179,7 +209,8 @@ def extension() -> Extension:
         telemetry=telemetry,
         activity=activity,
         clear_activity=clear_activity,
-        mcp_profiles={"agent": AGENT_TOOLS},
+        mcp_profiles={"agent": AGENT_TOOLS, "work": ("log_agent_search",)},
+        brief=brief,
         skills=(
             Skill("pheasant-capture", __package__, "skills/pheasant-capture/SKILL.md"),
             Skill("pheasant-research-log", __package__, "skills/pheasant-research-log/SKILL.md"),

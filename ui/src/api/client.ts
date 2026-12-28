@@ -1182,7 +1182,7 @@ export const api = {
       { method: "POST" },
     ),
   markUnanswered: (interactionId: string, body: { question: string; session_id?: string; reason?: string }) =>
-    request<{ recorded: boolean; feedback_id: string; gap: KnowledgeGap | null; new_gap?: boolean }>(
+    request<{ recorded: boolean; feedback_id: string; gap: KnowledgeGap | null; new_gap?: boolean; web_pages?: { left_out: string[]; still_used: string[] } }>(
       `/interactions/${encodeURIComponent(interactionId)}/feedback`,
       { method: "POST", body: JSON.stringify({ verdict: "not_answered", ...body }) },
     ),

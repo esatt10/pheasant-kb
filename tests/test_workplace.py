@@ -20,6 +20,7 @@ from pheasant_workplace.permissions import HTTP, PUBLIC  # noqa: E402
 from pheasant.config.loader import load_config  # noqa: E402
 from pheasant.extensions import extension_public_paths  # noqa: E402
 from pheasant.mcp_server.tools import PheasantTools  # noqa: E402
+from pheasant.persistence import change_events, gap_store  # noqa: E402
 
 SECRET = "test-signing-secret"
 
@@ -150,7 +151,7 @@ def _posted(calls, method="chat.postMessage") -> list[str]:
     return [data.get("text", "") for name, data in calls if name == method]
 
 
-def test_public_paths_are_the_two_webhooks_and_have_permissions():
+def test_public_paths_are_the_webhooks_and_have_permissions():
     assert set(PUBLIC) <= {path for _method, path in HTTP}
     assert extension_public_paths() >= set(PUBLIC)
 
@@ -349,6 +350,9 @@ def _notice(services, notice_id: str, principal: str = "pat") -> None:
             store.now_iso(),
         ),
     )
+    change_events.noticed(
+        services.state, [(notice_id, services.config.knowledge_base_id, principal)]
+    )
 
 
 def test_a_notice_reaches_the_linked_account_once(region, slack_api):
@@ -373,18 +377,15 @@ def test_an_assigned_gap_reaches_its_new_owner(region, slack_api):
     store.put_delivery(services, "pat", "slack", "T1", "U1", ["gap_assigned"])
     at = store.now_iso()
     for event_id, owner in (("ge-1", "pat"), ("ge-2", "sam")):
-        services.state.execute(
-            "INSERT INTO knowledge_gap_events(id, gap_id, kb_id, at, actor, action, detail_json) "
-            "VALUES(?,?,?,?,?,?,?)",
-            (
-                event_id,
-                "g-1",
-                services.config.knowledge_base_id,
-                at,
-                "lee",
-                "assign",
-                json.dumps({"owner": owner}),
-            ),
+        gap_store.add_event(
+            services.state,
+            event_id=event_id,
+            gap_id="g-1",
+            kb_id=services.config.knowledge_base_id,
+            at=at,
+            actor="lee",
+            action="assign",
+            detail={"owner": owner},
         )
     assert delivery.run_once(services)["sent"] == 1
     assert "assigned to you" in _posted(slack_api)[-1]
@@ -456,3 +457,103 @@ def test_teams_token_is_verified_against_the_bot_frameworks_keys(monkeypatch):
     assert not teams.verify(token(serviceurl="https://evil.example/"), activity, now=now)
     assert not teams.verify(token()[:-4] + "AAAA", activity, now=now)
     assert not teams.verify(None, activity, now=now)
+
+
+def _one_notice(region, slack_api):
+    services = region[1].services
+    delivery.run_once(services)
+    store.put_delivery(services, "pat", "slack", "T1", "U1", ["watch_notice"])
+    _notice(services, "wn-crash")
+    delivery.collect(services, "")
+    return services
+
+
+def test_a_notice_cut_off_while_sending_is_not_sure_and_never_sent_again(region, slack_api):
+    services = _one_notice(region, slack_api)
+    row = store.pending(services)[0]
+    assert store.start_sending(services, row["notice_key"], row["platform"])
+    services.state.execute(
+        "UPDATE workplace_deliveries SET sending_at='2026-01-01T00:00:00+00:00' "
+        "WHERE status='sending'"
+    )
+    first, second = delivery.run_once(services), delivery.run_once(services)
+    assert (first["not_sure"], first["sent"], second["sent"]) == (1, 0, 0)
+    assert not _posted(slack_api)
+    assert store.recent_deliveries(services, "pat")[0]["status"] == "not_sure"
+
+
+def test_a_dropped_connection_while_sending_is_not_sure(region, slack_api, monkeypatch):
+    services = _one_notice(region, slack_api)
+
+    def dropped(_services, _row, _destination):
+        raise RuntimeError("slack did not answer") from TimeoutError("timed out")
+
+    monkeypatch.setattr(delivery, "send", dropped)
+    assert delivery.run_once(services)["not_sure"] == 1
+    assert store.recent_deliveries(services, "pat")[0]["status"] == "not_sure"
+
+
+def test_a_person_confirms_a_finding_from_chat(region):
+    from pheasant.security.identity import Identity
+    from pheasant.services import findings
+
+    _config, tools = region
+    services = tools.services
+    tools.state.execute(
+        "INSERT INTO sources(id, knowledge_base_id, name, type, path, enabled, config_json) "
+        "SELECT 'docs', id, 'docs', 'markdown_folder', '/x', 1, '{}' FROM knowledge_bases LIMIT 1"
+    )
+    tools.state.execute(
+        "INSERT INTO artifacts(id, source_id, type, path, relative_path, sha256, status) "
+        "VALUES('file:docs:a.md','docs','markdown','a.md','a.md','s1','indexed')"
+    )
+    note = findings.leave(
+        services,
+        findings.LeaveRequest(
+            findings.parse(
+                [
+                    {
+                        "text": "Refunds take thirty days",
+                        "evidence": [{"source": "docs", "path": "a.md"}],
+                    }
+                ]
+            ),
+            agent="codex",
+        ),
+    )["findings"][0]
+    said: list[str] = []
+
+    class Outlet:
+        platform = "slack"
+
+        def post(self, text: str, parts: object = None, base: str = "") -> str:
+            said.append(text)
+            return "1"
+
+        update = private = post
+
+    def say(text: str, role: str = "Admin") -> str:
+        who = Identity(principal="pat", method="workplace_link", roles=(role,))
+        with conversation.acting_as(who):
+            word, _, rest = text.partition(" ")
+            from pheasant_workplace import findings as chat
+
+            if word == "findings":
+                chat.show(services, Outlet(), None, None)
+            else:
+                chat.decide(services, Outlet(), None, None, *chat.decision(word, rest))
+        return said[-1]
+
+    listed = say("findings")
+    assert "Refunds take thirty days" in listed and "codex" in listed and "a.md" in listed
+    named = re.search(r"confirm (\w+\.\d+)", listed)[1]
+    short = named.split(".")[0]
+    assert say(f"confirm {short}.9").startswith("Not confirmed")
+    assert say(f"reject {named}").startswith("Not rejected")
+    assert findings.get(services, note["id"])["state"] == "proposed"
+    assert say(f"confirm {named}") == "Shared with the team."
+    assert findings.get(services, note["id"])["state"] == "shared"
+    assert "isn't waiting" in say(f"confirm {named}")
+    from pheasant_workplace import findings as chat
+
+    assert chat.decision("confirm", "that the invoice is right") is None

@@ -1285,6 +1285,40 @@ See [Upkeep](how-to/upkeep.md).
 
 ---
 
+## `agents` (work that runs by itself)
+
+See [Agent safeguards](how-to/agent-safeguards.md). Off by default. Every number is a
+starting value; all but the two switches can be changed while the region runs.
+
+| Key | Type | Default | Purpose |
+|---|---|---|---|
+| `enabled` | bool | `false` | Allow an agent that prepares work by itself. Turning it on starts with counting only. |
+| `schedules_enabled` | bool | `false` | Allow scheduled tasks. |
+| `trial_hours` | number | `24` | How long counting runs before a person can let it run. |
+| `join_seconds` | number | `120` | Changes to one item within this time become one job. |
+| `max_jobs_per_change` | integer | `20` | The rest become digest lines. |
+| `max_documents_per_sync` | integer | `200` | A sync that changes more makes no jobs. |
+| `max_event_age_hours` | number | `24` | Older changes go to the digest. |
+| `max_cause_depth` | integer | `2` | How long a chain of causes may be. An agent's own writes never wake an agent. |
+| `jobs_per_person_per_hour` | integer | `4` | Counted in PostgreSQL, across every process. |
+| `max_running` | integer | `2` | Jobs running at once in this install. |
+| `retry_seconds` | list | `[60, 300]` | Waits between tries; two waits mean three tries. |
+| `pause_after_failures` | integer | `3` | Jobs set aside in a row before their trigger pauses. |
+| `job_seconds` | number | `600` | The longest one job may work. |
+| `claim_seconds` | number | `60` | A worker silent this long loses its job. |
+| `item_limit` | number | `0.25` | The most one prepared item may cost, retries included. |
+| `scheduled_run_limit` | number | `0.50` | The most one scheduled run may cost. |
+| `person_daily_limit`, `person_weekly_limit` | number | `1`, `5` | The most one person's work may cost. |
+| `monthly_limit` | number | `50` | The most all work that runs by itself may cost in a month, inside `models.monthly_spend_limit`. |
+| `notice_share` | number | `0.8` | The share of a limit at which its owner is told. |
+| `ready_items_per_day` | integer | `3` | Prepared items shown to one person in a day. |
+| `speech_minutes_per_day` | number | `30` | New speech one person may make in a day. |
+| `finding_unused_days` | integer | `28` | A shared finding no brief used for this long expires. It stays in the history. |
+| `space_idle_hours` | number | `24` | A job space nobody touched for this long closes. |
+| `claim_minutes` | number | `15` | How long one agent holds a part of a job without extending its claim. |
+
+---
+
 ## `security`
 
 | Key | Type | Example | Notes |
@@ -2535,6 +2569,27 @@ the key.
 
 Files attached to a question always stay first. Ranking rules from artifact
 records shape which passages reach the reranker, which then sets their order.
+
+### `assistant.speech` — Listen
+
+Reads answers, drafts, prepared items and scheduled results aloud. See
+[Listen](how-to/listen.md). With no key (or no `base_url` for a server of your own)
+there is no button.
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | bool | `true` | Off hides Listen even with a key. |
+| `provider` | string | `elevenlabs` | Or `openai_compatible`, for a server with `/audio/speech`. |
+| `base_url` | string | the provider's | A region's address, or your own server. |
+| `model` | string | `eleven_v4_turbo` | `tts-1` for `openai_compatible`. |
+| `api_key_env` | string | `ELEVENLABS_API_KEY` | `PHEASANT_SPEECH_API_KEY` for `openai_compatible`; a server without a key needs none. |
+| `voice` | string | the first listed | The voice used until someone picks one. |
+| `price_per_million_characters` | number | `40` | USD. No default for `openai_compatible`; state one, `0` for your own. |
+| `zero_retention` | bool | `false` | Asks ElevenLabs to keep nothing. Enterprise plans only. |
+| `max_characters` | int | `20000` | The most read from one item. |
+| `keep_days` | number | `7` | How long made speech is kept. |
+| `link_minutes` | number | `5` | How long a `read_aloud` link lasts. |
+| `request_timeout_seconds` | number | `30` | The wait for the service. |
 
 ### `assistant.voice` — dictation in the composer
 
