@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import batches, commit_fence, graph_candidates
+from pheasant.persistence import batches, commit_fence, graph_candidates, link_input
 from pheasant.persistence.graph_codec import (
     _ZERO_FOLD,
     BATCH,
@@ -91,7 +91,7 @@ class GraphRowStore:
         removed_edges = list(edge_removals)
         if (
             not (nodes or removed_nodes or edges or removed_edges)
-            and commit_fence.LINK_INPUT.get() is None
+            and link_input.LINK_INPUT.get() is None
         ):
             return {"nodes": 0, "edges": 0, "removed_nodes": 0, "removed_edges": 0}
 
@@ -125,12 +125,16 @@ class GraphRowStore:
         with self.state.conn:
             commit_fence.check(self.state)
             self.state.rows("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (kb_id,))
-            expected = commit_fence.LINK_INPUT.get()
-            if expected is not None:
-                if expected != (kb_id, commit_fence.graph_input_version(self.state, kb_id)):
-                    raise commit_fence.StaleGraphInput("Graph changed during link resolution")
-                if not (node_rows or touched_nodes or touched_pairs or removed_nodes):
-                    return {}
+            link_input.check(
+                self.state,
+                kb_id,
+                nodes={row[1]: row[-1] for row in node_rows},
+                removed=set(removed_nodes),
+                pairs=touched_pairs,
+                drawn={(row[1], row[2]) for row in edge_rows},
+            )
+            if not (node_rows or touched_nodes or touched_pairs or removed_nodes):
+                return {}
             node_out: dict[Any, str] = {}
             edge_out: dict[Any, str] = {}
             if not self._is_empty(kb_id):

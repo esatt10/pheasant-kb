@@ -91,27 +91,6 @@ def migrate(state: Any) -> None:
         )
 
 
-class StaleGraphInput(RuntimeError): ...
-
-
-LINK_INPUT: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar(
-    "link_input", default=None
-)
-
-
-def graph_input_version(state: Any, kb_id: str) -> str:
-    from pheasant.persistence.graph_codec import _digest
-
-    rows = state.rows(
-        "SELECT node_fold, edge_fold, nodes, edges FROM graph_generations WHERE kb_id=?",
-        (kb_id,),
-    )
-    if not rows:
-        return ""
-    row = rows[0]
-    return _digest(*(str(row[k]) for k in ("node_fold", "edge_fold", "nodes", "edges")))[:16]
-
-
 class FencedOut(RuntimeError):
     code = "PARTITION_FENCED"
 

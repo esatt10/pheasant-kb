@@ -23,16 +23,21 @@ def enqueue(state: Any, kb_id: str, source_id: str, mark: Any, payload: dict[str
     body = {
         "mode": payload.get("mode"),
         "manifest_sha256": payload.get("manifest_sha256"),
-        "changed": sorted(changed)[:MAX_CHANGED]
-        if changed and len(changed) <= MAX_CHANGED
-        else None,
+        "changed": sorted(changed) if changed is not None and len(changed) <= MAX_CHANGED else None,
     }
+    waiting = state.rows(
+        "SELECT payload_json FROM reconcile_outbox WHERE kb_id=? AND source_id=? AND seq=?"
+        " AND done_at IS NULL FOR UPDATE",
+        (kb_id, source_id, seq),
+    )
+    if waiting:
+        body = _merged(json.loads(waiting[0]["payload_json"]), body)
     state.conn.execute(
         "INSERT INTO reconcile_outbox(kb_id,source_id,seq,partition,payload_json,created_at)"
         " VALUES(?,?,?,?,?,?) ON CONFLICT(kb_id,source_id,seq) DO UPDATE SET"
-        " payload_json=CASE WHEN reconcile_outbox.done_at IS NULL THEN ?"
-        " ELSE excluded.payload_json END,"
-        " created_at=excluded.created_at, done_at=NULL",
+        " payload_json=excluded.payload_json,"
+        " created_at=CASE WHEN reconcile_outbox.done_at IS NULL"
+        " THEN reconcile_outbox.created_at ELSE excluded.created_at END, done_at=NULL",
         (
             kb_id,
             source_id,
@@ -40,27 +45,38 @@ def enqueue(state: Any, kb_id: str, source_id: str, mark: Any, payload: dict[str
             int(payload.get("partition") or 0),
             json.dumps(body),
             _now(),
-            json.dumps({**body, "mode": "full", "changed": None}),
         ),
     )
     return seq
 
 
+def _merged(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    known = [row["changed"] for row in (before, after) if row.get("mode") != "full"]
+    changed = sorted({key for keys in known for key in keys or ()})
+    if len(known) < 2 or None in known or len(changed) > MAX_CHANGED:
+        return {**after, "mode": "full", "changed": None}
+    return {**after, "changed": changed}
+
+
 def complete(state: Any, kb_id: str, source_id: str, upto: int | None = None) -> int:
     from pheasant.persistence import commit_fence
 
+    with state.conn:
+        commit_fence.check(state)
+        return mark_done(state, kb_id, source_id, upto)
+
+
+def mark_done(state: Any, kb_id: str, source_id: str, upto: int | None = None) -> int:
     params: list[Any] = [_now(), kb_id, source_id]
     clause = ""
     if upto is not None:
         clause = " AND seq<=?"
         params.append(int(upto))
-    with state.conn:
-        commit_fence.check(state)
-        cursor = state.conn.execute(
-            "UPDATE reconcile_outbox SET done_at=? WHERE kb_id=? AND source_id=?"
-            f" AND kind='links' AND done_at IS NULL{clause}",
-            tuple(params),
-        )
+    cursor = state.conn.execute(
+        "UPDATE reconcile_outbox SET done_at=? WHERE kb_id=? AND source_id=?"
+        f" AND kind='links' AND done_at IS NULL{clause}",
+        tuple(params),
+    )
     return int(getattr(cursor, "rowcount", 0) or 0)
 
 
