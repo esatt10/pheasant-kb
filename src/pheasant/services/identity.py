@@ -139,12 +139,19 @@ class IdentityService(DelegatedAccess):
             "shared_token": self.shared_token_enabled,
             "entra": self.entra_enabled,
             "login_url": "/auth/login" if self.entra_enabled else None,
+            "provider": self.provider(),
             "tenant_id": self.settings.tenant_id if self.entra_enabled else None,
             "client_id": self.settings.client_id if self.entra_enabled else None,
             "scope": self.api_scope() if self.entra_enabled else None,
             "delegated_access": self.delegated,
             "organizations": bool(self.admitted_tenants()),
         }
+
+    def provider(self) -> str | None:
+        if not self.entra_enabled:
+            return None
+        name = entra.provider_name(self.settings.tenant_id)
+        return None if name != "Microsoft" and self.admitted_tenants() else name
 
     def api_scope(self) -> str:
         return f"api://{self.settings.client_id}/access"

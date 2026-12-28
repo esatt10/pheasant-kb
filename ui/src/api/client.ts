@@ -225,6 +225,7 @@ export interface AuthConfig {
   shared_token: boolean;
   entra: boolean;
   login_url: string | null;
+  provider?: string | null;
 }
 
 export interface AuthIdentity {

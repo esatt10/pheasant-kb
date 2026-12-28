@@ -126,7 +126,7 @@ function Scopes({ info }: { info: McpInfo }) {
 }
 
 function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
-  const auth = info.auth ?? { oauth: false, api_token: false, personal_keys: false };
+  const auth = info.auth ?? { oauth: false, api_token: false, personal_keys: false, provider: null };
   const configs = info.client_configs;
   return (
     <>
@@ -135,7 +135,7 @@ function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
         <CopyLine command={url} />
         <p className="muted small" style={{ margin: "10px 0 0" }}>
           {auth.oauth
-            ? "Clients sign in with Microsoft: the first call opens a browser, you sign in, then allow the client on this region's consent page. No key to paste."
+            ? `Clients sign in${auth.provider ? ` with ${auth.provider}` : ""}: the first call opens a browser, you sign in, then allow the client on this region's consent page. No key to paste.`
             : auth.api_token
               ? "Clients send this region's API token as a bearer header."
               : "This region accepts unauthenticated clients."}
@@ -182,7 +182,7 @@ function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
         <h3 className="section__title">Claude apps</h3>
         <p className="muted small" style={{ margin: 0 }}>
           In Claude (web, desktop or Cowork), open <strong>Settings → Connectors → Add custom connector</strong>,
-          paste the server URL{auth.oauth ? ", and connect: it signs you in with Microsoft" : ""}.
+          paste the server URL{auth.oauth ? `, and connect: it signs you in${auth.provider ? ` with ${auth.provider}` : ""}` : ""}.
         </p>
       </div>
     </>

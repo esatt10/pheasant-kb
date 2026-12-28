@@ -401,7 +401,7 @@ class IdentityNotConfigured(ServiceError):
 
     def __init__(self) -> None:
         super().__init__(
-            "Sign-in with Microsoft is not enabled in this region (security.entra.enabled)"
+            "Sign-in with an account is not enabled in this region (security.entra.enabled)"
         )
 
 
@@ -420,7 +420,7 @@ class PersonIdentityRequired(ServiceError):
 
     def __init__(self) -> None:
         super().__init__(
-            "Sign in with Microsoft to manage personal keys; the shared token names no one"
+            "Sign in with your account to manage personal keys; the shared token names no one"
         )
 
 

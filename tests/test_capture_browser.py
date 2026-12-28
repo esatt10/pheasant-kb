@@ -248,7 +248,7 @@ def test_a_page_is_saved_starred_and_its_highlight_shown_again_on_revisit(
                 popup.goto(POPUP)
                 worker = _worker(context)
                 assert worker.url.split("/")[2] == PINNED_CHROMIUM_EXTENSION_ID
-                popup.get_by_role("button", name="Sign in with Microsoft").wait_for(timeout=30000)
+                popup.get_by_role("button", name="Sign in", exact=True).wait_for(timeout=30000)
                 popup.get_by_text("Set up Pheasant capture").wait_for(timeout=30000)
                 _seed(worker, region)
                 knowledge_base = _first_run(popup, "field-notes")

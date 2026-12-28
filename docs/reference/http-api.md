@@ -769,7 +769,7 @@ organization. See [Host a region for someone else](../how-to/hosted-regions.md).
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/auth/config` | What a client may know before it signs in. |
+| GET | `/auth/config` | What a client may know before it signs in, with `provider`: the name to show on a sign-in button (null when the person picks an organization). |
 | GET | `/auth/choose` | The page that asks which organization to sign in with (`POST` submits it). |
 | GET | `/auth/callback` | Where Microsoft Entra returns a sign-in. |
 | GET | `/auth/consent` | The page that asks whether an MCP client may connect (`POST` decides). |
