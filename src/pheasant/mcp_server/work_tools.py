@@ -163,6 +163,7 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         history: list[dict[str, Any]] | None = None,
         tz: str = "UTC",
         knowledge_base: str | None = None,
+        scope: str | None = None,
     ) -> dict:
         from pheasant.services import agent_talk
 
@@ -173,6 +174,7 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             channel="mcp",
             by_agent=True,
             knowledge_base=knowledge_base,
+            scope=scope,
         )
         return agent_talk.reply(tools.services, said)
 

@@ -130,7 +130,7 @@ resolves five credentials, one way (`services/identity.py`):
 |---|---|---|
 | The shared token (`api_auth.token_env`) | `api_token` | `shared-token` -- a credential, not a person |
 | An Entra access token for the app (`az account get-access-token --scope api://<client id>/access`) | `entra_token` | the signed-in user |
-| A session issued after **Sign in with Microsoft** in the UI | `entra_sso` | the signed-in user |
+| A session issued after signing in through the UI | `entra_sso` | the signed-in user |
 | A personal key the user minted in the UI | `personal_key` | the user who minted it |
 | An access token issued to an MCP client after sign-in | `mcp_oauth` | the user who approved the client |
 | An access token issued to the pinned browser extension after sign-in | `extension_oauth` | the user who approved the extension |

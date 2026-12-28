@@ -35,7 +35,7 @@
 @media (pointer: coarse), (max-width: 860px) { .topbar .health-badge--button { min-height: 44px; } }
 .health-badge .health-badge__dot--warn { background: var(--warn); }
 .health-badge .health-badge__dot--busy { background: var(--muted); }
-.topbar .health-badge--told .health-badge__label { display: inline; }
+.topbar .health-badge--told .health-badge__label { display: inline; white-space: nowrap; }
 .health-pop { max-width: min(320px, calc(100vw - 24px)); padding: 12px 14px; }
 @media (max-width: 860px) {
   .hl-actions .btn, .hl-need__actions .btn { min-height: 44px; }

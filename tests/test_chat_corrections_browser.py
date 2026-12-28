@@ -166,8 +166,8 @@ def test_one_message_is_done_in_steps_and_stops_before_a_removal(
     monkeypatch.setattr(request_plan, "_decider", lambda *_: Judge(0.9))
     page = browser.new_page(viewport={"width": size[0], "height": size[1]})
     page.set_default_timeout(15_000)
-    page.goto(region["url"])
-    box = page.get_by_label("Ask a question")
+    page.goto(f"{region['url']}/agent")
+    box = page.get_by_label("Tell the agent")
 
     def say(text: str) -> Any:
         box.fill(text)

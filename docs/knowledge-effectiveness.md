@@ -221,6 +221,8 @@ retrieved memory record take a slot and be counted as the rule's doing.
 
 ## What comes out
 
+In the web app this is **Quality**, under *This knowledge base* in the menu.
+
 ![The Effectiveness page: a health vector where every tile carries its denominator, with one metric opened to its formula, substituted numbers and stated limitation](assets/ui/evaluation.png)
 
 A **health vector**, not a scalar:
@@ -360,7 +362,7 @@ for is a row in `evaluation_requests` until its run settles, and the scheduler
 beat runs it again (at most three tries) if the replica that started it stops.
 
 Over HTTP, `GET /evaluation/status`; over MCP, `get_evaluation_status`; in the
-UI, the **Retrieval quality** page polls it while a run is in flight. All four read
+UI, the **Quality** page polls it while a run is in flight. All four read
 the same row, which is what makes them work in the two cases that actually
 happen: a browser talking to an API replica that did not start the run, and a
 reader coming back after the container that *was* running it was restarted.

@@ -27,6 +27,7 @@ On a phone the messages fill the screen. Floating buttons over them open
 Taxonomy (labelled with the scope when there is one), start a new conversation
 and open **Answer settings**: scope, length, web research, model, workflow and
 asking several knowledge bases. A dot marks a setting that is not the default.
+In Taxonomy, **⋯** beside a folder or an open file holds its details and actions.
 
 The api tier serves it at <http://127.0.0.1:8765> once pheasant-kb is
 running ([Run pheasant-kb](../pheasant-kb/index.md)). What to do when it will

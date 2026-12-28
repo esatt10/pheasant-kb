@@ -31,8 +31,8 @@ own. The full table is in [Roles and permissions](roles.md).
 1. The operator names you as the first Admin. You receive an invitation email
    from Microsoft. Accept it.
 2. Open the address the operator gave you and sign in with that account.
-3. You land in the Notebook: a chat on the left, sources and documents on the
-   right. **Admin** in the top bar is where the rest of this page happens.
+3. You land on **Ask**: the chat, with your sources and documents beside it.
+   **Admin**, under **More**, is where the rest of this page happens.
 
 The first request after a quiet period can take about a minute and a half:
 the knowledge base sleeps when unused. The page says it is waking.

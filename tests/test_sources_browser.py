@@ -173,6 +173,8 @@ def _check_source_scope(browser, url, sync_api, width, height):
 
         notes.locator(".source-item__select").click()
         expect(crumbs).to_contain_text("architecture-notes")
+        if phone:
+            page.get_by_role("button", name="Folder actions").tap()
         expect(page.get_by_role("button", name="Search only this source")).to_be_visible()
         _shot(page, f"folder-{width}")
         chat()

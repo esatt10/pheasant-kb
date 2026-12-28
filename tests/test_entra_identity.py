@@ -685,3 +685,28 @@ def test_an_extension_token_is_a_verified_person() -> None:
         assert effective_principal("mallory@example.com") == "alice@example.com"
     finally:
         reset_identity(token)
+
+
+@pytest.mark.parametrize(
+    ("tenant", "name"),
+    [
+        ("00000000-0000-0000-0000-000000000001", "Microsoft"),
+        ("https://accounts.google.com", "Google"),
+        ("https://acme.okta.com/oauth2/default", "Okta"),
+        ("https://acme.eu.auth0.com/", "Auth0"),
+        ("https://login.example.com/oauth2", "login.example.com"),
+        ("https://notgoogle.com", "notgoogle.com"),
+    ],
+)
+def test_the_sign_in_button_names_the_provider_in_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tenant: str, name: str
+) -> None:
+    from pheasant.services.identity import IdentityService
+
+    service = IdentityService(_config(tmp_path, tenant_id=tenant), None)
+    monkeypatch.setattr(service, "admitted_tenants", lambda: ())
+    assert service.describe()["provider"] == name
+    monkeypatch.setattr(service, "admitted_tenants", lambda: ("customer",))
+    assert service.describe()["provider"] == ("Microsoft" if name == "Microsoft" else None)
+    service.settings.enabled = False
+    assert service.describe()["provider"] is None

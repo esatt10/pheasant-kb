@@ -1,5 +1,5 @@
 import { Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Telemetry } from "./components/Telemetry";
 import { TopBar } from "./components/TopBar";
@@ -19,6 +19,7 @@ import { ToastHost } from "./components/Toast";
 import { PageSkeleton } from "./components/Skeleton";
 import {
   AdminPage,
+  AgentPage,
   ArtifactsPage,
   BuilderPage,
   EvaluationPage,
@@ -40,13 +41,6 @@ function RouteBoundary({ children }: { children: ReactNode }) {
   );
 }
 
-function AgentMoved() {
-  const [params] = useSearchParams();
-  const said = params.get("say");
-  const to = params.get("view") === "settings" ? "/schedules?view=agent" : said ? `/?say=${encodeURIComponent(said)}` : "/";
-  return <Navigate to={to} replace />;
-}
-
 export function App() {
   return (
     <SessionProvider>
@@ -65,7 +59,7 @@ export function App() {
                   <Suspense fallback={<PageSkeleton />}>
                     <Routes>
                       <Route path="/" element={<Notebook />} />
-                      <Route path="/agent" element={<AgentMoved />} />
+                      <Route path="/agent" element={<AgentPage />} />
                       <Route path="/graph" element={<GraphPage />} />
                       <Route path="/boards" element={<Navigate to="/builder" replace />} />
                       <Route path="/builder" element={<BuilderPage />} />

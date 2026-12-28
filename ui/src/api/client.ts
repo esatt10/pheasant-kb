@@ -225,6 +225,7 @@ export interface AuthConfig {
   shared_token: boolean;
   entra: boolean;
   login_url: string | null;
+  provider?: string | null;
 }
 
 export interface AuthIdentity {
@@ -308,6 +309,19 @@ export function isPoll(path: string, method?: string): boolean {
   return POLLED_PATHS.has(bare) || /^\/jobs\/[^/]+$/.test(bare);
 }
 
+let aimedAt: string | undefined;
+
+export function inBase<T>(knowledgeBase: string | undefined, run: () => T): T {
+  if (knowledgeBase === undefined) return run();
+  const before = aimedAt;
+  aimedAt = knowledgeBase;
+  try {
+    return run();
+  } finally {
+    aimedAt = before;
+  }
+}
+
 export function requestHeaders(initial?: HeadersInit, json = true, poll = false): Headers {
   const headers = new Headers(initial);
   if (json && !headers.has("accept")) headers.set("accept", "application/json");
@@ -320,7 +334,7 @@ export function requestHeaders(initial?: HeadersInit, json = true, poll = false)
   }
   const parent = browserTraceparent();
   if (parent && !headers.has("traceparent")) headers.set("traceparent", parent);
-  const knowledgeBase = getActiveKnowledgeBase();
+  const knowledgeBase = aimedAt ?? getActiveKnowledgeBase();
   if (knowledgeBase && !headers.has("x-pheasant-knowledge-base")) {
     headers.set("x-pheasant-knowledge-base", knowledgeBase);
   }
@@ -506,7 +520,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (code === "ACCESS_SUSPENDED" && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(ACCESS_SUSPENDED_EVENT, { detail }));
     }
-    if (code === "UNKNOWN_KNOWLEDGE_BASE" && fetchInit.headers.get("x-pheasant-knowledge-base")) {
+    const sent = fetchInit.headers.get("x-pheasant-knowledge-base");
+    if (code === "UNKNOWN_KNOWLEDGE_BASE" && sent && sent === getActiveKnowledgeBase()) {
       setActiveKnowledgeBase(null);
     }
     throw new ApiError(detail, response.status, code, retryable);

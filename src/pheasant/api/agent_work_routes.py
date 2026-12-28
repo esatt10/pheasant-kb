@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from pheasant.security.identity import effective_principal
-from pheasant.services import acting, agent_settings, agent_talk, manage_talk, prepared
+from pheasant.services import acting, agent_scope, agent_settings, agent_talk, manage_talk, prepared
 
 
 class SettingsBody(BaseModel):
@@ -44,6 +44,7 @@ class TalkBody(BaseModel):
     conversation_id: str | None = None
     answer: bool = True
     principal: str | None = None
+    scope: str | None = None
 
 
 class ActionBody(BaseModel):
@@ -51,13 +52,17 @@ class ActionBody(BaseModel):
     code: str
     then: list[dict[str, Any]] = []
     everything: bool = False
+    scope: str | None = None
+    knowledge_base: str | None = None
 
 
 def register_agent_work_routes(app: FastAPI, services: Any) -> None:
     @app.post(
         "/agent/talk",
         description="Say something to the agent. The reply is typed parts plus the same as text; "
-        "no text is the opening. answer=false hands a question back instead of answering it.",
+        "no text is the opening. answer=false hands a question back instead of answering it. "
+        "scope=knowledge_base works only in the request's knowledge base, scope=workspace in "
+        "every one you can open. Unset, it is the one the request names, or all.",
     )
     def talk_to_agent(body: TalkBody) -> dict:
         return agent_talk.reply(
@@ -72,6 +77,7 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
                 conversation=body.conversation_id,
                 answer=body.answer,
                 principal=body.principal,
+                scope=body.scope,
             ),
         )
 
@@ -79,10 +85,12 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
         "/agent/actions",
         description="Do what an action card from /agent/talk shows. The code is that card's; "
         "if anything it shows has changed since, nothing is done (409 ACTION_CHANGED). "
-        "Send its then back too; everything=true goes on through steps that carry no warning.",
+        "Send its then back too; everything=true goes on through steps that carry no warning. "
+        "scope is the one the card was made in.",
     )
     def run_agent_action(body: ActionBody) -> dict:
-        return manage_talk.run(services, body.action, body.code, body.then, body.everything)
+        scope = agent_scope.resolve(services, body.scope, body.knowledge_base)
+        return manage_talk.run(services, body.action, body.code, scope, body.then, body.everything)
 
     @app.get("/agent/settings", description="The limits for work that runs by itself.")
     def agent_rules() -> dict:

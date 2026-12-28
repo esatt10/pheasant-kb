@@ -10,6 +10,7 @@ import { OpenPackDialog } from "../packs/OpenPackDialog";
 import { PackRequests } from "../packs/PackRequests";
 import { ServeDialog } from "../packs/ServeDialog";
 import { ServedDialog } from "../packs/ServedDialog";
+import { builderHref } from "../sources/composed";
 import { badgeLine, needsAttention, sentence } from "../packs/words";
 
 export function WorkspacePage() {
@@ -103,6 +104,7 @@ export function WorkspacePage() {
               >
                 {entry.id === active ? "Open now" : "Open"}
               </Button>
+              {entry.kind === "composed" ? <Button size="small" aria-label={`Edit ${entry.name}`} onClick={() => navigate(builderHref(entry.id))}>Edit</Button> : null}
               {entry.pack && entry.pack.mode !== "copy" ? (
                 <Button size="small" aria-label={`Versions of ${entry.name}`} onClick={() => setVersions(entry)}>
                   Versions

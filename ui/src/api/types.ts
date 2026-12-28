@@ -1198,7 +1198,7 @@ export interface McpInfo {
   transports: Record<string, boolean>;
   mode?: "remote" | "local";
   server_name?: string;
-  auth?: { oauth: boolean; api_token: boolean; personal_keys: boolean };
+  auth?: { oauth: boolean; api_token: boolean; personal_keys: boolean; provider?: string | null };
   streamable_http_url: string | null;
   stdio_command: string[];
   config_path: string;

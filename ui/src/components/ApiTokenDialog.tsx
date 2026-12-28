@@ -13,11 +13,15 @@ import { usePermissions } from "../state/permissions";
 
 const METHOD_LABELS: Record<string, string> = {
   api_token: "shared token",
-  entra_sso: "Microsoft sign-in",
-  entra_token: "Microsoft token",
+  entra_sso: "sign-in",
+  entra_token: "sign-in token",
   personal_key: "personal key",
   mcp_oauth: "MCP sign-in",
 };
+
+export function signInLabel(provider?: string | null): string {
+  return provider ? `Sign in with ${provider}` : "Sign in";
+}
 
 export function ApiTokenDialog({
   onClose,
@@ -92,9 +96,9 @@ export function ApiTokenDialog({
         {config?.entra && !identity?.person ? (
           <section className="auth-section">
             <Button variant="primary" className="auth-signin" type="button" onClick={signIn}>
-              Sign in with Microsoft
+              {signInLabel(config.provider)}
             </Button>
-            <p className="muted small">Use the work account this region has granted access to.</p>
+            <p className="muted small">Use an account this region has granted access to.</p>
           </section>
         ) : null}
 

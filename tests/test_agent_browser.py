@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -170,7 +171,49 @@ def test_a_document_says_what_uses_it(browser, region, size):  # noqa: F811
     row = page.locator(f"[data-item='{item}']")
     row.get_by_role("button", name="See the pages").click()
     row.get_by_role("button", name="restarts.md").click()
+    if size[0] < 860:
+        page.get_by_role("button", name="File details and actions").click()
     page.get_by_role("button", name="Used by").click()
     page.locator(".usedby li").first.wait_for()
     _fits(page, "used-by", size)
     page.close()
+
+
+@pytest.mark.parametrize("size", [(320, 640), (390, 844), (1440, 900)])
+def test_the_agent_tab_looks_things_up_and_its_input_bar_keeps_its_shape(browser, region, size):  # noqa: F811
+    context = browser.new_context(
+        viewport={"width": size[0], "height": size[1]}, has_touch=size[0] < 860
+    )
+    page = context.new_page()
+    page.route(
+        "**/assistant/voice?*",
+        lambda route: route.fulfill(json={"available": True, "reason": None}),
+    )
+    page.route(
+        "**/assistant/voice", lambda route: route.fulfill(json={"available": True, "reason": None})
+    )
+    page.goto(f"{region['url']}/agent")
+    box = page.locator(".composer textarea")
+    page.locator(".composer__mic-btn").wait_for()
+    for name in (".composer__send", ".composer__mic-btn"):
+        shape = page.locator(name).bounding_box()
+        assert abs(shape["width"] - shape["height"]) < 1, (name, shape)
+        assert shape["width"] >= (44 if size[0] < 860 else 24)
+    bar = page.locator(".composer").bounding_box()
+    assert bar["x"] >= 0 and bar["x"] + bar["width"] <= size[0]
+    assert box.bounding_box()["width"] >= 150
+    box.fill("What information is in each of my knowledge bases? I just want a quick summary")
+    _shot(page, f"agent-composer-{size[0]}")
+    box.press("Enter")
+    said = page.locator(".talk__reply").last
+    said.wait_for()
+    assert "architecture-notes" in said.inner_text()
+    assert "GET /" not in said.inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    _shot(page, f"agent-looks-{size[0]}")
+    context.close()
+
+
+def _shot(page: Any, name: str) -> None:
+    if folder := os.environ.get("PHEASANT_SCREENSHOT_DIR"):
+        page.screenshot(path=f"{folder}/{name}.png")

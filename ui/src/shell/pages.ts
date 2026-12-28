@@ -1,6 +1,7 @@
 import { lazy, type ComponentType } from "react";
 
 const loaders = {
+  "/agent": () => import("../pages/AgentPage").then((m) => ({ default: m.AgentPage })),
   "/graph": () => import("../pages/GraphPage").then((m) => ({ default: m.GraphPage })),
   "/builder": () => import("../pages/BuilderPage").then((m) => ({ default: m.BuilderPage })),
   "/watches": () => import("../pages/WatchesPage").then((m) => ({ default: m.WatchesPage })),
@@ -13,6 +14,7 @@ const loaders = {
   "/admin": () => import("../pages/AdminPage").then((m) => ({ default: m.AdminPage })),
 } satisfies Record<string, () => Promise<{ default: ComponentType }>>;
 
+export const AgentPage = lazy(loaders["/agent"]);
 export const GraphPage = lazy(loaders["/graph"]);
 export const BuilderPage = lazy(loaders["/builder"]);
 export const WatchesPage = lazy(loaders["/watches"]);

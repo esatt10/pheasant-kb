@@ -77,6 +77,7 @@ def connection_info(
         "oauth": entra and bool(public_url),
         "api_token": bool(identity is not None and identity.shared_token_enabled),
         "personal_keys": entra,
+        "provider": identity.provider() if entra else None,
     }
     name = str(config.pheasant.name or "pheasant")
     if remote and http_url:

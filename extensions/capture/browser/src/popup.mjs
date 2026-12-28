@@ -73,7 +73,7 @@ function renderSetup(state, note) {
   choose.append(
     el("ol", {},
       el("li", {}, "Your region", el("div", {}, region)),
-      el("li", {}, "Sign in", el("div", {}, button("Sign in with Microsoft", async () => {
+      el("li", {}, "Sign in", el("div", {}, button("Sign in", async () => {
         try {
           await requestRegion(region.value.trim());
           await send({ type: "signIn", regionUrl: region.value.trim() });

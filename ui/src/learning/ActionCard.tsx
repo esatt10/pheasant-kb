@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ApiError, request } from "../api/client";
+import { ApiError, inBase, request } from "../api/client";
+import { useAim } from "../agent/aim";
 import { Button, serviceErrorMessage } from "../components/form";
 import type { Part } from "../agent/talkModel";
 import "./learning.css";
@@ -32,9 +33,15 @@ export function ActionCard({ part, onDone, onClose, onSay }: {
   onSay: (text: string) => void;
 }) {
   const client = useQueryClient();
+  const { scope, knowledgeBase } = useAim();
   const run = useMutation({
     mutationFn: (everything: boolean) =>
-      request<ActionDone>("/agent/actions", { method: "POST", body: JSON.stringify({ action: part.action, code: part.code, then: part.then, everything }) }),
+      inBase(scope === "workspace" ? "" : undefined, () =>
+        request<ActionDone>("/agent/actions", {
+          method: "POST",
+          body: JSON.stringify({ action: part.action, code: part.code, then: part.then, everything, scope, knowledge_base: knowledgeBase || undefined }),
+        }),
+      ),
     onSuccess: (done) => {
       void client.invalidateQueries();
       onDone(done);

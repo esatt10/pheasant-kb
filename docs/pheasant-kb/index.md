@@ -73,6 +73,31 @@ claude mcp add --transport http pheasant http://127.0.0.1:8765/mcp \
 Any other MCP client takes the same URL and `Authorization: Bearer <token>`
 header. The tools are listed in [MCP tools and resources](../mcp_tools.md).
 
+## Add extensions
+
+The published image holds the core product. Four optional parts are extensions,
+built into an image of your own from this checkout:
+
+| Extension | Adds |
+|---|---|
+| `capture` | [Saved pages and highlights](../how-to/capture.md), [Trail](../how-to/trail.md), [AI history](../how-to/ai-history.md) and [your agents' searches](../how-to/agent-research-plugin.md) |
+| `always-on` | [Prepared work](../how-to/always-on-agent.md), shipped switched off |
+| `workplace` | [Slack and Teams](../../extensions/workplace/README.md) |
+| `gtm` | [Company research](../how-to/gtm-research.md) |
+
+```bash
+docker build --build-arg PHEASANT_BUILD_EXTENSIONS=capture,always-on,workplace -t pheasant:local .
+echo "PHEASANT_IMAGE=pheasant:local" >> .env
+docker compose up -d
+```
+
+Every service uses `PHEASANT_IMAGE`, so all tiers run the same extensions. GTM
+also needs its page parser: start it with
+[`docker-compose.gtm.yml`](../how-to/gtm-research.md) instead.
+
+Asking, correcting, managing knowledge bases in words, scheduled tasks,
+findings, Listen, knowledge packs and the Agent page are in the published image.
+
 ## What is running
 
 ```text
@@ -148,9 +173,9 @@ value. It turns on the full product:
 - [Scale up or down](scale.md): memory, CPU, storage, the vector store, workers,
   the indexer.
 - [Operate it](operate.md): status, upgrades, backups, resets, troubleshooting.
-- Using it: [the web UI](../how-to/chat-and-ui.md),
+- Using it: [the agent](../how-to/talk-to-the-agent.md), [the web UI](../how-to/chat-and-ui.md),
   [answers and visuals](../how-to/conversations-and-visuals.md),
   [artifact records](../how-to/agent-records.md).
 
-For production on Azure Container Apps, the generic fleet file and sharding,
-see [Deployment](../deployment.md).
+Other ways to run it (a public address, no internet, your own models, Azure)
+are in [Deployment](../deployment.md).

@@ -33,7 +33,9 @@ _HOME_PATHS = re.compile(
     r"|assistant/(?:status|visual|chat/answers)|live-sources|ingest/monitor"
     r"|telemetry/ui)(?:/.*)?$"
 )
-_HOME_WRITES = re.compile(r"^/(?:api/)?(?:watches|gaps|assistant/visual|telemetry/ui)(?:/.*)?$")
+_HOME_WRITES = re.compile(
+    r"^/(?:api/)?(?:watches|gaps|assistant/visual|telemetry/ui|agent/(?:talk|actions))(?:/.*)?$"
+)
 _PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
 _SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
 _SOURCE_QUERY = ("source", "source_name")

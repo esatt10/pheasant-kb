@@ -31,6 +31,9 @@ not a tuned parameter — it is the histogram.
 
 ## The four movements
 
+In the web app this is **Tuning**, under *This knowledge base* in the menu, for
+Admins.
+
 ![The Tuning page: a completed batch, the objective it optimized with what it trades away, and the live pipeline health tiles beneath it](assets/ui/tuning.png)
 
 A batch is four phases, each a durable artifact rather than a step inside a
@@ -186,7 +189,7 @@ counters exposed on `/metrics`:
 | `pheasant_retrieval_fusion_depth` | much larger than `max_results` means the merge is discarding a lot; roughly equal means the arms are not over-fetching enough to rank anything |
 | `pheasant_retrieval_truncated_total` | how often the fused list was longer than what was returned |
 | `pheasant_retrieval_empty_total{stage}` | the live stage histogram: empties attributed to the last stage that still had candidates |
-| `pheasant_retrieval_lexical_total{index,path}` | which mechanism ranked the text arm: the BM25 index (`pg_textsearch`), `tsvector` and why (a bundle that moved a column weight puts the whole region there), `fts5` or the `like` last resort; see `docs/configuration.md` |
+| `pheasant_retrieval_lexical_total{index,path}` | which mechanism ranked the text arm: the BM25 index (`pg_textsearch`), `tsvector` and why (a bundle that moved a column weight puts the whole region there), or the `like` last resort; see `docs/configuration.md` |
 
 These cost an integer add per search. **No database write reaches the request
 path** — that is the same rule the observation plane's hot tier exists to keep,

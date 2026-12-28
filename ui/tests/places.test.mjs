@@ -17,6 +17,13 @@ test("the primary places, in one order, whatever is installed (UI-1)", () => {
   assert.ok(bare.length <= PRIMARY_LIMIT);
 });
 
+test("Agent is first, in its own section for all knowledge bases", () => {
+  const { everywhere, all, primary } = navigation([], nobody);
+  assert.deepEqual(everywhere.map((place) => [place.label, place.section, place.icon]), [["Agent", "All knowledge bases", "pheasant"]]);
+  assert.equal(all[0].id, "agent");
+  assert.ok(!primary.some((place) => place.id === "agent"));
+});
+
 test("Knowledge Builder is in the Workspace group, not the primary places", () => {
   const { primary, more } = navigation([], everyone);
   const builder = more.find((place) => place.id === "builder");
@@ -36,12 +43,14 @@ test("the workspace places each draw their own glyph", () => {
   assert.equal(new Set(icons.map((name) => paths[name])).size, icons.length, "no two share a drawing");
 });
 
-test("Tuning and Retrieval quality are out of the nav and the command bar, routes stay", () => {
-  const { all } = navigation([], everyone);
-  const ids = all.map((place) => place.id);
-  assert.ok(!ids.includes("tuning"));
-  assert.ok(!ids.includes("quality"));
-  assert.ok(!all.some((place) => place.to === "/tuning" || place.to === "/evaluation"));
+test("Quality and Tuning are in the menu, Tuning only for who may tune", () => {
+  const { more } = navigation([], everyone);
+  const at = (id) => more.find((place) => place.id === id);
+  assert.deepEqual([at("quality").to, at("quality").section], ["/evaluation", "This knowledge base"]);
+  assert.deepEqual([at("tuning").to, at("tuning").section], ["/tuning", "This knowledge base"]);
+  const reader = navigation([], nobody).all.map((place) => place.id);
+  assert.ok(reader.includes("quality"));
+  assert.ok(!reader.includes("tuning"));
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   assert.match(app, /path="\/tuning"/);
   assert.match(app, /path="\/evaluation"/);

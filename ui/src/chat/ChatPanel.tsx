@@ -60,7 +60,6 @@ import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, citedFile, openable } from "./SourceStrip";
 import type { OpenFile } from "../state/browserNavigation";
-import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { LoadBar } from "../activity/LoadCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
@@ -71,6 +70,7 @@ import { useLiveSources } from "../sources/LiveSources";
 
 export type { ChatTurn } from "../state/session";
 
+const ModelRoutingSettings = lazy(() => import("./ModelRoutingSettings").then((module) => ({ default: module.ModelRoutingSettings })));
 const ReplyParts = lazy(() => import("../agent/ReplyParts").then((module) => ({ default: module.ReplyParts })));
 const CorrectionCard = lazy(() => import("../learning/CorrectionCard").then((module) => ({ default: module.CorrectionCard })));
 const CorrectionSaved = lazy(() => import("../learning/CorrectionCard").then((module) => ({ default: module.CorrectionSaved })));
@@ -643,13 +643,13 @@ export function ChatPanel({
               Connect a model
             </Button>
           ) : pickable && pickable.chat.some((model) => model.id !== "configured") ? (
-            <ModelRoutingSettings
+            <Suspense fallback={null}><ModelRoutingSettings
               catalog={pickable}
               value={state.modelRouting}
               onChange={(routing) => dispatch({ type: "set-model-routing", routing })}
               decisionModel={decisionModel}
               onDecisionModel={setDecisionModel}
-            />
+            /></Suspense>
           ) : null}
     </>
   );

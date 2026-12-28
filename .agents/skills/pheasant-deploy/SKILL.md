@@ -89,9 +89,9 @@ docker compose --env-file .env \
   --scale indexer=1 --scale worker=8
 ```
 
-Scale gRPC workers for parsing/chunking. Extra indexers are hot standbys, not
-throughput: one indexer is the commit authority per knowledge base, and past
-its ceiling the answer is a shard (`pheasant shard plan --emit`). Do not claim
+Scale gRPC workers for parsing/chunking. Extra indexers share the sources
+between them and take over from one that stops, but commits to one knowledge
+base's graph take turns; past that ceiling the answer is a shard (`pheasant shard plan --emit`). Do not claim
 that workers accelerate OpenAI embeddings; the provider's RPM/TPM quota bounds
 that phase.
 

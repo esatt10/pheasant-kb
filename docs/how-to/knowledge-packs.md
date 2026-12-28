@@ -34,7 +34,7 @@ changes it.
 | Live sources | never; the pack names them only | never |
 | Opened from someone else's pack | only if its publisher allows it | the same |
 
-The *served* column takes effect with serving, which is not built yet.
+The *served* column applies when you [serve a knowledge base](serve-a-knowledge-base.md).
 
 These always stay, whatever the setting:
 

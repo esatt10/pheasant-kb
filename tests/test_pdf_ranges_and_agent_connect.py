@@ -164,7 +164,12 @@ def test_mcp_info_from_a_deployed_origin_is_remote(tmp_path: Path) -> None:
     assert remote["streamable_http_url"] == "https://kb.example.com/mcp"
     assert "0.0.0.0" not in json.dumps(remote["client_configs"])
     assert remote["client_configs"]["claude-code-command"].endswith("https://kb.example.com/mcp")
-    assert remote["auth"] == {"oauth": False, "api_token": False, "personal_keys": False}
+    assert remote["auth"] == {
+        "oauth": False,
+        "api_token": False,
+        "personal_keys": False,
+        "provider": None,
+    }
 
     local = TestClient(app, base_url="http://localhost:8765").get("/mcp/info").json()
     assert local["mode"] == "local"

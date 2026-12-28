@@ -298,6 +298,72 @@
   padding: calc(8px * var(--sp));
 }
 
+.appnav__everywhere {
+  margin-bottom: calc(4px * var(--sp));
+  padding-bottom: calc(8px * var(--sp));
+  border-bottom: 1px solid var(--border);
+}
+
+.appnav__everywhere .icon {
+  width: 24px;
+  height: 24px;
+  margin: -2px;
+  color: var(--accent);
+}
+
+.appnav__everywhere .appnav__section-title {
+  padding-top: calc(4px * var(--sp));
+}
+
+.appnav--collapsed .appnav__everywhere .appnav__section-title {
+  display: none;
+}
+
+@media (min-width: 600px) {
+  .appnav--expanded .appnav__collapse {
+    position: absolute;
+    top: calc(8px * var(--sp) + 4px);
+    right: calc(8px * var(--sp));
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .appnav--expanded .appnav__everywhere .appnav__section-title {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    padding-block: 0;
+    padding-right: 34px;
+  }
+}
+
+@media (min-width: 600px) and (pointer: coarse) {
+  .appnav--expanded .appnav__collapse {
+    top: calc(8px * var(--sp));
+    width: 44px;
+    height: 44px;
+  }
+
+  .appnav--expanded .appnav__everywhere .appnav__section-title {
+    min-height: 44px;
+    padding-right: 50px;
+  }
+}
+
+@media (max-width: 599px) {
+  .appnav__everywhere {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .appnav__everywhere .appnav__section-title {
+    display: none;
+  }
+}
+
 .appnav__link {
   position: relative;
   display: flex;

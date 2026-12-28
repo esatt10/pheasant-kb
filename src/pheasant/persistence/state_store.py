@@ -889,6 +889,19 @@ class StateStore:
         )
         return bool(rows)
 
+    def reopen_memory_candidate(self, candidate_id: str) -> None:
+        self.execute(
+            "UPDATE memory_candidates SET status='pending', admitted_by=NULL, decided_at=NULL "
+            "WHERE id=? AND status='admitted' AND record_id IS NULL",
+            (str(candidate_id),),
+        )
+
+    def set_memory_candidate_record(self, candidate_id: str, record_id: str) -> None:
+        self.execute(
+            "UPDATE memory_candidates SET record_id=? WHERE id=?",
+            (str(record_id), str(candidate_id)),
+        )
+
     def expire_memory_candidates(self, *, older_than: str) -> int:
         rows = self.execute_returning(
             "UPDATE memory_candidates SET status='expired', decided_at=? "
