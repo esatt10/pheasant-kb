@@ -92,8 +92,8 @@ def _base(context: ServiceContext, named: str) -> dict[str, Any] | None:
         return next((one for one in bases if one["id"] == here), None)
     if given := [one for one in bases if one["id"] == named.strip()]:
         return given[0]
-    shorter = wanted.removesuffix(" knowledge base").removesuffix(" kb")
-    for said in (wanted, shorter):
+    shorter = wanted.removesuffix(" knowledge base")
+    for said in (wanted, shorter, shorter.removesuffix(" kb")):
         exact = [one for one in bases if said in (_plain(one["id"]), _plain(one["name"]))]
         if exact:
             return exact[0] if len(exact) == 1 else None
