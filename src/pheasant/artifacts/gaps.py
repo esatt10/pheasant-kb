@@ -271,7 +271,7 @@ def _join(
         rejected = int(gap.get("rejected_demand") or 0)
         window = gap_store.demand(state, kb_id, _window_start(config, utc_now())).get(gap["id"])
         asks_now = int((window or {}).get("asks") or 0)
-        if asks_now >= max(2, 2 * rejected):
+        if asks_now >= (1 if gap.get("rejected_demand") == 0 else max(2, 2 * rejected)):
             fields.update(status="open", cause="pending", rejected_demand=None)
             gap.update(status="open", cause="pending", rejected_demand=None)
             record(
@@ -569,6 +569,7 @@ def _unreadable_match(config: Any, state: Any, gap: dict[str, Any]) -> dict[str,
 def _alias_match(state: Any, gap: dict[str, Any]) -> dict[str, Any] | None:
     rows = state.rows(
         "SELECT id, text FROM memory_candidates WHERE status='pending' AND kind='alias' "
+        "AND rule_id <> 'agent-finding-v1' "
         "ORDER BY last_seen DESC LIMIT 200",
         (),
     )

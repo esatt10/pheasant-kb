@@ -52,6 +52,19 @@ AGENT_CORE_TOOLS: tuple[str, ...] = (
     "mark_unanswered",
 )
 
+WORK = "work"
+WORK_TOOLS: tuple[str, ...] = (
+    "get_brief",
+    "search_context",
+    "ask_knowledge_base",
+    "read_document",
+    "leave_findings",
+    "flag_finding",
+    "open_job",
+    "claim_work",
+    "list_changes",
+)
+
 EXTENSION_CORE_TOOLS: tuple[str, ...] = (
     "list_knowledge_bases",
     "get_job",
@@ -60,7 +73,7 @@ EXTENSION_CORE_TOOLS: tuple[str, ...] = (
     "get_region_status",
 )
 
-RESERVED = frozenset({AGENT, "admin", "info", "full", "all", "workspace"})
+RESERVED = frozenset({AGENT, WORK, "admin", "info", "full", "all", "workspace"})
 
 _ACTIVE: ContextVar[str | None] = ContextVar("pheasant_mcp_profile", default=None)
 
@@ -70,6 +83,7 @@ class Profile:
     name: str
     tools: frozenset[str]
     description: str
+    unlisted: frozenset[str] = frozenset()
 
     @property
     def path(self) -> str:
@@ -87,7 +101,16 @@ def profiles() -> dict[str, Profile]:
             frozenset(agent),
             "The tools agents use: search, answer, browse, add content, follow jobs, "
             "watch questions, find saved artifacts, check quality.",
-        )
+        ),
+        WORK: Profile(
+            WORK,
+            frozenset(WORK_TOOLS),
+            "Nine tools for an agent on a task: the brief, search, answers, findings, "
+            "shared jobs and changes.",
+            frozenset(
+                name for extension in extensions for name in extension.mcp_profiles.get(WORK, ())
+            ),
+        ),
     }
     for extension in extensions:
         if extension.register_mcp is None:
@@ -107,7 +130,7 @@ def profiles() -> dict[str, Profile]:
 def validate(registered: Iterable[str]) -> dict[str, Profile]:
     names = set(registered)
     served = profiles()
-    required = set(AGENT_CORE_TOOLS) | set(EXTENSION_CORE_TOOLS)
+    required = set(AGENT_CORE_TOOLS) | set(WORK_TOOLS) | set(EXTENSION_CORE_TOOLS)
     for extension in installed_extensions():
         for tools in extension.mcp_profiles.values():
             required.update(tools)
@@ -150,7 +173,7 @@ def serve_profiles(mcp: Any, *, default: str | None = None) -> dict[str, Profile
 
     async def call_tool(name: str, arguments: dict[str, Any], context: Any = None) -> Any:
         profile = current()
-        if profile is not None and name not in profile.tools:
+        if profile is not None and name not in profile.tools | profile.unlisted:
             raise ToolError(
                 f"{name} is not served at {profile.path}; connect /mcp for every tool"
                 + _owner_hint(name, served)
@@ -163,7 +186,7 @@ def serve_profiles(mcp: Any, *, default: str | None = None) -> dict[str, Profile
 
 
 def _owner_hint(name: str, served: dict[str, Profile]) -> str:
-    owners = [p.path for key, p in served.items() if key != AGENT and name in p.tools]
+    owners = [p.path for key, p in served.items() if key not in (AGENT, WORK) and name in p.tools]
     return f" or {owners[0]}" if owners else ""
 
 

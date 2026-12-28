@@ -9,12 +9,25 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.persistence import (
+    answer_slots,
     batches,
+    change_events,
     commit_fence,
+    corrections,
     document_history,
+    document_uses,
     document_writes,
     embedding_space_tables,
+    feedback_undo,
+    finding_columns,
+    job_space,
+    prepared,
+    reliance,
     retired_tables,
+    run_tables,
+    schedules,
+    speech_clips,
+    spend_book,
 )
 from pheasant.persistence.a2a_tables import REQUIRED_COLUMNS as A2A_REQUIRED_COLUMNS
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
@@ -91,6 +104,18 @@ def required_columns() -> dict[str, str | tuple[str, ...]]:
         **LIVE_REQUIRED_COLUMNS,
         **TIMING_REQUIRED_COLUMNS,
         **commit_fence.REQUIRED_COLUMNS,
+        **spend_book.REQUIRED_COLUMNS,
+        **change_events.REQUIRED_COLUMNS,
+        **answer_slots.REQUIRED_COLUMNS,
+        **run_tables.REQUIRED_COLUMNS,
+        **job_space.REQUIRED_COLUMNS,
+        **reliance.REQUIRED_COLUMNS,
+        **corrections.REQUIRED_COLUMNS,
+        **document_uses.REQUIRED_COLUMNS,
+        **feedback_undo.REQUIRED_COLUMNS,
+        **prepared.REQUIRED_COLUMNS,
+        **schedules.REQUIRED_COLUMNS,
+        **speech_clips.REQUIRED_COLUMNS,
         **ANSWER_REQUIRED_COLUMNS,
         **GUARD_REQUIRED_COLUMNS,
         **PACK_REQUIRED_COLUMNS,
@@ -813,8 +838,8 @@ class StateStore:
         principal: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
-        clauses: list[str] = []
-        params: list[Any] = []
+        clauses: list[str] = ["rule_id <> ?"]
+        params: list[Any] = [finding_columns.RULE]
         if status:
             clauses.append("status = ?")
             params.append(status)
@@ -840,8 +865,8 @@ class StateStore:
             "SELECT id, rule_id, params_hash, scope, subject, kind, text, written_by, "
             "evidence_json, observations, sessions, first_seen, last_seen, status, "
             "admitted_by, record_id, decided_at "
-            "FROM memory_candidates WHERE id = ?",
-            (candidate_id,),
+            "FROM memory_candidates WHERE id = ? AND rule_id <> ?",
+            (candidate_id, finding_columns.RULE),
         )
         return dict(rows[0]) if rows else None
 
@@ -856,23 +881,28 @@ class StateStore:
     ) -> bool:
         rows = self.execute_returning(
             "UPDATE memory_candidates SET status=?, admitted_by=?, record_id=?, "
-            "decided_at=? WHERE id=? AND status='pending' RETURNING id",
-            (str(status), str(admitted_by), record_id, str(when), str(candidate_id)),
+            "decided_at=? WHERE id=? AND status='pending' AND rule_id <> ? RETURNING id",
+            (
+                *(str(status), str(admitted_by), record_id, str(when)),
+                *(str(candidate_id), finding_columns.RULE),
+            ),
         )
         return bool(rows)
 
     def expire_memory_candidates(self, *, older_than: str) -> int:
         rows = self.execute_returning(
             "UPDATE memory_candidates SET status='expired', decided_at=? "
-            "WHERE status='pending' AND last_seen < ? RETURNING id",
-            (str(older_than), str(older_than)),
+            "WHERE status='pending' AND last_seen < ? AND rule_id <> ? RETURNING id",
+            (str(older_than), str(older_than), finding_columns.RULE),
         )
         return len(rows)
 
     def memory_candidate_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
         for row in self.rows(
-            "SELECT status, COUNT(*) AS c FROM memory_candidates GROUP BY status", ()
+            "SELECT status, COUNT(*) AS c FROM memory_candidates WHERE rule_id <> ? "
+            "GROUP BY status",
+            (finding_columns.RULE,),
         ):
             counts[str(row["status"])] = int(row["c"])
         return counts
@@ -938,6 +968,7 @@ class StateStore:
         params = tuple(ids)
         with self.conn:
             retired_tables.forget_documents(self, ids)
+            change_events.removed(self, ids)
             if keep_history:
                 document_history.capture_removed(self, ids)
             else:
@@ -992,23 +1023,17 @@ class StateStore:
         details: dict[str, Any] | None = None,
         error: dict[str, Any] | None = None,
     ) -> None:
-        self.conn.execute(
-            """INSERT INTO sync_events(
-                id,source_id,event_type,status,started_at,finished_at,details_json,error_json
-            )
-            VALUES(?,?,?,?,?,?,?,?)""",
-            (
-                event_id,
-                source_id,
-                event_type,
-                status,
-                started_at,
-                finished_at,
-                json.dumps(details or {}, default=str, sort_keys=True),
-                json.dumps(error, default=str, sort_keys=True) if error else None,
-            ),
+        change_events.append_sync_event(
+            self,
+            event_id,
+            source_id,
+            event_type,
+            status,
+            started_at,
+            finished_at,
+            details,
+            error,
         )
-        self.conn.commit()
 
     def list_sync_events(
         self,
@@ -1149,4 +1174,7 @@ class StateStore:
         return result
 
     def close(self) -> None:
+        from pheasant.persistence.document_uses import WRITER
+
+        WRITER.flush()
         self.backend.close()

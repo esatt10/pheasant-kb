@@ -16,6 +16,8 @@ import { RemoveButton } from "./RemoveButton";
 import { focusFromPassage, passageText, useCaptureHighlights, usePassageHighlight } from "./passage";
 import { ScopeToggle } from "./ScopeToggle";
 import { useViewerKnowledgeBase } from "./viewerScope";
+import { UsedBy } from "./UsedBy";
+import { DocumentUse } from "../learning/SourceUse";
 import { PastBanner, VersionPicker } from "./VersionPicker";
 import { Button, TextInput } from "../components/form";
 
@@ -302,6 +304,8 @@ function LoadedViewer({
           {data.truncated ? <span className="pill pill--warn">truncated</span> : null}
           <VersionPicker source={doc.source} path={doc.path} asOf={asOf} onPick={onPickVersion} />
         </div>
+        {asOf ? null : <UsedBy id={doc.id} />}
+        {asOf ? null : <DocumentUse source={doc.source} path={doc.path} />}
         {data.as_of ? <PastBanner data={data} onLatest={() => onPickVersion(null)} /> : null}
         <div className="viewer__toolbar">
           {renderable && (text !== "" || page) ? (

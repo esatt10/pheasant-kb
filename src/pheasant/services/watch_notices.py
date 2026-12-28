@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pheasant.persistence import change_events, run_store, workspace_scope
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.watches import (
@@ -39,6 +40,8 @@ REASONS = (
     "access_lost",
     "restored",
     "verification_lapsed",
+    "trigger_paused",
+    "budget_most",
 )
 PAUSING = frozenset({"archived", "archived_retention", "access_lost"})
 RESTORABLE = frozenset({"archived", "archived_retention", "access_lost"})
@@ -57,6 +60,8 @@ REASON_LABELS: dict[str, str] = {
     "access_lost": "Paused: you no longer have access",
     "restored": "Restored",
     "verification_lapsed": "Verification needs a re-check: its sources changed",
+    "trigger_paused": "Paused after three failures in a row",
+    "budget_most": "Most of the agent's spending limit is used",
 }
 
 
@@ -231,6 +236,7 @@ def notify_removal(
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 notices,
             )
+            change_events.noticed(state, notices)
         if reason in PAUSING:
             state.conn.execute(
                 "UPDATE artifact_watchers SET state=?, pause_reason=?, updated_at=? "
@@ -297,6 +303,7 @@ def notify_restored(
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 notices,
             )
+            change_events.noticed(context.state, notices)
         context.state.conn.execute(
             "UPDATE artifact_watchers SET state=?, pause_reason=NULL, updated_at=? "
             "WHERE kb_id=? AND state=? AND pause_reason IN ('archived','archived_retention') "
@@ -306,7 +313,32 @@ def notify_restored(
     return len(notices)
 
 
+def about_agents(
+    context: ServiceContext, principal: str, subject: str, reason: str, *, once: bool = False
+) -> bool:
+    state = context.state
+    now = _now()
+    with state.conn:
+        if once:
+            fresh = state.rows(
+                "INSERT INTO run_keys(job_key, created_at) VALUES(?,?) "
+                "ON CONFLICT(job_key) DO NOTHING RETURNING job_key",
+                (f"notice:{reason}:{subject}:{principal}", now),
+            )
+            if not fresh:
+                return False
+        notice = (_ordered_id("wn"), _kb(context), principal, subject, "Agent", reason, now)
+        state.conn.execute(
+            "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, title, reason, "
+            "restorable, created_at) VALUES(?,?,?,?,?,?,0,?)",
+            notice,
+        )
+        change_events.noticed(state, [notice])
+    return True
+
+
 def pause_principal(context: ServiceContext, principal: str, reason: str = "access_lost") -> int:
+    _set_work(context, principal, run_store.ACTIVE, run_store.PAUSED, reason)
     rows = context.state.rows(
         "SELECT artifact_id FROM artifact_watchers WHERE kb_id=? AND principal=? AND state=?",
         (_kb(context), principal, ACTIVE),
@@ -316,29 +348,31 @@ def pause_principal(context: ServiceContext, principal: str, reason: str = "acce
         return 0
     known = _records(context, ids)
     now = _now()
+    notices = [
+        (
+            _ordered_id("wn"),
+            _kb(context),
+            principal,
+            artifact_id,
+            None,
+            (known.get(artifact_id) or {}).get("title"),
+            reason,
+            None,
+            None,
+            None,
+            1,
+            now,
+        )
+        for artifact_id in ids
+    ]
     with context.state.conn:
         context.state.conn.executemany(
             "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, question, title, "
             "reason, actor, batch_id, last_answer, restorable, created_at) "
             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            [
-                (
-                    _ordered_id("wn"),
-                    _kb(context),
-                    principal,
-                    artifact_id,
-                    None,
-                    (known.get(artifact_id) or {}).get("title"),
-                    reason,
-                    None,
-                    None,
-                    None,
-                    1,
-                    now,
-                )
-                for artifact_id in ids
-            ],
+            notices,
         )
+        change_events.noticed(context.state, notices)
         context.state.conn.execute(
             "UPDATE artifact_watchers SET state=?, pause_reason=?, updated_at=? "
             "WHERE kb_id=? AND principal=? AND state=?",
@@ -347,7 +381,32 @@ def pause_principal(context: ServiceContext, principal: str, reason: str = "acce
     return len(ids)
 
 
+def _set_work(
+    context: ServiceContext, principal: str, before: str, after: str, reason: str
+) -> None:
+    trigger = run_store.person_trigger(principal)
+    if after == run_store.PAUSED:
+        run_store.add_trigger(
+            context.state, context.config.knowledge_base_id, trigger, "person", principal
+        )
+    with workspace_scope.pool():
+        context.state.execute(
+            "UPDATE run_triggers SET state=?, pause_reason=?, updated_at=? WHERE id=? AND state=? "
+            "AND (? OR pause_reason=?)",
+            (
+                after,
+                reason if after == run_store.PAUSED else None,
+                _now(),
+                trigger,
+                before,
+                after == run_store.PAUSED,
+                reason,
+            ),
+        )
+
+
 def resume_principal(context: ServiceContext, principal: str) -> int:
+    _set_work(context, principal, run_store.PAUSED, run_store.ACTIVE, "access_lost")
     rows = context.state.rows(
         "SELECT COUNT(*) AS n FROM artifact_watchers WHERE kb_id=? AND principal=? "
         "AND pause_reason='access_lost'",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures as futures
+import contextvars
 import copy
 import dataclasses
 import re
@@ -273,7 +274,10 @@ class WebArm:
         budget = self.budget
         pool = futures.ThreadPoolExecutor(max_workers=min(READ_WORKERS, len(todo)))
         try:
-            running = {pool.submit(self._read_one, hit, budget): hit for hit in todo}
+            running = {
+                pool.submit(contextvars.copy_context().run, self._read_one, hit, budget): hit
+                for hit in todo
+            }
             deadline = max(outbound.MIN_CALL_SECONDS, budget.remaining_seconds())
             done, late = futures.wait(running, timeout=deadline + 0.5)
             for future in late:

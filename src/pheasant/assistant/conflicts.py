@@ -7,6 +7,8 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import change_events
+
 logger = logging.getLogger(__name__)
 
 STANCES = ("none", "complementary", "conflicting", "opinions", "outdated", "misinformation")
@@ -49,7 +51,7 @@ def _candidates(citations: list[dict[str, Any]], max_pairs: int) -> list[dict[st
         if isinstance(c, dict)
         and c.get("chunk_id")
         and not c.get("memory")
-        and c.get("origin") not in {"attachment", "live", "served"}
+        and c.get("origin") not in {"attachment", "live", "served", "correction"}
         and c.get("type") != "web_page"
     ]
     used = [c for c in usable if c.get("used")]
@@ -284,12 +286,24 @@ def _write(state: Any, rows: list[tuple[Any, ...]]) -> None:
     columns = ", ".join(("kb_id", *_COLUMNS, "judged_at"))
     marks = ", ".join("?" for _ in range(len(_COLUMNS) + 2))
     try:
-        state.backend.executemany(
-            f"INSERT INTO evidence_stances({columns}) VALUES({marks}) "
-            "ON CONFLICT(kb_id, pair_key) DO NOTHING",
-            rows,
-        )
-        state.backend.commit()
+        with state.conn:
+            for row in rows:
+                made = state.rows(
+                    f"INSERT INTO evidence_stances({columns}) VALUES({marks}) "
+                    "ON CONFLICT(kb_id, pair_key) DO NOTHING RETURNING stance, a_source, "
+                    "a_document, b_document",
+                    row,
+                )
+                if made and made[0]["stance"] in SHOWN:
+                    change_events.record(
+                        state,
+                        change_events.CONFLICT,
+                        str(row[1]),
+                        kb_id=str(row[0]),
+                        payload={
+                            "documents": [made[0]["a_document"], made[0]["b_document"]],
+                        },
+                    )
     except Exception:
         logger.warning("could not keep conflict verdicts", exc_info=True)
 

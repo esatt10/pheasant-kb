@@ -191,6 +191,29 @@ def build_sections() -> list[Section]:
             ],
         ),
         Section(
+            id="agents",
+            title="Agents",
+            blurb=(
+                "An agent that prepares work by itself, inside spending limits. It ships "
+                "off, and switching it on starts with a day of counting only."
+            ),
+            covers=("agents",),
+            questions=[
+                Question(
+                    key="agents.enabled",
+                    prompt="Allow an agent that prepares work by itself?",
+                    kind="bool",
+                    advanced=True,
+                ),
+                Question(
+                    key="agents.monthly_limit",
+                    prompt="The most all of its work may cost in a month",
+                    kind="float",
+                    advanced=True,
+                ),
+            ],
+        ),
+        Section(
             id="sources",
             title="Sources",
             blurb=(

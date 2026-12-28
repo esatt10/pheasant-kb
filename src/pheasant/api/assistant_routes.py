@@ -65,6 +65,7 @@ class ChatRequest(BaseModel):
     def service_request(self, channel: str = "api") -> assistant_service.AnswerRequest:
         return assistant_service.AnswerRequest(
             question=self.question,
+            answer_id=self.answer_id,
             mode=self.mode,
             max_results=self.max_results,
             source_name=self.source_name,

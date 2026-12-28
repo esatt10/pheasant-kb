@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pheasant.persistence import private_scope
+from pheasant.persistence import change_events, private_scope
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import SHARED_TOKEN_PRINCIPAL, current_identity
 from pheasant.services import ServiceContext, audit, kb_scope
@@ -239,18 +239,22 @@ def notify_owner(context: ServiceContext, kb_id: str, action: str) -> None:
         knowledge_base=kb_id,
         details={"owner": owner, "action": action},
     )
-    context.state.execute(
-        "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, title, reason, actor, "
-        "restorable, created_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
-        (
-            f"kb-{action}-{kb_id}-{_iso(_now())}",
-            kb_id,
-            owner.lower(),
-            f"knowledge_base:{kb_id}",
-            kb_id,
-            f"knowledge_base_{action}",
-            actor or None,
-            1 if action == "suspended" else 0,
-            _iso(_now()),
-        ),
+    notice = (
+        f"kb-{action}-{kb_id}-{_iso(_now())}",
+        kb_id,
+        owner.lower(),
+        f"knowledge_base:{kb_id}",
+        kb_id,
+        f"knowledge_base_{action}",
+        actor or None,
+        1 if action == "suspended" else 0,
+        _iso(_now()),
     )
+    with context.state.conn:
+        made = context.state.rows(
+            "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, title, reason, actor, "
+            "restorable, created_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING "
+            "RETURNING id",
+            notice,
+        )
+        change_events.noticed(context.state, [notice] if made else [])

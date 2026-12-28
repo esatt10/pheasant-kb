@@ -9,6 +9,7 @@ from typing import Any
 from pheasant.config.schema import PheasantConfig
 from pheasant.extensions import installed_extensions, with_search_filters
 from pheasant.graph.exporter import node_link
+from pheasant.mcp_server import subscriptions
 from pheasant.mcp_server.access_tools import register_access_tools
 from pheasant.mcp_server.agent_tools import register_agent_tools
 from pheasant.mcp_server.answer_tools import register_answer_tools
@@ -33,6 +34,7 @@ from pheasant.mcp_server.guard_tools import register_guard_tools
 from pheasant.mcp_server.history_tools import register_history_tools
 from pheasant.mcp_server.inventory_tools import register_inventory_tools
 from pheasant.mcp_server.job_tools import register_job_tools
+from pheasant.mcp_server.learning_tools import register_learning_tools
 from pheasant.mcp_server.live_source_tools import register_live_source_tools
 from pheasant.mcp_server.model_tools import register_model_tools
 from pheasant.mcp_server.pack_tools import register_pack_tools
@@ -47,6 +49,7 @@ from pheasant.mcp_server.team_tools import register_team_tools
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.mcp_server.watch_tools import register_watch_tools
 from pheasant.mcp_server.web_research_tools import register_web_research_tools
+from pheasant.mcp_server.work_tools import register_work_tools
 from pheasant.services.fluid_cut import pilot_tools_listed
 from pheasant.version import __version__
 
@@ -91,6 +94,7 @@ def create_mcp_server(
         ),
         version=__version__,
         **_cache_hints(server_class),
+        **subscriptions.options(server_class, tools.state),
     )
 
     @mcp.tool(description=TOOLS["list_knowledge_bases"])
@@ -647,6 +651,9 @@ def create_mcp_server(
     register_archive_tools(mcp, tools, anticipated)
     register_watch_tools(mcp, tools, anticipated)
     register_team_tools(mcp, tools, anticipated)
+    register_work_tools(mcp, tools, anticipated)
+    register_learning_tools(mcp, tools, anticipated)
+    subscriptions.register_resources(mcp, tools, anticipated_resource)
     register_source_url_tools(mcp, tools, anticipated)
     register_live_source_tools(mcp, tools, anticipated)
     register_agent_tools(mcp, tools, anticipated)
@@ -688,10 +695,12 @@ def create_mcp_server(
     from pheasant.mcp_server.profiles import serve_profiles
     from pheasant.mcp_server.schema_titles import list_without_generated_titles
     from pheasant.mcp_server.skills import register_skills
+    from pheasant.mcp_server.tool_marks import list_with_marks
 
     register_skills(mcp, anticipated_resource)
     list_only_callable_tools(mcp)
     list_without_generated_titles(mcp)
+    list_with_marks(mcp)
     mcp.pheasant_profiles = serve_profiles(mcp, default=profile)
     serve_endpoints(mcp, config)
     return mcp

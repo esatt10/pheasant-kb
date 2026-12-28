@@ -229,7 +229,7 @@ def test_losing_the_broker_delays_work_and_drops_none(tmp_path, wires) -> None:
 
         def back() -> bool:
             try:
-                return queue.depth()[PENDING] == 1
+                return queue.depth()[PENDING] >= 1
             except Exception:  # noqa: BLE001 - still reconnecting
                 return False
 

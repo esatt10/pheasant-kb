@@ -1,5 +1,6 @@
 from pheasant.extensions import Extension
 from pheasant_workplace.permissions import HTTP, MCP, PUBLIC
+from pheasant_workplace.places import PLACES
 from pheasant_workplace.schema import MIGRATIONS
 from pheasant_workplace.upkeep import UPKEEP
 
@@ -34,9 +35,11 @@ def extension() -> Extension:
         http_permissions=HTTP,
         register_mcp=register_mcp,
         mcp_permissions=MCP,
+        mcp_reads=("list_workplace_bindings",),
         migrations=MIGRATIONS,
         ui_routes=("/workplace",),
         public_paths=PUBLIC,
         background=background,
         upkeep=UPKEEP,
+        places=PLACES,
     )

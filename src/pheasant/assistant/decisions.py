@@ -293,8 +293,9 @@ class Decider:
         headers = foundry.credential_headers(url, self.api_key)
         started = time.perf_counter()
         try:
-            _providers.note_model_call(self.model)
-            data = _providers._http_json(url, payload, headers, timeout)
+            with _providers.paid_call(self.model, payload, 0, kind="decision"):
+                data = _providers._http_json(url, payload, headers, timeout)
+                _record_usage(data)
         except ProviderError as exc:
             message = str(exc) or type(exc).__name__
             if message.startswith(_PERMANENT):
@@ -316,17 +317,23 @@ class Decider:
         usage = data.get("usage") if isinstance(data, dict) else None
         input_tokens = None
         if isinstance(usage, dict):
-            details = usage.get("input_tokens_details") or {}
-            _providers._record_usage(
-                usage.get("input_tokens"),
-                usage.get("output_tokens"),
-                cached_input_tokens=details.get("cached_tokens"),
-                kind="decision",
-                cached_included=True,
-            )
             if isinstance(usage.get("input_tokens"), int):
                 input_tokens = int(usage["input_tokens"])
         return DecisionResult(answers=_parse(data), seconds=seconds, input_tokens=input_tokens)
+
+
+def _record_usage(data: Any) -> None:
+    usage = data.get("usage") if isinstance(data, dict) else None
+    if not isinstance(usage, dict):
+        return
+    details = usage.get("input_tokens_details") or {}
+    _providers._record_usage(
+        usage.get("input_tokens"),
+        usage.get("output_tokens"),
+        cached_input_tokens=details.get("cached_tokens"),
+        kind="decision",
+        cached_included=True,
+    )
 
 
 def _managed_identity() -> bool:

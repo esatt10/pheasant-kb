@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pheasant import outbound
 from pheasant.security import egress
+from pheasant.telemetry import spend_hold
 from pheasant.web.reader import Page
 from pheasant.web.search import SearchHit, SearchUnavailable, _dedupe, _text
 
@@ -90,6 +91,7 @@ DEFAULT_TRANSPORT: Transport = urllib_transport
 
 
 class ExaError(SearchUnavailable):
+    not_billed = False
     outcome = "error"
     final = False
     status = 0
@@ -395,7 +397,40 @@ class ExaClient:
         requested: int = 0,
         shape: Callable[[dict[str, Any]], tuple[Any, int, int | None, str, str]],
     ) -> Any:
+        name = search_type or endpoint
+        most = estimate_micros(name, requested) if endpoint in {"search", CONTENTS} else 0
+        with spend_hold.hold("web_search", f"exa:{name}", max_micros=most):
+            return self._asked(
+                destination=destination,
+                endpoint=endpoint,
+                subject=subject,
+                method=method,
+                url=url,
+                body=body,
+                timeout=timeout,
+                search_type=search_type,
+                category=category,
+                requested=requested,
+                shape=shape,
+            )
+
+    def _asked(
+        self,
+        *,
+        destination: str,
+        endpoint: str,
+        subject: str,
+        method: str,
+        url: str,
+        body: dict[str, Any] | None,
+        timeout: float | None,
+        search_type: str,
+        category: str,
+        requested: int,
+        shape: Callable[[dict[str, Any]], tuple[Any, int, int | None, str, str]],
+    ) -> Any:
         started = time.monotonic()
+        failed: ExaError | None = None
         outcome, error, results, cost, source, request_id, resolved = (
             "error",
             "",
@@ -407,9 +442,20 @@ class ExaClient:
         )
 
         def attempt(seconds: float) -> dict[str, Any]:
-            status, headers, raw = self._send(method, url, body, seconds)
-            _raise_for(status, headers, raw)
-            return _json(raw)
+            nonlocal failed
+            if failed is not None:
+                spend_hold.renew(failed)
+            try:
+                status, headers, raw = self._send(method, url, body, seconds)
+                try:
+                    _raise_for(status, headers, raw)
+                except ExaError as exc:
+                    exc.not_billed = True
+                    raise
+                return _json(raw)
+            except ExaError as exc:
+                failed = exc
+                raise
 
         try:
             with outbound.bind(None):
@@ -428,7 +474,9 @@ class ExaClient:
             return value
         except outbound.OutboundRefused as exc:
             outcome, error = exc.reason, str(exc)
-            raise ExaError(f"Exa call refused: {exc.reason}") from exc
+            refused = ExaError(f"Exa call refused: {exc.reason}")
+            refused.not_billed = failed is None or spend_hold.never_billed(failed)
+            raise refused from exc
         except ExaError as exc:
             outcome, error = exc.outcome, str(exc)
             raise

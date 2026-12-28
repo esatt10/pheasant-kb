@@ -26,6 +26,7 @@ class Indexing:
     local: bool
     start_sync: Callable[[str], dict[str, Any]]
     remove_documents: Callable[[str], dict[str, Any]] | None = None
+    remove_source: Callable[[str], dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)

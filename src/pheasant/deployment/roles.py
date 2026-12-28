@@ -262,7 +262,9 @@ def _validate_destinations(config: object) -> None:
     outbound = getattr(getattr(config, "security", None), "outbound", None)
     if getattr(outbound, "mode", "open") != "listed":
         return
-    refused = destinations.unexpected(config)
+    refused = [
+        item for item in destinations.unexpected(config) if item.capability != destinations.OPTIONAL
+    ]
     if refused:
         named = "; ".join(
             f"{item.capability} calls {item.host} ({item.setting})" for item in refused

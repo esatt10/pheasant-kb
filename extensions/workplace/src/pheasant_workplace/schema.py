@@ -103,4 +103,6 @@ def _statements(text: str) -> tuple[str, ...]:
     return tuple(s.strip() for s in text.split(";") if s.strip())
 
 
-MIGRATIONS = (_statements(_TABLES),)
+_SENDING_SINCE = "ALTER TABLE workplace_deliveries ADD COLUMN IF NOT EXISTS sending_at TEXT"
+
+MIGRATIONS = (_statements(_TABLES), (_SENDING_SINCE,))

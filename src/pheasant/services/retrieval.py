@@ -16,7 +16,7 @@ from pheasant.search.criteria import (
     scoped_sources,
 )
 from pheasant.search.vector_scope import scope_kwargs as _scope_kwargs
-from pheasant.services import ServiceContext, workspace_search
+from pheasant.services import ServiceContext, corrections, document_uses, workspace_search
 from pheasant.services.errors import InvalidRequest
 from pheasant.telemetry import metrics
 
@@ -354,6 +354,7 @@ def _search(
         history.annotate(context, payload.get("results") or [])
     label_passages(context.state, payload.get("results") or [])
     annotate_hits(context, payload.get("results") or [])
+    corrections.attach(context, kb_id, request.query, payload)
     if request.include_trail:
         from pheasant.extensions import search_arm_hits
 
@@ -371,6 +372,7 @@ def _search(
         elapsed_ms=(time.perf_counter() - started) * 1000.0,
         arm_ms=arm_ms,
     )
+    document_uses.found(context, kb_id, request.query, payload["results"])
     if request.expand is not None:
         payload["results"], payload["expansion"] = _expand(
             context, request, payload.get("results") or []

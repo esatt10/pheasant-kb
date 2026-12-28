@@ -231,9 +231,12 @@ def lookup(
     why = _skip(context, request, live, asked)
     if why is not None or not asked.strip():
         return Probe(asked=asked, why=why)
+    from pheasant.persistence import corrections
     from pheasant.services import watch_recheck
 
     key = _key(request, kb_id, asked, scope, model)
+    if (corrected := corrections.generation(context.state, kb_id)) is not None:
+        key = hashlib.sha256(f"{key}|{corrected}".encode()).hexdigest()
     try:
         entries = watch_recheck.evidence(
             context,

@@ -1,5 +1,5 @@
 import { Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Telemetry } from "./components/Telemetry";
 import { TopBar } from "./components/TopBar";
@@ -25,6 +25,7 @@ import {
   GapsPage,
   GraphPage,
   TuningPage,
+  ScheduledPage,
   WatchesPage,
   WorkspacePage,
 } from "./shell/pages";
@@ -37,6 +38,13 @@ function RouteBoundary({ children }: { children: ReactNode }) {
       {children}
     </ErrorBoundary>
   );
+}
+
+function AgentMoved() {
+  const [params] = useSearchParams();
+  const said = params.get("say");
+  const to = params.get("view") === "settings" ? "/schedules?view=agent" : said ? `/?say=${encodeURIComponent(said)}` : "/";
+  return <Navigate to={to} replace />;
 }
 
 export function App() {
@@ -57,6 +65,7 @@ export function App() {
                   <Suspense fallback={<PageSkeleton />}>
                     <Routes>
                       <Route path="/" element={<Notebook />} />
+                      <Route path="/agent" element={<AgentMoved />} />
                       <Route path="/graph" element={<GraphPage />} />
                       <Route path="/boards" element={<Navigate to="/builder" replace />} />
                       <Route path="/builder" element={<BuilderPage />} />
@@ -75,6 +84,7 @@ export function App() {
                       )}
                       <Route path="/artifacts" element={<ArtifactsPage />} />
                       <Route path="/watches" element={<WatchesPage />} />
+                      <Route path="/schedules" element={<ScheduledPage />} />
                       <Route path="/evaluation" element={<EvaluationPage />} />
                       <Route path="/gaps" element={<GapsPage />} />
                       <Route

@@ -4,6 +4,7 @@ import logging
 import re
 from typing import Any
 
+from pheasant.assistant import corrected
 from pheasant.assistant.attribution import SPEAKER_RULE, quoted_text
 from pheasant.assistant.document_assembly import CONTENT_DEFAULTS, hydrate_citations  # noqa: F401
 from pheasant.assistant.providers import PROVIDERS
@@ -384,6 +385,8 @@ def attachment_origin(item: Any) -> dict:
             "read_at": item.get("read_at"),
             **({"as_of": item["as_of"]} if item.get("as_of") else {}),
         }
+    if item.get("origin") == corrected.ORIGIN:
+        return corrected.citation(item)
     if item.get("origin") == "live":
         return {
             "origin": "live",
@@ -589,6 +592,8 @@ def build_prompt(
             header += f" — {LIVE_LABEL}"
         elif citation.get("origin") == "served":
             header += f" — {SERVED_LABEL}"
+        elif citation.get("origin") == corrected.ORIGIN:
+            header += f" — {corrected.LABEL}"
         elif citation.get("origin") == "web":
             header += (
                 f" — {past_web_label(citation['as_of'])}"
@@ -626,6 +631,8 @@ def build_prompt(
         lines.append("")
     if any(c.get("attribution") for c in citations):
         lines += [SPEAKER_RULE, ""]
+    if any(c.get("origin") == corrected.ORIGIN for c in citations):
+        lines += [corrected.RULE, ""]
     if (instant := time_travel.bound()) is not None:
         lines += [AS_OF_RULE.format(instant=instant), ""]
     if math_notation and needs_math(question, citations, documents):

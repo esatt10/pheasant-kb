@@ -1,6 +1,6 @@
 import "../sources/sources-page.css";
-import { Button, TextInput, serviceErrorMessage } from "../components/form";
-import { Fragment, useState } from "react";
+import { Button, SegmentedControl, TextInput, serviceErrorMessage } from "../components/form";
+import { Fragment, Suspense, lazy, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
@@ -28,6 +28,8 @@ import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
 import { ComposedFrom } from "../sources/ComposedFrom";
 import { SourceSharing } from "../packs/SourceSharing";
 import { isComposed, isReadOnlySource, readOnlyActions } from "../sources/composed";
+
+const SourceUse = lazy(() => import("../learning/SourceUse").then((module) => ({ default: module.SourceUse })));
 
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
   { mode: "full", label: "Full re-sync" },
@@ -165,6 +167,13 @@ export function SourcesPage() {
         </div>
       </div>
 
+      <SegmentedControl
+        aria-label="Sources view"
+        value={params.get("view") === "usage" ? "usage" : "all"}
+        onChange={(next: "all" | "usage") => setParams(next === "usage" ? { view: next } : {})}
+        options={[{ value: "all", label: "All sources" }, { value: "usage", label: "Usage" }]}
+      />
+      {params.get("view") === "usage" ? <Suspense fallback={<SkeletonRows label="Loading usage" />}><SourceUse /></Suspense> : <>
       {composed && active.id ? <ComposedFrom id={active.id} /> : null}
       <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>
       <LoadCard />
@@ -398,6 +407,7 @@ export function SourcesPage() {
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }

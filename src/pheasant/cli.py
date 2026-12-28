@@ -1965,12 +1965,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Cap the result set (0 removes the cap). Applied around your statement.",
     )
     from pheasant.extensions import installed_extensions
+    from pheasant.mcp_server import brief_command
     from pheasant.security import destinations
 
     destinations.configure(
         sub.add_parser("egress", help="list every outside address this config would call")
     )
-    commands = {"egress": destinations.run}
+    brief_command.configure(sub.add_parser("brief", help=brief_command.HELP))
+    commands = {"egress": destinations.run, "brief": brief_command.run}
     for extension in installed_extensions():
         for command in extension.commands:
             command.configure(sub.add_parser(command.name, help=command.help))

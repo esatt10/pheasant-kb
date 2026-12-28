@@ -121,7 +121,7 @@ export function WorkplacePage() {
             {delivery.data.recent.map((item) => (
               <li key={`${item.notice_key}:${item.platform}`}>
                 <span>{KIND_LABEL[item.kind] ?? item.kind}</span>{" "}
-                <span className="muted small">{PLATFORM_LABEL[item.platform]} · {item.status}{item.error ? ` · ${item.error}` : ""} · {item.created_at}</span>
+                <span className="muted small">{PLATFORM_LABEL[item.platform]} · {item.status.replace("_", " ")}{item.error ? ` · ${item.error}` : ""} · {item.created_at}</span>
               </li>
             ))}
           </ul>

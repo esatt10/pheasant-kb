@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+OPTIONAL = "speech"
 LOCAL_SUFFIXES = (".local", ".internal", ".localhost", ".lan", ".svc", ".home.arpa")
 MODEL_DEFAULTS = {
     "openai": "https://api.openai.com/v1",
@@ -125,6 +126,11 @@ def _assistant(config: Any) -> list[Destination]:
                 "assistant.voice.enabled",
                 assistant.voice.model,
             )
+        )
+    speech = assistant.speech
+    if speech.enabled and (speech.base_url or os.environ.get(speech.key_env)):
+        found.append(
+            Destination(OPTIONAL, host_of(speech.address), "assistant.speech", speech.model_name)
         )
     if str(assistant.web.mode) != "off":
         address = assistant.web.search_url or os.environ.get("PHEASANT_WEB_SEARCH_URL")

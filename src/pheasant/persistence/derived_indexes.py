@@ -9,10 +9,11 @@ BACKGROUND_INDEXES = {EDGE_TYPE_INDEX: "graph_edges(kb_id, type)"}
 
 
 def migrate_derived_indexes(store: Any) -> None:
-    from pheasant.persistence import team_schema, usage_ledger
+    from pheasant.persistence import corrections, team_schema, usage_ledger
 
     usage_ledger.protect(store)
     team_schema.protect(store)
+    corrections.protect(store)
     _artifact_terms_node_lookup(store)
     _graph_edges_hierarchy(store)
     _graph_artifact_lookup(store)
@@ -20,13 +21,14 @@ def migrate_derived_indexes(store: Any) -> None:
     _source_mutation_lookup(store)
     _chunks_text_hash_lookup(store)
     _large_text_compression(store)
-    from pheasant.persistence import connection_columns, workspace_rls
+    from pheasant.persistence import connection_columns, finding_columns, workspace_rls
     from pheasant.persistence.node_index_schema import NODE_INDEXES, POSTGRES_SCHEMA
 
     if not _present(store, NODE_INDEXES):
         store.conn.executescript(POSTGRES_SCHEMA)
         store.conn.commit()
     connection_columns.migrate(store)
+    finding_columns.migrate(store)
     workspace_rls.migrate(store)
     from pheasant.persistence import private_scope
 

@@ -23,6 +23,16 @@ WEB_SWITCHES = ("on", "off", "status")
 
 KEYWORDS: tuple[Keyword, ...] = (
     Keyword(
+        "agent",
+        "agent",
+        "",
+        "Have pheasant do something, in your own words: make, change, fill or remove knowledge "
+        "bases and sources, correct a fact. You check it first. Usually not needed; plain "
+        "requests are understood too.",
+        "@agent make a knowledge base for Q3 and move notes into it",
+        group="Do something",
+    ),
+    Keyword(
         INVENTORY_KEYWORD,
         "inventory",
         "",

@@ -1,5 +1,8 @@
-import { useState } from "react";
-import { Button, TextArea, TextInput } from "../components/form";
+import { useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
+import { CorrectionsLog } from "../learning/CorrectionsLog";
+import { MarksLog } from "../learning/MarksLog";
+import { Button, SegmentedControl, TextArea, TextInput } from "../components/form";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { pollEvery } from "../api/polling";
@@ -37,7 +40,28 @@ const CAUSE_HINT: Record<string, string> = {
 
 type StatusFilter = GapStatus | "working";
 
+type View = "gaps" | "marks" | "corrections";
+const VIEWS: { value: View; label: string }[] = [
+  { value: "gaps", label: "Gaps" },
+  { value: "marks", label: "Marked unanswered" },
+  { value: "corrections", label: "Corrections" },
+];
+
 export function GapsPage() {
+  const [params, setParams] = useSearchParams();
+  const view = VIEWS.find((one) => one.value === params.get("view"))?.value ?? "gaps";
+  const tabs = <SegmentedControl aria-label="Knowledge gaps" value={view} onChange={(next: View) => setParams(next === "gaps" ? {} : { view: next })} options={VIEWS} />;
+  if (view === "gaps") return <Gaps tabs={tabs} />;
+  return (
+    <div className="page page--wide gaps">
+      <div className="page__header"><h1>{view === "marks" ? "Marked unanswered" : "Corrections"}</h1></div>
+      {tabs}
+      {view === "marks" ? <MarksLog /> : <CorrectionsLog />}
+    </div>
+  );
+}
+
+function Gaps({ tabs }: { tabs: ReactNode }) {
   const [status, setStatus] = useState<StatusFilter>("working");
   const [cause, setCause] = useState<string | null>(null);
   const [sort, setSort] = useState<"demand" | "recent" | "oldest">("demand");
@@ -72,6 +96,7 @@ export function GapsPage() {
         <div className="page__header">
           <h1>Knowledge gaps</h1>
         </div>
+        {tabs}
         <div className="empty-state">
           <h2>Knowledge gaps are off</h2>
           <p>{data.reason ?? "Turn on memory.gaps to collect the questions the knowledge base does not answer."}</p>
@@ -109,6 +134,7 @@ export function GapsPage() {
         </div>
       </div>
 
+      {tabs}
       <div className="chip-row" role="group" aria-label="Status">
         {(["working", "open", "assigned", "fix_applied", "closed", "rejected"] as const).map((value) => (
           <Button variant="plain"
@@ -331,7 +357,7 @@ const FORM_LABEL: Record<string, string> = {
 function signalLabel(signal: string): string {
   if (signal === "zero_results") return "found nothing";
   if (signal === "unsupported") return "answer cited nothing";
-  if (signal === "not_answered") return "reported unanswered";
+  if (signal === "not_answered") return "marked unanswered";
   return signal;
 }
 

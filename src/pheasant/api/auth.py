@@ -35,6 +35,7 @@ AUTH_PUBLIC_PATHS = frozenset(
         "/connections/oauth/callback",
     }
 )
+SPEECH_LINKS = "/speech/links/"
 MCP_SCOPE = "pheasant"
 SUSPENSION_EXEMPT_PATHS = frozenset({"/auth/me", "/auth/logout"})
 
@@ -77,6 +78,7 @@ def install_guard(
             or (path.startswith("/.well-known/") and not _names_its_caller(request))
             or path in public_paths
             or path in AUTH_PUBLIC_PATHS
+            or path.startswith(SPEECH_LINKS)
             or is_public_ui_request(request)
         ):
             return await call_next(request)

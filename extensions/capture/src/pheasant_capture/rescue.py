@@ -153,8 +153,7 @@ def tick(state: Any, configured_kb: str) -> list[str]:
     if not changes:
         return []
     opened = open_jobs(state, configured_kb, changes)
-    last = changes[-1]
-    change_feed.advance(state, configured_kb, CONSUMER, (last.finished_at, last.id))
+    change_feed.acknowledge(state, CONSUMER, changes)
     return opened
 
 

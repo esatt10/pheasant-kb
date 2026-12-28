@@ -9,7 +9,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pheasant.persistence import commit_fence, workspace_scope
+from pheasant.persistence import commit_fence, link_input, workspace_scope
 from pheasant.sync.partitions import partition_of
 from pheasant.sync.queue import IndexTask
 
@@ -91,25 +91,30 @@ def recover(engine: Any, task: IndexTask) -> Any:
             engine._ensure_persisted_graph_loaded()
             guarded = engine._row_working_set and enabled(engine.config)
             if guarded:
-                version = commit_fence.graph_input_version(state, kb)
-                if engine._loaded_graph_generation != version:
+                began = link_input.read(state, kb)
+                if engine._loaded_graph_generation != began.version:
                     engine.reload_graph()
             mode, changed = reconcile.link_inputs("incremental", set(), rows)
             complete = enrich_passes.link(engine, source, mode, changed)
             if guarded:
-                token = commit_fence.LINK_INPUT.set((kb, version))
+                began.source, began.graph = source, engine.graph_builder.graph
+                began.finishes = seq if complete else None
+                token = link_input.LINK_INPUT.set(began)
                 try:
                     reconcile.save_source_graph(engine, source, isolated=True)
-                except commit_fence.StaleGraphInput:
+                except link_input.StaleGraphInput as stale:
+                    logger.info("Drawing links for %s again: %s", source, stale)
                     engine._entities_linked_whole.discard(source)
                     engine.reload_graph()
                     return skipped
                 finally:
-                    commit_fence.LINK_INPUT.reset(token)
+                    link_input.LINK_INPUT.reset(token)
             else:
                 reconcile.save_source_graph(engine, source)
             if complete:
                 reconcile.linked(engine, source, seq)
+            if guarded and began.raced:
+                engine.reload_graph()
             nodes, edges = engine._graph_counts()
             return SyncResult(source, 0, 0, nodes, edges, "healthy" if complete else "degraded")
 

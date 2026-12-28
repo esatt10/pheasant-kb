@@ -32,6 +32,7 @@
 .hl-telemetry { margin-top: 28px; }
 .hl-telemetry > summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 .topbar .health-badge--button { cursor: pointer; border: 0; background: none; min-height: 32px; }
+@media (pointer: coarse), (max-width: 860px) { .topbar .health-badge--button { min-height: 44px; } }
 .health-badge .health-badge__dot--warn { background: var(--warn); }
 .health-badge .health-badge__dot--busy { background: var(--muted); }
 .topbar .health-badge--told .health-badge__label { display: inline; }

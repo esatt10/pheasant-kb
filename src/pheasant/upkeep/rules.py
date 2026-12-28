@@ -96,15 +96,16 @@ _KEPT_EVENTS = (
     "finished_at IS NOT NULL AND finished_at < ? AND id NOT IN ("
     "SELECT DISTINCT ON (source_id) id FROM sync_events WHERE finished_at IS NOT NULL "
     "ORDER BY source_id, finished_at DESC, id DESC) "
-    "AND (finished_at < ? OR finished_at < COALESCE("
-    "(SELECT MIN(position_at) FROM change_cursors), ?))"
+    "AND (finished_at < ? OR NOT EXISTS (SELECT 1 FROM change_cursors c WHERE NOT EXISTS ("
+    "SELECT 1 FROM change_acks a WHERE a.consumer = c.consumer AND a.event_id = sync_events.id "
+    "AND a.state <> 'retry')))"
 )
 
 
 def _event_params(env: Env) -> tuple[Any, ...]:
     days = max(1, int(env.settings.sync_event_days))
     cutoff = stamp(env.now - timedelta(days=days))
-    return cutoff, stamp(env.now - timedelta(days=days * 3)), cutoff
+    return cutoff, stamp(env.now - timedelta(days=days * 3))
 
 
 def _count_events(env: Env) -> tuple[int, int]:
@@ -259,6 +260,146 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
         ),
         aged(
             registry.AgedRows(
+                "change_events",
+                "Announced changes",
+                "older than the sync history's days",
+                "change_events",
+                "recorded_at < ?",
+                lambda env: (ago(env, days=max(1, int(env.settings.sync_event_days))),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "change_acks",
+                "What readers did with changes that are gone",
+                "older than three times the sync history's days",
+                "change_acks",
+                "acked_at < ?",
+                lambda env: (ago(env, days=3 * max(1, int(env.settings.sync_event_days)) + 1),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "run_jobs",
+                "Finished agent jobs",
+                "finished more than 30 days ago",
+                "run_jobs",
+                "state NOT IN ('waiting','running') AND created_at < ?",
+                lambda env: (ago(env, days=30),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "agent_jobs",
+                "Closed job spaces",
+                "closed more than 30 days ago; findings left in them stay",
+                "agent_jobs",
+                "closed_at IS NOT NULL AND closed_at < ?",
+                lambda env: (ago(env, days=30),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "reliance",
+                "Which pages an agent's brief cited",
+                "a brief not asked for again in 28 days; what saved work cites stays",
+                "reliance",
+                "kind='brief' AND updated_at < ?",
+                lambda env: (ago(env, days=28),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "prepared_items",
+                "Work prepared for people",
+                "28 days after it was used, dismissed or lapsed",
+                "prepared_items",
+                "state<>'open' AND finished_at < ?",
+                lambda env: (ago(env, days=28),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "prepared_outcomes",
+                "What became of prepared work",
+                "180 days",
+                "prepared_outcomes",
+                "at < ?",
+                lambda env: (ago(env, days=180),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "speech_clips",
+                "Speech already made",
+                "7 days (assistant.speech.keep_days)",
+                "speech_clips",
+                "created_at < ?",
+                lambda env: (ago(env, days=env.config.assistant.speech.keep_days),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "schedule_runs",
+                "Results of scheduled tasks",
+                "90 days after the run",
+                "schedule_runs",
+                "state NOT IN ('waiting','running') AND finished_at < ?",
+                lambda env: (ago(env, days=90),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "run_keys",
+                "Which changes agents have answered",
+                "answered more than 30 days ago; older changes only reach the digest",
+                "run_keys",
+                "created_at < ?",
+                lambda env: (ago(env, days=30),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "run_digest",
+                "Digest lines",
+                "older than 30 days",
+                "run_digest",
+                "updated_at < ?",
+                lambda env: (ago(env, days=30),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "run_sends",
+                "Approved sends",
+                "sent or refused more than 90 days ago; the audit log keeps them",
+                "run_sends",
+                "state <> 'sending' AND updated_at < ?",
+                lambda env: (ago(env, days=90),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "spend_reservations",
+                "Settled model calls",
+                "settled more than 90 days ago; the usage totals stay",
+                "spend_reservations",
+                "state <> 'held' AND created_at < ?",
+                lambda env: (ago(env, days=90),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "spend_buckets",
+                "Ended spending limits",
+                "for days, weeks, months and jobs that ended more than 90 days ago",
+                "spend_buckets",
+                "updated_at < ?",
+                lambda env: (ago(env, days=90),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
                 "upkeep_history",
                 "Upkeep's own finished entries",
                 "restored or removed more than 90 days ago; the receipt stays in the audit log",
@@ -393,10 +534,14 @@ def unused_media(env: Env, root: Path, asked: dict[str, str]) -> Found:
 
 
 def _record_roots(env: Env) -> list[Path]:
-    from pheasant.artifacts.store import memory_source
+    from pheasant.artifacts.store import memory_source, record_owners
 
-    source = memory_source(env.config, env.state)
-    return [Path(source.path)] if source is not None else []
+    found = [memory_source(env.config, env.state)] + [
+        memory_source(env.config, env.state, owner)
+        for owner in record_owners(env.config, env.state)
+        if owner != env.config.knowledge_base_id
+    ]
+    return [Path(source.path) for source in found if source is not None]
 
 
 def archived_notes(env: Env, root: Path, asked: dict[str, str]) -> Found:

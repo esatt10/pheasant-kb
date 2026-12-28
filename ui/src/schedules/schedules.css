@@ -1,0 +1,30 @@
+.taskcard { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated, var(--bg)); padding: 14px 16px; display: grid; gap: 12px; min-width: 0; }
+.taskcard h2, .tasks h2 { font-size: 15px; margin: 0; }
+.taskcard h3 { font-size: 14px; margin: 0 0 6px; }
+.taskcard__rows { margin: 0; display: grid; gap: 8px; }
+.taskcard__rows > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 10px; }
+.taskcard__rows dt { color: var(--text-muted, inherit); }
+.taskcard__rows dd { margin: 0; overflow-wrap: anywhere; }
+.taskcard__next { list-style: none; margin: 0; padding: 0; }
+.taskcard__problem { margin: 0; color: var(--warn); }
+.taskcard__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.taskcard__change { display: grid; gap: 10px; }
+.taskcard__when { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.taskcard__days { display: flex; flex-wrap: wrap; gap: 6px; }
+.taskcard__attempt { border-top: 1px solid var(--border); padding-top: 10px; overflow-wrap: anywhere; }
+.chat__composer > .taskcard { max-height: 60vh; overflow: auto; margin-bottom: 10px; }
+.tasks { display: grid; align-content: start; gap: 14px; }
+.tasks > p, .tasks h1 { margin: 0; }
+.tasks__ask { display: grid; gap: 8px; }
+.tasks__ask .btn { justify-self: start; }
+.tasks__made { display: flex; flex-wrap: wrap; gap: 8px; }
+.tasks__list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.tasks__item { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 14px; display: grid; gap: 6px; min-width: 0; }
+.tasks__item p { margin: 0; overflow-wrap: anywhere; }
+.tasks__name { font-weight: 600; }
+.tasks__why { color: var(--warn); }
+.tasks__runs { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
+.tasks__runs > li { border-top: 1px solid var(--border); padding-top: 10px; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .taskcard__rows > div { grid-template-columns: 1fr; gap: 0; }
+}

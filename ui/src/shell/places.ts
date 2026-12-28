@@ -21,8 +21,8 @@ export interface Place {
 export const PRIMARY_LIMIT = 6;
 
 export const CORE_PLACES: readonly Place[] = [
-  { id: "ask", to: "/", label: "Ask", icon: "ask", group: "primary", order: 10, keywords: ["notebook", "chat", "question"] },
-  { id: "sources", to: "/sources", label: "Sources", icon: "sources", group: "primary", order: 20, keywords: ["add", "sync", "index"] },
+  { id: "ask", to: "/", label: "Ask", icon: "ask", group: "primary", order: 10, keywords: ["notebook", "chat", "question", "talk", "agent", "manage", "correct"] },
+  { id: "sources", to: "/sources", label: "Sources", icon: "sources", group: "primary", order: 20, keywords: ["add", "sync", "index", "usage", "used"] },
   { id: "graph", to: "/graph", label: "Graph", icon: "graph", group: "primary", order: 30, keywords: ["knowledge", "nodes", "path"] },
   { id: "artifacts", to: "/artifacts", label: "Artifacts", icon: "artifacts", group: "primary", order: 40, keywords: ["reports", "files", "kept"] },
   {
@@ -63,7 +63,17 @@ export const CORE_PLACES: readonly Place[] = [
     group: "more",
     section: "This knowledge base",
     order: 5,
-    keywords: ["watched", "questions", "changes", "notices", "@watch"],
+    keywords: ["watched", "questions", "changes", "notices", "@watch", "ready for you", "agent"],
+  },
+  {
+    id: "schedules",
+    to: "/schedules",
+    label: "Scheduled",
+    icon: "schedule",
+    group: "more",
+    section: "This knowledge base",
+    order: 6,
+    keywords: ["tasks", "every", "later", "remind", "schedule", "recurring", "agent", "budget", "pause", "limits"],
   },
   {
     id: "gaps",
@@ -73,7 +83,7 @@ export const CORE_PLACES: readonly Place[] = [
     group: "more",
     section: "This knowledge base",
     order: 12,
-    keywords: ["unanswered", "missing", "questions", "gaps"],
+    keywords: ["unanswered", "missing", "questions", "gaps", "undo", "wrong", "corrections", "ledger"],
   },
   {
     id: "admin",

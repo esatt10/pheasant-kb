@@ -223,7 +223,7 @@ def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
 
 
 def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
-    from pheasant.services import history, served
+    from pheasant.services import corrections, document_uses, history, served
 
     if (passage := served.open_passage(context, request.knowledge_base, request.path)) is not None:
         return passage
@@ -232,6 +232,11 @@ def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, An
         if instant is not None:
             history.annotate(context, [read["document"]])
             read["as_of"] = history.describe(context, instant)
+        page = read["document"]
+        kb_id, source, path = read["knowledge_base"], str(page["source"]), str(page["path"])
+        if fixed := corrections.of_document(context, kb_id, source, path):
+            read["corrections"] = fixed
+        document_uses.opened(context, kb_id, source, path, str(page["id"]))
     return read
 
 

@@ -1,0 +1,15 @@
+.ready { display: grid; gap: 14px; }
+.ready > p, .ready section > p { margin: 0; }
+.ready h2 { font-size: 15px; margin: 0; }
+.ready__list, .ready__log { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ready section .ready__list { margin-top: 8px; }
+.ready__item { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 14px; display: grid; gap: 8px; min-width: 0; }
+.ready__item--chosen { border-color: var(--accent); }
+.ready__item p { margin: 0; overflow-wrap: anywhere; }
+.ready__title { font-weight: 600; }
+.ready__edit { border-left: 3px solid var(--border); padding-left: 10px; display: grid; gap: 4px; }
+.ready__before { text-decoration-line: none; }
+.ready__text { white-space: pre-wrap; background: var(--bg-sunken); border-radius: var(--radius-md); padding: 10px; }
+.ready__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ready__pause { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }
+.watches__tabs { flex-wrap: wrap; margin: 6px 0 14px; }

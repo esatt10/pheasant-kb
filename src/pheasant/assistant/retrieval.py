@@ -11,6 +11,7 @@ from functools import wraps
 from typing import Any
 
 from pheasant.assistant import reranking
+from pheasant.assistant.corrected import Corrected
 from pheasant.assistant.document_assembly import (
     LARGE_FILE_BYTES,
     _chunk_label,
@@ -95,6 +96,7 @@ class Passage:
         return str(self.chunk_id or self.node_id or self.title)
 
 
+_WHOLE_SNIPPETS = frozenset({"attachment", "live", "web", "correction"})
 TRAVERSABLE_EDGES = ("mentions", "references", "imports", "calls", "similar_to")
 
 
@@ -276,6 +278,7 @@ class PheasantRetriever:
         self._acl_identity_cache: set[str] | None = None
         self._arm_failures: list[dict[str, str]] = []
         self.reranker = reranking.from_config(config)
+        self._corrected: Any = None
         self._withheld = 0
         self._skipped: list[str] = []
         self._skips_told = 0
@@ -344,18 +347,9 @@ class PheasantRetriever:
         if security is not None and getattr(security, "acl_enforced", False):
             if self.state is None:
                 return False
-            from pheasant.security.acl import expand_principal, is_allowed
+            from pheasant.security.acl import is_allowed
 
-            if self._acl_identity_cache is None:
-                identities = expand_principal(
-                    self.principal, self.principal_groups, getattr(security, "groups", None)
-                )
-                if identities is not None and self.principal:
-                    from pheasant.security.idp import fresh_idp_groups
-
-                    identities |= fresh_idp_groups(self.state, self.principal, security.idp)
-                self._acl_identity_cache = identities or set()
-            identities = self._acl_identity_cache
+            identities = self._acl_identities()
             acls = self.state.artifact_acls([artifact_id])
             if artifact_id not in acls or not is_allowed(
                 acls[artifact_id],
@@ -364,6 +358,21 @@ class PheasantRetriever:
             ):
                 return False
         return True
+
+    def _acl_identities(self) -> set[str]:
+        if self._acl_identity_cache is None:
+            from pheasant.security.acl import expand_principal
+
+            security = self.config.security
+            identities = expand_principal(
+                self.principal, self.principal_groups, getattr(security, "groups", None)
+            )
+            if identities is not None and self.principal:
+                from pheasant.security.idp import fresh_idp_groups
+
+                identities |= fresh_idp_groups(self.state, self.principal, security.idp)
+            self._acl_identity_cache = identities or set()
+        return self._acl_identity_cache
 
     def _load_source_mappings(self) -> None:
         if self._source_type_cache is not None or self.state is None:
@@ -518,6 +527,7 @@ class PheasantRetriever:
     def _with_attachments(
         self, query: str, mode: str, limit: int, passages: list[Passage]
     ) -> list[Passage]:
+        passages = self._with_corrections(query, mode, passages)
         if self.attachments is None:
             return passages
         hits = self.attachments.hits(query, limit=max(2, limit // 2))
@@ -526,6 +536,14 @@ class PheasantRetriever:
         extra = [self._passage(item, mode) for item in hits]
         keys = {passage.key() for passage in extra}
         return extra + [passage for passage in passages if passage.key() not in keys]
+
+    def _with_corrections(self, query: str, mode: str, passages: list[Passage]) -> list[Passage]:
+        if not hasattr(self.state, "conn"):
+            return passages
+        if self._corrected is None:
+            self._corrected = Corrected.of(self)
+        hits = self._corrected.found(self, query, passages)
+        return [*(self._passage(item, mode) for item in hits), *passages] if hits else passages
 
     def multi_search(
         self,
@@ -710,7 +728,7 @@ class PheasantRetriever:
             source_id=item.get("source_id") or provenance.get("source_id"),
             type=item.get("type"),
             score=float(item.get("score") or 0.0),
-            snippet=snippet[: 4000 if item.get("origin") in ("attachment", "live", "web") else 900],
+            snippet=snippet[: 4000 if item.get("origin") in _WHOLE_SNIPPETS else 900],
             mode=mode,
             heading_path=(item.get("heading_path") or provenance.get("heading_path")) or None,
             source_type=(item.get("source_type") or provenance.get("source_type")) or None,

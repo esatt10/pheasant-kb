@@ -106,6 +106,7 @@ def _blank() -> dict[str, Any]:
         "embedding_tokens": 0,
         "web_searches": 0,
         "web_search_cost": 0.0,
+        "speech_cost": 0.0,
         "cost": 0.0,
     }
 
@@ -125,6 +126,11 @@ def _add(into: dict[str, Any], row: dict[str, Any], prices: dict[str, Any]) -> N
         into["web_searches"] += int(row["requests"])
         amount = _cost(row, prices) or 0.0
         into["web_search_cost"] += amount
+        into["cost"] += amount
+        return
+    elif kind == metering.SPEECH:
+        amount = _cost(row, prices) or 0.0
+        into["speech_cost"] += amount
         into["cost"] += amount
         return
     else:
