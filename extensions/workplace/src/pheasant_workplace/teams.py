@@ -11,6 +11,7 @@ import urllib.request
 from typing import Any
 
 from pheasant.security import entra
+from pheasant_workplace import cards
 
 OPENID = "https://login.botframework.com/v1/.well-known/openidconfiguration"
 ISSUER = "https://api.botframework.com"
@@ -155,8 +156,15 @@ def _conversation_url(service_url: str, conversation: str, activity: str | None 
     return f"{url}/{urllib.parse.quote(activity, safe='')}" if activity else url
 
 
-def _message(text: str) -> dict[str, Any]:
-    return {"type": "message", "text": text, "textFormat": "markdown"}
+def _message(
+    text: str, parts: list[dict[str, Any]] | None = None, base: str = ""
+) -> dict[str, Any]:
+    if parts is None and cards.needs_layout(text):
+        parts = [{"type": "text", "text": text}]
+    if not parts:
+        return {"type": "message", "text": text, "textFormat": "markdown"}
+    card = {"contentType": cards.CARD_TYPE, "content": cards.teams(parts, base)}
+    return {"type": "message", "summary": text[:200], "attachments": [card]}
 
 
 def clean(text: str) -> str:
@@ -172,11 +180,11 @@ class Outlet:
         self.conversation = conversation
         self.reply_to = reply_to
 
-    def post(self, text: str) -> str:
+    def post(self, text: str, parts: list[dict[str, Any]] | None = None, base: str = "") -> str:
         answer = _send(
             "POST",
             _conversation_url(self.service_url, self.conversation, self.reply_to),
-            {**_message(text), "replyToId": self.reply_to},
+            {**_message(text, parts, base), "replyToId": self.reply_to},
         )
         return str(answer.get("id") or "")
 
@@ -206,13 +214,15 @@ def incoming(activity: dict[str, Any]) -> dict[str, Any] | None:
     kind = str(conversation.get("conversationType") or "")
     tenant = str(conversation.get("tenantId") or (data.get("tenant") or {}).get("id") or "teams")
     conversation_id = str(conversation.get("id") or "")
+    value = activity.get("value")
+    said = str(value.get(cards.SAY) or "") if isinstance(value, dict) else ""
     channel = str((data.get("channel") or {}).get("id") or conversation_id.split(";")[0])
     return {
         "team": tenant,
         "channel": channel,
         "user": user,
         "user_name": str(sender.get("name") or user),
-        "text": clean(str(activity.get("text") or "")),
+        "text": said or clean(str(activity.get("text") or "")),
         "thread": conversation_id,
         "direct": kind == "personal",
         "service_url": str(activity.get("serviceUrl") or ""),

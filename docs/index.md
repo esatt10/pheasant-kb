@@ -43,6 +43,7 @@ stack as its reference.
 |---|---|
 | Ask questions and browse sources in the web UI | [Ask your knowledge base](how-to/chat-and-ui.md) |
 | Get longer answers, follow-ups and diagrams | [Answers, conversations and visuals](how-to/conversations-and-visuals.md) |
+| Talk to the agent, in the app, Slack, Teams or MCP | [Talk to the agent](how-to/talk-to-the-agent.md) |
 | Have an agent prepare work for you | [Always-on agent](how-to/always-on-agent.md) |
 | Have something done later or again | [Scheduled tasks](how-to/scheduled-tasks.md) |
 | Hear an answer or a draft read aloud | [Listen](how-to/listen.md) |

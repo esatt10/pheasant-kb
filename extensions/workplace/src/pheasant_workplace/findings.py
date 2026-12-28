@@ -4,16 +4,11 @@ import re
 from typing import Any
 
 from pheasant.services import findings
+from pheasant.services.agent_talk import finding_code as code
 from pheasant.services.errors import ServiceError
 
 SHOWN = 5
 CODE = re.compile(r"([0-9a-f]{8})\.(\d+)", re.IGNORECASE)
-
-
-def code(finding: dict[str, Any]) -> str:
-    import hashlib
-
-    return f"{hashlib.sha256(str(finding['id']).encode()).hexdigest()[:8]}.{finding['version']}"
 
 
 def _waiting(
@@ -33,7 +28,13 @@ def _waiting(
     ]
 
 
-def show(services: Any, outlet: Any, knowledge_base: str | None, sources: list[str] | None) -> None:
+def show(
+    services: Any,
+    outlet: Any,
+    knowledge_base: str | None,
+    sources: list[str] | None,
+    base: str = "",
+) -> None:
     waiting = _waiting(services, knowledge_base, sources)
     if not waiting:
         outlet.post("No findings are waiting for a decision here.")
@@ -46,7 +47,13 @@ def show(services: Any, outlet: Any, knowledge_base: str | None, sources: list[s
             f"- {finding['text'][:400]}\n  From {who}, citing {pages or 'nothing'}\n"
             f"  *confirm {code(finding)}* or *reject {code(finding)} <why>*"
         )
-    outlet.post("\n".join(lines))
+    parts: list[dict[str, Any]] = [{"type": "text", "text": lines[0]}]
+    for finding in waiting[:SHOWN]:
+        parts.append(
+            {"type": "finding", "finding": finding, "code": code(finding), "can_review": True}
+        )
+        parts.append({"type": "text", "text": f"To turn it down: `reject {code(finding)} why`"})
+    outlet.post("\n".join(lines), parts, base)
 
 
 def decision(word: str, rest: str) -> tuple[str, str, int, str] | None:

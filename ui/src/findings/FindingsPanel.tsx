@@ -37,7 +37,7 @@ export function FindingsPanel() {
 
 type Asking = "reject" | "flag" | "edit" | null;
 
-function FindingRow({ finding, canReview }: { finding: Finding; canReview: boolean }) {
+export function FindingRow({ finding, canReview, onSettled }: { finding: Finding; canReview: boolean; onSettled?: (choice: "confirm" | "reject" | "flag") => void }) {
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState<Asking>(null);
   const [words, setWords] = useState("");
@@ -55,7 +55,10 @@ function FindingRow({ finding, canReview }: { finding: Finding; canReview: boole
             version: finding.version,
             ...(choice === "reject" ? { reason: words } : asking === "edit" ? { text: words } : {}),
           }),
-    onSuccess: done,
+    onSuccess: (_found, choice) => {
+      onSettled?.(choice);
+      return done();
+    },
     onError: () => queryClient.invalidateQueries({ queryKey: ["findings"] }),
   });
   const ask = (next: Asking) => {

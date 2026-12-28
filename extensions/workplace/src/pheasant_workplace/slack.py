@@ -11,6 +11,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from pheasant_workplace import cards
+
 API = "https://slack.com/api/"
 MAX_SKEW_SECONDS = 300
 SIGNING_SECRET_ENV = "PHEASANT_SLACK_SIGNING_SECRET"
@@ -100,6 +102,22 @@ def mrkdwn(text: str) -> str:
     return re.sub(r"^#{1,6}\s+(.*)$", r"*\1*", text, flags=re.MULTILINE)
 
 
+def with_blocks(
+    method: str, text: str, parts: list[dict[str, Any]] | None, base: str, **where: Any
+) -> dict[str, Any]:
+    if parts is None and cards.needs_layout(text):
+        parts = [{"type": "text", "text": text}]
+    if parts:
+        try:
+            return call(
+                method, **where, text=mrkdwn(text), blocks=json.dumps(cards.slack(parts, base))
+            )
+        except SlackError as exc:
+            if "block" not in str(exc) and "too_long" not in str(exc):
+                raise
+    return call(method, **where, text=mrkdwn(text))
+
+
 class Outlet:
     platform = "slack"
     private_anywhere = True
@@ -109,12 +127,14 @@ class Outlet:
         self.thread_ts = thread_ts
         self.user = user
 
-    def post(self, text: str) -> str:
-        answer = call(
+    def post(self, text: str, parts: list[dict[str, Any]] | None = None, base: str = "") -> str:
+        answer = with_blocks(
             "chat.postMessage",
+            text,
+            parts,
+            base,
             channel=self.channel,
             thread_ts=self.thread_ts,
-            text=mrkdwn(text),
             unfurl_links="false",
         )
         return str(answer.get("ts") or "")
@@ -123,7 +143,7 @@ class Outlet:
         if not handle:
             self.post(text)
             return
-        call("chat.update", channel=self.channel, ts=handle, text=mrkdwn(text))
+        with_blocks("chat.update", text, None, "", channel=self.channel, ts=handle)
 
     def private(self, text: str) -> None:
         call(
@@ -191,4 +211,26 @@ def incoming(event: dict[str, Any], team_id: str) -> dict[str, Any] | None:
         "text": clean(str(event.get("text") or "")),
         "thread": str(event.get("thread_ts") or ts),
         "direct": direct,
+    }
+
+
+def clicked(payload: dict[str, Any]) -> dict[str, Any] | None:
+    action = next(iter(payload.get("actions") or []), None)
+    if payload.get("type") != "block_actions" or not isinstance(action, dict):
+        return None
+    if not str(action.get("action_id") or "").startswith(cards.SAY) or not action.get("value"):
+        return None
+    user, message = payload.get("user") or {}, payload.get("message") or {}
+    held = payload.get("container") or {}
+    channel = str((payload.get("channel") or {}).get("id") or held.get("channel_id") or "")
+    thread = message.get("thread_ts") or message.get("ts") or held.get("message_ts") or ""
+    if not user.get("id") or not channel:
+        return None
+    return {
+        "team": str((payload.get("team") or {}).get("id") or user.get("team_id") or ""),
+        "channel": channel,
+        "user": str(user["id"]),
+        "text": str(action["value"]),
+        "thread": str(thread),
+        "direct": channel.startswith("D"),
     }

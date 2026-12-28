@@ -302,6 +302,7 @@ Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). 
 | POST | `/prepared/{id}` | `action` (`use`, `not_useful`) with the `version` and `digest` you read, and `edits` or `text` to change it first |
 | PUT | `/agent/me` | `on`: prepare work for you, or stop |
 | POST | `/agent/pause` | `paused`; `everyone` needs `settings.manage` |
+| POST | `/agent/talk` | Say something to the agent: a question, *what's ready*, *my tasks*, *pause*, or a task with its timing. Returns typed `parts` and the same as `text`. See [Talk to the agent](../how-to/talk-to-the-agent.md) |
 | GET, PUT | `/agent/settings` | The limits; change them or the `mode` (`off`, `counting`, `running`) with `settings.manage` |
 | GET | `/agent/comparison` | Shown items beside those held back. Needs `settings.manage` |
 | GET, POST | `/schedules` | Your tasks, or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
@@ -431,6 +432,7 @@ the API token or a sign-in like any route.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/workplace/slack/events` | Slack's Events API: `@pheasant <question>` in a thread or a direct message is answered in the thread with numbered citations; `@pheasant save` keeps the thread as a document. Signed with `PHEASANT_SLACK_SIGNING_SECRET`; a retry of one event is answered once. |
+| POST | `/workplace/slack/actions` | A button pressed in Slack. Signed like events; one press acts once. |
 | POST | `/workplace/teams/messages` | The Bot Framework messaging endpoint, verified against Microsoft's signing keys and `PHEASANT_TEAMS_APP_ID`. Same commands as Slack. |
 | GET | `/workplace/status` | App credentials present (never their values), the URLs to give each platform, bindings and links (`settings.manage`). |
 | GET / PUT | `/workplace/settings` | `public_url`, `unbound_channels` (`refuse` or `allow`), `direct_messages`, `save_source` (`settings.manage` to change). |

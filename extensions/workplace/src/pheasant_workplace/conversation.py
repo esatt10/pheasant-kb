@@ -3,11 +3,13 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+import urllib.parse
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from pheasant.security.identity import WORKPLACE_LINK, Identity, bind_identity, reset_identity
+from pheasant.services.agent_talk_text import drawing_text
 from pheasant_workplace import findings, store
 
 logger = logging.getLogger(__name__)
@@ -20,14 +22,17 @@ HELP = (
     "- *save*: keep this thread in the knowledge base\n"
     "- *watch <question>*: tell me when its answer changes\n"
     "- *findings*: what agents want to share, for you to confirm or reject\n"
-    "- *help*: this message"
+    "- *help*: this message\n\n"
+    "In a direct message I also show what the agent has for you: *ready*, *digest*, *tasks*, "
+    "*results*, *status*, *limits*, *pause* and *resume*."
 )
+ONLY_YOU = "That is about you, so ask me in a direct message."
 
 
 class Outlet(Protocol):
     platform: str
 
-    def post(self, text: str) -> str: ...
+    def post(self, text: str, parts: list[dict[str, Any]] | None = None, base: str = "") -> str: ...
 
     def update(self, handle: str, text: str) -> None: ...
 
@@ -155,11 +160,47 @@ def _handle(services: Any, incoming: Incoming, outlet: Outlet, identity_service:
         elif word == "watch" and rest.strip():
             _watch(services, incoming, outlet, binding, rest.strip(), identity)
         elif word == "findings" and not rest.strip():
-            findings.show(services, outlet, *scope(services, binding))
+            base = public_url(services, identity_service)
+            findings.show(services, outlet, *scope(services, binding), base)
         elif (decision := findings.decision(word, rest)) is not None:
             findings.decide(services, outlet, *scope(services, binding), *decision)
+        elif _for_agent(services, incoming):
+            if incoming.direct:
+                _agent(services, incoming, outlet, identity, identity_service)
+            else:
+                outlet.post(ONLY_YOU)
         else:
             _answer(services, incoming, outlet, binding, identity)
+
+
+def _for_agent(services: Any, incoming: Incoming) -> bool:
+    from pheasant.assistant import agent_words
+    from pheasant.services import schedules
+
+    if agent_words.read(incoming.text) is not None:
+        return True
+    later = services.config.agents.schedules_enabled and schedules.asks(incoming.text)
+    return incoming.direct and later
+
+
+def _agent(
+    services: Any, incoming: Incoming, outlet: Outlet, identity: Identity, identity_service: Any
+) -> None:
+    from pheasant.assistant import agent_words
+    from pheasant.services import agent_talk
+
+    base = public_url(services, identity_service)
+    if agent_words.read(incoming.text) is None:
+        text = "I can do that on a schedule. Check it in pheasant before it starts."
+        to = f"/agent?say={urllib.parse.quote(incoming.text[:1500])}"
+        link = {"type": "link", "label": "Check the task", "to": to}
+        outlet.post(text, [{"type": "text", "text": text}, link], base)
+        return
+    said = agent_talk.reply(
+        services,
+        agent_talk.Say(incoming.text, channel=incoming.platform, principal=identity.principal),
+    )
+    outlet.post(said["text"], said["parts"], base)
 
 
 def _offer_link(services: Any, incoming: Incoming, outlet: Outlet, identity_service: Any) -> None:
@@ -219,6 +260,8 @@ def format_answer(result: dict[str, Any], sources: list[str] | None) -> str:
         text = re.sub(
             r"\[(\d+)\]", lambda m: "" if m.group(1) in dropped else m.group(0), text
         ).strip()
+    if drawn := drawing_text(result.get("visual")):
+        text += f"\n\n{drawn}"
     lines = [_source_line(c) for c in kept[:MAX_SOURCES]]
     if len(kept) > MAX_SOURCES:
         lines.append(f"and {len(kept) - MAX_SOURCES} more")

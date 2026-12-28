@@ -1,4 +1,4 @@
-import { request } from "@pheasant/ui/api/client";
+import { request } from "../api/client";
 
 export type Mode = "off" | "counting" | "running";
 

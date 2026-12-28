@@ -118,6 +118,7 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `open_job`, `claim_work` | A job several agents share, and its next free part |
 | `list_changes` | What changed since a cursor: documents, findings, watched answers, drafts, gaps, conflicts, scheduled results |
 | `who_relies_on` | What uses a document, and what read an older version of it |
+| `talk_to_agent` | Say something to the person's agent in plain words. Returns typed parts and text; only the person can use an item, resume it or save a task |
 | `list_prepared`, `pause_agent` | What the always-on agent prepared for the caller, and stopping it. Using an item and resuming are for the person |
 | `create_schedule` | Propose a scheduled task. It runs only after the person saves it |
 | `list_schedules`, `get_schedule_results` | The caller's tasks and their past results |

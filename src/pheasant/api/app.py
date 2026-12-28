@@ -4724,6 +4724,7 @@ def _mcp_asgi_app(config: PheasantConfig, vector: Any = None):
 UI_ROUTES = frozenset(
     {
         "/activity",
+        "/agent",
         "/graph",
         "/artifacts",
         "/watches",

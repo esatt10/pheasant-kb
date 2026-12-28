@@ -1,0 +1,419 @@
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from pheasant.assistant import agent_words as words
+from pheasant.persistence import run_store
+from pheasant.security.authorization import require_permission
+from pheasant.services import ServiceContext, acting, agent_settings, prepared, schedules
+from pheasant.services.errors import ServiceError
+
+SHOWN = 5
+MOST_TEXT = 8_000
+Part = dict[str, Any]
+SUGGESTED = (
+    ("What's ready?", "What's ready?"),
+    ("Catch me up", "Catch me up"),
+    ("My tasks", "Show my tasks"),
+    ("Latest results", "Latest results"),
+    ("Findings", "Findings"),
+    ("What can you do?", "What can you do?"),
+)
+CAN_DO = (
+    "Talk to me in plain words. I can:\n\n"
+    "- **Answer a question** from your sources, with the pages I used. Ask for a table, steps, "
+    "code or a diagram and you get one.\n"
+    "- **Do something later or again**: *Every weekday at 8, tell me what changed in the refund "
+    "docs*. You check it before it starts.\n"
+    "- **Show what I prepared** for you: *What's ready?* or *Catch me up*. Nothing is used until "
+    "you say so.\n"
+    "- **Show results** of your scheduled tasks: *Latest results*.\n"
+    "- **Show what other agents learned**, for a person to confirm: *Findings*.\n"
+    "- **Stop or start**: *Pause*, *Resume*. *Limits* says what I may spend.\n\n"
+    "I only read and prepare. I never send, change or delete anything by myself."
+)
+PERSON_ONLY = "Only the person can do that, on the Agent page or in a direct message."
+
+
+@dataclass(frozen=True)
+class Say:
+    text: str = ""
+    tz: str = "UTC"
+    history: tuple[dict[str, Any], ...] = ()
+    sources: tuple[str, ...] = ()
+    channel: str = "api"
+    conversation: str | None = None
+    answer: bool = True
+    by_agent: bool = False
+    knowledge_base: str | None = None
+    principal: str | None = None
+
+
+@dataclass
+class Talk:
+    context: ServiceContext
+    say: Say
+    who: str
+    parts: list[Part] = field(default_factory=list)
+
+    def text(self, text: str, tone: str = "plain") -> None:
+        self.parts.append({"type": "text", "text": text, "tone": tone})
+
+    def facts(self, title: str, rows: list[tuple[str, str]]) -> None:
+        shown = [{"label": label, "value": value} for label, value in rows]
+        self.parts.append({"type": "facts", "title": title, "rows": shown})
+
+    def view(self) -> dict[str, Any]:
+        return prepared.overview(self.context, self.say.principal)
+
+
+def code_of(item: dict[str, Any]) -> str:
+    named = hashlib.sha256(str(item["id"]).encode()).hexdigest()[:8]
+    return f"{named}.{item['version']}.{item['digest'][:8]}"
+
+
+def finding_code(finding: dict[str, Any]) -> str:
+    return f"{hashlib.sha256(str(finding['id']).encode()).hexdigest()[:8]}.{finding['version']}"
+
+
+def usable(item: dict[str, Any]) -> bool:
+    return bool(item["edits"]) or item["text"] is not None
+
+
+def _items(talk: Talk, items: list[dict[str, Any]]) -> None:
+    for item in items[:SHOWN]:
+        talk.parts.append(
+            {"type": "item", "item": item, "code": code_of(item), "usable": usable(item)}
+        )
+    if len(items) > SHOWN:
+        talk.parts.append(
+            {
+                "type": "link",
+                "label": f"See all {len(items)} in Watches",
+                "to": "/watches?view=ready",
+            }
+        )
+
+
+def standing(view: dict[str, Any], tasks_available: bool) -> str:
+    also = " You can still ask me anything about your sources."
+    if view["paused_for_everyone"]:
+        return "An Admin paused work that runs by itself." + also
+    if not view["available"]:
+        if not tasks_available:
+            return (
+                "Preparing work and scheduled tasks are switched off in this install, so I only "
+                "answer questions for now. An Admin can switch them on."
+            )
+        if view["mode"] == run_store.RUNNING:
+            return "I run your scheduled tasks. Preparing work is switched off in this install."
+    if view["mode"] == run_store.OFF:
+        return "I am not started yet; an Admin can start me in Settings." + also
+    if view["mode"] == run_store.COUNTING:
+        return "I am only counting what I would do, and use no AI model for it yet." + also
+    if view["paused"]:
+        return "You paused me. Say *resume* when you want me to prepare work again."
+    if view["available"] and not view["on"]:
+        return "I am running, but I do not prepare work for you yet. Say *turn on* to start."
+    return "I am watching what changes in the things you use."
+
+
+def _status(talk: Talk) -> None:
+    view = talk.view()
+    tasks = schedules.listing(talk.context, talk.say.principal)
+    talk.text(standing(view, tasks["available"]))
+    running = len(view["still_running"])
+    active = sum(1 for task in tasks["schedules"] if task["state"] == "active")
+    week = view["week"]
+    talk.facts(
+        "Right now",
+        [
+            ("Ready for you", str(len(view["ready"]))),
+            ("Running", str(running)),
+            ("Active tasks", str(active)),
+            ("Spent this week", f"${week['spent']:.2f} of ${week['limit']:g}"),
+        ],
+    )
+
+
+def _ready(talk: Talk) -> None:
+    view = talk.view()
+    if view["ready"]:
+        count = len(view["ready"])
+        talk.text("One thing is ready for you." if count == 1 else f"{count} things are ready.")
+        _items(talk, view["ready"])
+        return
+    talk.text("Nothing is ready for you right now.")
+    if not view["on"] or view["mode"] != run_store.RUNNING:
+        talk.text(standing(view, talk.context.config.agents.schedules_enabled), "note")
+
+
+def _lines(talk: Talk, title: str, lines: list[dict[str, Any]]) -> None:
+    shown = [
+        {
+            "day": line["day"],
+            "label": line["label"],
+            "changes": line["changes"],
+            "examples": [e["title"] for e in line["examples"] if e.get("title")][:3],
+            "why": " ".join(line["reasons"]),
+        }
+        for line in lines
+    ]
+    talk.parts.append({"type": "log", "title": title, "lines": shown})
+
+
+def _digest(talk: Talk) -> None:
+    view = talk.view()
+    if not (view["ready"] or view["digest"] or view["digest_lines"]):
+        talk.text("Nothing new since yesterday that concerns you.")
+        return
+    if view["ready"]:
+        count = len(view["ready"])
+        talk.text(f"{count} {'thing is' if count == 1 else 'things are'} ready for you.")
+        _items(talk, view["ready"])
+    if view["digest"]:
+        talk.text("Worth knowing:")
+        _items(talk, view["digest"])
+    if view["digest_lines"]:
+        _lines(talk, "Also changed", view["digest_lines"])
+
+
+def _log(talk: Talk) -> None:
+    quiet = talk.view()["quiet"]
+    if not quiet["lines"]:
+        talk.text("I left nothing out since yesterday.")
+        return
+    _lines(talk, "What I left out, and why", quiet["lines"])
+
+
+def _tasks(talk: Talk) -> None:
+    held = schedules.listing(talk.context, talk.say.principal)
+    if not held["available"]:
+        talk.text("Scheduled tasks are switched off in this install.")
+        return
+    if not held["schedules"]:
+        talk.text("You have no scheduled tasks. Tell me what to do and when, for example:")
+        example = "Every weekday at 8, tell me what changed"
+        talk.parts.append({"type": "choices", "options": [{"label": example, "say": example}]})
+        return
+    count = len(held["schedules"])
+    talk.text(f"You have {count} scheduled {'task' if count == 1 else 'tasks'}.")
+    for task in held["schedules"][:SHOWN]:
+        talk.parts.append({"type": "task", "task": task})
+    if count > SHOWN:
+        talk.parts.append({"type": "link", "label": f"See all {count}", "to": "/schedules"})
+
+
+def _results(talk: Talk) -> None:
+    held = schedules.listing(talk.context, talk.say.principal)["schedules"]
+    done = sorted(
+        (task for task in held if task["last_run"]),
+        key=lambda task: str(task["last_run"]["due_at"]),
+        reverse=True,
+    )
+    if not done:
+        talk.text("None of your scheduled tasks has run yet.")
+        return
+    for task in done[:3]:
+        found = schedules.results(
+            talk.context,
+            task["id"],
+            principal=talk.say.principal,
+            limit=1,
+            opened=not talk.say.by_agent,
+        )
+        for run in found["results"]:
+            talk.parts.append({"type": "result", "task": task, "run": run})
+
+
+def _findings(talk: Talk) -> None:
+    from pheasant.services import findings
+
+    held = findings.list_findings(talk.context, limit=SHOWN + 1)
+    waiting = held["findings"]
+    if not waiting:
+        talk.text("No findings are waiting for a decision.")
+        return
+    talk.text("Other agents want to share these. Nobody else's agent sees one until you confirm.")
+    for finding in waiting[:SHOWN]:
+        talk.parts.append(
+            {
+                "type": "finding",
+                "finding": finding,
+                "code": finding_code(finding),
+                "can_review": held["can_review"],
+            }
+        )
+    if len(waiting) > SHOWN:
+        talk.parts.append(
+            {"type": "link", "label": "See all findings", "to": "/artifacts?view=findings"}
+        )
+
+
+def _limits(talk: Talk) -> None:
+    rules = agent_settings.rules(talk.context)
+    week = talk.view()["week"]
+    talk.facts(
+        "What I may spend",
+        [
+            ("Used this week", f"${week['spent']:.2f}"),
+            ("One prepared item", f"${rules.item_limit:g}"),
+            ("One scheduled run", f"${rules.scheduled_run_limit:g}"),
+            ("You, a day", f"${rules.person_daily_limit:g}"),
+            ("You, a week", f"${rules.person_weekly_limit:g}"),
+            ("Everyone, a month", f"${rules.monthly_limit:g}"),
+        ],
+    )
+    talk.text("Questions you ask yourself count toward the install's own monthly limit.", "note")
+
+
+def _help(talk: Talk) -> None:
+    talk.text(CAN_DO)
+
+
+def _pause(talk: Talk) -> None:
+    left = agent_settings.pause_person(talk.context, talk.who, True)["still_running"]
+    after = f" {len(left)} still running will stop before its next step." if left else ""
+    talk.text(f"Paused. I prepare nothing until you say *resume*.{after}")
+
+
+def _resume(talk: Talk) -> None:
+    agent_settings.pause_person(talk.context, talk.who, False)
+    talk.text("Resumed. " + standing(talk.view(), talk.context.config.agents.schedules_enabled))
+
+
+def _turn(on: bool) -> Callable[[Talk], None]:
+    def turn(talk: Talk) -> None:
+        view = prepared.turn(talk.context, on, talk.say.principal)
+        if on:
+            talk.text("Done. " + standing(view, talk.context.config.agents.schedules_enabled))
+        else:
+            talk.text("Done. I no longer prepare work for you. Your scheduled tasks still run.")
+
+    return turn
+
+
+def _act(talk: Talk, heard: words.Heard) -> None:
+    view = talk.view()
+    held = next((i for i in view["ready"] + view["digest"] if code_of(i) == heard.code), None)
+    if held is None:
+        talk.text("That one changed or is gone. Say *ready* to see what is waiting.", "problem")
+        return
+    done = prepared.act(
+        talk.context,
+        held["id"],
+        "use" if heard.intent == words.USE else "not_useful",
+        held["version"],
+        digest=held["digest"],
+        principal=talk.say.principal,
+    )
+    if heard.intent == words.NOT_USEFUL:
+        talk.text(f"Noted. I closed “{held['title']}” and count it as not useful.")
+    elif done["state"] == "sent":
+        talk.text(f"Done: {held['title']}.")
+    elif done["state"] == run_store.NOT_SURE:
+        talk.text("I cannot tell whether it went out, so I will not send it again.", "problem")
+    else:
+        talk.text(f"It did not work: {done.get('error') or 'nothing was changed'}", "problem")
+
+
+HEARD: dict[str, Callable[[Talk], None]] = {
+    words.HELP: _help,
+    words.STATUS: _status,
+    words.READY: _ready,
+    words.CAUGHT_UP: _digest,
+    words.LOG: _log,
+    words.TASKS: _tasks,
+    words.RESULTS: _results,
+    words.FINDINGS: _findings,
+    words.LIMITS: _limits,
+    words.PAUSE: _pause,
+    words.RESUME: _resume,
+    words.ON: _turn(True),
+    words.OFF: _turn(False),
+}
+
+
+def _opening(talk: Talk) -> None:
+    view = talk.view()
+    talk.text(standing(view, talk.context.config.agents.schedules_enabled))
+    if view["ready"]:
+        _items(talk, view["ready"])
+
+
+def _schedule(talk: Talk, text: str) -> None:
+    say = talk.say
+    ask = schedules.Ask(text, tz=say.tz, sources=say.sources, principal=say.principal)
+    card = schedules.create(talk.context, ask)["card"]
+    talk.parts.append({"type": "card", "ask": text, "card": card})
+
+
+def _question(talk: Talk, text: str) -> None:
+    from pheasant.services.assistant import AnswerRequest, answer
+
+    say = talk.say
+    if not say.answer:
+        talk.parts.append({"type": "question", "question": text})
+        return
+    found = answer(
+        talk.context,
+        AnswerRequest(
+            question=text,
+            source_names=list(say.sources) or None,
+            principal=say.principal,
+            conversation_id=say.conversation,
+            channel=say.channel,
+            history=list(say.history),
+        ),
+    )
+    talk.parts.append({"type": "answer", "answer": found})
+
+
+def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
+    from pheasant.services import kb_scope
+
+    require_permission("knowledge.use")
+    kb_id = context.knowledge_base(say.knowledge_base)
+    with kb_scope.bound(kb_id):
+        talk = Talk(context, say, acting.person(say.principal))
+        text = str(say.text or "").strip()[:MOST_TEXT]
+        intent = _reply(talk, text)
+    from pheasant.services.agent_talk_text import as_text
+
+    return {
+        "knowledge_base": kb_id,
+        "intent": intent,
+        "parts": talk.parts,
+        "text": as_text(talk.parts),
+        "suggestions": [{"label": label, "say": said} for label, said in SUGGESTED],
+    }
+
+
+def _reply(talk: Talk, text: str) -> str:
+    if not text:
+        _opening(talk)
+        return "opening"
+    heard = words.read(text)
+    if heard is None:
+        if talk.context.config.agents.schedules_enabled and schedules.asks(text):
+            try:
+                _schedule(talk, text)
+            except ServiceError as exc:
+                talk.text(str(exc), "problem")
+            return "schedule"
+        _question(talk, text)
+        return "question"
+    if talk.say.by_agent and heard.intent in words.CHANGES:
+        talk.text(PERSON_ONLY, "problem")
+        return heard.intent
+    try:
+        if heard.code:
+            _act(talk, heard)
+        else:
+            HEARD[heard.intent](talk)
+    except ServiceError as exc:
+        talk.text(str(exc), "problem")
+    return heard.intent

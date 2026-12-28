@@ -151,7 +151,7 @@ def _posted(calls, method="chat.postMessage") -> list[str]:
     return [data.get("text", "") for name, data in calls if name == method]
 
 
-def test_public_paths_are_the_two_webhooks_and_have_permissions():
+def test_public_paths_are_the_webhooks_and_have_permissions():
     assert set(PUBLIC) <= {path for _method, path in HTTP}
     assert extension_public_paths() >= set(PUBLIC)
 
@@ -526,7 +526,7 @@ def test_a_person_confirms_a_finding_from_chat(region):
     class Outlet:
         platform = "slack"
 
-        def post(self, text: str) -> str:
+        def post(self, text: str, parts: object = None, base: str = "") -> str:
             said.append(text)
             return "1"
 

@@ -22,6 +22,7 @@ export const PRIMARY_LIMIT = 6;
 
 export const CORE_PLACES: readonly Place[] = [
   { id: "ask", to: "/", label: "Ask", icon: "ask", group: "primary", order: 10, keywords: ["notebook", "chat", "question"] },
+  { id: "agent", to: "/agent", label: "Agent", icon: "agent", group: "primary", order: 15, keywords: ["talk", "chat", "prepared", "ready", "budget", "pause", "limits"] },
   { id: "sources", to: "/sources", label: "Sources", icon: "sources", group: "primary", order: 20, keywords: ["add", "sync", "index"] },
   { id: "graph", to: "/graph", label: "Graph", icon: "graph", group: "primary", order: 30, keywords: ["knowledge", "nodes", "path"] },
   { id: "artifacts", to: "/artifacts", label: "Artifacts", icon: "artifacts", group: "primary", order: 40, keywords: ["reports", "files", "kept"] },

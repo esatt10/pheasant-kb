@@ -82,7 +82,7 @@ interface ChatPanelProps {
   compact?: boolean;
 }
 
-const STEP_LABELS: Record<string, string> = {
+export const STEP_LABELS: Record<string, string> = {
   plan: "Planning the search…",
   retrieve: "Searching your sources…",
   hybrid: "Broadening the search with hybrid retrieval…",
@@ -1077,7 +1077,7 @@ function routingTitle(routing: NonNullable<ChatAnswer["model_routing"]>): string
   return `${routing.selected ?? "default"} from ${routing.candidates.join(", ")}${answer}${why}`;
 }
 
-function AnswerTurn({
+export function AnswerTurn({
   answer,
   drawn,
   onDrawn,
@@ -1089,6 +1089,7 @@ function AnswerTurn({
   answerId,
   asked,
   arrived,
+  onOpened,
 }: {
   answer: ChatAnswer;
   onUpdated: (answer: ChatAnswer) => void;
@@ -1101,6 +1102,7 @@ function AnswerTurn({
   answerId: string | null;
   asked?: string;
   arrived?: boolean;
+  onOpened?: () => void;
 }) {
   const said = useRef<HTMLDivElement>(null);
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
@@ -1174,10 +1176,13 @@ function AnswerTurn({
     answer.inventory?.page && answer.inventory.page.total > 0 && !browsed
       ? listingText(answer.answer)
       : null;
-  const openFile = (file: OpenFile) => dispatch({ type: "open-file", file });
+  const openFile = (file: OpenFile) => {
+    dispatch({ type: "open-file", file });
+    onOpened?.();
+  };
   const selectCitation = (citation: Citation | undefined) => {
     onCitationClick(citation?.node_id);
-    if (citation && state.browser.open && openable(citation)) {
+    if (citation && (state.browser.open || onOpened) && openable(citation)) {
       openFile(citedFile(citation));
     }
   };
@@ -1222,7 +1227,10 @@ function AnswerTurn({
       {answer.artifact ? (
         <ArtifactCard
           artifact={answer.artifact}
-          onOpen={() => dispatch({ type: "open-artifact", id: answer.artifact?.id ?? null })}
+          onOpen={() => {
+            dispatch({ type: "open-artifact", id: answer.artifact?.id ?? null });
+            onOpened?.();
+          }}
         />
       ) : null}
       {answer.draft ? <DraftCard draft={answer.draft} /> : null}
@@ -1269,7 +1277,10 @@ function AnswerTurn({
         <p className="msg__hint">
           <Button size="small"
             type="button"
-            onClick={() => dispatch({ type: "open-browser", source: browsed.source, path: browsed.path })}
+            onClick={() => {
+              dispatch({ type: "open-browser", source: browsed.source, path: browsed.path });
+              onOpened?.();
+            }}
             title="Show this folder in the source browser beside the chat"
           >
             Open in the taxonomy view

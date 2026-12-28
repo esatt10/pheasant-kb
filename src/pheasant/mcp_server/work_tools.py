@@ -156,6 +156,26 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         found = prepared.overview(tools.services)
         return {**found, "limits": agent_settings.describe(tools.services)}
 
+    @mcp.tool(description=WORK_TOOLS["talk_to_agent"])
+    @anticipated
+    def talk_to_agent(
+        text: str = "",
+        history: list[dict[str, Any]] | None = None,
+        tz: str = "UTC",
+        knowledge_base: str | None = None,
+    ) -> dict:
+        from pheasant.services import agent_talk
+
+        said = agent_talk.Say(
+            text,
+            tz,
+            tuple(history or ()),
+            channel="mcp",
+            by_agent=True,
+            knowledge_base=knowledge_base,
+        )
+        return agent_talk.reply(tools.services, said)
+
     @mcp.tool(description=WORK_TOOLS["pause_agent"])
     @anticipated
     def pause_agent() -> dict:

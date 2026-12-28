@@ -279,7 +279,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 444 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 446 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2267,6 +2267,15 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `receipt` (seconds, calls, tokens, cached share, operator cost). Both off
   on the standalone table, so its payloads are byte-identical.
   `tests/test_evidence_conflicts.py`, `tests/test_answer_reuse.py`.
+- **Talking to the agent is one operation drawn per channel** (`services/agent_talk.py`,
+  words in `assistant/agent_words.py`, text form `services/agent_talk_text.py`; `POST
+  /agent/talk`, MCP `talk_to_agent`, the core Agent page `ui/src/agent/`, Slack blocks and
+  Teams cards in `extensions/workplace/.../cards.py`). A reply is typed parts plus the same
+  as text. Whole phrases are read with no model; anything else is a question for
+  `services.assistant.answer`. An agent may look, propose and pause, never decide. Buttons
+  carry a version-bound code. A new part type needs an entry in `TEXTS`, a case in
+  `ReplyParts.tsx`, and a look in `cards.py`. `tests/test_agent_talk.py`,
+  `tests/test_chat_cards.py`.
 - **Slack and Teams are an extension with public webhooks**
   (`extensions/workplace/`; `Extension.public_paths`). A public path skips
   the API token and the suspension check at the front door, so the handler

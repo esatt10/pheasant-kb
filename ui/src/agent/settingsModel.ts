@@ -1,4 +1,4 @@
-import type { Mode } from "./api";
+import type { Mode } from "./settingsApi";
 
 export const MODES: Record<Mode, string> = { off: "switched off", counting: "counting only", running: "running" };
 

@@ -1,10 +1,11 @@
 # The always-on agent
 
 The agent looks at what changed and prepares work for one person at a time. It never changes or
-sends anything by itself: each item waits in **Watches → Ready for you** until that person uses
-it.
+sends anything by itself: each item waits in **Agent** and in **Watches → Ready for you** until
+that person uses it. [Talk to the agent](talk-to-the-agent.md) says how to ask it things.
 
-It is an extension, and it ships switched off. Without it, everything else works.
+Preparing work is an extension, and it ships switched off. Without it, the Agent page still
+answers questions, and scheduled tasks and findings work as they are set up.
 
 ## Switch it on
 
@@ -16,10 +17,10 @@ It is an extension, and it ships switched off. Without it, everything else works
      enabled: true
    ```
 
-3. An Admin opens **Always-on agent** and starts one day of counting. It records what it would do
+3. An Admin opens **Agent → Settings** and starts one day of counting. It records what it would do
    and the most that could cost, and calls no model.
 4. After that day, the Admin lets it run.
-5. Each person turns it on for themselves in **Watches**. Nobody gets prepared work without asking.
+5. Each person turns it on for themselves: say *turn on* to the agent, or use **Watches**. Nobody gets prepared work without asking.
 
 `agents.enabled` needs `observability.usage` and a price for the writing model. Without them it
 makes no model calls.
@@ -46,12 +47,12 @@ An Admin can pause it for everyone.
 
 ## Does it help?
 
-One item in ten is held back without anyone seeing it, never one with a deadline. The agent's page
+One item in ten is held back without anyone seeing it, never one with a deadline. **Agent → Settings**
 compares how often people did that work themselves with how often they used what was shown.
 
 ## Limits
 
-All of them are on the agent's page and under [`agents`](../configuration.md). See
+All of them are in **Agent → Settings** and under [`agents`](../configuration.md). See
 [Agent safeguards](agent-safeguards.md).
 
 Every job and every item you use or turn down is in the audit log (`GET /audit`), with the

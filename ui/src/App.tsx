@@ -23,6 +23,7 @@ import {
   BuilderPage,
   EvaluationPage,
   GapsPage,
+  AgentPage,
   GraphPage,
   TuningPage,
   ScheduledPage,
@@ -58,6 +59,7 @@ export function App() {
                   <Suspense fallback={<PageSkeleton />}>
                     <Routes>
                       <Route path="/" element={<Notebook />} />
+                      <Route path="/agent" element={<AgentPage />} />
                       <Route path="/graph" element={<GraphPage />} />
                       <Route path="/boards" element={<Navigate to="/builder" replace />} />
                       <Route path="/builder" element={<BuilderPage />} />

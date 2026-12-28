@@ -16,6 +16,5 @@ def extension() -> Extension:
     return Extension(
         id="always-on",
         api_version=1,
-        ui_routes=("/agent",),
         background=background,
     )

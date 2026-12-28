@@ -1,24 +1,23 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Button, Field, TextInput, serviceErrorMessage } from "@pheasant/ui/components/form";
-import { usePermissions } from "@pheasant/ui/state/permissions";
-import { preparedApi } from "@pheasant/ui/watches/api";
-import { PauseBar } from "@pheasant/ui/watches/PauseBar";
-import { spentSays, usedSays } from "@pheasant/ui/watches/model";
-import "@pheasant/ui/watches/ready.css";
-import { agentApi, type AgentRules, type Mode } from "./api";
-import { LIMITS, MODES, MAY, outcomeSays, share } from "./model";
+import { Button, Field, TextInput, serviceErrorMessage } from "../components/form";
+import { usePermissions } from "../state/permissions";
+import { preparedApi } from "../watches/api";
+import { PauseBar } from "../watches/PauseBar";
+import { spentSays, usedSays } from "../watches/model";
+import "../watches/ready.css";
+import { agentApi, type AgentRules, type Mode } from "./settingsApi";
+import { LIMITS, MODES, MAY, outcomeSays, share } from "./settingsModel";
 
-export function AgentPage() {
+export function AgentSettings() {
   const client = useQueryClient();
   const manage = usePermissions().can("settings.manage");
   const rules = useQuery({ queryKey: ["agent-rules"], queryFn: agentApi.rules });
   const mine = useQuery({ queryKey: ["prepared"], queryFn: preparedApi.view });
   const refresh = () => Promise.all([client.invalidateQueries({ queryKey: ["agent-rules"] }), client.invalidateQueries({ queryKey: ["prepared"] })]);
   return (
-    <div className="page agent">
-      <h1>Always-on agent</h1>
+    <div className="agent">
       <p className="muted">It looks at what changed and prepares work for one person at a time. It never sends or changes anything by itself.</p>
       {mine.data ? <PauseBar view={mine.data} /> : null}
       {mine.data ? <p className="small">{usedSays(mine.data.week)} {spentSays(mine.data.week)} <Link to="/watches?view=ready">Open Ready for you</Link></p> : null}

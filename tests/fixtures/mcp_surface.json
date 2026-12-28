@@ -18829,6 +18829,52 @@
     },
     "name": "synthesize_artifacts"
    },
+   "talk_to_agent": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Say something to the person's agent in plain words: a question, what is ready, their tasks or results, or a new task with its timing. Returns typed parts and the same as text. Only the person can use an item, resume the agent or save a task.",
+    "inputSchema": {
+     "properties": {
+      "history": {
+       "anyOf": [
+        {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "default": "",
+       "type": "string"
+      },
+      "tz": {
+       "default": "UTC",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "talk_to_agent"
+   },
    "test_connection": {
     "annotations": {
      "readOnlyHint": false

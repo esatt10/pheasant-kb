@@ -22,12 +22,12 @@ export function ReadyForYou({ view, chosen }: { view: PreparedView; chosen: stri
       ) : null}
       {!view.ready.length ? <p className="muted">Nothing is ready for you right now.</p> : null}
       <ul className="ready__list">
-        {view.ready.map((item) => <ItemRow key={item.id} item={item} chosen={item.id === chosen} onDone={refresh} />)}
+        {view.ready.map((item) => <PreparedCard key={item.id} item={item} chosen={item.id === chosen} onDone={refresh} />)}
       </ul>
       {view.digest.length || view.digest_lines.length ? (
         <section aria-label="Digest">
           <h2>Digest</h2>
-          <ul className="ready__list">{view.digest.map((item) => <ItemRow key={item.id} item={item} chosen={item.id === chosen} onDone={refresh} />)}</ul>
+          <ul className="ready__list">{view.digest.map((item) => <PreparedCard key={item.id} item={item} chosen={item.id === chosen} onDone={refresh} />)}</ul>
           <Lines lines={view.digest_lines} />
         </section>
       ) : null}
@@ -53,7 +53,7 @@ function Lines({ lines }: { lines: LogLine[] }) {
   );
 }
 
-function ItemRow({ item, chosen, onDone }: { item: PreparedItem; chosen: boolean; onDone: () => void }) {
+export function PreparedCard({ item, chosen, onDone, onSettled }: { item: PreparedItem; chosen: boolean; onDone: () => void; onSettled?: (action: "use" | "not_useful") => void }) {
   const here = useRef<HTMLLIElement | null>(null);
   const [changing, setChanging] = useState(false);
   const [pages, setPages] = useState(false);
@@ -64,8 +64,10 @@ function ItemRow({ item, chosen, onDone }: { item: PreparedItem; chosen: boolean
       action === "use" && changing
         ? preparedApi.act(item, action, item.edits.length ? edits : undefined, item.text !== null ? text : undefined)
         : preparedApi.act(item, action),
-    onSuccess: (found) => {
-      if (!found.error) onDone();
+    onSuccess: (found, action) => {
+      if (found.error) return;
+      onSettled?.(action);
+      onDone();
     },
     onError: onDone,
   });
