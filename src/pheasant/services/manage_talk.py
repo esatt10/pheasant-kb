@@ -86,14 +86,18 @@ def _bases(context: ServiceContext) -> list[dict[str, Any]]:
 
 def _base(context: ServiceContext, named: str) -> dict[str, Any] | None:
     wanted = _plain(named)
-    if wanted.endswith((" knowledge base", " kb")):
-        wanted = wanted.removesuffix(" knowledge base").removesuffix(" kb")
     bases = _bases(context)
     if wanted in {"this", "it", "here", "this one"}:
         here = context.knowledge_base(None)
         return next((one for one in bases if one["id"] == here), None)
-    exact = [one for one in bases if wanted in (_plain(one["id"]), _plain(one["name"]))]
-    return exact[0] if len(exact) == 1 else None
+    if given := [one for one in bases if one["id"] == named.strip()]:
+        return given[0]
+    shorter = wanted.removesuffix(" knowledge base").removesuffix(" kb")
+    for said in (wanted, shorter):
+        exact = [one for one in bases if said in (_plain(one["id"]), _plain(one["name"]))]
+        if exact:
+            return exact[0] if len(exact) == 1 else None
+    return None
 
 
 def _sources(context: ServiceContext, kb_id: str) -> list[str]:

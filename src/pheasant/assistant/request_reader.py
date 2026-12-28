@@ -25,6 +25,7 @@ _ASKING = re.compile(
     r"^(?:what|why|how|who|whom|whose|when|where|which|is|are|was|were|does|did|do|has|have)\b[^.;\n]*$",
     re.I,
 )
+_BLANK = re.compile(r"[\[<{][^\]>}]*[\]>}]")
 _HINT = re.compile(
     r"\b(?:add|archiv\w*|bring back|cancel|chang\w*|clean|clear|clone|copy|correct\w*|creat\w*"
     r"|delet\w*"
@@ -106,7 +107,8 @@ For a field of a company write: change the <field> of <company> to <value>.
   They want a question answered or a report made later or repeatedly.
 {"kind": "ask", "ask": "<one short question>", "options": ["<a full message they could send>"]}
   They want an operation, but something it needs is missing or could mean several things. Give \
-at most 4 options, each complete enough to act on.
+at most 4 options, each complete enough to act on, using real names from the list. Leave options \
+out when no listed name fits.
 
 Rules
 - Use only the operations and fields listed. Leave out a field that was not said.
@@ -193,7 +195,13 @@ def read(found: Any, known: set[str]) -> Plan | None:
         listed = [str(one).strip() for one in options] if isinstance(options, list) else []
         text = str(found.get("ask") or "").strip()
         return (
-            Plan(ASK, text=text[:400], options=tuple(o for o in listed if o)[:4]) if text else None
+            Plan(
+                ASK,
+                text=text[:400],
+                options=tuple(o for o in listed if o and not _BLANK.search(o))[:4],
+            )
+            if text
+            else None
         )
     if kind == CORRECT:
         text = str(found.get("correct") or "").strip()

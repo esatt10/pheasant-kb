@@ -110,9 +110,10 @@ def test_a_name_that_is_not_there_is_said_before_anything_is_done(region):
 
 
 def test_an_unclear_request_is_asked_about_and_the_reply_is_understood(region):
-    ask = {"kind": "ask", "ask": "Which one?", "options": ["Sync the source docs"]}
-    reply = _say(region, "refresh it, please", ask)
-    assert reply["intent"] == "ask" and reply["parts"][1]["options"][0]["say"]
+    offered = ["Sync the source docs", "Sync the source [exact name]"]
+    reply = _say(region, "refresh it, please", {"kind": "ask", "ask": "Which?", "options": offered})
+    [option] = reply["parts"][1]["options"]
+    assert reply["intent"] == "ask" and option["say"] == offered[0]
     recent = [{"said": "refresh it, please", "replied": "Which one?", "asked": True}]
     plan = {"kind": "do", "steps": [{"do": "sync_source", "source": "docs"}]}
     [card] = _say(region, "the first", plan, recent=recent)["parts"]
@@ -162,6 +163,21 @@ def test_documents_are_taken_out_and_brought_back(region):
     assert "guide/search.md" not in json.dumps(client.get("/documents/archived").json())
     plan["steps"][0]["documents"] = ["nothing.md"]
     assert _say(region, "bring back nothing.md, please", plan)["parts"][0]["tone"] == "problem"
+
+
+def test_a_name_that_ends_in_kb_is_found_with_and_without_it(region):
+    make = {"do": "create", "name": "Team KB"}
+    [card] = _say(region, "make a team space, please", {"kind": "do", "steps": [make]})["parts"]
+    _do(region, card)
+    for named in ("team-kb", "Team KB", "the Team KB knowledge base".removeprefix("the ")):
+        steps = [{"do": "archive", "kb": named}]
+        [card] = _say(region, "that one, away", {"kind": "do", "steps": steps}, recent=ASKED)[
+            "parts"
+        ]
+        assert card["action"]["knowledge_base"] == "team-kb"
+
+
+ASKED = [{"said": "archive", "replied": "Which one?", "asked": True}]
 
 
 class Judge:
