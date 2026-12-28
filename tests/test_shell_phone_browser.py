@@ -346,3 +346,64 @@ def test_returning_to_a_page_shows_it_at_once_and_the_builder_opens_its_workspac
         assert errors == []
     finally:
         page.close()
+
+
+ROOM = """() => {
+  const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+  const pane = box('.browser');
+  const file = box('.viewer__content');
+  const shown = [...document.querySelectorAll('.browser button, .browser a, .browser input')]
+    .filter((element) => !element.closest('.browser__crumbs, .viewer__crumbs'))
+    .map((element) => ({
+      name: element.textContent || element.ariaLabel,
+      box: element.getBoundingClientRect(),
+    }))
+    .filter((entry) => entry.box.width)
+    .map((entry) => ({ name: entry.name, x: entry.box.x, r: entry.box.right }));
+  return {
+    share: file && pane ? file.height / pane.height : 0,
+    wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    out: shown.filter((entry) => entry.x < -0.5 || entry.r > window.innerWidth + 0.5),
+  };
+}"""
+
+
+@pytest.mark.parametrize(("width", "height"), PHONES)
+def test_a_file_fills_a_phone_and_every_action_fits_the_page(chromium, region, width, height):
+    browser, expect = chromium
+    page = _phone(browser, width, height)
+    page.set_default_timeout(10000)
+    try:
+        page.goto(region)
+        page.get_by_role("button", name="Taxonomy", exact=True).tap()
+        page.locator(".source-card .source-item__select", has_text="pheasant-repo").tap()
+        page.locator(".browser-row", has_text="pheasant").first.tap()
+        page.locator(".browser-row", has_text=".py").first.wait_for()
+        _shot(page, f"folder-{width}")
+        page.get_by_role("button", name="Folder actions").tap()
+        expect(page.get_by_role("button", name="Remove folder")).to_be_visible()
+        _shot(page, f"folder-open-{width}")
+        layout = page.evaluate(ROOM)
+        assert layout["wide"] <= 0 and layout["out"] == [], layout
+        page.get_by_role("button", name="Folder actions").tap()
+        expect(page.get_by_role("button", name="Remove folder")).to_be_hidden()
+
+        page.locator(".browser-row", has_text=".py").first.tap()
+        page.locator(".viewer__content").wait_for()
+        _shot(page, f"file-{width}")
+        layout = page.evaluate(ROOM)
+        assert layout["share"] >= (0.7 if height > 600 else 0.6), layout
+        assert layout["wide"] <= 0 and layout["out"] == [], layout
+        remove = page.locator(".viewer__acts").get_by_role("button", name="Remove")
+        expect(remove).to_be_hidden()
+        page.get_by_role("button", name="File details and actions").tap()
+        expect(remove).to_be_visible()
+        _shot(page, f"file-open-{width}")
+        layout = page.evaluate(ROOM)
+        assert layout["wide"] <= 0 and layout["out"] == [], layout
+        assert layout["share"] >= 0.25, layout
+        page.get_by_role("button", name="File details and actions").tap()
+        page.get_by_role("button", name="Close file").tap()
+        expect(page.locator(".viewer")).to_have_count(0)
+    finally:
+        page.close()

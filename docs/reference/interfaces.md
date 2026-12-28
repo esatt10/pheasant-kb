@@ -62,6 +62,29 @@ Legend: — means "not offered on this surface"; use one of the others.
 | Graph neighbors | — | `GET /graph/neighbors` | Knowledge panel | `get_graph_neighbors` |
 | Browse filesystem | — | `GET /fs/list` | Sources → Advanced… | — |
 
+## Talk to the agent, correct and share
+
+| Capability | CLI | HTTP | Web UI | MCP |
+|---|---|---|---|---|
+| Ask or manage every knowledge base in plain words | — | `POST /agent/talk` (`scope: workspace`), `POST /agent/actions` | **Agent** | `talk_to_agent` |
+| The same, kept to one knowledge base | — | `POST /agent/talk` (`scope: knowledge_base`) | **Ask** | `talk_to_agent` on `/k/<kb>/mcp` |
+| Correct an answer, and undo it | — | `POST /corrections`, `POST /corrections/{id}/undo` | Under an answer; Knowledge gaps → Corrections | `correct_answer`, `list_corrections` |
+| Mark an answer "not answered", and take it back | — | `POST /interactions/{id}/feedback`, `POST /feedback/undo` | Under an answer; Knowledge gaps | `mark_unanswered` |
+| How often sources are found, used and opened | — | `GET /usage/sources` | Sources, a file's details | `get_source_usage` |
+| Briefs, findings and shared jobs | — | `POST /briefs`, `/artifacts/findings`, `/agent-jobs` | **Agent**; Watches | `get_brief`, `leave_findings`, `review_finding`, `open_job`, `claim_work` |
+| Tasks that run later or again | — | `/schedules` | **Scheduled** | `create_schedule`, `list_schedules`, `run_schedule` |
+| Work prepared for you | — | `GET /prepared`, `POST /prepared/{id}` | **Agent**; Watches → Ready for you | `talk_to_agent`, `pause_agent` |
+| Hear text read aloud | — | `POST /speech` | **Listen** | — |
+
+## Many knowledge bases
+
+| Capability | CLI | HTTP | Web UI | MCP |
+|---|---|---|---|---|
+| Create, copy, rename, archive, restore, remove | — | `/knowledge-bases` | **Agent**; All knowledge bases | `manage_knowledge_base`, `create_knowledge_base` |
+| Build one out of others | — | `/builder/*`, `/scope-plans` | Knowledge Builder | `manage_knowledge_base` |
+| Send one as a file, open one, publish updates | — | `/knowledge-bases/{id}/packs`, `/knowledge-bases/packs/*` | All knowledge bases | `export_knowledge_base_pack`, `inspect_pack`, `open_pack` |
+| Let another company ask one | — | `/knowledge-bases/{id}/grants` | All knowledge bases | `manage_knowledge_base` |
+
 ## Semantic search (embeddings)
 
 | Capability | CLI | HTTP | Web UI | MCP |

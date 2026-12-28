@@ -19,6 +19,9 @@ truth. No secret is stored in YAML.
 | `docker-compose.web-search.yml`, `searxng/` | Optional free web search for [web research](../../docs/how-to/web-research.md): a SearXNG instance on the stack's network, with JSON answers enabled. |
 | `docker-compose.gtm.yml` | Optional [GTM extension and parser sidecar](../../docs/how-to/gtm-research.md#managed-gtm-collections) for the root stack. |
 | `docker-compose.public.yml`, `public/` | Optional [HTTPS address for a local stack](../../docs/how-to/public-address.md): an nginx gateway, a check that the API key is enforced, and a Tailscale Funnel container. |
+| `docker-compose.gtm-render.yml` | Optional page renderer for GTM, after the GTM overlay. |
+| `self-hosted.yaml`, `docker-compose.self-hosted.yml` | The [self-hosted profile](../../docs/pheasant-kb/self-hosted.md): your own model servers and no route out. |
+| `offline-install.sh` | Installs a bundle on a machine with [no internet](../../docs/pheasant-kb/offline-install.md). |
 | `backup.sh`, `restore.sh` | pheasant-kb's `backup` and `restore` services. |
 | `init-secrets.sh` | pheasant-kb's `secrets-init`: generates the four tokens on first start. |
 | `foundry/` | The opt-in Azure AI Foundry overlay ([Foundry](../../docs/pheasant-kb/foundry.md)). |
@@ -130,8 +133,9 @@ another writer for the same graph (`pheasant shard plan --emit` writes one).
   show repeated 429 responses, reduce `max_parallel_embeddings` before
   reducing the batch size.
 - gRPC workers accelerate decoding, parsing, extraction and chunking. They do
-  not accelerate the embedding API. Extra indexers for one shard are elected
-  hot standbys, not throughput replicas.
+  not accelerate the embedding API. Extra indexers share the sources between
+  them; one source is always written by one of them, and commits to one
+  knowledge base's graph take turns.
 - URL-managed repositories use the `pheasant-workspace` volume. The indexer
   mounts it read/write so it can fetch and fast-forward before each sync; the
   API mounts it read-only.

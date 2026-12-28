@@ -15,6 +15,8 @@ import { PastPagesButton } from "./PastPages";
 import { FolderMark } from "./FolderMark";
 import { builderFolderLink } from "./builderLink";
 import { RemoveButton } from "./RemoveButton";
+import { MoreButton } from "./MoreButton";
+import { sourceLabel } from "../util/sourceLabel";
 import { ScopeToggle } from "./ScopeToggle";
 import { SourceLevel, type SourceListing } from "./SourceLevel";
 import { FileViewer } from "./FileViewer";
@@ -43,6 +45,7 @@ export function SourceBrowser({
   const { browser, browserCollapsed, browserTreeWidth } = state;
   const bodyRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState("");
+  const [actions, setActions] = useState(false);
   const sourceExtensions = useUiExtensions().flatMap((entry) => entry.sources ?? []);
   const sources = useQuery({
     queryKey: ["sources"], queryFn: api.sources,
@@ -81,6 +84,7 @@ export function SourceBrowser({
   const shownFiles = needle ? files.filter((f) => f.name.toLowerCase().includes(needle)) : files;
 
   useEffect(() => setFilter(""), [browser.source, browser.path, browser.reveal]);
+  useEffect(() => setActions(false), [browser.source, browser.path, browser.file]);
 
   const sectionRef = useRef<HTMLElement>(null);
   const revealed = useRef<number | undefined>(undefined);
@@ -132,7 +136,7 @@ export function SourceBrowser({
 
   return (
     <section className="pane browser" aria-label="Source browser" ref={sectionRef}>
-      <header className="pane__header browser__header">
+      <header className={`pane__header browser__header${actions ? " browser__header--open" : ""}${browser.source ? " browser__header--inside" : ""}`}>
         {onBackToChat ? <FloatingButton icon="back" label="Back to chat" text="Chat" onClick={onBackToChat} /> : null}
         <TileGrip />
         <span className="pane__title">Taxonomy</span>
@@ -144,11 +148,12 @@ export function SourceBrowser({
             <span key={`${crumb.source}:${crumb.path}`}>
               <span className="viewer__sep">›</span>
               <Button variant="plain" className="link-button" onClick={() => go(crumb.source, crumb.path)}>
-                {crumb.name}
+                {crumb.path ? crumb.name : sourceLabel(crumb.name)}
               </Button>
             </span>
           ))}
         </nav>
+        {browser.source && !browser.file ? <MoreButton open={actions} label="Folder actions" onToggle={setActions} /> : null}
         <div className="pane__actions">
           {atSources && !sourceListing.readOnly ? (
             <Button variant="primary" size="small" data-permission="sources.manage"

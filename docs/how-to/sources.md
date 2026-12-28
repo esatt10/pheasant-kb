@@ -272,7 +272,7 @@ Indexing is **idempotent**: re-syncing unchanged content produces the same state
 The `sync:` block on each source, plus the global `sync:` block, control
 automatic syncing:
 
-- **On startup** — `sync.on_startup: true` (and `sync.startup.full_validation`).
+- **On startup** — `sync.on_startup: true`.
 - **On file change** — the watcher (`sync.watcher`) debounces filesystem events.
   Watcher reliability varies across Docker mount types; keep the scheduler on as
   a fallback.

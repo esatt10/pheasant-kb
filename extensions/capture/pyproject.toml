@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "pheasant-capture"
 version = "1.0.0"
-description = "Capture from anywhere: saved pages, highlights and added pages, with receipts"
+description = "Captures and research for Pheasant: saved pages and highlights, your trail, AI history and your agents' searches"
 requires-python = ">=3.11"
 dependencies = ["pheasant-kb>=2.0,<3"]
 

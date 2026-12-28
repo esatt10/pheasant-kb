@@ -1473,7 +1473,7 @@ _SERVING_COMMANDS = frozenset({"serve", "worker", "mcp", "start"})
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="pheasant",
-        description="pheasant knowledge graph indexing server",
+        description="pheasant: your sources as a searchable, cited knowledge base",
     )
     sub = parser.add_subparsers(dest="command")
     local_account_p = sub.add_parser(

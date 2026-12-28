@@ -189,14 +189,6 @@ def test_removed_setting_warning_is_logged_once_per_process(tmp_path: Path, capl
     assert "graph workspace" in obsidian_warnings[0].getMessage()
 
 
-EXAMPLE_ONLY_KEYS = {
-    "search.keyword": "documents that the lexical engine is FTS5; not selectable",
-    "sync.startup": "descriptive; the real knobs are sources[].sync",
-    "sync.git.reindex_on_branch_switch": "descriptive; branch handling is not optional",
-    "sync.idempotency": "documents pillar 1, which is a guarantee rather than a setting",
-}
-
-
 def test_the_example_config_has_no_keys_the_schema_silently_drops() -> None:
     import dataclasses
 
@@ -215,8 +207,7 @@ def test_the_example_config_has_no_keys_the_schema_silently_drops() -> None:
         for key, value in data.items():
             where = f"{path}.{key}"
             if key not in fields:
-                if where not in EXAMPLE_ONLY_KEYS:
-                    unknown.append(where)
+                unknown.append(where)
                 continue
             factory = fields[key].default_factory
             if factory is dataclasses.MISSING or not isinstance(value, dict):
@@ -240,8 +231,8 @@ def test_the_example_config_has_no_keys_the_schema_silently_drops() -> None:
 
     assert not unknown, (
         "pheasant.example.yaml documents keys no schema field backs, so they load "
-        f"and are silently ignored: {', '.join(sorted(unknown))}. Add the field, fix "
-        "the example, or record the key in EXAMPLE_ONLY_KEYS with its reason."
+        f"and are silently ignored: {', '.join(sorted(unknown))}. Add the field "
+        "or fix the example."
     )
 
 

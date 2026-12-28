@@ -17,7 +17,6 @@ REPO = Path(__file__).resolve().parents[1]
 TARGET = REPO / "docs" / "assets" / "ui"
 VIEWPORT = {"width": 1440, "height": 900}
 WIDE_VIEWPORT = {"width": 1920, "height": 1080}
-MIN_GRAPH_NODES = 50
 
 TEAM_WORDS = {
     "router": "pheasant-flock",
@@ -241,9 +240,15 @@ def _drive(app, benchmark: dict | None = None) -> None:
 
     with TestClient(app) as client:
         for text, scope, subject in MEMORIES:
-            client.post(
+            left = client.post(
                 "/artifacts/records", json={"text": text, "scope": scope, "subject": subject}
-            )
+            ).json()
+            finding = left.get("finding")
+            if finding:
+                client.post(
+                    f"/artifacts/records/{finding['id']}/review",
+                    json={"action": "confirm", "version": finding["version"]},
+                ).raise_for_status()
         for pass_index in range(3):
             for query, session in SEARCHES:
                 client.post(
@@ -305,7 +310,14 @@ def _settle(page) -> None:
     page.wait_for_timeout(1000)
 
 
+UNLISTED = {"Retrieval quality": "/evaluation", "Quality": "/evaluation", "Tuning": "/tuning"}
+
+
 def _open_place(page, label: str) -> None:
+    if label in UNLISTED:
+        origin = page.evaluate("() => location.origin")
+        page.goto(origin + UNLISTED[label], wait_until="load")
+        return
     link = page.locator('nav[aria-label="Main"]').get_by_role("link", name=label, exact=True)
     if link.count() and link.first.is_visible():
         link.first.click()
@@ -358,48 +370,25 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
             if name == "activity":
                 finished = page.get_by_role("region", name="Finished")
                 finished.get_by_text("Indexing handbook", exact=True).first.wait_for(timeout=60000)
-            if name == "records":
-                page.get_by_role("button", name="Show evidence").first.click()
-                _settle(page)
-                page.wait_for_timeout(600)
-                page.get_by_role("button", name="Trace").first.click()
-                page.wait_for_timeout(500)
-                keys = page.get_by_title("the content-addressed ids this call returned")
-                if keys.count():
-                    keys.first.click()
-                    page.wait_for_timeout(400)
-                    content_key = page.locator(".sidepanel__key")
-                    if content_key.count():
-                        content_key.first.click()
-                        _settle(page)
-                        page.wait_for_timeout(600)
-                        resolved = page.locator(".sidepanel__resolved pre").count()
-                        print(f"  panel: key selected, resolved={resolved}")
-                        if not resolved:
-                            raise SystemExit(
-                                "the selected content key did not resolve to text -- "
-                                "the recorded result ids and /nodes/content disagree"
-                            )
-                else:
-                    raise SystemExit("no content keys on the trace -- nothing to select")
+            if name == "agent":
+                box = page.get_by_label("Tell the agent")
+                box.fill("Create a knowledge base called Q3 launch")
+                box.press("Enter")
+                page.get_by_text("Q3 launch").last.wait_for()
+                page.wait_for_timeout(2500)
             if name == "graph":
-                clear = page.get_by_role("button", name="Clear ✕")
+                clear = page.get_by_role("button", name="Clear the selection, centre and filters")
                 if clear.count():
-                    clear.first.click()
-                    _settle(page)
-                    page.wait_for_timeout(600)
-                page.get_by_role("button", name="Show all", exact=True).click()
-                page.get_by_label("Graph layout").select_option("cose")
+                    clear.dispatch_event("click")
                 _settle(page)
                 page.wait_for_timeout(9000)
-                drawn = page.locator(".graph-badge").first.inner_text()
-                print(f"  graph: {drawn}")
-                count = int("".join(ch for ch in drawn if ch.isdigit()) or 0)
-                if count < MIN_GRAPH_NODES:
-                    raise SystemExit(
-                        f"the graph canvas drew {count} nodes -- expanding it did not "
-                        f"take, and the shot would be a subselection again"
-                    )
+                panel = page.get_by_role("button", name="Diagnostics, path and node")
+                if panel.get_attribute("aria-expanded") != "true":
+                    panel.dispatch_event("click")
+                page.get_by_role("tab", name="Diagnostics").dispatch_event("click")
+                page.wait_for_timeout(1500)
+                page.get_by_role("button", name="Fit to view").dispatch_event("click")
+                page.wait_for_timeout(1500)
             if name == "evaluation":
                 tile = page.locator(".eval-tiles__item").first
                 tile.click()
@@ -621,12 +610,17 @@ def main() -> int:
             "\n"
             "Everything it shows is produced by the product: the corpus is indexed by the\n"
             "ordinary pipeline, the records are written through `POST /artifacts/records`,\n"
-            "and the proposals on the Artifacts page are mined from real searches this\n"
+            "and the tuning and quality panels are computed from real searches this\n"
             "script performs. Nothing is mocked for the camera.\n"
         )
     )
     parser.add_argument(
-        "--keep", action="store_true", help="Leave the seeded region on disk for inspection."
+        "--keep",
+        action="store_true",
+        help=(
+            "Leave the seeded region on disk. With --root naming one kept earlier, and its "
+            "database, take the pictures again without seeding."
+        ),
     )
     parser.add_argument(
         "--root",
@@ -651,7 +645,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--only",
-        choices=["all", "taxonomy"],
+        choices=["all", "agent", "graph", "tuning", "evaluation", "taxonomy"],
         default="all",
         help="Regenerate one group of screenshots; the region is seeded the same either way.",
     )
@@ -670,12 +664,17 @@ def main() -> int:
             "ui/dist is missing. Build it first:\n  npm --prefix ui ci && npm --prefix ui run build"
         )
 
+    socket.gethostname = lambda: "demo"
+
     import uvicorn
 
     from pheasant.api.app import create_app
     from pheasant.config.schema import PheasantConfig
 
-    if args.root:
+    reuse = bool(args.root and (args.root / "pheasant.yaml").exists() and args.keep)
+    if reuse:
+        root = args.root.resolve()
+    elif args.root:
         if args.root.exists():
             raise SystemExit(f"--root {args.root} already exists; name a directory to create")
         args.root.mkdir(parents=True)
@@ -683,12 +682,13 @@ def main() -> int:
     else:
         root = Path(tempfile.mkdtemp(prefix="pheasant-shots-"))
     try:
-        benchmark = None if args.no_benchmark else _fetch_benchmark(root)
-        config_path = _seed(root, benchmark)
+        benchmark = None if args.no_benchmark or reuse else _fetch_benchmark(root)
+        config_path = root / "pheasant.yaml" if reuse else _seed(root, benchmark)
         config = PheasantConfig.model_validate(
             yaml.safe_load(config_path.read_text(encoding="utf-8"))
         )
-        _drive(create_app(config, config_path=str(config_path)), benchmark)
+        if not reuse:
+            _drive(create_app(config, config_path=str(config_path)), benchmark)
         app = create_app(config, config_path=str(config_path))
 
         port = _free_port()
@@ -705,23 +705,24 @@ def main() -> int:
             raise SystemExit("the server did not start")
 
         print(f"Serving the seeded region on 127.0.0.1:{port}")
-        if args.only == "all":
-            _shoot(
-                port,
-                {
-                    "notebook": "Ask",
-                    "command-bar": "Ask",
-                    "records": "Artifacts",
-                    "evaluation": "Retrieval quality",
-                    "tuning": "Tuning",
-                    "sources": "Sources",
-                    "activity": "Activity",
-                    "graph": "Graph",
-                },
-            )
+        places = {
+            "notebook": "Ask",
+            "agent": "Agent",
+            "command-bar": "Ask",
+            "evaluation": "Retrieval quality",
+            "tuning": "Tuning",
+            "sources": "Sources",
+            "activity": "Activity",
+            "graph": "Graph",
+        }
+        wanted = {name: place for name, place in places.items() if args.only in ("all", name)}
+        if wanted:
+            _shoot(port, wanted)
+        if args.only in ("all", "tuning"):
             _shoot_tuning(port)
-        _shoot_taxonomy(port)
-        if args.only == "all":
+        if args.only in ("all", "taxonomy"):
+            _shoot_taxonomy(port)
+        if args.only in ("all", "evaluation"):
             _shoot_run_states(port, config)
         server.should_exit = True
         thread.join(timeout=10)

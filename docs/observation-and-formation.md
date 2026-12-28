@@ -11,20 +11,16 @@ For the task-oriented version, see
 
 ---
 
-## 1. The problem
+## 1. The problem it solves
 
-pheasant has a mature memory *store* and nothing feeding it. Every record
-arrives through an explicit `record_artifact` — an agent has to decide, in the
-moment, that something is worth remembering, and say so. That is a high bar,
-and it means the region learns nothing from being used.
+An agent can write a record with `record_artifact`, but it has to decide, in
+the moment, that something is worth remembering. With only that, a region
+learns nothing from being used, although every search carries a query, a caller
+and a ranked result list, and every answer the passages it came from.
 
-Meanwhile the region already knows a great deal it throws away. Every search
-carries a query, a principal, a set of criteria and a ranked result list. Every
-chat turn carries a question and the passages that answered it. None of it is
-recorded: `search_context`, `ask_knowledge_base` and `get_relevant_files` write
-no audit row and log nothing at all.
-
-Two proposals addressed this from opposite ends:
+The observation plane keeps those calls, and formation decides which become
+records. Both are built and described below; each has its own switch
+([Configuration](configuration.md)). Two proposals addressed this from opposite ends:
 
 1. **Logs fill a memory-creation queue** — trace every API call, store the
    result with a time-based retention policy, structure it in the graph, and
@@ -67,7 +63,7 @@ the wrong reason.
 Observations are a **new entity class**: rows, not files. They are never
 chunked, never indexed, never returned by `search_context`. Deterministic rules
 read them and mint **candidates**. A candidate becomes a record only through an
-**admission** — a person promoting it from the Memory tab (the default), or an
+**admission** — a person or their agent promoting it (the default), or an
 explicitly enabled rule (opt-in) — and admission goes through
 `MemoryStore.append` exactly like every other write.
 
@@ -529,7 +525,7 @@ deterministic — the rows are read `ORDER BY started_at`). Paths sort by count
 then by path, because `most_common` alone leaves ties in insertion order, and
 the record's id is a digest of this string: two passes over an unchanged
 session must produce the same bytes or every beat would supersede the last.
-Every list is capped — a digest is a paragraph someone reads in the Memory tab,
+Every list is capped — a digest is a paragraph someone reads,
 and an unbounded one is a transcript, which is the thing this deliberately is
 not.
 
@@ -562,7 +558,7 @@ field nobody authenticates.
 
 | | Who decides | Default |
 |---|---|---|
-| **Review** | a person, in the Memory tab | **on** |
+| **Review** | a person, over the API or MCP | **on** |
 | **Auto-admit** | a rule, above threshold | off |
 
 Promotion goes through `MemoryStore.append` — the same call a person or an
@@ -579,10 +575,10 @@ queue worth ignoring. A pending proposal nobody acted on expires after
 
 Surfaces: `GET /artifacts/candidates`,
 `GET /artifacts/candidates/{id}/evidence`, `POST /artifacts/candidates/{id}/promote`,
-`POST /artifacts/candidates/{id}/reject`, the MCP tools `list_artifact_candidates` /
-`promote_artifact_candidate` / `reject_artifact_candidate`, and a **Proposed**
-section at the top of the Memory tab showing each proposal with the evidence
-behind it.
+`POST /artifacts/candidates/{id}/reject`, and the MCP tools `list_artifact_candidates` /
+`promote_artifact_candidate` / `reject_artifact_candidate`. The web app has no
+page for proposals; `GET /artifacts/candidates/{id}/evidence` returns what is
+behind one.
 
 Review is the default because plan 2 asked for it and because it is the
 conservative reading: a candidate is a suggestion until a person agrees. Every

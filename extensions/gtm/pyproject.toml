@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "pheasant-gtm"
 version = "1.0.0"
-description = "GTM company research extension for Pheasant"
+description = "GTM company research for Pheasant: cited company profiles from public evidence, kept as sources"
 requires-python = ">=3.11"
 dependencies = ["pheasant-kb>=2.0,<3"]
 

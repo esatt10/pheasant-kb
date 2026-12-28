@@ -213,7 +213,7 @@ standalone is selected:
 > settings block lands in that file without a mention here and without being
 > reachable from `pheasant setup` — see [Generate a configuration](how-to/setup.md).
 > You rarely need to write any of this by hand: `pheasant setup` asks about
-> every section, and the web UI's Settings page edits most of them live.
+> every section, and **Admin → Configuration** edits most of them live.
 
 ---
 
@@ -457,10 +457,6 @@ file once at boot and renames it `*.migrated`; nothing is deleted.
 | `manifest_path` | absolute path | `/state/manifests` | Directory for source manifests. Connector checkpoints are rows in the database. |
 | `max_state_size_gb` | integer | `0` | Graph history limit, in GB. `0` keeps the 6-copy rule (`upkeep`) and no size limit; the newest copy always stays. |
 | `knowledge_base_limit_gb` | number | none | A ceiling on indexed content: the sizes of the documents held, summed. At it, a sync that would add content is skipped (`reason: knowledge base full`) and submitted content is refused with `507 KNOWLEDGE_BASE_FULL`; nothing held is evicted. Room returns when content is removed or the limit is raised. Unset: no ceiling. See [Hosted regions](how-to/hosted-regions.md#a-size-limit). |
-| `compression.enabled` | bool | `true` (example) | Optional compression toggle for persisted artifacts. |
-| `compression.algorithm` | string | `zstd` (example) | Compression codec name. |
-| `retention.keep_snapshots` | integer | `10` (example) | Snapshot retention count target. |
-| `retention.keep_event_days` | integer | `30` (example) | Event retention age target in days. |
 
 The indexer publishes graph history in the background from a consistent
 read-only database view. Partial snapshots are never published; the previous
@@ -695,9 +691,6 @@ because BM25 normalizes each column by *that column's* length while
 | `vector_store.ann_refine_factor` | int \| null | `10` | `ivf_pq` only: re-rank k × factor candidates on full vectors. |
 | `vector_store.side_by_side` | bool | `true` | Build a newly chosen embedding model's index beside the one in service and switch when it is whole. `false` replaces it in place. [Switch the embedding model](how-to/switch-embedding-models.md). |
 | `vector_store.keep_previous_hours` | float | `72.0` | How long the earlier model's index is kept after a switch, so switching back needs only what changed. |
-| `ranking.prefer_exact_path_matches` | bool | `true` (example) | Boost exact path matches. |
-| `ranking.prefer_recent_commits` | bool | `true` (example) | Boost content tied to recent commits. |
-| `ranking.graph_neighbor_boost` | bool | `true` (example) | Boost graph-adjacent matches. |
 | `ranking.max_results_default` | integer | `10` | Default result count cap. |
 | `ranking.filter_overfetch` | float | `3.0` | How far past `max_results` the arms fetch when a post-filter will remove candidates afterwards — ACL, memory policy, section, **and** the retrieval criteria a caller passes (`exclude_sources`, `node_types`, `min_score`, `source_types`). One parameter for every over-fetch: the surfaces each carried a hardcoded `× 4` until 35.9, so raising this moved some filters and not others while the tuning glossary said it governed the `filters` stage. Clamped to `(1.0, 10.0)`; below 1.0 would turn an over-fetch into a truncation. Under access control a page left short is fetched again further, up to 4,000 candidates. |
 | `wasm_relationship_search` | bool | `false` | Run `graph_search._scan_edges` through the vendored WASM accelerator instead of pure Python. Needs the `[wasm]` extra; falls back to pure Python on any failure or if the extra is missing — never a correctness dependency. A consistent, growing win (2-8x at 34.4's benchmark scale) on the relationship-search query path. **The Docker image turns this on** in a config it generates itself, since it always installs the `[wasm]` extra. |
@@ -736,13 +729,6 @@ See [Multi-modal ingest](how-to/multimodal-ingest.md).
 
 ## `sync` (orchestration + change detection)
 
-### Startup policy
-
-| Key | Type | Example | Notes |
-|---|---|---|---|
-| `startup.full_validation` | bool | `true` | Validate all sources on startup. |
-| `startup.repair_missing_indexes` | bool | `true` | Rebuild missing index artifacts automatically. |
-
 ### Watcher policy (`sync.watcher`)
 
 | Key | Type | Default | Notes |
@@ -760,7 +746,6 @@ See [Multi-modal ingest](how-to/multimodal-ingest.md).
 | `detect_commit_changes` | bool | `true` | Detect HEAD updates. |
 | `detect_branch_switch` | bool | `true` | Detect active-branch changes. |
 | `reindex_on_commit` | bool | `true` | Re-index source content when commit changes are detected. |
-| `reindex_on_branch_switch` | string | `validate_only` (example) | Branch-switch handling strategy. |
 
 ### Scheduler policy (`sync.scheduler`)
 
@@ -818,7 +803,7 @@ or be served to another company. Changed on the Sources page or with
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `sharing.pack` | string | `auto` | `auto`, `yes` or `no`. `auto` is no for a source read through a sign-in, key or connection, otherwise yes. A live source can never be `yes`. |
-| `sharing.serve` | string | `auto` | The same choices; `auto` is yes except for a live source. Takes effect with serving, which is not built yet. |
+| `sharing.serve` | string | `auto` | The same choices; `auto` is yes except for a live source. It applies when you [serve the knowledge base](how-to/serve-a-knowledge-base.md). |
 
 `sources[].pack` (`digest`, `file`, `key`, `section`, `origin`, `terms`,
 `attached`) is written when a pack is opened and says which pack the source
@@ -876,13 +861,10 @@ standing behavior of a scheduled one.
 `--full-scan` lifts both the depth cap and the size budget — the explicit
 "yes, index all of it" switch.
 
-### Idempotency + concurrency
+### Concurrency (`sync.concurrency`)
 
 | Key | Type | Example | Notes |
 |---|---|---|---|
-| `idempotency.hash_algorithm` | string | `sha256` | File identity hashing algorithm. |
-| `idempotency.compare_size_mtime_hash` | bool | `true` | Use multiple file properties before reprocess. |
-| `idempotency.skip_unchanged_files` | bool | `true` | Skip ingestion when source file is unchanged. |
 | `concurrency.max_parallel_sources` | integer | `4` | Concurrent source processing cap. |
 | `concurrency.index_lanes` | integer | `1` | Commit lanes in a queue-draining indexer (pheasant-kb: `4`). Each lane runs one source's task; tasks of one source stay in order, different sources run side by side in the one writer process. `1` is the serial drain. |
 | `concurrency.live_lanes` | integer | `1` | Of `index_lanes`, how many only ever run live work (an edit, an upload, a removal): a full sync of a large source can never occupy every lane. |
@@ -1327,7 +1309,7 @@ starting value; all but the two switches can be changed while the region runs.
 | `read_only_sources` | bool | `true` | Prevent source mutation operations. |
 | `deny_path_traversal` | bool | `true` | Block `..` traversal and unsafe resolution. |
 | `allow_user_selected_source_paths` | bool | `true` | Let a source name any readable path, not just one under `allow_workspace_roots`. This is what makes "point it at anything" work; see the security notes on what compensates for it. |
-| `allow_agent_private_urls` | bool | `false` | Let a web source registered over MCP name a loopback, private, link-local or other non-public address. Off, so an agent cannot be steered into making the region fetch and index internal endpoints (a cloud metadata service, an admin page). Config-file, UI and `pheasant up` registrations are unaffected. |
+| `allow_agent_private_urls` | bool | `false` | Let a web source registered over MCP name a loopback, private, link-local or other non-public address. Off, so an agent cannot be steered into making the region fetch and index internal endpoints (a cloud metadata service, an admin page). Config-file and UI registrations are unaffected. |
 | `default_exclude_secrets` | bool | `true` | **Always** union `SECRET_EXCLUDES` into every filesystem source's excludes. Unlike the rest of `DEFAULT_EXCLUDES`, supplying your own `exclude` list does not drop these. |
 | `acl_enforced` | bool | `false` | Master toggle for principal-aware retrieval (Step 32.x). `false` = every pre-32 deployment stays byte-identical. When `true`, `search_context` filters candidates against each artifact's captured ACL before merge/return. |
 | `default_visibility` | string | `public` | How an un-ACL'd artifact (no connector-captured ACL, e.g. a plain filesystem source) is treated once `acl_enforced` is on: `public` keeps it searchable by anyone, `private` requires an authenticated principal. |
@@ -1611,7 +1593,7 @@ registration, retaining paths, record IDs and audit history. See
 | `synthesis.max_jaccard` | float | `0.55` | Above this mean pairwise similarity (over normalized tokens, measured exactly as L1 clustering measures it) a cluster is skipped: near-identical rephrasings are what medoid promotion resolves for free, so spend goes only where deterministic compaction provably cannot help. Matters most with `compaction_enabled` off (the default), where nothing has been demoted. |
 | `formation.enabled` | bool | `false` | Read the observation plane (`observability.interactions`) and mint memory **candidates** from it, deterministically. Off, nothing is read and no candidate is ever minted. A candidate is a proposal, not a record: it becomes one only through an admission, and admission goes through the ordinary `MemoryStore.append` write path. See [Memory formation](observation-and-formation.md). |
 | `formation.session_digest` | bool | `true` | Maintain one record per session, refined through dialog — scope `session`, subject the session id, each refinement naming the previous in `supersedes`. `current_only` then returns exactly one record per session and `as_of` reads its history. No new primitive: this is the validity model doing what it was built for. Only meaningful when `formation.enabled`. |
-| `formation.auto_admit` | bool | `false` | Admit a candidate above threshold without review. Off by default, the same posture `compaction_enabled` takes: it changes what a *default* query returns. Left off, candidates accumulate for review in the Memory tab. An auto-admitted record carries the `formed` tag and its candidate records `admitted_by`, so a machine-formed record is always distinguishable from a written one. |
+| `formation.auto_admit` | bool | `false` | Admit a candidate above threshold without review. Off by default, the same posture `compaction_enabled` takes: it changes what a *default* query returns. Left off, candidates accumulate for review (`GET /artifacts/candidates`, MCP `list_artifact_candidates`). An auto-admitted record carries the `formed` tag and its candidate records `admitted_by`, so a machine-formed record is always distinguishable from a written one. |
 | `formation.min_observations` | integer | `3` | How many times a pattern must be observed before it is a candidate. Counts run over a stream that is *sampled under load* — the log tier drops rather than blocks — so a busy region reaches these thresholds later, not incorrectly. |
 | `formation.min_sessions` | integer | `2` | …and across how many distinct sessions. One session repeating itself is a habit; several agreeing is a signal. Guards against a single loop minting steering that reorders results for everyone. |
 | `formation.max_candidates_per_pass` | integer | `50` | Hard cap on candidates minted in one pass, bounding a first pass over a large ledger. |
@@ -2235,7 +2217,7 @@ hits, no model) and the index shorthands `@source`, `@doc`, `@docs`, `@links`,
 `@more`. Off, a leading `@word` stays in the question. See
 [first-word keywords](how-to/conversations-and-visuals.md#first-word-keywords).
 
-### `assistant.latency` â€” request budgets and answer admission
+### `assistant.latency` — request budgets and answer admission
 
 Deadlines are optional and begin before history rewriting. They limit blocking
 calls and retries but do not relax benchmark latency targets. The answer limit

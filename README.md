@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <em>A knowledge harness for you and your agents: your sources, indexed into one searchable, cited knowledge base.</em>
+  <em>A knowledge harness for you and your agents: your sources, indexed into one searchable, cited and interactive knowledge base.</em>
 </p>
 
 <p align="center">
@@ -29,20 +29,22 @@ the people and agents that need them. Point it at code repositories, folders of
 notes and documents, PDFs and Office files, websites, APIs, Google Drive or OneDrive and SharePoint,
 and it indexes them into one knowledge
 base you can search, ask questions of and map as a graph. Answers cite the
-passages they came from, and agents can record durable, scoped facts (artifact
-records) alongside the sources.
+passages they came from. When one is wrong you say so in the chat, and the
+correction is kept, dated and used from then on. The same plain words create,
+fill, copy and archive knowledge bases.
 
 ```
-your sources  →  pheasant indexes them  →  three ways to ask
+your sources  →  pheasant indexes them  →  ask, correct and share, from anywhere
 ```
 
 | Ask from | What you get |
 |---|---|
-| **The web UI** at `127.0.0.1:8765` | A place to search, browse the knowledge graph and manage sources |
+| **The web app** at `127.0.0.1:8765` | Ask, correct, browse files and the graph, manage knowledge bases; works on a phone |
 | **MCP**, at `/mcp` or over stdio | Claude Code, Cursor, VS Code and any MCP client search your knowledge base as a tool |
-| **The HTTP API** | The same search and answers, for your own applications |
+| **The HTTP API** and A2A | The same search and answers, for your own applications and agents |
+| **Slack and Microsoft Teams** | The same agent in a channel or direct message, with the `workplace` extension |
 
-All three run the same index and the same ranking.
+All of them run the same index and the same ranking.
 
 ## Quick start
 
@@ -100,27 +102,44 @@ A source is a path, a URL, a glob or a ZIP; pheasant infers the rest. Sync is
 **incremental by default**—re-syncing a corpus nothing has touched does no
 work, because unchanged content is skipped by checksum before it is even read.
 
+### Tell it what to do
+
+<p align="center">
+  <img src="docs/assets/ui/agent.png" alt="The Agent page, first in the sidebar in its own section, showing a card that says exactly what creating a knowledge base will do, with Create and Cancel" width="900">
+</p>
+
+**Agent** works across every knowledge base you can open. Ask it a question, or
+say *create a knowledge base called Q3 launch and copy the handbook into it*,
+*that's wrong, it is 500*, or *every weekday at 8, tell me what changed in the
+refund docs*. A change shows a card with exactly what will happen, and nothing
+happens until you confirm. **Ask** takes the same words and stays inside the
+knowledge base that is open.
+
+→ [Talk to the agent](docs/how-to/talk-to-the-agent.md) ·
+[Corrections](docs/how-to/corrections.md) ·
+[Scheduled tasks](docs/how-to/scheduled-tasks.md)
+
 ### Navigate and track work
 
-Ask, Sources, Graph, Artifacts and Activity stay in the same order on desktop,
-tablet and phone. Use **Ctrl+K** or **⌘K** to open the command bar, search indexed
+Agent comes first. Ask, Sources, Graph, Artifacts and Activity follow in the
+same order on desktop, tablet and phone, and the rest is under More. Use **Ctrl+K** or **⌘K** to open the command bar, search indexed
 content, and jump to a page or action.
 
 <p align="center">
-  <img src="docs/assets/ui/command-bar.png" alt="The command bar lists navigation and actions over the Notebook" width="900">
+  <img src="docs/assets/ui/command-bar.png" alt="The command bar lists navigation and actions over the Ask page" width="900">
 </p>
 
 **Activity** follows syncs, uploads, exports and extension runs from request to
 outcome. Open **Pipelines & history** to review a source's sync history.
 
 <p align="center">
-  <img src="docs/assets/ui/activity.png" alt="Activity shows a completed source sync started from the web and offers filters for running work and issues" width="900">
+  <img src="docs/assets/ui/activity.png" alt="Activity shows a source sync waiting to run and one that finished, and offers filters for running work and issues" width="900">
 </p>
 
 ### Ask it things
 
 <p align="center">
-  <img src="docs/assets/ui/notebook.png" alt="The Notebook: a question answered with passages, each numbered and linked back to the file it came from" width="900">
+  <img src="docs/assets/ui/notebook.png" alt="The Ask page: a question answered with passages, each numbered and linked back to the file it came from" width="900">
 </p>
 
 Every answer cites where each passage came from. With no model connected,
@@ -141,7 +160,7 @@ documents relate to each other.
 ### Browse it like a file collection
 
 <p align="center">
-  <img src="docs/assets/ui/taxonomy.png" alt="The Notebook shows a cited chat answer and the open Kestrel runbook in the Taxonomy tab" width="900">
+  <img src="docs/assets/ui/taxonomy.png" alt="The Ask page shows a cited answer and the open Kestrel runbook in the Taxonomy tab" width="900">
 </p>
 
 **Taxonomy** (or `@taxonomy` in the chat) opens a source as folders and
@@ -157,7 +176,7 @@ them.
   <img src="docs/assets/ui/taxonomy-tiles.png" alt="The same session with Taxonomy moved into its own tile above Artifacts" width="900">
 </p>
 
-Every section of the Notebook is a tile. Drag one by its grip (or use the
+Every section of the Ask page is a tile. Drag one by its grip (or use the
 arrow keys on it) to any column, fold it to its header, or double-click a grip
 to put everything back. A moved tile is never reloaded, so an answer that is
 still streaming keeps streaming.
@@ -177,7 +196,7 @@ source wherever it appears. See [Keep what pheasant generates](docs/how-to/artif
 ### Draw it, then rearrange it
 
 <p align="center">
-  <img src="docs/assets/ui/mcp-app-inline.png" alt="A concept map of linked release documents appears in the Notebook answer with its citations and an Expand button" width="900">
+  <img src="docs/assets/ui/mcp-app-inline.png" alt="A concept map of linked release documents appears in the answer with its citations and an Expand button" width="900">
 </p>
 
 Ask for a picture—"draw the release process", "a timeline of the incidents",
@@ -197,7 +216,7 @@ the node it touches, **Reset layout** puts the drawn layout back exactly, and
 
 <p align="center">
   <img src="docs/assets/ui/mcp-app-uml-dragged.png" alt="A UML class diagram, expanded and rearranged: three classes moved apart, with the composition, association and dependency arrows and their multiplicities following each class" width="440">
-  <img src="docs/assets/ui/mcp-app-collapsed.png" alt="The concept map returns to the Notebook answer with the rearranged layout" width="440">
+  <img src="docs/assets/ui/mcp-app-collapsed.png" alt="The concept map returns to the answer with the rearranged layout" width="440">
 </p>
 
 It is the same view an MCP host such as Claude renders for
@@ -219,47 +238,42 @@ claude mcp add --transport http pheasant http://127.0.0.1:8765/mcp \
 ```
 
 Any other MCP client takes the same URL and bearer header. Your agent then gets tools to search, to
-ask a grounded question, to explain a node, to walk the graph, to compose an
-artifact and to record and recall facts—the same surface the UI uses. The UI's **Connect agent** button
+ask a grounded question, to walk the graph, to compose an artifact, to correct
+an answer and to leave what it learned for the next agent. The UI's **Connect agent** button
 shows the same snippet and the full tool list.
 
 → [Attach a coding agent](docs/how-to/attach-to-coding-agent.md) ·
-[MCP tools and resources](docs/mcp_tools.md)
+[MCP tools and resources](docs/mcp_tools.md) ·
+[Let agents share what they learn](docs/how-to/agents-share-knowledge.md)
 
 ### See how it fits together
 
 <p align="center">
-  <img src="docs/assets/ui/graph.png" alt="The graph canvas plots 422 nodes, with graph totals and the most-connected hubs in the sidebar" width="900">
+  <img src="docs/assets/ui/graph.png" alt="The Graph page: a knowledge base at the centre with its sources and documents around it, and graph totals and the most-connected hubs beside it" width="900">
 </p>
 
 Files, directories, symbols, headings, entities and artifact records become
 nodes; the edges between them are what the graph arm searches and what "explain
-this" traverses. The shape is legible at a glance—here, one knowledge base
-joining a documentation tree, a cluster of records and an indexed corpus.
-The panel beside it ranks the hubs a traversal will pass through.
+this" traverses. The panel beside it ranks the hubs a traversal will pass through.
 
 See [the graph model](docs/graph_model.md) for the full grammar.
 
-### Let it remember
+### Let it learn from you and your agents
 
-<p align="center">
-  <img src="docs/assets/ui/records.png" alt="The Artifacts page's records: a proposed record expanded to the calls it was mined from, with a panel resolving one result back to its source text" width="900">
-</p>
+- **Corrections** replace a wrong answer from then on. The old one stays in the
+  ledger, so a question about an earlier date still gets what was true then.
+- **Findings** are what an agent learned while working. A person confirms one
+  before it is shared.
+- **Artifact records** are short scoped facts, written with `record_artifact`.
+  Each is a Markdown file indexed like everything else, so recall is just
+  search, and a newer record supersedes the old one.
 
-**Artifact records** are scoped facts an agent or a person records with
-`record_artifact` (or `POST /artifacts/records`). Each is an ordinary Markdown
-file, indexed like everything else—so recall is just search, and a correction
-supersedes an old record rather than overwriting it.
+Pheasant can also propose records from how it is used. A proposal is reviewed
+over the API or MCP and is not searchable until someone accepts it.
 
-Pheasant can also **propose** records from how it is actually being used: here
-it noticed sessions searching for `forecast` and reading documents that say
-`capacity`, and proposes the alias. Open a proposal and it shows the calls it
-was mined from, so "why was this suggested" ends at real content rather than at
-a hash. Nothing proposed is retrievable until you promote it, and a rejection is
-permanent.
-
-→ [Artifact records](docs/artifact-records.md) ·
-[How records are formed](docs/observation-and-formation.md)
+→ [Corrections](docs/how-to/corrections.md) ·
+[Findings](docs/how-to/agents-share-knowledge.md) ·
+[Artifact records](docs/artifact-records.md)
 
 ### Know whether it is actually working
 
@@ -268,7 +282,7 @@ permanent.
 </p>
 
 "Did the sync succeed" and "is this knowledge base any good" are different
-questions. The Effectiveness page answers the second, and deliberately publishes
+questions. The Effectiveness page (`/evaluation`) answers the second, and deliberately publishes
 no single accuracy score: every tile carries the denominator it was computed
 over, a measurement that could not be made shows as a gap rather than a zero,
 and hard checks like ACL leakage are evaluated *before* anything is averaged, so
@@ -283,7 +297,7 @@ a good score cannot offset a broken invariant.
 </p>
 
 Retrieval is a pipeline, and after the merge every failure looks the same—an
-absent result. Tuning attributes each miss to the **first** stage that lost it
+absent result. Tuning (`/tuning`) attributes each miss to the **first** stage that lost it
 and says whether a parameter can even reach that stage, then searches the
 stages it blamed and gates the winner against a held-out set. When the problem
 is upstream (documents simply not in the corpus) it proposes nothing and says
@@ -355,6 +369,11 @@ experiment. A gate set with skipped gates reports `INCOMPLETE`, never `PASS`.
 | **Connectors** | Google Drive and OneDrive/SharePoint (sites, libraries, lists with attachments, pages) ship first-party; third-party plugins resolve by source type, optionally inside a WASM sandbox. |
 | **Retrieval** | Full-text (BM25), vector (LanceDB) and graph arms fused by reciprocal rank fusion, with source, section, node-type and principal filters available identically on MCP and HTTP. |
 | **Answers** | Grounded, cited answers through MCP, HTTP or the UI—extractive with no model connected, synthesized with one. Optional per-request deadlines, staged hybrid retrieval and an answer-concurrency cap (`429 ASSISTANT_BUSY`) keep latency bounded under load. With an OpenAI key, evidence sufficiency, the next search and answer acceptance are typed judgements through the Decisions API (beta): the lab's median answer went from 8.7 s to 5.7 s at the same fact coverage. Agents doing their own retrieval can ask the same judgements with `assess_evidence`. |
+| **Agent and corrections** | One agent for questions and changes, in one knowledge base or all of them; corrections kept in a dated ledger that "as of" questions respect; "not answered" can be undone; usage per source over time. |
+| **Knowledge bases** | Many on one installation, private or shared; built out of others in the Knowledge Builder; sent as a signed pack; or served to another company without copying it. |
+| **Agents working together** | Briefs before a task, findings a person confirms, shared jobs, scheduled tasks, and prepared work, inside spending limits that fail closed. |
+| **Captures** (extension) | Pages and highlights from the browser, your trail, AI conversations and your agents' searches, private to you. |
+| **Trust** | A content guard that masks secrets before indexing, access that follows Drive and SharePoint sharing, verified answers, an audit trail and company workspaces. |
 | **Artifacts** | Composed files, reports, diagrams and whole threads kept by choice (or auto-saved), filed by day, person and conversation, traced, searchable, linked to their evidence, archived by retention, exported to Parquet. |
 | **Records** | Durable, scoped artifact records as searchable Markdown, with supersession, time travel (`as_of`), per-scope isolation and reviewable proposals. |
 | **Measurement** | Effectiveness evaluation and per-stage retrieval tuning, both off by default and read-only when on. |
@@ -380,8 +399,17 @@ as the reference:
 - [Operate it](docs/pheasant-kb/operate.md): upgrades, backups, token
   rotation, troubleshooting
 
-[Deployment](docs/deployment.md) covers the production shape (Azure Container
-Apps), the generic fleet Compose file and sharding. Every command, route and
+Other ways to run it:
+
+| | |
+|---|---|
+| Reach it over HTTPS from a phone | [Public address](docs/how-to/public-address.md) |
+| Your own model servers, nothing leaving the network | [Self-hosted profile](docs/pheasant-kb/self-hosted.md) |
+| No internet at all | [Offline install](docs/pheasant-kb/offline-install.md) |
+| Captures, Slack and Teams, prepared work, GTM research | [Build the image with extensions](docs/pheasant-kb/index.md#add-extensions) |
+| Production on Azure, several companies, sharding | [Deployment](docs/deployment.md) |
+
+Every command, route and
 MCP tool is in the [interface matrix](docs/reference/interfaces.md); every
 setting in the [configuration reference](docs/configuration.md).
 

@@ -170,6 +170,8 @@ def test_a_document_says_what_uses_it(browser, region, size):  # noqa: F811
     row = page.locator(f"[data-item='{item}']")
     row.get_by_role("button", name="See the pages").click()
     row.get_by_role("button", name="restarts.md").click()
+    if size[0] < 860:
+        page.get_by_role("button", name="File details and actions").click()
     page.get_by_role("button", name="Used by").click()
     page.locator(".usedby li").first.wait_for()
     _fits(page, "used-by", size)

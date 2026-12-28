@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 # console script are still ``pheasant``.
 name = "pheasant-kb"
 version = "2.12.4"
-description = "Docker-first MCP knowledge graph indexer and agentic retrieval layer"
+description = "A knowledge harness for you and your agents: your sources, indexed into one searchable, cited and interactive knowledge base"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }

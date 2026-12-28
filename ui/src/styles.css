@@ -4327,6 +4327,9 @@ select.text-input {
   padding: calc(10px * var(--sp)) calc(12px * var(--sp)) calc(8px * var(--sp));
   border-bottom: 1px solid var(--border);
 }
+.viewer__acts { display: contents; }
+.folder-mark { display: inline-flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); }
+.browser-more { display: none; }
 .viewer__title-row { display: flex; align-items: center; flex-wrap: wrap; gap: calc(6px * var(--sp)) calc(10px * var(--sp)); }
 .viewer__icon { font-size: calc(20px * var(--fs)); line-height: 1; }
 .viewer__title { flex: 1 1 140px; min-width: 0; }
@@ -5161,18 +5164,59 @@ select.text-input {
   }
 
   .notebook--tabs .viewer__title {
-    flex: 1 1 calc(100% - 80px);
+    flex: 1 1 0;
   }
 
-  .notebook--tabs .viewer__title-row > .btn--icon {
-    order: 1;
+  .notebook--tabs .browser-more {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: calc(18px * var(--fs));
   }
 
-  .notebook--tabs .viewer__title-row > .scope-toggle {
+  .notebook--tabs .browser-more[aria-expanded="true"] {
+    background: var(--bg-active);
+  }
+
+  .notebook--tabs .viewer:not(.viewer--details) :is(.viewer__acts, .viewer__meta, .viewer__crumbs, .usedby, .viewer__toolbar > .btn--ghost),
+  .notebook--tabs .viewer:not(.viewer--details) .page-view > .image-view__bar {
+    display: none;
+  }
+
+  .notebook--tabs .viewer__acts {
+    display: flex;
+    flex-wrap: wrap;
     order: 2;
-    gap: calc(4px * var(--sp));
-    padding: calc(3px * var(--sp)) calc(8px * var(--sp));
-    font-size: calc(11.5px * var(--fs));
+    width: 100%;
+    gap: calc(6px * var(--sp));
+  }
+
+  .notebook--tabs .viewer--details > .viewer__header {
+    max-height: 60%;
+    overflow-y: auto;
+  }
+
+  .notebook--tabs .browser__header {
+    flex-wrap: wrap;
+  }
+
+  .notebook--tabs .browser__crumbs {
+    flex: 1 1 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .notebook--tabs .browser__header--inside:not(.browser__header--open) > .pane__actions {
+    display: none;
+  }
+
+  .notebook--tabs .browser__header--inside > .pane__actions {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    margin: 0;
   }
 
   .notebook--tabs .viewer__meta > .pill:first-child {

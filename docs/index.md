@@ -2,14 +2,14 @@
 
 pheasant is a **knowledge harness** for you and your agents. It turns your
 sources (git repositories, folders, PDFs and Office documents, images and
-audio, web pages, Google Drive, OneDrive and SharePoint, and APIs) into one
-**knowledge graph** with hybrid search and cited answers, served through a web
-UI, an HTTP API and MCP.
+audio, web pages, Google Drive, OneDrive and SharePoint, and APIs) into searchable,
+cited knowledge bases you can ask, correct and manage in plain words, from a web
+app, MCP, an HTTP API, Slack or Teams.
 
 A region is a set of tiers (api, graph, indexer, workers, logger) over
 PostgreSQL and NATS JetStream. Locally that is **pheasant-kb**, `compose.yaml`
-at the repository root; in production, the same image and tiers on Azure
-Container Apps.
+at the repository root. [Deployment](deployment.md) lists the other ways to run
+it: behind a web address, with no internet, with your own models, or on Azure.
 
 ## Start here
 
@@ -43,7 +43,7 @@ stack as its reference.
 |---|---|
 | Ask questions and browse sources in the web UI | [Ask your knowledge base](how-to/chat-and-ui.md) |
 | Get longer answers, follow-ups and diagrams | [Answers, conversations and visuals](how-to/conversations-and-visuals.md) |
-| Ask, correct and manage in the chat, Slack, Teams or MCP | [In the chat](how-to/talk-to-the-agent.md) |
+| Ask, correct and manage by writing in plain words, in one knowledge base or all of them | [Talk to the agent](how-to/talk-to-the-agent.md) |
 | Correct a wrong answer, or undo "unanswered" | [Corrections](how-to/corrections.md) |
 | See how often sources are used | [Source usage](how-to/source-usage.md) |
 | Have an agent prepare work for you | [Always-on agent](how-to/always-on-agent.md) |
@@ -54,6 +54,13 @@ stack as its reference.
 | Ask what the knowledge base held on a past date | [Time travel](how-to/time-travel.md) |
 | Keep the disk and memory in hand, restore a held file | [Upkeep](how-to/upkeep.md) |
 | See what limits work pheasant starts by itself | [Agent safeguards](how-to/agent-safeguards.md) |
+| Build a knowledge base out of ones you already have | [Knowledge Builder](how-to/knowledge-builder.md) |
+| Keep several knowledge bases on one installation | [Knowledge bases](how-to/knowledge-bases.md) |
+| Save pages, highlights and what your agents read | [Captures](how-to/capture.md) · [Trail](how-to/trail.md) · [AI history](how-to/ai-history.md) · [Agent searches](how-to/agent-research-plugin.md) |
+| Find the questions nobody could answer | [Knowledge gaps](how-to/knowledge-gaps.md) |
+| Ask about spreadsheets by calculating | [Tables](how-to/table-pilot.md) |
+| Keep secrets and personal details out of the index | [Content guard](how-to/content-guard.md) |
+| Share with a team: permissions, verified answers, an audit trail | [Team ready](how-to/team-ready.md) |
 | Send a knowledge base to someone as one file | [Knowledge packs](how-to/knowledge-packs.md) |
 | Let another company ask a knowledge base | [Serve a knowledge base](how-to/serve-a-knowledge-base.md) |
 | Search with Exa, cap and log its spend, link Websets | [Exa](how-to/exa.md) |
@@ -71,9 +78,11 @@ stack as its reference.
 | Add sources and keep them fresh | [Configure sources](how-to/sources.md) · [Sync schedules](how-to/sync-schedules.md) · [SharePoint and OneDrive](how-to/sharepoint-onedrive.md) |
 | Index documents, images and audio well | [Document ingest](how-to/document-ingest.md) · [Structured documents](how-to/structured-documents.md) · [Images and audio](how-to/multimodal-ingest.md) · [OKF bundles](how-to/okf-bundles.md) |
 | Know whether retrieval is any good, and fix it | [Knowledge effectiveness](knowledge-effectiveness.md) · [Retrieval tuning](retrieval-tuning.md) |
-| Host a region for other people | [Host a region](how-to/hosted-regions.md) · [Roles](how-to/roles.md) · [Customer runbook](how-to/customer-runbook.md) |
+| Host a region for other people | [Host a region](how-to/hosted-regions.md) · [Company workspaces](how-to/workspaces.md) · [Roles](how-to/roles.md) · [Customer runbook](how-to/customer-runbook.md) |
 | Run it with nothing leaving the network | [Self-hosted profile](pheasant-kb/self-hosted.md) · [Install without internet](pheasant-kb/offline-install.md) |
 | See what each setup was tested for | [Profiles](pheasant-kb/profiles.md) · [Compatibility](compatibility.md) · [Speed and recall](scale-report.md) |
+| Sign in on your own machine without an identity provider | [Local account](how-to/local-account.md) |
+| Keep the passages an answer used | [Private evidence history](how-to/fluid-evidence-history.md) |
 | Run services on a login that cannot change tables | [Database logins](how-to/database-logins.md) |
 | Change the embedding model | [Switch without a gap](how-to/switch-embedding-models.md) |
 
@@ -98,4 +107,6 @@ stack as its reference.
 | [Interface matrix](reference/interfaces.md) | Each capability on the CLI, HTTP, the UI and MCP |
 | [Parquet export schema](reference/export-schema.md) | What an outside reader of `/exports` gets |
 | [Connector SDK](reference/connector-sdk.md) | Writing a third-party source connector |
+| [UI guidelines](ui-guidelines.md) | Rules for every screen, core and extension |
+| [Proposals](proposals/README.md) | Product proposals, built and open |
 | [Troubleshooting](troubleshooting.md) | Symptoms and fixes |

@@ -221,6 +221,8 @@ retrieved memory record take a slot and be counted as the rule's doing.
 
 ## What comes out
 
+The web app's page is `/evaluation`. It has no menu entry, so open it by address.
+
 ![The Effectiveness page: a health vector where every tile carries its denominator, with one metric opened to its formula, substituted numbers and stated limitation](assets/ui/evaluation.png)
 
 A **health vector**, not a scalar:

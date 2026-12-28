@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Light React front end for pheasant: knowledge-graph navigation, source management, and configuration.",
+  "description": "The pheasant web app: ask, correct and manage knowledge bases, browse sources and the graph, and administer a region.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
