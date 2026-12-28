@@ -30,7 +30,7 @@ export function AppNav() {
   });
   const navRef = useRef<HTMLElement>(null);
 
-  const { primary, more } = navigation(extensions, can, builder === false ? ["builder"] : []);
+  const { everywhere, primary, more } = navigation(extensions, can, builder === false ? ["builder"] : []);
   const activity = badge(items);
   const watched = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), refetchInterval: pollEvery(60_000), retry: false });
   const watchCount = (watched.data?.unread ?? 0) + (watched.data?.unread_notices ?? 0);
@@ -78,6 +78,12 @@ export function AppNav() {
         <span aria-hidden="true">{collapsed ? "›" : "‹"}</span>
       </Button>
       <ul className="appnav__primary">
+        {everywhere.map((place) => (
+          <li key={place.id} className="appnav__everywhere">
+            <div className="appnav__section-title" aria-hidden="true">{place.section}</div>
+            <PlaceLink place={place} current={isCurrent(place, location.pathname)} />
+          </li>
+        ))}
         {primary.map((place) => (
           <li key={place.id}>
             <PlaceLink

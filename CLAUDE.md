@@ -279,7 +279,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 453 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 454 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2301,6 +2301,16 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   carry a version-bound code. A new part type needs an entry in `TEXTS`, a case in
   `ReplyParts.tsx`, and a look in `cards.py`. `tests/test_agent_talk.py`,
   `tests/test_chat_cards.py`.
+- **The chat's agent stays in the open knowledge base; the Agent tab covers all of them**
+  (`services/agent_scope.py`, `services/manage_hear.py`; `scope` on `/agent/talk`,
+  `/agent/actions`, MCP `talk_to_agent`; `ui/src/pages/AgentPage.tsx`,
+  `ui/src/agent/workspaceStore.ts`). `resolve` makes a `Scope`; in `knowledge_base` anything
+  outside is handed over with a link that carries the words, and `manage_talk.run` refuses it
+  even with a valid code. In `workspace` a unique source finds its knowledge base, anything
+  ambiguous asks which, and parts carry `knowledge_base`. The UI aims a card's calls with
+  `inBase` (`api/client.ts`), never by switching the open one. Inventory questions over several
+  are `assistant/inventory_across.py`. `tests/test_agent_scope.py`,
+  `tests/test_chat_agent_browser.py`.
 - **Slack and Teams are an extension with public webhooks**
   (`extensions/workplace/`; `Extension.public_paths`). A public path skips
   the API token and the suspension check at the front door, so the handler

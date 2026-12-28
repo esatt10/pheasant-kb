@@ -3,7 +3,7 @@ export const BREAKPOINTS = {
   expanded: 1240,
 } as const;
 
-export type PlaceGroup = "primary" | "more";
+export type PlaceGroup = "all" | "primary" | "more";
 
 export interface Place {
   id: string;
@@ -18,10 +18,11 @@ export interface Place {
   keywords?: readonly string[];
 }
 
-export const PRIMARY_LIMIT = 6;
+export const PRIMARY_LIMIT = 5;
 
 export const CORE_PLACES: readonly Place[] = [
-  { id: "ask", to: "/", label: "Ask", icon: "ask", group: "primary", order: 10, keywords: ["notebook", "chat", "question", "talk", "agent", "manage", "correct"] },
+  { id: "ask", to: "/", label: "Ask", icon: "ask", group: "primary", order: 10, keywords: ["notebook", "chat", "question", "correct"] },
+  { id: "agent", to: "/agent", label: "Agent", icon: "pheasant", group: "all", section: "All knowledge bases", order: 5, keywords: ["talk", "manage", "all knowledge bases", "create", "archive"] },
   { id: "sources", to: "/sources", label: "Sources", icon: "sources", group: "primary", order: 20, keywords: ["add", "sync", "index", "usage", "used"] },
   { id: "graph", to: "/graph", label: "Graph", icon: "graph", group: "primary", order: 30, keywords: ["knowledge", "nodes", "path"] },
   { id: "artifacts", to: "/artifacts", label: "Artifacts", icon: "artifacts", group: "primary", order: 40, keywords: ["reports", "files", "kept"] },
@@ -116,7 +117,7 @@ export function navigation(
   extensions: readonly ExtensionPlaces[],
   can: (permission: string) => boolean,
   off: readonly string[] = [],
-): { primary: Place[]; more: Place[]; all: Place[] } {
+): { everywhere: Place[]; primary: Place[]; more: Place[]; all: Place[] } {
   const allowed = CORE_PLACES.filter((place) => !off.includes(place.id) && (!place.permission || can(place.permission)));
   const contributed = extensions.flatMap(extensionPlaces);
   const byOrder = (a: Place, b: Place) => a.order - b.order || a.label.localeCompare(b.label);
@@ -124,8 +125,9 @@ export function navigation(
   const more = [...allowed.filter((place) => place.group === "more"), ...contributed].sort(
     (a, b) => sectionRank(a.section) - sectionRank(b.section) || byOrder(a, b),
   );
-  const all = [...primary, ...more];
-  return { primary, more, all };
+  const everywhere = allowed.filter((place) => place.group === "all").sort(byOrder);
+  const all = [...everywhere, ...primary, ...more];
+  return { everywhere, primary, more, all };
 }
 
 function extensionPlaces(extension: ExtensionPlaces, index: number): Place[] {

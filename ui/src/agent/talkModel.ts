@@ -22,7 +22,7 @@ export interface LogEntry {
   why: string;
 }
 
-export type Part =
+export type Part = { knowledge_base?: string; knowledge_base_name?: string } & (
   | { type: "text"; text: string; tone: Tone }
   | { type: "facts"; title: string; rows: { label: string; value: string }[] }
   | { type: "item"; item: PreparedItem; code: string; usable: boolean }
@@ -38,7 +38,8 @@ export type Part =
   | ({ type: "correction" } & CorrectionDraft)
   | { type: "corrected"; made: Correction }
   | { type: "open_kb"; id: string }
-  | { type: "link"; label: string; to: string };
+  | { type: "link"; label: string; to: string }
+);
 
 export interface Suggestion {
   label: string;
@@ -46,7 +47,8 @@ export interface Suggestion {
 }
 
 export interface Reply {
-  knowledge_base: string;
+  scope: "knowledge_base" | "workspace";
+  knowledge_base: string | null;
   intent: string;
   parts: Part[];
   text: string;

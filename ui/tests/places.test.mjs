@@ -17,6 +17,13 @@ test("the primary places, in one order, whatever is installed (UI-1)", () => {
   assert.ok(bare.length <= PRIMARY_LIMIT);
 });
 
+test("Agent is first, in its own section for all knowledge bases", () => {
+  const { everywhere, all, primary } = navigation([], nobody);
+  assert.deepEqual(everywhere.map((place) => [place.label, place.section, place.icon]), [["Agent", "All knowledge bases", "pheasant"]]);
+  assert.equal(all[0].id, "agent");
+  assert.ok(!primary.some((place) => place.id === "agent"));
+});
+
 test("Knowledge Builder is in the Workspace group, not the primary places", () => {
   const { primary, more } = navigation([], everyone);
   const builder = more.find((place) => place.id === "builder");

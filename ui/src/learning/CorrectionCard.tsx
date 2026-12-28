@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAim } from "../agent/aim";
 import { Button, Field, Select, TextArea, TextInput, serviceErrorMessage } from "../components/form";
 import { learningApi, type Correction, type CorrectionDraft } from "./api";
 import { choicesOf, valueSays } from "./model";
@@ -13,6 +14,7 @@ export function CorrectionCard({ draft, onSaved, onClose }: {
   onClose: () => void;
 }) {
   const client = useQueryClient();
+  const { at } = useAim();
   const { suggested, subjects } = draft;
   const [where, setWhere] = useState(suggested ? `${suggested.subject}:${suggested.field}` : ANSWERS);
   const [correct, setCorrect] = useState(suggested?.value ?? draft.correct);
@@ -23,7 +25,7 @@ export function CorrectionCard({ draft, onSaved, onClose }: {
   const choices = field ? choicesOf(field) : [];
   const save = useMutation({
     mutationFn: () =>
-      learningApi.correct({
+      at(() => learningApi.correct({
         correct: correct.trim(),
         question: draft.question,
         wrong: field ? null : wrong.trim() || null,
@@ -32,7 +34,7 @@ export function CorrectionCard({ draft, onSaved, onClose }: {
         ...(subject && field
           ? { target: { extension: subject.extension, source: subject.source, id: subject.id, field: field.key } }
           : {}),
-      }),
+      })),
     onSuccess: ({ correction }) => {
       void client.invalidateQueries();
       onSaved(correction);
@@ -96,8 +98,9 @@ export function CorrectionCard({ draft, onSaved, onClose }: {
 
 export function CorrectionSaved({ made, onAskAgain }: { made: Correction; onAskAgain?: () => void }) {
   const client = useQueryClient();
+  const { at } = useAim();
   const undo = useMutation({
-    mutationFn: () => learningApi.undoCorrection(made.id),
+    mutationFn: () => at(() => learningApi.undoCorrection(made.id)),
     onSuccess: () => client.invalidateQueries(),
   });
   if (undo.isSuccess) return <p className="fixcard__done" role="status">Correction undone. Answers go by the sources again.</p>;

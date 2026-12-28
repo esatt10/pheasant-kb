@@ -26,7 +26,8 @@ import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function TopBar() {
-  const central = useLocation().pathname === "/builder";
+  const { pathname } = useLocation();
+  const central = pathname === "/builder" || pathname === "/agent";
   const [theme, toggleTheme] = useTheme();
   const [showMcp, setShowMcp] = useState(false);
   const [showApiAuth, setShowApiAuth] = useState(false);
@@ -117,7 +118,7 @@ export function TopBar() {
             {workspaceName}
           </span>
         ) : null}
-        {central ? <span className="muted small">Workspace</span> : <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />}
+        {central ? <span className="muted small">{pathname === "/agent" ? "All knowledge bases" : "Workspace"}</span> : <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />}
       </div>
 
       <Button variant="plain"

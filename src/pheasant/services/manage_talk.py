@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
 from typing import Any
 
 from pheasant.assistant import manage_words as words
@@ -11,11 +10,19 @@ from pheasant.assistant.request_reader import Step, steps_of
 from pheasant.registry.kb_names import local_name, qualify
 from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.services import ServiceContext, kb_scope, knowledge_bases, manage_more
+from pheasant.services.agent_scope import OutsideKnowledgeBase, Scope
 from pheasant.services.errors import InvalidRequest, ServiceError
+from pheasant.services.manage_hear import (
+    MOST_NAMED,
+    NAME_ONE,
+    _bases,
+    _outside,
+    _owner_of,
+    settle,
+)
 from pheasant.services.manage_more import Card
 
 WRITE = "sources.manage"
-MOST_NAMED = 8
 _FIELDS = {
     words.CREATE: ("name", "days", "visibility", "copy_from", "targets"),
     words.COPY: ("name", "copy_from"),
@@ -39,10 +46,8 @@ _FIELDS = {
     words.STOP: ("source",),
     words.SCHEDULE: ("source", "hours"),
 }
-_SOURCE_ONLY = frozenset(do for do, takes in _FIELDS.items() if takes[0] == "source")
 _OPTIONAL = {"days", "visibility", "copy_from", "targets"}
 _NEEDED = {do: [one for one in takes if one not in _OPTIONAL] for do, takes in _FIELDS.items()}
-_NAME_IT = {words.ARCHIVE, words.REMOVE, words.RESTORE, words.COPY_SOURCE, words.MOVE_SOURCE}
 _WHO = {
     "everyone": "Everyone who can use this install",
     "members": "Its members and owner",
@@ -50,7 +55,7 @@ _WHO = {
     "private": "Only its owner",
 }
 EXAMPLES = (
-    "Create a knowledge base called Q3 launch for 30 days",
+    NAME_ONE,
     "Add https://example.com/docs to Q3 launch",
     "Rename Q3 launch to Autumn launch",
     "Archive Q3 launch",
@@ -65,156 +70,6 @@ class ActionChanged(ServiceError):
 
     def __init__(self) -> None:
         super().__init__("Something changed since this was shown, so nothing was done. Ask again.")
-
-
-@dataclass(frozen=True)
-class Heard:
-    managed: words.Managed
-    action: dict[str, Any] | None = None
-    problem: str | None = None
-    options: tuple[str, ...] = ()
-
-
-def _plain(value: str) -> str:
-    return " ".join(value.lower().replace("-", " ").replace("_", " ").split())
-
-
-def _bases(context: ServiceContext) -> list[dict[str, Any]]:
-    held = knowledge_bases.list_all(context)
-    return [one for one in held if one["kind"] not in {"served", "composed", "task"}]
-
-
-def _base(context: ServiceContext, named: str) -> dict[str, Any] | None:
-    wanted = _plain(named)
-    bases = _bases(context)
-    if wanted in {"this", "it", "here", "this one"}:
-        here = context.knowledge_base(None)
-        return next((one for one in bases if one["id"] == here), None)
-    if given := [one for one in bases if one["id"] == named.strip()]:
-        return given[0]
-    shorter = wanted.removesuffix(" knowledge base")
-    for said in (wanted, shorter, shorter.removesuffix(" kb")):
-        exact = [one for one in bases if said in (_plain(one["id"]), _plain(one["name"]))]
-        if exact:
-            return exact[0] if len(exact) == 1 else None
-    return None
-
-
-def _sources(context: ServiceContext, kb_id: str) -> list[str]:
-    names = kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id)
-    return [name for name in names if not name.startswith("__")]
-
-
-def _source(context: ServiceContext, kb_id: str, named: str) -> str | None:
-    wanted = _plain(named)
-    found = [n for n in _sources(context, kb_id) if wanted in (_plain(n), _plain(local_name(n)))]
-    return found[0] if len(found) == 1 else None
-
-
-def hear(context: ServiceContext, text: str) -> Heard | None:
-    managed = words.read(text)
-    if managed is None:
-        return None
-    sure = managed.said_kind or " source " in f" {text.lower()} "
-    return settle(context, replace(managed, said_kind=sure))
-
-
-def settle(context: ServiceContext, managed: words.Managed) -> Heard | None:
-    values = _typed(managed.values)
-    if managed.do == words.KBS:
-        return Heard(managed)
-    if managed.do == words.USED:
-        return _hear_usage(context, managed)
-    if managed.do == words.CREATE and not values.get("name"):
-        return Heard(
-            managed, problem="What should it be called? For example:", options=EXAMPLES[:1]
-        )
-    here = context.knowledge_base(None)
-    if (named := values.pop("kb", None)) is not None:
-        base = _base(context, named)
-        if base is None:
-            return _unknown_base(context, managed, named)
-        values["knowledge_base"] = base["id"]
-    if (named := values.pop("copy_from", None)) is not None:
-        base = _base(context, named)
-        if base is None:
-            return _unknown_base(context, managed, named, sure=True)
-        values["copy_from"] = base["id"]
-    owned = "knowledge_base" in _NEEDED.get(managed.do, ()) and managed.do not in _NAME_IT
-    if owned and "knowledge_base" not in values:
-        values["knowledge_base"] = here
-    if managed.do == words.COPY:
-        values["copy_from"] = values.pop("knowledge_base", here)
-    origin = here
-    if (named := values.pop("origin", None)) is not None:
-        base = _base(context, named)
-        if base is None:
-            return _unknown_base(context, managed, named)
-        origin = base["id"]
-    in_place = managed.do in _SOURCE_ONLY or manage_more.takes(managed.do)
-    if in_place:
-        origin = values.pop("knowledge_base", here)
-    if "source" in values:
-        source = _source(context, origin, values["source"])
-        if source is None:
-            return _unknown_source(context, managed, origin, values["source"])
-        values["source"] = source
-    if manage_more.takes(managed.do):
-        settled = manage_more.settle(context, origin, managed.do, values, values.get("source"))
-        return Heard(managed, action={"do": managed.do, **settled})
-    if managed.do == words.ADD_SOURCE:
-        values.setdefault("knowledge_base", here)
-    return Heard(managed, action={"do": managed.do, **values})
-
-
-def _typed(said: dict[str, Any]) -> dict[str, Any]:
-    kept: dict[str, Any] = {}
-    for key, value in said.items():
-        if value in (None, "", []):
-            continue
-        if key in {"days", "hours"}:
-            try:
-                kept[key] = int(value)
-            except (TypeError, ValueError):
-                raise InvalidRequest(f"Say the {key} as a number.") from None
-            if not 0 < kept[key] <= 10_000:
-                raise InvalidRequest(f"Say a number of {key} above 0.")
-        elif isinstance(value, (list, tuple)):
-            kept[key] = [str(one) for one in value]
-        else:
-            kept[key] = str(value)
-    if isinstance(kept.get("targets"), str):
-        kept["targets"] = [kept["targets"]]
-    return kept
-
-
-def _hear_usage(context: ServiceContext, managed: words.Managed) -> Heard | None:
-    named = managed.values.get("source")
-    if named is None:
-        return Heard(managed)
-    source = _source(context, context.knowledge_base(None), named)
-    if source is None:
-        return None
-    return Heard(words.Managed(managed.do, managed.said_kind, {**managed.values, "source": source}))
-
-
-def _unknown_base(
-    context: ServiceContext, managed: words.Managed, named: str, sure: bool = False
-) -> Heard | None:
-    if not (managed.said_kind or sure):
-        return None
-    names = ", ".join(one["name"] for one in _bases(context)[:MOST_NAMED])
-    return Heard(managed, problem=f"I found no knowledge base called “{named}”. You have: {names}.")
-
-
-def _unknown_source(
-    context: ServiceContext, managed: words.Managed, kb_id: str, named: str
-) -> Heard | None:
-    if not managed.said_kind:
-        return None
-    held = [local_name(name) for name in _sources(context, kb_id)][:MOST_NAMED]
-    listed = f"It has: {', '.join(held)}." if held else "It has no sources yet."
-    return Heard(managed, problem=f"I found no source called “{named}” in {kb_id}. {listed}")
 
 
 def checked(action: Any) -> dict[str, Any]:
@@ -365,13 +220,6 @@ def _config_of(context: ServiceContext, source: str) -> dict[str, Any]:
     return dict(json.loads(row["config_json"] or "{}"))
 
 
-def _owner_of(context: ServiceContext, source: str) -> str:
-    from pheasant.registry.kb_names import owner_of
-
-    kb_id = owner_of(source, context.config.knowledge_base_id)
-    return context.knowledge_base(kb_id)
-
-
 def _documents_in(context: ServiceContext, source: str) -> int:
     found = context.state.rows("SELECT COUNT(*) AS n FROM artifacts WHERE source_id=?", (source,))
     return int(found[0]["n"])
@@ -453,14 +301,17 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
     return _source_card(context, action) if "source" in _FIELDS[do] else _kb_card(context, action)
 
 
-def code_of(action: dict[str, Any], shown: Card, then: list[dict[str, Any]]) -> str:
-    said = json.dumps([action, shown.title, shown.state, then], sort_keys=True, default=str)
+def code_of(action: dict[str, Any], shown: Card, then: list[dict[str, Any]], scope: Scope) -> str:
+    said = json.dumps(
+        [scope.kind, action, shown.title, shown.state, then], sort_keys=True, default=str
+    )
     return hashlib.sha256(said.encode()).hexdigest()[:24]
 
 
 def part(
     context: ServiceContext,
     action: dict[str, Any],
+    scope: Scope,
     by_agent: bool = False,
     then: Iterable[Step] = (),
 ) -> dict[str, Any]:
@@ -476,18 +327,25 @@ def part(
         "warnings": shown.warnings,
         "danger": shown.danger,
         "confirm": shown.confirm,
-        "code": None if by_agent else code_of(action, shown, later),
+        "code": None if by_agent else code_of(action, shown, later, scope),
+        **scope.tag(place_of(context, action) or scope.here),
         **({"then": later, "then_says": [says(step) for step in then]} if later else {}),
     }
+
+
+def place_of(context: ServiceContext, action: dict[str, Any]) -> str | None:
+    if action.get("knowledge_base"):
+        return str(action["knowledge_base"])
+    return _owner_of(context, str(action["source"])) if action.get("source") else None
 
 
 def run(
     context: ServiceContext,
     action: Any,
     code: str,
+    scope: Scope,
     then: Any = None,
     everything: bool = False,
-    knowledge_base: str | None = None,
 ) -> dict[str, Any]:
     action = checked(action)
     require_permission(WRITE)
@@ -495,11 +353,14 @@ def run(
     steps = steps_of(then, known) if then else ()
     if then and not steps:
         raise InvalidRequest("the steps after this one cannot be read")
-    with kb_scope.bound(context.knowledge_base(knowledge_base)):
-        if code != code_of(action, card(context, action), [as_said(step) for step in steps]):
+    if not scope.wide and _outside(context, action["do"], action, scope):
+        raise OutsideKnowledgeBase(scope.name(scope.here or ""))
+    with kb_scope.bound(scope.here):
+        shown = card(context, action)
+        if code != code_of(action, shown, [as_said(step) for step in steps], scope):
             raise ActionChanged()
         done = act(context, action)
-        more = _follow(context, list(steps), everything) if steps else {}
+        more = _follow(context, list(steps), everything, scope) if steps else {}
     said = " ".join(one for one in (done["says"], more.get("says")) if one)
     if steps:
         done.pop("undo", None)
@@ -524,19 +385,26 @@ def says(step: Step) -> str:
     return f"{said.replace('_', ' ').capitalize()}: {', '.join(told)}" if told else said
 
 
-def _follow(context: ServiceContext, steps: list[Step], everything: bool) -> dict[str, Any]:
+def _follow(
+    context: ServiceContext, steps: list[Step], everything: bool, scope: Scope
+) -> dict[str, Any]:
     told: list[str] = []
     while steps:
         step, *rest = steps
         try:
-            heard = settle(context, words.Managed(step.do, True, step.values))
+            heard = settle(context, words.Managed(step.do, True, step.values), scope)
+            if heard is not None and heard.outside:
+                raise OutsideKnowledgeBase(scope.name(scope.here or ""))
+            if heard is not None and heard.which:
+                named = ", ".join(scope.name(one) for one in heard.which[:MOST_NAMED])
+                raise InvalidRequest(f"{says(step)}: say which knowledge base ({named}).")
             if heard is None or heard.problem:
                 raise InvalidRequest((heard and heard.problem) or f"I could not do: {says(step)}")
             if step.do in words.READS:
                 from pheasant.services.manage_show import show
 
-                return {"says": " ".join(told), "parts": show(context, heard)}
-            shown = part(context, heard.action or {}, then=rest)
+                return {"says": " ".join(told), "parts": show(context, heard, scope)}
+            shown = part(context, heard.action or {}, scope, then=rest)
             if not everything or shown["danger"] or shown["warnings"]:
                 return {"says": " ".join(told), "parts": [shown]}
             told.append(act(context, checked(heard.action))["says"])

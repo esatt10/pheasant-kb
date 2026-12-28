@@ -1,14 +1,28 @@
-# Ask, correct and manage in the chat
+# Talk to the agent
 
-Open **Ask** and write in plain words. The chat answers questions, takes corrections and manages
-your knowledge bases. There is no separate Agent page; `/agent` opens the chat.
+Write in plain words. The same agent is in two places, and they differ in what they can reach.
+
+| | **Agent** (`/agent`, at the top of the sidebar) | **Ask** (the chat) |
+|---|---|---|
+| Works in | Every knowledge base you can open | Only the knowledge base that is open |
+| Questions | Answered from all of them; sources are grouped by knowledge base | Answered from the open one |
+| Changes | Any of them, and creating, copying, archiving or removing one | The open one and its sources |
+| Tasks, prepared work, findings | From all of them, each marked with its knowledge base | From the open one |
+| Conversation | Its own, kept in this browser tab through a reload | Its own; a reload starts a new one |
+
+Ask for something outside the open knowledge base in the chat and nothing happens. The chat says so
+and gives you a link that carries your words to the Agent.
+
+The Agent never guesses where to make a change. If a source is in one knowledge base it uses that
+one; otherwise it asks *Which knowledge base?*. You can say it yourself: *In Q3 launch: sync
+handbook*. A correction goes to the knowledge base the wrong answer came from.
 
 | Say | You get |
 |---|---|
 | Any question | The ordinary answer from your sources, with tables, code, math, diagrams, figures and the pages it used |
 | *That's wrong, it is 500*, *Change the city of Acme to Indianapolis* | A card with what is wrong now and what is right. See [Corrections](corrections.md) |
 | *Create a knowledge base called Q3 launch*, *Copy*, *Rename*, *Archive*, *Restore*, *Delete*, *Keep ... for 30 days*, *Describe ...* | A card with exactly what happens. Nothing changes until you confirm |
-| *Add https://example.com to Q3 launch*, *Remove*, *Copy* or *Move* a source, *Sync*, *Pause*, *Sync ... every day* | The same, for sources, in this knowledge base or another |
+| *Add https://example.com to Q3 launch*, *Remove*, *Copy* or *Move* a source, *Sync*, *Pause*, *Sync ... every day* | The same, for sources, in the open knowledge base, or in any from the Agent |
 | *Show my knowledge bases*, *Most used sources*, *How often is handbook used?* | The list, or the [usage](source-usage.md) |
 | *Every weekday at 8, tell me what changed in the refund docs* | A card with what it understood, the next three runs and the cost. Nothing is saved until you press **Save** |
 | *What's ready?*, *Catch me up* | Work prepared for you: the wording now and the new wording, or the exact post. Use it, change it first, or say it is not useful |
@@ -40,8 +54,7 @@ knowledge base waits out the grace period, and **Undo** restores it until then.
 
 Settings for work prepared for you are under **Scheduled**, *Work prepared for you*.
 
-The conversation stays in this browser tab. A reload starts a new one, and nothing about it is kept
-in the knowledge base.
+Nothing about a conversation is kept in the knowledge base.
 
 ## The same reply in each channel
 
@@ -76,6 +89,12 @@ If Slack refuses a layout, the same words are sent as plain text.
 `POST /agent/talk` with `{"text": "What's ready?", "tz": "Europe/Oslo"}`. Leave `text` out for the
 opening. The reply has `intent`, `parts`, `text` and `suggestions`. `"answer": false` hands a
 question back as a `question` part, so a client can stream it from `/assistant/chat/stream`.
+
+`scope` is `knowledge_base` (only the one the request names, or the configured one) or `workspace`
+(every one the caller can open). Left out, a request that names a knowledge base stays in it and one
+that names none covers all. With `workspace`, parts carry `knowledge_base` and
+`knowledge_base_name`; send the first back to `POST /agent/actions` with the same `scope`. An action
+outside the scope is `409 OUTSIDE_KNOWLEDGE_BASE`.
 
 `recent` (`said`, `replied`, `asked`) is the last few turns, so a short reply makes sense.
 `previous` (`question`, `answer`, `answer_id`, `documents`) is the last answer, so "that's wrong"

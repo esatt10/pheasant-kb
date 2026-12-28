@@ -302,7 +302,7 @@ Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). 
 | POST | `/prepared/{id}` | `action` (`use`, `not_useful`) with the `version` and `digest` you read, and `edits` or `text` to change it first |
 | PUT | `/agent/me` | `on`: prepare work for you, or stop |
 | POST | `/agent/pause` | `paused`; `everyone` needs `settings.manage` |
-| POST | `/agent/talk` | Say something to the agent: a question, *what's ready*, *my tasks*, *pause*, or a task with its timing. Returns typed `parts` and the same as `text`. See [Talk to the agent](../how-to/talk-to-the-agent.md) |
+| POST | `/agent/talk` | Say something to the agent: a question, *what's ready*, *my tasks*, *pause*, or a task with its timing. `scope` is `knowledge_base` or `workspace` (all you can open). Returns typed `parts` and the same as `text`. See [Talk to the agent](../how-to/talk-to-the-agent.md) |
 | GET, PUT | `/agent/settings` | The limits; change them or the `mode` (`off`, `counting`, `running`) with `settings.manage` |
 | GET | `/agent/comparison` | Shown items beside those held back. Needs `settings.manage` |
 | GET, POST | `/schedules` | Your tasks, or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
@@ -350,7 +350,7 @@ See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-
 | POST | `/corrections/{correction_id}/undo` | Undo one. The ledger keeps both |
 | POST | `/corrections/{correction_id}/decision` | `{"action": "accept"}` or `"reject"` for one an agent proposed |
 | GET | `/usage/sources` | Times found, used in answers and opened. Every source, or the documents of `source_name`, or one `path` with its log. `days`, `sort` (`cited`, `found`, `opened`, `last_used`, `unused`) |
-| POST | `/agent/actions` | `{"action", "code", "then", "everything"}` from an `action` part of `/agent/talk`: does what the card showed; `parts` holds the next step's card. `409 ACTION_CHANGED` if it changed since |
+| POST | `/agent/actions` | `{"action", "code", "then", "everything", "scope", "knowledge_base"}` from an `action` part of `/agent/talk`: does what the card showed; `parts` holds the next step's card. `409 ACTION_CHANGED` if it changed since |
 
 ## Knowledge gaps
 

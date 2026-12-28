@@ -161,9 +161,9 @@ def _handle(services: Any, incoming: Incoming, outlet: Outlet, identity_service:
             _watch(services, incoming, outlet, binding, rest.strip(), identity)
         elif word == "findings" and not rest.strip():
             base = public_url(services, identity_service)
-            findings.show(services, outlet, *scope(services, binding), base)
+            findings.show(services, outlet, *scope(services, binding), base, incoming.direct)
         elif (decision := findings.decision(word, rest)) is not None:
-            findings.decide(services, outlet, *scope(services, binding), *decision)
+            findings.decide(services, outlet, *scope(services, binding), *decision, incoming.direct)
         elif _for_agent(services, incoming):
             if incoming.direct:
                 _agent(services, incoming, outlet, identity, identity_service)
@@ -194,7 +194,7 @@ def _agent(
     base = public_url(services, identity_service)
     if agent_words.read(incoming.text) is None and manage_words.read(incoming.text) is None:
         text = "I can do that on a schedule. Check it in pheasant before it starts."
-        to = f"/?say={urllib.parse.quote(incoming.text[:1500])}"
+        to = f"/agent?say={urllib.parse.quote(incoming.text[:1500])}"
         link = {"type": "link", "label": "Check the task", "to": to}
         outlet.post(text, [{"type": "text", "text": text}, link], base)
         return

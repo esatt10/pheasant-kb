@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAim } from "../agent/aim";
 import { Button, Field, SegmentedControl, TextArea, serviceErrorMessage } from "../components/form";
 import { SkeletonRows } from "../components/Skeleton";
 import { findingsApi, type Finding, type FindingState } from "./api";
@@ -39,6 +40,7 @@ type Asking = "reject" | "flag" | "edit" | null;
 
 export function FindingRow({ finding, canReview, onSettled }: { finding: Finding; canReview: boolean; onSettled?: (choice: "confirm" | "reject" | "flag") => void }) {
   const queryClient = useQueryClient();
+  const { at } = useAim();
   const [asking, setAsking] = useState<Asking>(null);
   const [words, setWords] = useState("");
   const done = () => {
@@ -48,13 +50,15 @@ export function FindingRow({ finding, canReview, onSettled }: { finding: Finding
   };
   const decide = useMutation({
     mutationFn: (choice: "confirm" | "reject" | "flag") =>
-      choice === "flag"
-        ? findingsApi.flag(finding.id, words)
-        : findingsApi.review(finding.id, {
-            action: choice,
-            version: finding.version,
-            ...(choice === "reject" ? { reason: words } : asking === "edit" ? { text: words } : {}),
-          }),
+      at(() =>
+        choice === "flag"
+          ? findingsApi.flag(finding.id, words)
+          : findingsApi.review(finding.id, {
+              action: choice,
+              version: finding.version,
+              ...(choice === "reject" ? { reason: words } : asking === "edit" ? { text: words } : {}),
+            }),
+      ),
     onSuccess: (_found, choice) => {
       onSettled?.(choice);
       return done();

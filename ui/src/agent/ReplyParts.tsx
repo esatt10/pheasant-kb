@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AnswerText } from "../schedules/AnswerText";
 import { CheckCard } from "../schedules/CheckCard";
 import { RunRow, TaskRow } from "../schedules/TaskRow";
@@ -8,16 +8,17 @@ import { schedulesApi, type Task } from "../schedules/api";
 import { Button } from "../components/form";
 import { FindingRow } from "../findings/FindingsPanel";
 import { PreparedCard } from "../watches/ReadyForYou";
-import { setActiveKnowledgeBase } from "../api/client";
 import { ActionCard } from "../learning/ActionCard";
 import { CorrectionCard, CorrectionSaved } from "../learning/CorrectionCard";
 import "../watches/ready.css";
 import "./agent.css";
+import { Aim, useAim } from "./aim";
+import { tagged, whereOf } from "./workspaceModel";
 import { settledSays, type LogEntry, type Part } from "./talkModel";
 
 interface Doing {
   onSay: (text: string) => void;
-  onAsk: (text: string) => void;
+  onAsk: (text: string, knowledgeBase?: string) => void;
   onSettled: (at: number, parts: Part[]) => void;
 }
 
@@ -27,11 +28,38 @@ export function ReplyParts({ parts, onSay, onAsk, onSettled, onShown }: { parts:
   useEffect(() => {
     onShown?.();
   }, []);
-  return <>{parts.map((part, at) => <OnePart key={at} part={part} at={at} onSay={onSay} onAsk={onAsk} onSettled={onSettled} />)}</>;
+  return <>{parts.map((part, at) => <PlacedPart key={at} part={part} at={at} onSay={onSay} onAsk={onAsk} onSettled={onSettled} />)}</>;
+}
+
+function PlacedPart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number } & Doing) {
+  const { scope } = useAim();
+  const knowledgeBase = part.knowledge_base;
+  const aimed = useMemo(() => ({ scope, knowledgeBase }), [scope, knowledgeBase]);
+  const where = whereOf(part);
+  const one = (
+    <OnePart
+      part={part}
+      at={at}
+      onSay={onSay}
+      onAsk={(text) => onAsk(text, knowledgeBase)}
+      onSettled={(index, made) => onSettled(index, tagged(part, made))}
+    />
+  );
+  if (!knowledgeBase) return one;
+  return (
+    <Aim.Provider value={aimed}>
+      <div className="talk__placed">
+        {where ? <p className="talk__where">In <strong>{where}</strong></p> : null}
+        {one}
+      </div>
+    </Aim.Provider>
+  );
 }
 
 function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number } & Doing) {
   const client = useQueryClient();
+  const navigate = useNavigate();
+  const { open } = useAim();
   const settle = (text: string, ...more: Part[]) => {
     onSettled(at, [{ type: "text", text, tone: "note" }, ...more]);
     void client.invalidateQueries({ queryKey: ["prepared"] });
@@ -83,16 +111,17 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
     case "corrected":
       return <CorrectionSaved made={part.made} onAskAgain={part.made.question ? () => onAsk(part.made.question!) : undefined} />;
     case "open_kb":
-      return <p className="talk__link"><Button size="small" onClick={() => setActiveKnowledgeBase(part.id)}>Open it</Button></p>;
+      return <p className="talk__link"><Button size="small" onClick={() => { open(part.id); navigate("/"); }}>Open it</Button></p>;
     case "link":
-      return <p className="talk__link"><Link to={part.to}>{part.label}</Link></p>;
+      return <p className="talk__link"><Link to={part.to} onClick={() => open()}>{part.label}</Link></p>;
     default:
       return null;
   }
 }
 
 function LiveTask({ task }: { task: Task }) {
-  const held = useQuery({ queryKey: ["schedules"], queryFn: schedulesApi.list });
+  const { knowledgeBase, at } = useAim();
+  const held = useQuery({ queryKey: knowledgeBase ? ["schedules", "in", knowledgeBase] : ["schedules"], queryFn: () => at(schedulesApi.list) });
   const now = held.data ? held.data.schedules.find((one) => one.id === task.id) : task;
   return now ? <TaskRow task={now} /> : <li className="muted small">{task.task}: this task was deleted.</li>;
 }

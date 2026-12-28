@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { useAim } from "../agent/aim";
 import { Button, serviceErrorMessage } from "../components/form";
 import { SkeletonRows } from "../components/Skeleton";
 import { Listen } from "../speech/Listen";
@@ -12,13 +13,14 @@ import "./schedules.css";
 
 export function TaskRow({ task }: { task: Task }) {
   const client = useQueryClient();
+  const { at, open: openBase } = useAim();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [sure, setSure] = useState(false);
   const refresh = () => client.invalidateQueries({ queryKey: ["schedules"] });
-  const act = useMutation({ mutationFn: (action: TaskAction) => schedulesApi.act(task, action), onSettled: refresh });
-  const run = useMutation({ mutationFn: () => schedulesApi.run(task.id), onSettled: refresh });
-  const remove = useMutation({ mutationFn: () => schedulesApi.remove(task.id), onSettled: refresh });
+  const act = useMutation({ mutationFn: (action: TaskAction) => at(() => schedulesApi.act(task, action)), onSettled: refresh });
+  const run = useMutation({ mutationFn: () => at(() => schedulesApi.run(task.id)), onSettled: refresh });
+  const remove = useMutation({ mutationFn: () => at(() => schedulesApi.remove(task.id)), onSettled: refresh });
   const failed = act.error ?? run.error ?? remove.error;
   const why = whyHere(task);
   if (editing) return <li><CheckCard editing={task} onSaved={() => setEditing(false)} onClose={() => setEditing(false)} /></li>;
@@ -31,7 +33,7 @@ export function TaskRow({ task }: { task: Task }) {
       {why ? <p className="small tasks__why">{why}</p> : null}
       {task.last_run ? <p className="muted small">Last run {day(task.last_run.due_at, task.rule.tz)}: {runSays(task.last_run)}{task.unopened ? `. ${task.unopened} not opened` : ""}</p> : null}
       <div className="taskcard__actions">
-        {task.post_waiting ? <Link className="btn btn--small btn--primary" to={`/watches?item=${encodeURIComponent(task.post_waiting)}`}>Look at the post</Link> : null}
+        {task.post_waiting ? <Link className="btn btn--small btn--primary" onClick={() => openBase()} to={`/watches?item=${encodeURIComponent(task.post_waiting)}`}>Look at the post</Link> : null}
         {task.state === "proposed" ? <Button size="small" variant="primary" onClick={() => act.mutate("approve")} pending={act.isPending}>Save it</Button> : null}
         {task.ask_to_keep ? <Button size="small" variant="primary" onClick={() => act.mutate("keep")} pending={act.isPending}>Keep it</Button> : null}
         {task.last_run ? <Button size="small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide results" : "Results"}</Button> : null}
@@ -53,9 +55,10 @@ export function TaskRow({ task }: { task: Task }) {
 }
 
 function Results({ task }: { task: Task }) {
+  const { at } = useAim();
   const found = useQuery({
     queryKey: ["schedules", task.id, "results", task.last_run?.id, task.last_run?.state],
-    queryFn: () => schedulesApi.results(task.id),
+    queryFn: () => at(() => schedulesApi.results(task.id)),
   });
   if (found.isLoading) return <SkeletonRows label="Loading results" />;
   if (found.isError) return <p className="error small" role="alert">{serviceErrorMessage(found.error)}</p>;

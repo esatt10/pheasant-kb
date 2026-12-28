@@ -31,3 +31,23 @@
 @media (max-width: 860px) {
   .talk__choices .btn, .talk__link .btn { min-height: 44px; }
 }
+.talk__placed { display: grid; gap: 4px; min-width: 0; }
+.talk__placed > * { min-width: 0; }
+.talk__where { margin: 0; color: var(--text-soft); font-size: 12px; }
+.agentpage__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% - 48px); max-width: var(--chat-column); margin-inline: auto; padding: 14px 0 8px; }
+.agentpage__head :is(h1, p) { margin: 0; }
+.agentpage__head h1 { font-size: 20px; }
+.chat.agentpage > .chat__scroll { padding-top: 12px; scroll-padding-top: 12px; }
+.agentpage__open { display: grid; gap: 12px; align-content: start; padding-top: 8vh; }
+.agentpage__open :is(h2, p) { margin: 0; }
+.agentpage__preview { white-space: pre-wrap; margin-top: 12px; }
+.agent-sources { display: grid; gap: 10px; margin-top: 12px; }
+.agent-sources h3 { margin: 0 0 4px; font-size: 12px; color: var(--text-soft); font-weight: 600; }
+.agent-sources ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-sources li { min-width: 0; max-width: 100%; }
+.agent-sources__page { min-height: 28px; max-width: 100%; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-raised); color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-sources__page:hover:enabled { border-color: var(--accent); }
+.agent-sources__n { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) {
+  .agent-sources__page, .agentpage__head .btn { min-height: 44px; }
+}

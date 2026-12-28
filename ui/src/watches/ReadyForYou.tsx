@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAim } from "../agent/aim";
 import { Button, Field, Switch, TextArea, serviceErrorMessage } from "../components/form";
 import { PageLinks } from "../findings/PageLinks";
 import { preparedApi, type LogLine, type PreparedItem, type PreparedView } from "./api";
@@ -55,15 +56,18 @@ function Lines({ lines }: { lines: LogLine[] }) {
 
 export function PreparedCard({ item, chosen, onDone, onSettled }: { item: PreparedItem; chosen: boolean; onDone: () => void; onSettled?: (action: "use" | "not_useful") => void }) {
   const here = useRef<HTMLLIElement | null>(null);
+  const { at } = useAim();
   const [changing, setChanging] = useState(false);
   const [pages, setPages] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>(() => Object.fromEntries(item.edits.map((edit) => [edit.sentence, edit.text])));
   const [text, setText] = useState(item.text ?? "");
   const act = useMutation({
     mutationFn: (action: "use" | "not_useful") =>
-      action === "use" && changing
-        ? preparedApi.act(item, action, item.edits.length ? edits : undefined, item.text !== null ? text : undefined)
-        : preparedApi.act(item, action),
+      at(() =>
+        action === "use" && changing
+          ? preparedApi.act(item, action, item.edits.length ? edits : undefined, item.text !== null ? text : undefined)
+          : preparedApi.act(item, action),
+      ),
     onSuccess: (found, action) => {
       if (found.error) return;
       onSettled?.(action);
