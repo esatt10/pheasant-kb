@@ -91,7 +91,7 @@ def test_what_this_region_has_off_is_never_offered(tools) -> None:
         reset_identity(token)
     steps = _steps(answer)
     assert steps["extension"]["available"] is False and steps["extension"]["commands"] == []
-    assert "Entra" in steps["extension"]["state"]
+    assert "sign-in is off" in steps["extension"]["state"]
     assert steps["agent"]["available"] is False and steps["agent"]["commands"] == []
     assert answer["next"] == "first_capture"
     assert answer["extension"]["store_listing"] is None
