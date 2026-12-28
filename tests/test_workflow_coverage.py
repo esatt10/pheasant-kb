@@ -149,6 +149,25 @@ def test_the_quality_job_runs_the_whole_suite_rather_than_a_curated_list() -> No
     assert trigger is not None and not trigger.get("paths") and not trigger.get("paths-ignore")
 
 
+def test_no_workflow_uses_a_trigger_github_refuses_on_a_public_repository() -> None:
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        document = _workflow(path.name)
+        triggers = document.get("on") or document.get(True) or {}
+        assert "pull_request_target" not in triggers, path.name
+
+
+def test_the_release_check_runs_on_pull_requests_with_mains_script() -> None:
+    document = _workflow("release-version.yml")
+    assert _pull_request_trigger(document) == {
+        "branches": ["main"],
+        "types": ["opened", "synchronize", "reopened"],
+    }
+    job = document["jobs"]["release-version"]
+    assert "head.repo.full_name == github.repository" in job["if"]
+    checkout = job["steps"][0]["with"]
+    assert checkout["ref"] == "${{ github.event.repository.default_branch }}"
+
+
 @pytest.mark.parametrize("workflow", ["evaluation.yml", "memory.yml", "tuning.yml"])
 def test_the_filtered_workflows_keep_their_postgres_leg(workflow: str) -> None:
     document = _workflow(workflow)
