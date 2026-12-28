@@ -350,7 +350,7 @@ See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-
 | POST | `/corrections/{correction_id}/undo` | Undo one. The ledger keeps both |
 | POST | `/corrections/{correction_id}/decision` | `{"action": "accept"}` or `"reject"` for one an agent proposed |
 | GET | `/usage/sources` | Times found, used in answers and opened. Every source, or the documents of `source_name`, or one `path` with its log. `days`, `sort` (`cited`, `found`, `opened`, `last_used`, `unused`) |
-| POST | `/agent/actions` | `{"action", "code"}` from an `action` part of `/agent/talk`: does what the card showed. `409 ACTION_CHANGED` if it changed since |
+| POST | `/agent/actions` | `{"action", "code", "then", "everything"}` from an `action` part of `/agent/talk`: does what the card showed; `parts` holds the next step's card. `409 ACTION_CHANGED` if it changed since |
 
 ## Knowledge gaps
 

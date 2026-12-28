@@ -118,6 +118,8 @@ def _change(context, knowledge_base, target, value):
 
 
 def extension() -> Extension:
+    from pheasant_gtm.chat_actions import ACTIONS
+
     return Extension(
         id="gtm",
         api_version=1,
@@ -159,4 +161,5 @@ def extension() -> Extension:
         page_renderer=page_renderer,
         ready_tasks=READY_TASKS,
         corrector=Corrector(_about, _find, _check, _change),
+        chat_actions=ACTIONS,
     )

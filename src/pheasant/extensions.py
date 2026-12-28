@@ -124,6 +124,17 @@ class Corrector:
 
 
 @dataclass(frozen=True)
+class ChatAction:
+    name: str
+    does: str
+    fields: tuple[str, ...]
+    fields_said: str
+    settle: Callable[[Any, str, Mapping[str, str]], Mapping[str, Any]]
+    card: Callable[[Any, str, Mapping[str, Any]], Mapping[str, Any]]
+    run: Callable[[Any, str, Mapping[str, Any]], str]
+
+
+@dataclass(frozen=True)
 class ReadyTask:
     title: str
     ask: str
@@ -163,6 +174,7 @@ class Extension:
     places: Places | None = None
     ready_tasks: tuple[ReadyTask, ...] = ()
     corrector: Corrector | None = None
+    chat_actions: tuple[ChatAction, ...] = ()
     private_operations: tuple[str, ...] = ()
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None

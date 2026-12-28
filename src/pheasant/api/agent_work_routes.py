@@ -38,6 +38,7 @@ class TalkBody(BaseModel):
     text: str = ""
     tz: str = "UTC"
     history: list[dict[str, Any]] = []
+    recent: list[dict[str, Any]] = []
     previous: dict[str, Any] | None = None
     sources: list[str] = []
     conversation_id: str | None = None
@@ -48,6 +49,8 @@ class TalkBody(BaseModel):
 class ActionBody(BaseModel):
     action: dict[str, Any]
     code: str
+    then: list[dict[str, Any]] = []
+    everything: bool = False
 
 
 def register_agent_work_routes(app: FastAPI, services: Any) -> None:
@@ -63,6 +66,7 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
                 text=body.text,
                 tz=body.tz,
                 history=tuple(body.history),
+                recent=tuple(body.recent),
                 previous=body.previous,
                 sources=tuple(body.sources),
                 conversation=body.conversation_id,
@@ -74,10 +78,11 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
     @app.post(
         "/agent/actions",
         description="Do what an action card from /agent/talk shows. The code is that card's; "
-        "if anything it shows has changed since, nothing is done (409 ACTION_CHANGED).",
+        "if anything it shows has changed since, nothing is done (409 ACTION_CHANGED). "
+        "Send its then back too; everything=true goes on through steps that carry no warning.",
     )
     def run_agent_action(body: ActionBody) -> dict:
-        return manage_talk.run(services, body.action, body.code)
+        return manage_talk.run(services, body.action, body.code, body.then, body.everything)
 
     @app.get("/agent/settings", description="The limits for work that runs by itself.")
     def agent_rules() -> dict:

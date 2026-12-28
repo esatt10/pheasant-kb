@@ -7,7 +7,10 @@ import type { PreparedItem } from "../watches/api";
 import type { ChatTurn } from "../state/session";
 import { pagesOf } from "../learning/model";
 
-const LONGEST = 1_500;
+const LONGEST = 4_000;
+const FOR_AGENT = /^@agent\b/i;
+const RECENT = 4;
+const REPLIED = 400;
 
 export type Tone = "plain" | "note" | "problem";
 
@@ -68,7 +71,7 @@ export function settled(held: readonly Part[], at: number, parts: Part[]): Part[
 }
 
 export function onlyAQuestion(text: string): boolean {
-  return text.startsWith("@") || text.length > LONGEST;
+  return (text.startsWith("@") && !FOR_AGENT.test(text)) || text.length > LONGEST;
 }
 
 export function previousOf(turns: readonly ChatTurn[]) {
@@ -80,4 +83,18 @@ export function previousOf(turns: readonly ChatTurn[]) {
     answer_id: last.answerId ?? null,
     documents: pagesOf(last.answer),
   };
+}
+
+export function recentOf(turns: readonly ChatTurn[]) {
+  return turns.slice(-RECENT).map((turn) => ({
+    said: turn.question,
+    replied: (turn.talk ? turn.talk.parts.map(partSays).filter(Boolean).join(". ") : (turn.answer?.answer ?? "")).slice(0, REPLIED),
+    asked: turn.talk?.intent === "ask",
+  }));
+}
+
+function partSays(part: Part): string {
+  if (part.type === "text") return part.text;
+  if (part.type === "action") return `Card, not confirmed: ${part.title}`;
+  return part.type === "choices" ? part.options.map((option) => option.label).join(" / ") : "";
 }

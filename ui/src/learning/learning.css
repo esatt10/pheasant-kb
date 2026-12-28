@@ -8,6 +8,7 @@
 .fixcard__rows dt { color: var(--text-soft); }
 .fixcard__rows dd { margin: 0; overflow-wrap: anywhere; }
 .fixcard__warning { border-left: 3px solid var(--warn); padding-left: 10px; }
+.fixcard__then ol { margin: 6px 0; padding-left: 22px; overflow-wrap: anywhere; }
 .fixcard__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .fixcard__done { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .learnlog { list-style: none; margin: 0; padding: 0; }

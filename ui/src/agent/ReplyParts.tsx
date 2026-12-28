@@ -24,7 +24,9 @@ interface Doing {
 const DECIDED = { confirm: "Confirmed. Other agents can use it now.", reject: "Rejected. The agent can read why.", flag: "Flagged." };
 
 export function ReplyParts({ parts, onSay, onAsk, onSettled, onShown }: { parts: Part[]; onShown?: () => void } & Doing) {
-  useEffect(() => onShown?.(), []);
+  useEffect(() => {
+    onShown?.();
+  }, []);
   return <>{parts.map((part, at) => <OnePart key={at} part={part} at={at} onSay={onSay} onAsk={onAsk} onSettled={onSettled} />)}</>;
 }
 
@@ -50,7 +52,7 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
     case "task":
       return <ul className="tasks__list"><LiveTask task={part.task} /></ul>;
     case "card":
-      return <CheckCard text={part.ask} onSaved={(task) => settle("Saved. It starts by itself at the time below.", { type: "task", task })} onClose={() => settle("Cancelled. Nothing was saved.")} onAnswerNow={() => onAsk(part.ask)} />;
+      return <CheckCard text={part.ask} onSaved={(task) => settle("Saved. It starts by itself at the time below.", { type: "task", task }, { type: "link", label: "See it on Scheduled", to: "/schedules" })} onClose={() => settle("Cancelled. Nothing was saved.")} onAnswerNow={() => onAsk(part.ask)} />;
     case "result":
       return (
         <section className="tasks__item" aria-label={`Result of ${part.task.task}`}>
@@ -71,6 +73,7 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
           onDone={(done) => settle(
             done.says,
             ...(done.open ? [{ type: "open_kb" as const, id: done.open }] : []),
+            ...(done.parts ?? []),
             ...(done.undo ? [{ type: "choices" as const, options: [{ label: "Undo", say: done.undo }] }] : []),
           )}
         />

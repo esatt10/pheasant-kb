@@ -1,10 +1,9 @@
 import { ApiError, request } from "../api/client";
-import { mightBeTask, localZone } from "../schedules/model";
+import { localZone } from "../schedules/model";
 import type { ChatTurn } from "../state/session";
-import { previousOf, type Reply, type Talked } from "./talkModel";
+import { previousOf, recentOf, type Reply, type Talked } from "./talkModel";
 
-const PATIENCE = 4_000;
-const PLANNING = 25_000;
+const PATIENCE = 30_000;
 
 export async function hear(
   text: string,
@@ -13,7 +12,7 @@ export async function hear(
   conversation: string,
 ): Promise<Talked | null> {
   const patience = new AbortController();
-  const timer = setTimeout(() => patience.abort(), mightBeTask(text) ? PLANNING : PATIENCE);
+  const timer = setTimeout(() => patience.abort(), PATIENCE);
   try {
     const reply = await request<Reply>("/agent/talk", {
       method: "POST",
@@ -24,6 +23,7 @@ export async function hear(
         answer: false,
         conversation_id: conversation,
         previous: previousOf(turns),
+        recent: recentOf(turns),
         sources: sources.length ? sources : undefined,
       }),
     });

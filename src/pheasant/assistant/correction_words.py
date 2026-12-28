@@ -33,6 +33,7 @@ _POLITE = re.compile(
 class Heard:
     correct: str
     needs_field: bool = False
+    sure: bool = True
 
 
 def read(text: str, answered: bool) -> Heard | None:
@@ -50,7 +51,7 @@ def read(text: str, answered: bool) -> Heard | None:
                 return Heard("" if _POLITE.match(rest) else rest)
         found = _SOFT.match(said)
         if found and found[1].strip() and not _POLITE.match(found[1].strip()):
-            return Heard(found[1].strip())
+            return Heard(found[1].strip(), sure=False)
     if _FIELD.match(said):
-        return Heard(said, needs_field=True)
+        return Heard(said, needs_field=True, sure=False)
     return None

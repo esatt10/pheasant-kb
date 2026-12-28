@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, request } from "../api/client";
 import { Button, serviceErrorMessage } from "../components/form";
+import type { Part } from "../agent/talkModel";
 import "./learning.css";
 
 export interface ActionPart {
@@ -13,12 +14,15 @@ export interface ActionPart {
   confirm: string;
   code: string | null;
   said?: string;
+  then?: Record<string, unknown>[];
+  then_says?: string[];
 }
 
 export interface ActionDone {
   says: string;
   undo?: string;
   open?: string;
+  parts?: Part[];
 }
 
 export function ActionCard({ part, onDone, onClose, onSay }: {
@@ -29,14 +33,15 @@ export function ActionCard({ part, onDone, onClose, onSay }: {
 }) {
   const client = useQueryClient();
   const run = useMutation({
-    mutationFn: () =>
-      request<ActionDone>("/agent/actions", { method: "POST", body: JSON.stringify({ action: part.action, code: part.code }) }),
+    mutationFn: (everything: boolean) =>
+      request<ActionDone>("/agent/actions", { method: "POST", body: JSON.stringify({ action: part.action, code: part.code, then: part.then, everything }) }),
     onSuccess: (done) => {
       void client.invalidateQueries();
       onDone(done);
     },
   });
   const changed = run.error instanceof ApiError && run.error.code === "ACTION_CHANGED";
+  const later = part.then_says ?? [];
   return (
     <section className={`fixcard${part.danger ? " fixcard--danger" : ""}`} aria-label={part.title}>
       <h2>{part.title}</h2>
@@ -46,13 +51,21 @@ export function ActionCard({ part, onDone, onClose, onSay }: {
         </dl>
       ) : null}
       {part.warnings.map((warning) => <p key={warning} className="fixcard__warning">{warning}</p>)}
+      {later.length ? (
+        <div className="fixcard__then">
+          <p>Then:</p>
+          <ol start={2}>{later.map((said) => <li key={said}>{said}</li>)}</ol>
+          <p className="muted small">“Do all” stops and asks before a step that removes something or can cost money.</p>
+        </div>
+      ) : null}
       {run.isError ? <p className="error" role="alert">{serviceErrorMessage(run.error)}</p> : null}
       <div className="fixcard__actions">
         {changed && part.said ? (
           <Button variant="primary" onClick={() => onSay(part.said!)}>Check again</Button>
         ) : (
-          <Button variant={part.danger ? "danger" : "primary"} pending={run.isPending} disabled={!part.code} onClick={() => run.mutate()}>{part.confirm}</Button>
+          <Button variant={part.danger ? "danger" : "primary"} pending={run.isPending} disabled={!part.code} onClick={() => run.mutate(false)}>{part.confirm}</Button>
         )}
+        {later.length && !changed ? <Button pending={run.isPending} disabled={!part.code} onClick={() => run.mutate(true)}>Do all {later.length + 1}</Button> : null}
         <Button onClick={onClose}>Cancel</Button>
       </div>
     </section>

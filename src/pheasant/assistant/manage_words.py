@@ -12,6 +12,7 @@ ARCHIVE, RESTORE, REMOVE = "archive", "restore", "remove"
 ADD_SOURCE, COPY_SOURCE, MOVE_SOURCE = "add_source", "copy_source", "move_source"
 REMOVE_SOURCE, SYNC, PAUSE = "remove_source", "sync_source", "pause_source"
 RESUME, STOP, SCHEDULE = "resume_source", "stop_sync", "schedule_source"
+REMOVE_DOCUMENT, RESTORE_DOCUMENT = "remove_documents", "restore_documents"
 READS = frozenset({KBS, KB, USED})
 
 _KB = r"(?:knowledge[ -]?bases?|kbs?)"

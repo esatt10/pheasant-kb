@@ -17,9 +17,22 @@ your knowledge bases. There is no separate Agent page; `/agent` opens the chat.
 | *Status*, *Limits*, *What did you leave out?* | What is running, what it may spend, and why something waited |
 | *Pause*, *Resume*, *Turn on*, *Turn off* | Stops or starts work prepared for you |
 
-Only a whole phrase counts as one of these. "How do I pause a deployment?" is a question. Reading
-your words uses rules, not an AI model, so an unusual wording is answered as a question instead.
-**Ask it as a question instead** does the opposite.
+These are examples, not commands. With a chat model connected, say it your own way: *We need
+somewhere private for the Q3 launch with a copy of the handbook, just for a month*. A short, exact
+phrase is read without a model. Without one, only phrases like those above work.
+
+**Several things at once** become steps. You get the first card with the rest listed below it.
+Confirm them one by one, or press **Do all**, which stops and asks before any step that removes
+something or can cost money.
+
+**When something is missing** the chat asks, and you can answer in a word.
+
+**Questions stay questions.** "How do I pause a deployment?" is answered from your sources. If the
+chat takes a question for a request, press **Ask it as a question instead**. If it takes a request
+for a question, start with `@agent`. You normally don't need it.
+
+You can also take documents out and bring them back (*nobody needs the 2019 price list, take it
+out*), and in a GTM catalog add a company, research one again or remove one (*look at Acme again*).
 
 A card is checked again when you confirm it. If something changed since you saw it, nothing
 happens and you get a new card. An agent can prepare a card but never confirm it. Deleting a
@@ -64,6 +77,12 @@ If Slack refuses a layout, the same words are sent as plain text.
 opening. The reply has `intent`, `parts`, `text` and `suggestions`. `"answer": false` hands a
 question back as a `question` part, so a client can stream it from `/assistant/chat/stream`.
 
+`recent` (`said`, `replied`, `asked`) is the last few turns, so a short reply makes sense.
 `previous` (`question`, `answer`, `answer_id`, `documents`) is the last answer, so "that's wrong"
-has something to correct. An `action` part carries an `action` and a `code`; send both to
-`POST /agent/actions` to do it. `409 ACTION_CHANGED` means it changed since: ask again.
+has something to correct. An `action` part carries an `action`, a `code` and, for several steps,
+`then`; send them back to `POST /agent/actions` to do it. `parts` in the reply is the next card.
+`everything: true` is **Do all**. `409 ACTION_CHANGED` means it changed since: ask again.
+
+One call covers questions and requests, so an integration does not need to tell them apart: a
+person's app uses `POST /agent/talk`, an agent uses MCP `talk_to_agent` (it gets cards without a
+code). An extension adds operations through `Extension.chat_actions`.

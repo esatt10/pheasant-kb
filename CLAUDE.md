@@ -279,7 +279,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 452 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 453 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2275,12 +2275,23 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   Search and answers carry it as evidence; an extension's `Corrector` (GTM's
   `pheasant_gtm/corrections.py`) also changes the field, and undo restores the override that
   was there. Reuse keys mix in the ledger's generation. Every change said in the chat is a
-  card whose code digests the action, what it showed and the target's state;
+  card whose code digests the action, its later steps and the target's state (never counts,
+  which move while a source is read);
   `POST /agent/actions` refuses a stale one, and an agent never confirms. Undoing an
   unanswered mark withdraws it from its gap and brings back the web pages it left out.
   Document uses are buffered off the request path into a one-year log and daily totals kept
   for good. `tests/test_corrections.py`, `test_gtm_corrections.py`, `test_manage_from_chat.py`,
   `test_unanswered_undo.py`, `test_source_usage_log.py`, `test_chat_corrections_browser.py`.
+- **A plain request is read by a model, once a cheap judge says it is one**
+  (`assistant/request_reader.py`, `services/request_plan.py`). Order in `agent_talk._request`:
+  a sure correction, a single exact phrase (`manage_words`), then the Decisions judge
+  (`WANTS_CHANGE`, 0.3; a word list when there is none), then one JSON plan over
+  `OPERATIONS` plus each extension's `chat_actions` (GTM's companies). The plan names things;
+  `manage_talk.settle` resolves them and refuses what is not there, so the model cannot act
+  or invent. Several steps ride one card as `then`, bound by its code; `everything` stops at
+  any step with a warning. An unusable reply falls back to the phrases, then to a question.
+  `@agent` skips the judge. A new operation needs an `OPERATIONS` row, `_FIELDS`, a card and
+  a doer. `tests/test_plain_requests.py`.
 - **Talking to the agent is one operation drawn per channel** (`services/agent_talk.py`,
   words in `assistant/agent_words.py`, text form `services/agent_talk_text.py`; `POST
   /agent/talk`, MCP `talk_to_agent`, the Ask chat through `ui/src/agent/`, Slack blocks and

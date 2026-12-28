@@ -169,7 +169,9 @@ def _handle(services: Any, incoming: Incoming, outlet: Outlet, identity_service:
                 _agent(services, incoming, outlet, identity, identity_service)
             else:
                 outlet.post(ONLY_YOU)
-        else:
+        elif not (
+            incoming.direct and _does_work(services, incoming, outlet, identity, identity_service)
+        ):
             _answer(services, incoming, outlet, binding, identity)
 
 
@@ -201,6 +203,34 @@ def _agent(
         agent_talk.Say(incoming.text, channel=incoming.platform, principal=identity.principal),
     )
     outlet.post(said["text"], said["parts"], base)
+
+
+def _does_work(
+    services: Any, incoming: Incoming, outlet: Outlet, identity: Identity, identity_service: Any
+) -> bool:
+    from pheasant.services import agent_talk
+
+    turns = store.turns(services, incoming.platform, incoming.thread_key, HISTORY_TURNS)
+    last = turns[-1] if turns else None
+    said = agent_talk.reply(
+        services,
+        agent_talk.Say(
+            incoming.text,
+            channel=incoming.platform,
+            answer=False,
+            principal=identity.principal,
+            recent=tuple({"said": turn["question"], "replied": turn["answer"]} for turn in turns),
+            previous={"question": last["question"], "answer": last["answer"]} if last else None,
+        ),
+    )
+    if said["intent"] == "question":
+        return False
+    parts = [
+        {**part, "said": incoming.text} if part["type"] == "correction" else part
+        for part in said["parts"]
+    ]
+    outlet.post(said["text"], parts, public_url(services, identity_service))
+    return True
 
 
 def _offer_link(services: Any, incoming: Incoming, outlet: Outlet, identity_service: Any) -> None:

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pheasant.assistant import agent_words as words
-from pheasant.assistant import correction_words
+from pheasant.assistant import correction_words, request_reader
 from pheasant.persistence import run_store
 from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.services import (
@@ -14,11 +14,13 @@ from pheasant.services import (
     acting,
     agent_settings,
     corrections,
+    manage_show,
     manage_talk,
     prepared,
+    request_plan,
     schedules,
 )
-from pheasant.services.errors import ServiceError
+from pheasant.services.errors import InvalidRequest, ServiceError
 
 SHOWN = 5
 MOST_TEXT = 8_000
@@ -56,6 +58,7 @@ class Say:
     text: str = ""
     tz: str = "UTC"
     history: tuple[dict[str, Any], ...] = ()
+    recent: tuple[dict[str, Any], ...] = ()
     previous: Mapping[str, Any] | None = None
     sources: tuple[str, ...] = ()
     channel: str = "api"
@@ -365,7 +368,9 @@ def _schedule(talk: Talk, text: str) -> None:
     talk.parts.append({"type": "card", "ask": text, "card": card})
 
 
-def _manage(talk: Talk, heard: manage_talk.Heard, text: str) -> None:
+def _manage(
+    talk: Talk, heard: manage_talk.Heard, text: str, then: tuple[request_reader.Step, ...] = ()
+) -> None:
     if heard.problem:
         talk.text(heard.problem, "problem")
         if heard.options:
@@ -373,9 +378,9 @@ def _manage(talk: Talk, heard: manage_talk.Heard, text: str) -> None:
             talk.parts.append({"type": "choices", "options": options})
         return
     if heard.managed.do in manage_talk.words.READS:
-        talk.parts += manage_talk.show(talk.context, heard)
+        talk.parts += manage_show.show(talk.context, heard)
         return
-    shown = manage_talk.part(talk.context, heard.action or {}, talk.say.by_agent)
+    shown = manage_talk.part(talk.context, heard.action or {}, talk.say.by_agent, then)
     talk.parts.append({**shown, "said": text})
     if talk.say.by_agent:
         talk.text("A person confirms this in the chat, or you call the matching tool.", "note")
@@ -439,30 +444,21 @@ def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
 
 
 def _reply(talk: Talk, text: str) -> str:
+    text, to_agent = request_reader.said_to_agent(text)
     if not text:
         _opening(talk)
         return "opening"
-    heard = words.read(text)
-    if heard is None:
-        try:
-            managed = manage_talk.hear(talk.context, text)
-            if managed is not None:
-                _manage(talk, managed, text)
-                return "manage"
-            fixed = correction_words.read(text, bool((talk.say.previous or {}).get("answer")))
-            if fixed is not None and _correction(talk, fixed):
-                return "correction"
-        except (ServiceError, PermissionDenied) as exc:
-            talk.text(str(exc), "problem")
-            return "manage"
-        if talk.context.config.agents.schedules_enabled and schedules.asks(text):
-            try:
-                _schedule(talk, text)
-            except ServiceError as exc:
-                talk.text(str(exc), "problem")
-            return "schedule"
-        _question(talk, text)
-        return "question"
+    try:
+        heard = words.read(text)
+        if heard is not None:
+            return _standing_order(talk, heard)
+        return _request(talk, text, to_agent)
+    except (ServiceError, PermissionDenied) as exc:
+        talk.text(str(exc), "problem")
+        return "manage"
+
+
+def _standing_order(talk: Talk, heard: words.Heard) -> str:
     if talk.say.by_agent and heard.intent in words.CHANGES:
         talk.text(PERSON_ONLY, "problem")
         return heard.intent
@@ -474,3 +470,57 @@ def _reply(talk: Talk, text: str) -> str:
     except ServiceError as exc:
         talk.text(str(exc), "problem")
     return heard.intent
+
+
+def _request(talk: Talk, text: str, to_agent: bool) -> str:
+    fixed = correction_words.read(text, bool((talk.say.previous or {}).get("answer")))
+    if fixed is not None and fixed.sure and _correction(talk, fixed):
+        return "correction"
+    later = talk.context.config.agents.schedules_enabled and schedules.asks(text)
+    if not later and request_reader.simple(text) and _by_words(talk, text):
+        return "manage"
+    if not later:
+        plan = request_plan.read(talk.context, text, talk.say.recent, to_agent)
+        if plan is not None and plan.kind != request_reader.QUESTION:
+            return _planned(talk, plan, text)
+        if plan is None and _by_words(talk, text):
+            return "manage"
+        if plan is None and fixed is not None and _correction(talk, fixed):
+            return "correction"
+        _question(talk, text)
+        return "question"
+    _schedule(talk, text)
+    return "schedule"
+
+
+def _by_words(talk: Talk, text: str) -> bool:
+    managed = manage_talk.hear(talk.context, text)
+    if managed is None:
+        return False
+    _manage(talk, managed, text)
+    return True
+
+
+def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
+    if plan.kind == request_reader.ASK:
+        talk.text(plan.text)
+        if plan.options:
+            options = [{"label": said, "say": said} for said in plan.options]
+            talk.parts.append({"type": "choices", "options": options})
+        return "ask"
+    if plan.kind == request_reader.SCHEDULE:
+        if not talk.context.config.agents.schedules_enabled:
+            talk.text(
+                "Scheduled tasks are switched off in this install. An Admin can switch them on."
+            )
+            return "schedule"
+        _schedule(talk, text)
+        return "schedule"
+    if plan.kind == request_reader.CORRECT:
+        _correction(talk, correction_words.Heard(plan.text))
+        return "correction"
+    first, rest = request_plan.begin(talk.context, plan)
+    if first is None:
+        raise InvalidRequest("I could not tell what to change. Name it and say it again.")
+    _manage(talk, first, text, rest)
+    return "manage"

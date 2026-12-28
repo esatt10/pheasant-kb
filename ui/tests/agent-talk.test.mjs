@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { changesState, onlyAQuestion, previousOf, settled, settledSays } = await load("agent/talkModel.ts");
+const { changesState, onlyAQuestion, previousOf, recentOf, settled, settledSays } = await load("agent/talkModel.ts");
 const { everyDay, markedSays, pagesOf, valueSays } = await load("learning/model.ts");
 
 const cited = (path, more = {}) => ({ used: true, source_id: "docs", relative_path: path, ...more });
@@ -16,8 +16,8 @@ test("the last answer goes along, with only the pages it used", () => {
 });
 
 test("a keyword or a long text is always a question", () => {
-  assert.ok(onlyAQuestion("@table refunds") && onlyAQuestion("x".repeat(2000)));
-  assert.ok(!onlyAQuestion("Archive Q3 launch"));
+  assert.ok(onlyAQuestion("@table refunds") && onlyAQuestion("x".repeat(5000)));
+  assert.ok(!onlyAQuestion("Archive Q3 launch") && !onlyAQuestion("@agent tidy up"));
 });
 
 test("only words that change something refresh the other pages", () => {
@@ -41,4 +41,9 @@ test("a mark says what happens to its web pages", () => {
   assert.match(markedSays(1), /One web page found for it is not kept/);
   assert.equal(valueSays(["a", "b"]), "a, b");
   assert.equal(valueSays(null), "nothing yet");
+});
+
+test("a short reply goes with what the app asked before it", () => {
+  const turns = [{ id: "1", question: "Archive it", talk: { intent: "ask", parts: [{ type: "text", text: "Which one?" }, { type: "choices", options: [{ label: "Q3", say: "Archive Q3" }] }] } }];
+  assert.deepEqual(recentOf(turns), [{ said: "Archive it", replied: "Which one?. Q3", asked: true }]);
 });

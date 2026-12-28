@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pheasant.assistant import manage_words as words
+from pheasant.assistant.request_reader import Step, steps_of
 from pheasant.registry.kb_names import local_name, qualify
-from pheasant.security.authorization import allowed, require_permission
-from pheasant.services import ServiceContext, kb_scope, knowledge_bases
+from pheasant.security.authorization import PermissionDenied, require_permission
+from pheasant.services import ServiceContext, kb_scope, knowledge_bases, manage_more
 from pheasant.services.errors import InvalidRequest, ServiceError
+from pheasant.services.manage_more import Card
 
 WRITE = "sources.manage"
 MOST_NAMED = 8
@@ -37,6 +39,10 @@ _FIELDS = {
     words.STOP: ("source",),
     words.SCHEDULE: ("source", "hours"),
 }
+_SOURCE_ONLY = frozenset(do for do, takes in _FIELDS.items() if takes[0] == "source")
+_OPTIONAL = {"days", "visibility", "copy_from", "targets"}
+_NEEDED = {do: [one for one in takes if one not in _OPTIONAL] for do, takes in _FIELDS.items()}
+_NAME_IT = {words.ARCHIVE, words.REMOVE, words.RESTORE, words.COPY_SOURCE, words.MOVE_SOURCE}
 _WHO = {
     "everyone": "Everyone who can use this install",
     "members": "Its members and owner",
@@ -59,16 +65,6 @@ class ActionChanged(ServiceError):
 
     def __init__(self) -> None:
         super().__init__("Something changed since this was shown, so nothing was done. Ask again.")
-
-
-@dataclass
-class Card:
-    title: str
-    confirm: str
-    rows: list[tuple[str, str]] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-    danger: bool = False
-    state: Any = None
 
 
 @dataclass(frozen=True)
@@ -115,7 +111,12 @@ def hear(context: ServiceContext, text: str) -> Heard | None:
     managed = words.read(text)
     if managed is None:
         return None
-    values = dict(managed.values)
+    sure = managed.said_kind or " source " in f" {text.lower()} "
+    return settle(context, replace(managed, said_kind=sure))
+
+
+def settle(context: ServiceContext, managed: words.Managed) -> Heard | None:
+    values = _typed(managed.values)
     if managed.do == words.KBS:
         return Heard(managed)
     if managed.do == words.USED:
@@ -135,25 +136,52 @@ def hear(context: ServiceContext, text: str) -> Heard | None:
         if base is None:
             return _unknown_base(context, managed, named, sure=True)
         values["copy_from"] = base["id"]
+    owned = "knowledge_base" in _NEEDED.get(managed.do, ()) and managed.do not in _NAME_IT
+    if owned and "knowledge_base" not in values:
+        values["knowledge_base"] = here
     if managed.do == words.COPY:
-        values["copy_from"] = values.pop("knowledge_base")
+        values["copy_from"] = values.pop("knowledge_base", here)
     origin = here
     if (named := values.pop("origin", None)) is not None:
         base = _base(context, named)
         if base is None:
             return _unknown_base(context, managed, named)
         origin = base["id"]
-    if managed.do == words.REMOVE_SOURCE:
+    in_place = managed.do in _SOURCE_ONLY or manage_more.takes(managed.do)
+    if in_place:
         origin = values.pop("knowledge_base", here)
     if "source" in values:
         source = _source(context, origin, values["source"])
         if source is None:
-            sure = managed.said_kind or " source " in f" {text.lower()} "
-            return _unknown_source(context, managed, origin, values["source"], sure)
+            return _unknown_source(context, managed, origin, values["source"])
         values["source"] = source
+    if manage_more.takes(managed.do):
+        settled = manage_more.settle(context, origin, managed.do, values, values.get("source"))
+        return Heard(managed, action={"do": managed.do, **settled})
     if managed.do == words.ADD_SOURCE:
         values.setdefault("knowledge_base", here)
     return Heard(managed, action={"do": managed.do, **values})
+
+
+def _typed(said: dict[str, Any]) -> dict[str, Any]:
+    kept: dict[str, Any] = {}
+    for key, value in said.items():
+        if value in (None, "", []):
+            continue
+        if key in {"days", "hours"}:
+            try:
+                kept[key] = int(value)
+            except (TypeError, ValueError):
+                raise InvalidRequest(f"Say the {key} as a number.") from None
+            if not 0 < kept[key] <= 10_000:
+                raise InvalidRequest(f"Say a number of {key} above 0.")
+        elif isinstance(value, (list, tuple)):
+            kept[key] = [str(one) for one in value]
+        else:
+            kept[key] = str(value)
+    if isinstance(kept.get("targets"), str):
+        kept["targets"] = [kept["targets"]]
+    return kept
 
 
 def _hear_usage(context: ServiceContext, managed: words.Managed) -> Heard | None:
@@ -176,9 +204,9 @@ def _unknown_base(
 
 
 def _unknown_source(
-    context: ServiceContext, managed: words.Managed, kb_id: str, named: str, sure: bool
+    context: ServiceContext, managed: words.Managed, kb_id: str, named: str
 ) -> Heard | None:
-    if not sure:
+    if not managed.said_kind:
         return None
     held = [local_name(name) for name in _sources(context, kb_id)][:MOST_NAMED]
     listed = f"It has: {', '.join(held)}." if held else "It has no sources yet."
@@ -186,13 +214,17 @@ def _unknown_source(
 
 
 def checked(action: Any) -> dict[str, Any]:
-    if not isinstance(action, dict) or action.get("do") not in _FIELDS:
+    do = str(action.get("do") or "") if isinstance(action, dict) else ""
+    fields = _FIELDS.get(do) or manage_more.fields_of(do)
+    if fields is None:
         raise InvalidRequest("that is not something I can do")
-    do = str(action["do"])
-    extra = sorted(set(action) - {"do", *_FIELDS[do]})
+    extra = sorted(set(action) - {"do", *fields})
     if extra:
         raise InvalidRequest(f"{do} does not take {', '.join(extra)}")
-    kept = {key: action[key] for key in _FIELDS[do] if action.get(key) not in (None, "", [])}
+    kept = {key: action[key] for key in fields if action.get(key) not in (None, "", [])}
+    needed = _NEEDED.get(do, ())
+    if missing := [key for key in needed if key not in kept]:
+        raise InvalidRequest(f"Say the {' and the '.join(missing).replace('_', ' ')}.")
     return {"do": do, **kept}
 
 
@@ -218,7 +250,16 @@ def _held(kb: dict[str, Any]) -> str:
 
 
 def _state(kb: dict[str, Any]) -> Any:
-    keys = ("id", "name", "lifecycle", "visibility", "owner", "expires_at", "source_count")
+    keys = (
+        "id",
+        "name",
+        "lifecycle",
+        "visibility",
+        "owner",
+        "expires_at",
+        "source_count",
+        "description",
+    )
     return {key: kb.get(key) for key in keys}
 
 
@@ -345,7 +386,7 @@ def _source_card(context: ServiceContext, action: dict[str, Any]) -> Card:
     config, home = _config_of(context, source), _owner_of(context, source)
     knowledge_bases.require_writable(context, home, source)
     name, held = local_name(source), _documents_in(context, source)
-    state = {"documents": held if do == words.REMOVE_SOURCE else None, "config": config}
+    state = {"config": config}
     rows = [("Source", name), ("In", _named(context, home)["name"])]
     if do in (words.COPY_SOURCE, words.MOVE_SOURCE):
         target = str(action["knowledge_base"])
@@ -401,20 +442,28 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
         return _create_card(context, action)
     if do == words.ADD_SOURCE:
         return _add_card(context, action)
+    if manage_more.takes(do):
+        kb_id = str(action["knowledge_base"])
+        knowledge_bases.require_writable(context, kb_id)
+        return manage_more.card(context, action)
     return _source_card(context, action) if "source" in _FIELDS[do] else _kb_card(context, action)
 
 
-def code_of(action: dict[str, Any], shown: Card) -> str:
-    said = json.dumps(
-        [action, shown.title, shown.rows, shown.warnings, shown.state], sort_keys=True, default=str
-    )
+def code_of(action: dict[str, Any], shown: Card, then: list[dict[str, Any]]) -> str:
+    said = json.dumps([action, shown.title, shown.state, then], sort_keys=True, default=str)
     return hashlib.sha256(said.encode()).hexdigest()[:24]
 
 
-def part(context: ServiceContext, action: dict[str, Any], by_agent: bool = False) -> dict[str, Any]:
+def part(
+    context: ServiceContext,
+    action: dict[str, Any],
+    by_agent: bool = False,
+    then: Iterable[Step] = (),
+) -> dict[str, Any]:
     action = checked(action)
     require_permission(WRITE)
     shown = card(context, action)
+    later = [as_said(step) for step in then]
     return {
         "type": "action",
         "action": action,
@@ -423,20 +472,76 @@ def part(context: ServiceContext, action: dict[str, Any], by_agent: bool = False
         "warnings": shown.warnings,
         "danger": shown.danger,
         "confirm": shown.confirm,
-        "code": None if by_agent else code_of(action, shown),
+        "code": None if by_agent else code_of(action, shown, later),
+        **({"then": later, "then_says": [says(step) for step in then]} if later else {}),
     }
 
 
 def run(
-    context: ServiceContext, action: Any, code: str, knowledge_base: str | None = None
+    context: ServiceContext,
+    action: Any,
+    code: str,
+    then: Any = None,
+    everything: bool = False,
+    knowledge_base: str | None = None,
 ) -> dict[str, Any]:
     action = checked(action)
     require_permission(WRITE)
+    known = {*_FIELDS, *words.READS, *manage_more.offered(), *manage_more.DOCUMENTS}
+    steps = steps_of(then, known) if then else ()
+    if then and not steps:
+        raise InvalidRequest("the steps after this one cannot be read")
     with kb_scope.bound(context.knowledge_base(knowledge_base)):
-        if code != code_of(action, card(context, action)):
+        if code != code_of(action, card(context, action), [as_said(step) for step in steps]):
             raise ActionChanged()
-        done = _DO[action["do"]](context, action)
-    return {"done": True, "action": action, **done}
+        done = act(context, action)
+        more = _follow(context, list(steps), everything) if steps else {}
+    said = " ".join(one for one in (done["says"], more.get("says")) if one)
+    if steps:
+        done.pop("undo", None)
+    return {"done": True, "action": action, **done, "says": said, "parts": more.get("parts", [])}
+
+
+def act(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
+    do = _DO.get(action["do"])
+    return do(context, action) if do else manage_more.run(context, action)
+
+
+def as_said(step: Step) -> dict[str, Any]:
+    return {"do": step.do, **step.values}
+
+
+def says(step: Step) -> str:
+    said = step.do.partition(".")[2] or step.do
+    told = [
+        ", ".join(map(str, value)) if isinstance(value, list) else str(value)
+        for value in step.values.values()
+    ]
+    return f"{said.replace('_', ' ').capitalize()}: {', '.join(told)}" if told else said
+
+
+def _follow(context: ServiceContext, steps: list[Step], everything: bool) -> dict[str, Any]:
+    told: list[str] = []
+    while steps:
+        step, *rest = steps
+        try:
+            heard = settle(context, words.Managed(step.do, True, step.values))
+            if heard is None or heard.problem:
+                raise InvalidRequest((heard and heard.problem) or f"I could not do: {says(step)}")
+            if step.do in words.READS:
+                from pheasant.services.manage_show import show
+
+                return {"says": " ".join(told), "parts": show(context, heard)}
+            shown = part(context, heard.action or {}, then=rest)
+            if not everything or shown["danger"] or shown["warnings"]:
+                return {"says": " ".join(told), "parts": [shown]}
+            told.append(act(context, checked(heard.action))["says"])
+        except (ServiceError, PermissionDenied) as exc:
+            left = f" Not done: {'; '.join(says(one) for one in steps)}."
+            problem = {"type": "text", "text": f"{exc}{left}", "tone": "problem"}
+            return {"says": " ".join(told), "parts": [problem]}
+        steps = rest
+    return {"says": " ".join(told), "parts": []}
 
 
 def _create(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
@@ -615,87 +720,3 @@ _DO: dict[str, Callable[[ServiceContext, dict[str, Any]], dict[str, Any]]] = {
     words.RESUME: _pipeline("syncing goes on", paused=False),
     words.SCHEDULE: _pipeline("the new schedule is set", schedule="auto", paused=False),
 }
-
-
-def show(context: ServiceContext, heard: Heard) -> list[dict[str, Any]]:
-    if heard.managed.do == words.KBS:
-        return _show_bases(context)
-    if heard.managed.do == words.USED:
-        return _show_usage(context, heard.managed.values)
-    return _show_base(context, str((heard.action or {})["knowledge_base"]))
-
-
-def _facts(title: str, rows: list[tuple[str, str]]) -> dict[str, Any]:
-    shown = [{"label": label, "value": value} for label, value in rows]
-    return {"type": "facts", "title": title, "rows": shown}
-
-
-def _show_bases(context: ServiceContext) -> list[dict[str, Any]]:
-    bases = _bases(context)
-    rows = []
-    for kb in bases:
-        state = "" if kb["lifecycle"] == "active" else f", {kb['lifecycle'].replace('_', ' ')}"
-        rows.append((kb["name"], f"{_held(kb)}{state}"))
-    parts = [_facts("Your knowledge bases", rows)]
-    if allowed(WRITE):
-        options = [{"label": said, "say": said} for said in EXAMPLES[:1]]
-        parts.append({"type": "choices", "options": options})
-    return parts
-
-
-def _show_base(context: ServiceContext, kb_id: str) -> list[dict[str, Any]]:
-    kb = _named(context, kb_id)
-    names = [local_name(name) for name in _sources(context, kb_id)]
-    more = f" and {len(names) - MOST_NAMED} more" if len(names) > MOST_NAMED else ""
-    rows = [
-        ("Holds", _held(kb)),
-        ("Sources", (", ".join(names[:MOST_NAMED]) or "None yet") + more),
-        ("Who can open it", _WHO.get(str(kb["visibility"]), str(kb["visibility"]))),
-        ("Owner", kb["owner"] or "The people who run this install"),
-        ("Kept", kb["expires_at"] or "Until you remove it"),
-    ]
-    if kb["description"]:
-        rows.insert(0, ("About", kb["description"]))
-    return [_facts(kb["name"], rows)]
-
-
-def _day(stamp: str | None) -> str:
-    return f", last {stamp[:10]}" if stamp else ""
-
-
-def _show_usage(context: ServiceContext, asked: dict[str, Any]) -> list[dict[str, Any]]:
-    from pheasant.services import document_uses
-
-    sort = str(asked.get("sort") or "most").lower()
-    source = asked.get("source")
-    documents = bool(source) or str(asked.get("what") or "sources").lower() != "sources"
-    if documents and not source:
-        text = "Say which source, for example: *most used documents in handbook*."
-        return [{"type": "text", "text": text, "tone": "plain"}]
-    found = document_uses.usage(
-        context,
-        document_uses.UseQuery(
-            source_name=source, sort="cited" if sort == "most" else "unused", limit=MOST_NAMED
-        ),
-    )
-    rows = found["documents" if source else "sources"]
-    if sort in {"never", "not"}:
-        rows = [row for row in rows if not row["cited"] and not row["found"]]
-    total = found["total"]
-    title = f"{local_name(source) if source else 'Your sources'}, last {found['days']} days"
-    if not rows:
-        return [{"type": "text", "text": f"None. Every one was used ({title}).", "tone": "plain"}]
-    shown = [
-        (
-            local_name(row["name"]),
-            f"used in {row['cited']} answers, found by {row['found']} searches"
-            f"{_day(row['last_used_at'])}",
-        )
-        for row in rows[:MOST_NAMED]
-    ]
-    whole = (
-        "Together",
-        f"used {total['cited']} times, found {total['found']}, opened {total['opened']}",
-    )
-    link = {"type": "link", "label": "See all usage", "to": "/sources?view=usage"}
-    return [_facts(title, [whole, *shown]), link]

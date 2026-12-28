@@ -138,6 +138,7 @@ def action_text(part: Part) -> str:
     lines = [f"**{part['title']}**", ""]
     lines += [f"- **{row['label']}:** {row['value']}" for row in part["rows"]]
     lines += [f"- {warning}" for warning in part["warnings"]]
+    lines += [f"- Then: {later}" for later in part.get("then_says") or ()]
     return "\n".join(lines)
 
 

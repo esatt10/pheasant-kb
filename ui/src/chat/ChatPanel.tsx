@@ -944,7 +944,7 @@ export function ChatPanel({
                     ? STEP_LABELS[progress[progress.length - 1].name] ??
                       progress[progress.length - 1].name
                     : hearing === turn.id
-                      ? "One moment…"
+                      ? "Reading what you want…"
                     : workflow === "simple"
                       ? "Searching your sources…"
                       : "Planning the search…"}
