@@ -9,7 +9,7 @@ from pheasant.assistant import look_reader
 from pheasant.assistant import manage_words as words
 from pheasant.assistant import request_reader as reader
 from pheasant.registry.kb_names import local_name
-from pheasant.services import ServiceContext, agent_lookups, manage_hear, manage_more
+from pheasant.services import ServiceContext, agent_lookups, manage_hear, manage_more, virtual_kbs
 from pheasant.services.agent_scope import Scope
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,11 @@ def _names(context: ServiceContext, scope: Scope) -> str:
         bases = [kb for kb in bases if kb["id"] == here]
     bases.sort(key=lambda kb: kb["id"] != here)
     for kb in bases[:MOST_BASES]:
+        if kb["kind"] == virtual_kbs.KIND:
+            opened = " (open now)" if kb["id"] == here else ""
+            reads = virtual_kbs.listed(kb["origins"])
+            lines.append(f"- {kb['id']}{opened} | {kb['name']} | virtual, reads {reads} | none")
+            continue
         held = [local_name(name) for name in manage_hear._sources(context, kb["id"])]
         most = MOST_SOURCES if kb["id"] == here else FEW_SOURCES
         more = f" and {len(held) - most} more" if len(held) > most else ""
@@ -123,7 +128,7 @@ def begin(
     made = {
         manage_hear._plain(str(step.values.get("name") or ""))
         for step in plan.steps
-        if step.do in (words.CREATE, words.COPY, words.RENAME)
+        if step.do in (words.CREATE, words.COPY, words.COMBINE, words.RENAME)
     }
     for step in rest:
         named = {manage_hear._plain(str(step.values.get(key) or "")) for key in ("kb", "origin")}

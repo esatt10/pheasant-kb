@@ -23,6 +23,7 @@ handbook*. A correction goes to the knowledge base the wrong answer came from.
 | Any question | The ordinary answer from your sources, with tables, code, math, diagrams, figures and the pages it used |
 | *That's wrong, it is 500*, *Change the city of Acme to Indianapolis* | A card with what is wrong now and what is right. See [Corrections](corrections.md) |
 | *Create a knowledge base called Q3 launch*, *Copy*, *Rename*, *Archive*, *Restore*, *Delete*, *Keep ... for 30 days*, *Describe ...* | A card with exactly what happens. Nothing changes until you confirm |
+| *Make one knowledge base out of handbook and support*, *Remove launch-dev* | A card that makes or removes a [virtual knowledge base](knowledge-bases.md#composed-and-task-knowledge-bases). The ones it reads are never changed |
 | *Add https://example.com to Q3 launch*, *Remove*, *Copy* or *Move* a source, *Sync*, *Pause*, *Sync ... every day* | The same, for sources, in the open knowledge base, or in any from the Agent |
 | *Show my knowledge bases*, *Most used sources*, *How often is handbook used?* | The list, or the [usage](source-usage.md) |
 | *Every weekday at 8, tell me what changed in the refund docs* | A card with what it understood, the next three runs and the cost. Nothing is saved until you press **Save** |
@@ -70,7 +71,11 @@ out*), and in a GTM catalog add a company, research one again or remove one (*lo
 
 A card is checked again when you confirm it. If something changed since you saw it, nothing
 happens and you get a new card. An agent can prepare a card but never confirm it. Deleting a
-knowledge base waits out the grace period, and **Undo** restores it until then.
+knowledge base waits out the grace period, and **Undo** restores it until then. A virtual knowledge base goes at once: only the selection is
+deleted, with anything you saved or uploaded in it, and the card says how many files that is.
+
+A name that is almost right is offered back (*Did you mean launch-dev?*). A name that is like
+nothing you have is answered with your list, never with another knowledge base to remove.
 
 Settings for work prepared for you are under **Scheduled**, *Work prepared for you*.
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import quote
 
-from pheasant.services import ServiceContext, kb_scope
+from pheasant.services import ServiceContext, kb_scope, virtual_kbs
 from pheasant.services.errors import InvalidRequest, ServiceError
 
 KNOWLEDGE_BASE, WORKSPACE = "knowledge_base", "workspace"
@@ -67,6 +67,13 @@ def _names(context: ServiceContext, bases: Iterable[str]) -> dict[str, str]:
     return {kb_id: held.get(kb_id, kb_id) for kb_id in bases}
 
 
+def _opened(context: ServiceContext, named: str | None) -> str:
+    wanted = named or kb_scope.requested()
+    if wanted and virtual_kbs.find(context, wanted) is not None:
+        return wanted
+    return context.knowledge_base(named)
+
+
 def resolve(
     context: ServiceContext,
     kind: str | None = None,
@@ -83,7 +90,7 @@ def resolve(
     if not kind:
         kind = KNOWLEDGE_BASE if named or kb_scope.requested() else WORKSPACE
     if kind == KNOWLEDGE_BASE:
-        here = context.knowledge_base(named or None)
+        here = _opened(context, named or None)
         return Scope(kind, _names(context, [here]), here)
     from pheasant.services import workspace_search
 
@@ -95,7 +102,7 @@ def resolve(
     scope = Scope(kind, _names(context, bases))
     owners = {kb_scope.owner_of(one, context.config.knowledge_base_id) for one in sources if one}
     if named:
-        return scope.at(context.knowledge_base(named))
+        return scope.at(_opened(context, named))
     if len(owners) == 1 and owners <= set(bases):
         return scope.at(owners.pop())
     return scope.at(bases[0]) if len(bases) == 1 else scope

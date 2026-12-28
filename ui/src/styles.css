@@ -6025,6 +6025,14 @@ select.text-input {
   }
 }
 .admin-stats { flex-wrap: wrap; }
+.virtualkbs { margin-top: 24px; }
+.virtualkbs h3 { margin: 0 0 4px; font-size: 15px; }
+.virtualkbs__list { list-style: none; margin: 12px 0; padding: 0; }
+.virtualkbs__list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
+.virtualkbs__what { display: grid; gap: 2px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.virtualkbs__do { display: flex; gap: 8px; }
+.virtualkbs__do .btn { min-width: 72px; text-decoration: none; }
+@media (max-width: 860px) { .virtualkbs__do .btn { min-height: 44px; } }
 .admin-stats .stat { min-width: 130px; }
 .admin-form {
   display: grid;

@@ -9,7 +9,7 @@ from pheasant.assistant import manage_words as words
 from pheasant.assistant.request_reader import Step, steps_of
 from pheasant.registry.kb_names import local_name, qualify
 from pheasant.security.authorization import PermissionDenied, require_permission
-from pheasant.services import ServiceContext, kb_scope, knowledge_bases, manage_more
+from pheasant.services import ServiceContext, kb_scope, knowledge_bases, manage_more, virtual_kbs
 from pheasant.services.agent_scope import OutsideKnowledgeBase, Scope
 from pheasant.services.errors import InvalidRequest, ServiceError
 from pheasant.services.manage_hear import (
@@ -18,6 +18,7 @@ from pheasant.services.manage_hear import (
     _bases,
     _outside,
     _owner_of,
+    fits,
     settle,
 )
 from pheasant.services.manage_more import Card
@@ -26,6 +27,7 @@ WRITE = "sources.manage"
 _FIELDS = {
     words.CREATE: ("name", "days", "visibility", "copy_from", "targets"),
     words.COPY: ("name", "copy_from"),
+    words.COMBINE: ("name", "bases"),
     words.RENAME: ("knowledge_base", "name"),
     words.DESCRIBE: ("knowledge_base", "description"),
     words.SHOW_TO: ("knowledge_base", "visibility"),
@@ -101,6 +103,8 @@ def _named(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def _held(kb: dict[str, Any]) -> str:
+    if kb["kind"] == virtual_kbs.KIND:
+        return f"Virtual. Reads {virtual_kbs.listed(kb['origins'])}"
     sources, documents = int(kb["source_count"] or 0), int(kb["documents"] or 0)
     return (
         f"{sources} {'source' if sources == 1 else 'sources'}, "
@@ -152,10 +156,42 @@ def _create_card(context: ServiceContext, action: dict[str, Any]) -> Card:
     return Card(f"{verb} a knowledge base", verb, rows, warnings, state=state)
 
 
+def _combine_card(context: ServiceContext, action: dict[str, Any]) -> Card:
+    from pheasant.services.errors import KnowledgeBaseExists
+    from pheasant.services.kb_dependencies import name_taken
+
+    kb_id = knowledge_bases.slug(str(action["name"]))
+    if name_taken(context, kb_id):
+        raise KnowledgeBaseExists(kb_id)
+    held = [_named(context, str(one)) for one in action["bases"]]
+    rows = [
+        ("Name", kb_id),
+        ("Reads", virtual_kbs.listed([kb["name"] for kb in held])),
+        ("Copies", "Nothing. It shows what is in them now and follows every change."),
+        ("Who can open it", "Only you"),
+    ]
+    return Card("Make a virtual knowledge base", "Make it", rows, state=[kb["id"] for kb in held])
+
+
+def _virtual_card(context: ServiceContext, kb: dict[str, Any]) -> Card:
+    origins = virtual_kbs.listed(kb["origins"])
+    kept = virtual_kbs.kept_in(context, kb["id"])
+    rows = [("Kind", "Virtual, only for you"), ("Reads", origins)]
+    rows.append(("Stays as it is", f"{origins}, with every source and document"))
+    warnings = []
+    if kept:
+        files = "file" if kept == 1 else "files"
+        warnings.append(f"The {kept:,} {files} you saved or uploaded in it are deleted with it.")
+    state = {"revision": kb["revision"], "kept": kept}
+    return Card(f"Remove {kb['name']}", "Remove it", rows, warnings, True, state)
+
+
 def _kb_card(context: ServiceContext, action: dict[str, Any]) -> Card:
     from pheasant.services import kb_access
 
     do, kb_id = action["do"], str(action["knowledge_base"])
+    if do == words.REMOVE and (virtual := virtual_kbs.find(context, kb_id)) is not None:
+        return _virtual_card(context, virtual)
     row = _row(context, kb_id)
     kb = _named(context, kb_id)
     name, state = kb["name"], _state(kb)
@@ -290,6 +326,10 @@ def _uploaded(context: ServiceContext, config: dict[str, Any]) -> bool:
 
 def card(context: ServiceContext, action: dict[str, Any]) -> Card:
     do = action["do"]
+    for key in ("knowledge_base", "copy_from"):
+        fits(context, do, action.get(key))
+    if do == words.COMBINE:
+        return _combine_card(context, action)
     if do in (words.CREATE, words.COPY):
         return _create_card(context, action)
     if do == words.ADD_SOURCE:
@@ -481,8 +521,19 @@ def _restore(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
     return {"says": f"{_named(context, kb_id)['name']} is back in use.", "open": kb_id}
 
 
+def _combine(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
+    kb_id = knowledge_bases.slug(str(action["name"]))
+    made = virtual_kbs.combine(context, kb_id, [str(one) for one in action["bases"]])
+    reads = virtual_kbs.listed(made["origins"])
+    return {"says": f"{kb_id} is ready. It reads {reads}.", "open": kb_id}
+
+
 def _remove(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
     kb = knowledge_bases.schedule_purge(context, str(action["knowledge_base"]), True)
+    if kb.get("kind") == virtual_kbs.KIND:
+        return {
+            "says": f"{kb['name']} is removed. {virtual_kbs.listed(kb['origins'])} did not change."
+        }
     says = f"{kb['name']} is no longer searchable and is deleted for good on {kb['purge_after']}."
     return {"says": says, "undo": f"Restore the knowledge base {kb['name']}"}
 
@@ -572,6 +623,7 @@ def _pipeline(says: str, **fixed: Any) -> Callable[[ServiceContext, dict[str, An
 _DO: dict[str, Callable[[ServiceContext, dict[str, Any]], dict[str, Any]]] = {
     words.CREATE: _create,
     words.COPY: _create,
+    words.COMBINE: _combine,
     words.RENAME: _update(),
     words.DESCRIBE: _update(),
     words.SHOW_TO: _update(),

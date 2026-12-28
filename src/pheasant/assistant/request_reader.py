@@ -28,6 +28,11 @@ _ASKING = re.compile(
     re.I,
 )
 _BLANK = re.compile(r"[\[<{][^\]>}]*[\]>}]")
+_OWN_THINGS = re.compile(
+    r"\b(?:add|archive|build|combine|copy|create|delete|make|merge|move|remove|rename|restore)\b"
+    r"[^.?!\n]*\b(?:kbs?|knowledge bases?)\b",
+    re.I,
+)
 _HINT = re.compile(
     r"\b(?:add|archiv\w*|bring back|cancel|chang\w*|clean|clear|clone|copy|correct\w*|creat\w*"
     r"|delet\w*"
@@ -56,6 +61,13 @@ OPERATIONS: dict[str, tuple[str, str]] = {
     words.CREATE: (
         "Make a new knowledge base. Put addresses it should start with in targets.",
         "name, days (only if it should end by itself), visibility, targets (list of addresses)",
+    ),
+    words.COMBINE: (
+        "Make a virtual knowledge base that reads several existing ones together. Nothing is "
+        "copied, it stays up to date, and it costs nothing to make. Use this when they want a new "
+        "knowledge base out of ones they have, unless they ask for a copy. If they gave no name, "
+        "make a short one from what it is for.",
+        "name, bases (list of the knowledge bases it reads)",
     ),
     words.COPY: ("Make a new knowledge base with the same sources as kb.", "kb, name"),
     words.RENAME: ("Rename a knowledge base.", "kb, name"),
@@ -122,7 +134,8 @@ out when no listed name fits.
 Rules
 - Use only the lookups, operations and fields listed. Leave out a field that was not said.
 - Use knowledge base ids and source names exactly as listed. Match what the person calls it to \
-the listed name. If two fit equally, use "ask". If none fits, copy the name they used.
+the listed name. If two fit equally, use "ask". If none fits, copy the name they used and never \
+offer another knowledge base in its place.
 - kb left out means the open knowledge base.
 - Never add a step that was not asked for. Never remove or delete when they said archive, hide \
 or put away.
@@ -173,6 +186,7 @@ def weigh(text: str, before: str, decider: Any) -> Weighed:
     if not text.strip() or len(text) > LONGEST:
         return Weighed()
     asking = bool(_ASKING.match(text.strip()))
+    owned = LIKELY if not asking and _OWN_THINGS.search(text) else 0.0
     by_words = Weighed(
         LIKELY if not asking and _HINT.search(text) else 0.0,
         LOOKS if look_reader.about_here(text) else 0.0,
@@ -189,7 +203,7 @@ def weigh(text: str, before: str, decider: Any) -> Weighed:
         return by_words
     change, look = judged.probability("wants_change"), judged.probability("about_here")
     return Weighed(
-        0.0 if asking else by_words.change if change is None else change,
+        0.0 if asking else by_words.change if change is None else max(change, owned),
         by_words.look if look is None else max(look, by_words.look),
     )
 

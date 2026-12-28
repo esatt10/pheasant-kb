@@ -5,7 +5,7 @@ from typing import Any
 from pheasant.assistant import manage_words as words
 from pheasant.registry.kb_names import local_name
 from pheasant.security.authorization import allowed
-from pheasant.services import ServiceContext, agent_scope, manage_hear
+from pheasant.services import ServiceContext, agent_scope, manage_hear, virtual_kbs
 from pheasant.services import manage_talk as talk
 
 
@@ -41,6 +41,14 @@ def _show_base(context: ServiceContext, kb_id: str) -> list[dict[str, Any]]:
     kb = talk._named(context, kb_id)
     names = [local_name(name) for name in manage_hear._sources(context, kb_id)]
     more = f" and {len(names) - talk.MOST_NAMED} more" if len(names) > talk.MOST_NAMED else ""
+    if kb["kind"] == virtual_kbs.KIND:
+        rows = [
+            ("Kind", "Virtual. It copies nothing and follows every change."),
+            ("Reads", virtual_kbs.listed(kb["origins"])),
+            ("Who can open it", "Only you"),
+        ]
+        edit = {"type": "link", "label": "Open in Builder", "to": f"/builder?built={kb_id}"}
+        return [_facts(kb["name"], rows), edit]
     rows = [
         ("Holds", talk._held(kb)),
         ("Sources", (", ".join(names[: talk.MOST_NAMED]) or "None yet") + more),

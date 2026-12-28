@@ -24,7 +24,12 @@
 .talk__table caption { text-align: left; font-weight: 600; padding-bottom: 6px; }
 .talk__table :is(th, td) { text-align: left; vertical-align: top; padding: 6px 10px 6px 0; border-top: 1px solid var(--border); }
 .talk__table th { color: var(--text-soft); font-size: 12px; font-weight: 600; }
-.talk__choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.talk__choices { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+:is(.talk__choices, .talk__link, .talk__reply, .fixcard__actions, .taskcard__actions, .fixcard__done) .btn:not(.btn--icon) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; border-radius: 20px; }
+.talk__choices .btn { text-align: left; }
+.talk__text { overflow-wrap: anywhere; }
+.talk__text :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+.talk__link, .talk__facts :is(dt, dd), .talk__table :is(td, caption), .talk__where { overflow-wrap: anywhere; }
 .talk__link { margin: 0; }
 .talk__instead { margin: 0; }
 .talk__choices--open { justify-content: center; margin-top: 12px; }

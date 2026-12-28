@@ -9,7 +9,7 @@ from typing import Any
 
 from pheasant.registry.kb_names import local_name
 from pheasant.security.authorization import PermissionDenied
-from pheasant.services import ServiceContext, agent_scope, manage_hear
+from pheasant.services import ServiceContext, agent_scope, manage_hear, virtual_kbs
 from pheasant.services.errors import InvalidRequest, ServiceError
 
 logger = logging.getLogger(__name__)
@@ -316,7 +316,8 @@ def _bases_for(asked: Asked, values: Values) -> list[str]:
     said = str(values.get("kb") or "").strip()
     if said:
         found = manage_hear.find_base(asked.context, said, asked.scope)
-        if found is None or found not in asked.scope.names:
+        virtual = found is not None and asked.scope.wide and virtual_kbs.find(asked.context, found)
+        if found is None or not (found in asked.scope.names or virtual):
             raise InvalidRequest(
                 f"There is no knowledge base called {said} that you can open here."
             )

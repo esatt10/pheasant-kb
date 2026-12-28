@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,8 +24,9 @@ from pheasant.services import (
     prepared,
     request_plan,
     schedules,
+    virtual_kbs,
 )
-from pheasant.services.errors import InvalidRequest, ServiceError
+from pheasant.services.errors import InvalidRequest, ReadOnlyComposition, ServiceError
 
 SHOWN = 5
 MOST_TEXT = 8_000
@@ -436,6 +438,18 @@ def _schedule(talk: Talk, text: str) -> None:
     talk.parts.append({"type": "card", "ask": text, "card": card, **here})
 
 
+def _near(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
+    several = "one of these" if len(heard.near) > 1 else "this one"
+    talk.text(f"I found no knowledge base called “{heard.said}”. Did you mean {several}?")
+    options = []
+    for kb_id in heard.near:
+        said = re.sub(re.escape(heard.said), lambda _, name=kb_id: name, text, flags=re.I)
+        if said == text:
+            said = f"{text} (I mean the knowledge base {kb_id})"
+        options.append({"label": kb_id, "say": said})
+    talk.parts.append({"type": "choices", "options": options})
+
+
 def _manage(
     talk: Talk, heard: manage_hear.Heard, text: str, then: tuple[request_reader.Step, ...] = ()
 ) -> None:
@@ -444,6 +458,9 @@ def _manage(
         return
     if heard.which is not None:
         talk.parts += agent_scope.which(talk.scope, text, heard.which)
+        return
+    if heard.near:
+        _near(talk, heard, text)
         return
     if heard.problem:
         talk.text(heard.problem, "problem")
@@ -525,7 +542,8 @@ def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
     outside = False
     if (named := agent_scope.said_where(text)) is not None:
         found = manage_hear.find_base(context, named[0], scope)
-        if found is not None and found in scope.names:
+        mine = found is not None and scope.wide and virtual_kbs.find(context, found)
+        if found is not None and (found in scope.names or mine):
             scope, text = scope.at(found), named[1]
         elif found is not None and not scope.wide:
             outside = True
@@ -563,6 +581,12 @@ def _reply(talk: Talk, text: str, to_agent: bool) -> str:
         if heard is not None:
             return _standing_order(talk, heard)
         return _request(talk, text, to_agent)
+    except ReadOnlyComposition as exc:
+        if talk.scope.wide:
+            talk.text(str(exc), "problem")
+        else:
+            talk.parts += agent_scope.hand_over(talk.scope, text)
+        return "manage"
     except (ServiceError, PermissionDenied) as exc:
         talk.text(str(exc), "problem")
         return "manage"
@@ -577,6 +601,8 @@ def _standing_order(talk: Talk, heard: words.Heard) -> str:
             _act(talk, heard)
         else:
             HEARD[heard.intent](talk)
+    except ReadOnlyComposition:
+        raise
     except ServiceError as exc:
         talk.text(str(exc), "problem")
     return heard.intent

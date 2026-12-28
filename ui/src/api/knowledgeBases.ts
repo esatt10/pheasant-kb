@@ -81,6 +81,8 @@ export interface KnowledgeBaseOverview {
     };
   };
   knowledge_bases: KnowledgeBaseEntry[];
+  virtual?: VirtualKnowledgeBase[];
+  virtual_of_others?: number;
   expiring_soon: { id: string; expires_at: string }[];
   settings: {
     enabled: boolean;
@@ -89,6 +91,13 @@ export interface KnowledgeBaseOverview {
     max_pooled: number;
     pooled_limit_gb?: number;
   };
+}
+
+export interface VirtualKnowledgeBase {
+  id: string;
+  name: string;
+  revision: number;
+  origins: string[];
 }
 
 export interface KnowledgeBaseRemovalImpact {

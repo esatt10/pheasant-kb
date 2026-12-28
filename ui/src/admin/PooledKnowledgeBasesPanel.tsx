@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { builderHref } from "../sources/composed";
 import { api, getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
 import {
   expiresIn,
   knowledgeBases,
   type KnowledgeBaseEntry,
+  type VirtualKnowledgeBase,
 } from "../api/knowledgeBases";
 import { NewKnowledgeBaseDialog } from "../components/KnowledgeBaseSwitcher";
 import { usePermissions } from "../state/permissions";
@@ -91,6 +94,7 @@ export function PooledKnowledgeBasesPanel() {
           ))}
         </tbody>
       </table>
+      <VirtualKnowledgeBases held={data.virtual ?? []} others={data.virtual_of_others ?? 0} onRemoved={refresh} />
       {creating ? (
         <NewKnowledgeBaseDialog
           onClose={() => setCreating(false)}
@@ -121,6 +125,38 @@ export function PooledKnowledgeBasesPanel() {
           }}
         />
       ) : null}
+    </section>
+  );
+}
+
+function VirtualKnowledgeBases({ held, others, onRemoved }: { held: VirtualKnowledgeBase[]; others: number; onRemoved: () => void }) {
+  const remove = useMutation({ mutationFn: (id: string) => knowledgeBases.remove(id), onSuccess: onRemoved });
+  if (!held.length && !others) return null;
+  const ask = (kb: VirtualKnowledgeBase) => {
+    if (window.confirm(`Delete ${kb.name}? ${kb.origins.join(", ")} stay as they are. Anything you saved or uploaded in ${kb.name} is deleted with it.`)) remove.mutate(kb.id);
+  };
+  return (
+    <section className="virtualkbs" aria-labelledby="virtual-kbs">
+      <h3 id="virtual-kbs">Virtual knowledge bases</h3>
+      <p className="muted small">These read other knowledge bases and copy nothing. Each one is private to the person who made it.</p>
+      {remove.isError ? <div className="banner banner--error" role="alert">{(remove.error as Error).message}</div> : null}
+      {held.length ? (
+        <ul className="virtualkbs__list">
+          {held.map((kb) => (
+            <li key={kb.id}>
+              <div className="virtualkbs__what">
+                <strong>{kb.name}</strong>
+                <span className="muted small">Reads {kb.origins.join(", ")}</span>
+              </div>
+              <div className="virtualkbs__do">
+                <Link className="btn btn--small" to={builderHref(kb.id)} aria-label={`Edit ${kb.name}`}>Edit</Link>
+                <Button size="small" variant="danger" aria-label={`Delete ${kb.name}`} pending={remove.isPending && remove.variables === kb.id} onClick={() => ask(kb)}>Delete</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="small">You have none.</p>}
+      {others ? <p className="muted small">Other people have {others}. Only they can see or delete them.</p> : null}
     </section>
   );
 }
