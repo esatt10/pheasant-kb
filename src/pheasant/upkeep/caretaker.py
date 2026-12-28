@@ -11,6 +11,7 @@ from typing import Any
 
 from pheasant.persistence import upkeep_tables, workspace_scope
 from pheasant.persistence.upkeep_tables import stamp
+from pheasant.security import workers
 from pheasant.upkeep import items, measure, pressure, preview, registry, repairs, rules
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,11 @@ class Caretaker:
         if self._thread is not None:
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="pheasant-upkeep", daemon=True)
+        self._thread = threading.Thread(
+            target=workers.running_as(workers.UPKEEP, self._run),
+            name="pheasant-upkeep",
+            daemon=True,
+        )
         self._thread.start()
 
     def stop(self) -> None:

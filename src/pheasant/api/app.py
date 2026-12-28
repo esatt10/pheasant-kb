@@ -93,6 +93,7 @@ from pheasant.registry.source_registry import SourceRegistry
 from pheasant.search.hybrid import HybridSearch
 from pheasant.search.ranking import resolver_for
 from pheasant.search.text_store import SearchStore
+from pheasant.security import workers
 from pheasant.security.authorization import background_target
 from pheasant.security.path_policy import (
     PathPolicyError,
@@ -985,7 +986,7 @@ def create_app(
                     skipped,
                 )
 
-            loop.run_in_executor(None, _run_startup)
+            loop.run_in_executor(None, workers.running_as(workers.SYNCS, _run_startup))
 
         def _warm_workflows() -> None:
             from pheasant.assistant.workflows.agentic import warm
@@ -1019,7 +1020,10 @@ def create_app(
                 answer_reuse.register(feed, services)
                 draft_recheck.register(feed, services, app.state.jobs)
                 watch_thread = threading.Thread(
-                    target=feed.run, args=(watch_stop,), name="pheasant-watches", daemon=True
+                    target=workers.running_as(workers.WATCHES, feed.run),
+                    args=(watch_stop,),
+                    name="pheasant-watches",
+                    daemon=True,
                 )
                 watch_thread.start()
             except Exception:
@@ -1284,6 +1288,7 @@ def create_app(
 
     identity_service = IdentityService(config, state)
     app.state.identity = identity_service
+    workers.require_names(identity_service.enforcing)
     register_identity_routes(app, identity_service, resource_name=config.pheasant.name)
     from pheasant.api.telemetry_routes import register_telemetry_routes
 

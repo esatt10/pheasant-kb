@@ -4,6 +4,7 @@ from typing import Any
 
 from pheasant.packs import keys
 from pheasant.registry import source_owners
+from pheasant.security import workers
 from pheasant.security.authorization import PermissionDenied, allowed
 from pheasant.security.identity import SHARED_TOKEN_PRINCIPAL, current_identity
 from pheasant.services import ServiceContext, audit, kb_scope
@@ -32,12 +33,16 @@ def part_owner(context: ServiceContext, source: str, kb_id: str) -> str | None:
 
 
 def is_owner(owner: str | None) -> bool:
-    return current_identity() is None or owner is None or owner == me()
+    if current_identity() is None:
+        return workers.unattended()
+    return owner is None or owner == me()
 
 
 def owns_part(owner: str | None) -> bool:
     identity = current_identity()
-    if identity is None or (owner and owner == me()):
+    if identity is None:
+        return workers.unattended()
+    if owner and owner == me():
         return True
     return owner is None and allowed("security.manage")
 

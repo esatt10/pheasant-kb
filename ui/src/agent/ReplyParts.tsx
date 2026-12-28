@@ -32,9 +32,9 @@ export function ReplyParts({ parts, onSay, onAsk, onSettled, onShown }: { parts:
 }
 
 function PlacedPart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number } & Doing) {
-  const { scope } = useAim();
+  const { scope, session } = useAim();
   const knowledgeBase = part.knowledge_base;
-  const aimed = useMemo(() => ({ scope, knowledgeBase }), [scope, knowledgeBase]);
+  const aimed = useMemo(() => ({ scope, knowledgeBase, session }), [scope, knowledgeBase, session]);
   const where = whereOf(part);
   const one = (
     <OnePart

@@ -33,13 +33,13 @@ export function ActionCard({ part, onDone, onClose, onSay }: {
   onSay: (text: string) => void;
 }) {
   const client = useQueryClient();
-  const { scope, knowledgeBase } = useAim();
+  const { scope, knowledgeBase, session } = useAim();
   const run = useMutation({
     mutationFn: (everything: boolean) =>
       inBase(scope === "workspace" ? "" : undefined, () =>
         request<ActionDone>("/agent/actions", {
           method: "POST",
-          body: JSON.stringify({ action: part.action, code: part.code, then: part.then, everything, scope, knowledge_base: knowledgeBase || undefined }),
+          body: JSON.stringify({ action: part.action, code: part.code, then: part.then, everything, scope, conversation_id: session, knowledge_base: knowledgeBase || undefined }),
         }),
       ),
     onSuccess: (done) => {

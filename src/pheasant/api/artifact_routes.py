@@ -49,6 +49,7 @@ class SelectionBody(BaseModel):
     conversation_id: str | None = None
     kind: str | None = None
     before: str | None = None
+    seen: dict[str, str] | None = None
     dry_run: bool = False
     principal: str | None = None
 
@@ -59,6 +60,7 @@ class SelectionBody(BaseModel):
             conversation_id=self.conversation_id,
             kind=self.kind,
             before=self.before,
+            seen=self.seen,
         )
 
 
@@ -173,7 +175,8 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
 
     @app.post(
         "/artifacts/delete",
-        description="Bulk delete (`services.artifact_lifecycle.delete_many`); ``dry_run`` first.",
+        description="Bulk delete (`services.artifact_lifecycle.delete_many`); ``dry_run`` first, "
+        "then send its ``versions`` back as ``seen``: only those, unchanged, are deleted.",
     )
     def delete_artifacts(body: SelectionBody) -> dict:
         return artifact_lifecycle.delete_many(

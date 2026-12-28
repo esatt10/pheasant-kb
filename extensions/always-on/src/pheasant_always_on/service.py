@@ -5,6 +5,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from pheasant.security import workers
 from pheasant.services import agent_settings, run_engine, schedule_runs
 from pheasant_always_on.interests import offers
 from pheasant_always_on.work import HANDLERS
@@ -52,7 +53,9 @@ class AgentService:
                 except Exception:  # noqa: BLE001 - the next pass tries again
                     logger.warning("%s could not finish a pass", name, exc_info=True)
 
-        thread = threading.Thread(target=loop, name=name, daemon=True)
+        thread = threading.Thread(
+            target=workers.running_as(workers.AGENT_JOBS, loop), name=name, daemon=True
+        )
         thread.start()
         self._threads.append(thread)
 

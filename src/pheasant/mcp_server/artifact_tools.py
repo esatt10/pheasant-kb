@@ -477,11 +477,13 @@ def register_artifact_tools(
         before: str | None = None,
         dry_run: bool = True,
         principal: str | None = None,
+        seen: dict[str, str] | None = None,
     ) -> dict:
         return tools.artifacts_lifecycle(
             knowledge_base,
             "delete",
             dry_run=dry_run,
+            seen=seen,
             ids=ids,
             owner=owner,
             conversation_id=session,

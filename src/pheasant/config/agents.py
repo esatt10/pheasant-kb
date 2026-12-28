@@ -18,6 +18,7 @@ class AgentsSettings(ModelMixin):
     max_event_age_hours: float = 24.0
     max_cause_depth: int = 2
     jobs_per_person_per_hour: int = 4
+    schedules_per_person: int = 15
     max_running: int = 2
     retry_seconds: list[float] = field(default_factory=lambda: [60.0, 300.0])
     pause_after_failures: int = 3

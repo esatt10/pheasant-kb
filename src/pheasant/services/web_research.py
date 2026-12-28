@@ -631,12 +631,14 @@ def _keep(
     if not settings.keep:
         block["keep"] = "keeping pages is off"
         return
+    from pheasant.security import workers
     from pheasant.security.identity import bind_identity, current_identity, reset_identity
 
     asker = current_identity()
     token = bind_identity(None)
     try:
-        result = keep_pages(context, helped, getattr(request, "knowledge_base", None))
+        with workers.act_as(workers.WEB_PAGES):
+            result = keep_pages(context, helped, getattr(request, "knowledge_base", None))
     except Exception as exc:
         block["keep"] = f"not kept: {getattr(exc, 'message', None) or exc}"
         return

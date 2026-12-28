@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS schedules (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS identity_json TEXT NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(next_at) WHERE state = 'active';
 CREATE INDEX IF NOT EXISTS idx_schedules_owner ON schedules(kb_id, owner, state);
 -- One run per task and due time.
@@ -54,12 +56,20 @@ CREATE INDEX IF NOT EXISTS idx_schedule_runs_open ON schedule_runs(state, due_at
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_task ON schedule_runs(schedule_id, due_at);
 """
 
-REQUIRED_COLUMNS = {"schedules": "evidence_json", "schedule_runs": "by_hand"}
+REQUIRED_COLUMNS = {"schedules": "identity_json", "schedule_runs": "by_hand"}
 ACTIVE, PAUSED, PROPOSED, FINISHED = "active", "paused", "proposed", "finished"
 WAITING, RUNNING, DONE, NOTHING_NEW = "waiting", "running", "done", "nothing_new"
 FAILED, SKIPPED, COUNTED = "failed", "skipped", "counted"
 GOING = (WAITING, RUNNING)
 LATE_AFTER = timedelta(minutes=10)
+COUNTED_STATES = (ACTIVE, PAUSED)
+ENCODED = ("rule", "sources", "place", "evidence", "identity")
+
+
+class TooMany(RuntimeError):
+    def __init__(self, held: int, most: int) -> None:
+        self.held, self.most = held, most
+        super().__init__(f"{held} of {most} schedules are used")
 
 
 def stamp(moment: datetime | None = None) -> str:
@@ -74,17 +84,46 @@ def decoded(row: Any) -> dict[str, Any]:
         ("place", "{}"),
         ("evidence", "[]"),
         ("result", "{}"),
+        ("identity", "{}"),
     ):
         if f"{name}_json" in found:
             found[name] = json.loads(found.pop(f"{name}_json") or empty)
     return found
 
 
-def add(state: Any, values: dict[str, Any]) -> str:
+def _room(state: Any, owner: str, most: int, leaving_out: str = "") -> None:
+    digest = hashlib.sha256(f"schedules|{owner}".encode()).digest()[:8]
+    state.conn.execute(
+        "SELECT pg_advisory_xact_lock(?)", (int.from_bytes(digest, "big", signed=True),)
+    )
+    held = counted(state, owner, leaving_out)
+    if held >= most:
+        raise TooMany(held, most)
+
+
+def counted(state: Any, owner: str, leaving_out: str = "") -> int:
+    with workspace_scope.pool(), workspace_scope.system():
+        rows = state.rows(
+            "SELECT COUNT(*) AS n FROM schedules WHERE owner=? AND id<>? "
+            "AND state = ANY(?::text[])",
+            (owner, leaving_out, list(COUNTED_STATES)),
+        )
+    return int(rows[0]["n"])
+
+
+def add(state: Any, values: dict[str, Any], most: int | None = None) -> str:
+    with state.backend.atomic():
+        if most is not None:
+            _room(state, values["owner"], most)
+        return _insert(state, values)
+
+
+def _insert(state: Any, values: dict[str, Any]) -> str:
     schedule_id, now = f"sch-{uuid.uuid4().hex[:20]}", stamp()
-    state.execute(
+    state.conn.execute(
         "INSERT INTO schedules(id, kb_id, owner, task, rule_json, sources_json, place_json, state, "
-        "made_by, next_at, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        "made_by, next_at, identity_json, created_at, updated_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             schedule_id,
             values["kb_id"],
@@ -96,6 +135,7 @@ def add(state: Any, values: dict[str, Any]) -> str:
             values["state"],
             values["made_by"],
             values["next_at"],
+            json.dumps(values.get("identity") or {}, sort_keys=True),
             now,
             now,
         ),
@@ -110,6 +150,14 @@ def one(state: Any, schedule_id: str, owner: str, kb_id: str) -> dict[str, Any] 
     return decoded(rows[0]) if rows else None
 
 
+def saved_identity(state: Any, schedule_id: str, owner: str) -> dict[str, Any]:
+    with workspace_scope.pool():
+        rows = state.rows(
+            "SELECT identity_json FROM schedules WHERE id=? AND owner=?", (schedule_id, owner)
+        )
+    return json.loads(rows[0]["identity_json"] or "{}") if rows else {}
+
+
 def of_owner(state: Any, owner: str, kb_id: str) -> list[dict[str, Any]]:
     return [
         decoded(row)
@@ -120,12 +168,26 @@ def of_owner(state: Any, owner: str, kb_id: str) -> list[dict[str, Any]]:
     ]
 
 
-def change(state: Any, schedule_id: str, version: int, values: dict[str, Any]) -> bool:
+def change(
+    state: Any,
+    schedule_id: str,
+    version: int,
+    values: dict[str, Any],
+    *,
+    owner: str = "",
+    most: int | None = None,
+) -> bool:
+    if most is None or values.get("state") not in COUNTED_STATES:
+        return _update(state, schedule_id, version, values)
+    with state.backend.atomic():
+        _room(state, owner, most, schedule_id)
+        return _update(state, schedule_id, version, values)
+
+
+def _update(state: Any, schedule_id: str, version: int, values: dict[str, Any]) -> bool:
     named = {
-        f"{name}_json" if name in ("rule", "sources", "place", "evidence") else name: (
-            json.dumps(value, sort_keys=True)
-            if name in ("rule", "sources", "place", "evidence")
-            else value
+        f"{name}_json" if name in ENCODED else name: (
+            json.dumps(value, sort_keys=True) if name in ENCODED else value
         )
         for name, value in values.items()
     }

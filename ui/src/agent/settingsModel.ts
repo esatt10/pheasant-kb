@@ -17,6 +17,7 @@ export const LIMITS: readonly { name: string; label: string }[] = [
   { name: "person_weekly_limit", label: "Dollars a week for one person" },
   { name: "monthly_limit", label: "Dollars a month for all of it" },
   { name: "jobs_per_person_per_hour", label: "Jobs an hour for one person" },
+  { name: "schedules_per_person", label: "Schedules one person can hold" },
   { name: "max_running", label: "Jobs at the same time" },
   { name: "max_jobs_per_change", label: "Jobs from one change" },
   { name: "max_documents_per_sync", label: "Changed documents in one sync before it makes no jobs" },

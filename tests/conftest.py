@@ -116,6 +116,14 @@ def _row_security_scope_stays_with_its_test():
 
 
 @pytest.fixture(autouse=True)
+def _nobody_is_required_after_a_test():
+    from pheasant.security import workers
+
+    yield
+    workers.require_names(False)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_model_availability():
     from pheasant.assistant import llm
 

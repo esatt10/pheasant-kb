@@ -216,3 +216,14 @@ def test_what_there_is_and_how_it_is_used_is_told(region):
     region["client"].get("/documents/content", params={"path": "guide/search.md"})
     used = _say(region, "most used sources")["parts"][0]
     assert "found 1" in str(used["rows"]) and "opened 1" in str(used["rows"])
+
+
+def test_a_press_leaves_the_session_it_came_from_in_the_audit_trail(region):
+    card = _card(region, "create a knowledge base called Traced")
+    body = {"action": card["action"], "code": card["code"], "conversation_id": "conv-traced-1"}
+    assert region["client"].post("/agent/actions", json=body).status_code == 200
+    events = region["client"].get("/audit").json()["events"]
+    traced = [one for one in events if one["details"].get("agent_session") == "conv-traced-1"]
+    assert traced and any(one["action"].startswith("knowledge_base") for one in traced)
+    body["conversation_id"] = "not a session!"
+    assert region["client"].post("/agent/actions", json=body).status_code == 400

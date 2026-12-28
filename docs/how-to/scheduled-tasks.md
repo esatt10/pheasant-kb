@@ -32,8 +32,8 @@ agent.
 - A failed run tries twice more. After 3 failures in a row the task pauses and says why.
 - After 5 results you did not open, it asks once whether to keep it.
 
-A task runs once an hour at most. One person can have 4 runs an hour and 50 tasks in a knowledge
-base. A run that is over the hourly limit waits. At most 2 jobs run at once in an install
+A task runs once an hour at most. One person can have 4 runs an hour and 15 tasks in all knowledge
+bases together, counted under one lock (`agents.schedules_per_person`). A run that is over the hourly limit waits. At most 2 jobs run at once in an install
 (`agents.max_running`), so many tasks set for the same minute start one after another.
 
 ## Posting

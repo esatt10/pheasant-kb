@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from pheasant.persistence import rescued_pages
 from pheasant.registry.kb_names import owner_of
+from pheasant.security import workers
 from pheasant.security.authorization import granted, require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext, audit, composed_storage, ingestion
@@ -23,6 +24,9 @@ from pheasant.sync.health import rescue_reasons
 from pheasant_capture import browser_pages
 
 CONSUMER = "capture.rescue"
+BROWSER_JOBS = workers.declare(
+    "browser-jobs", "Asks a browser to read pages a sync could not", ("knowledge.use",)
+).name
 REASONS = frozenset({"http_401", "http_403", "sign_in_page", "script_shell"})
 SIGN_IN_REASONS = frozenset({"http_401", "http_403", "sign_in_page"})
 TOKEN_SECONDS = 30 * 60
@@ -497,7 +501,9 @@ class RescueBeat:
         self.configured_kb = configured_kb
         self.interval = interval
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="browser-jobs", daemon=True)
+        self._thread = threading.Thread(
+            target=workers.running_as(BROWSER_JOBS, self._run), name="browser-jobs", daemon=True
+        )
 
     def start(self) -> None:
         self._thread.start()

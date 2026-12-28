@@ -13,6 +13,7 @@ from watchdog.observers import Observer
 
 from pheasant.config.schema import PheasantConfig, SourceConfig
 from pheasant.ingestion.pipeline import _match_any, within_max_depth
+from pheasant.security import workers
 from pheasant.sync.pipeline import runs_automatically
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ class WatcherService:
             observer.start()
             self._observers.append(observer)
         self._dispatch_thread = threading.Thread(
-            target=self._dispatch_loop,
+            target=workers.running_as(workers.SYNCS, self._dispatch_loop),
             name="pheasant-watcher-dispatch",
             daemon=True,
         )

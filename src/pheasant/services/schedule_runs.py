@@ -126,10 +126,11 @@ def _pause(context: ServiceContext, schedule_id: str, reason: str) -> None:
 def run(context: ServiceContext, work: Any) -> Any:
     claim = work.claim
     kb_id = str(claim.payload["kb"])
+    saved = store.saved_identity(context.state, claim.item_id, claim.principal)
     try:
         with (
             kb_scope.bound_owner(context.state, kb_id),
-            acting.as_person(context, claim.principal),
+            acting.as_person(context, claim.principal, saved),
         ):
             finish = _run(context, work)
     except acting.AccessLost:
@@ -275,4 +276,7 @@ def _newest(context: ServiceContext, held: dict[str, Any]) -> bool | None:
     return True if rows else None
 
 
+run_engine.SAVED_IDENTITY[KIND] = lambda context, claim: store.saved_identity(
+    context.state, claim.item_id, claim.principal
+)
 prepared.ACTIONS[POST] = prepared.Action(_post, _newest, schedule_places.unclear)

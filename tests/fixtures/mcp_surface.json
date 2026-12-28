@@ -8100,7 +8100,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Delete many artifacts at once: by ids, or by owner / session / kind / before.\n\ndry_run defaults to true and lists what would go; call again with\ndry_run=false to delete. At most 500 per call. A selection naming\nnothing is refused. This removes active content; published versions remain in history.",
+    "description": "Delete many artifacts at once: by ids, or by owner / session / kind / before.\n\ndry_run defaults to true and lists what would go; call again with\ndry_run=false, and with that answer's versions as seen: then only the\nlisted items go, and any that changed since come back in changed. At\nmost 5,000 ids per call. A selection naming\nnothing is refused. This removes active content; published versions remain in history.",
     "inputSchema": {
      "properties": {
       "before": {
@@ -8161,6 +8161,20 @@
        "anyOf": [
         {
          "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "seen": {
+       "anyOf": [
+        {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
         },
         {
          "type": "null"

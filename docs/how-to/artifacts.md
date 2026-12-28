@@ -115,7 +115,7 @@ physical cleanup are separate milestones.
 |---|---|
 | One artifact | **Delete** in its viewer, `DELETE /artifacts/{id}`, `delete_artifact`. |
 | Several | Tick them in the Artifacts panel, then **Delete** (or **Archive**). |
-| By person, conversation, kind or date | `POST /artifacts/delete` / `delete_artifacts` with `owner`, `conversation_id`, `kind` or `before`. MCP's is a dry run unless told otherwise; check what it lists, then run it with `dry_run: false`. |
+| By person, conversation, kind or date | `POST /artifacts/delete` / `delete_artifacts` with `owner`, `conversation_id`, `kind` or `before`. MCP's is a dry run unless told otherwise; check what it lists, then run it with `dry_run: false` and that answer's `versions` as `seen`: only the listed items go, and any that changed since are named in `changed`. The dry run counts every match. |
 | A whole folder (a day, a person, a conversation) | **Remove folder** in the taxonomy view, or `archive_documents` with `folders: ["artifacts/2026/11/09/ada"]`. |
 
 **Archive** is the reversible form: an archived artifact leaves search and the

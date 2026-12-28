@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -17,11 +18,11 @@ from pheasant.services.errors import (
     AgentsNotReady,
     InvalidRequest,
     ScheduleChanged,
+    ScheduleLimit,
     ScheduleNotFound,
 )
 
 MAX_TASK = 2_000
-MOST_ACTIVE = 50
 ASK_AFTER = 5
 WHY_PAUSED = {
     "failures": "It failed three times in a row. Read the last error, change it, then resume.",
@@ -161,32 +162,40 @@ def create(context: ServiceContext, ask: Ask) -> dict[str, Any]:
     if ask.confirm != shown["confirm"]:
         raise ScheduleChanged("the task is not the one on the card; read the new card first")
     kb_id = context.knowledge_base()
-    held = store.of_owner(context.state, who, kb_id)
-    if sum(1 for item in held if item["state"] != store.FINISHED) >= MOST_ACTIVE:
-        raise InvalidRequest(f"you have {MOST_ACTIVE} tasks here; delete one first")
     proposed = bool(ask.agent)
-    if not proposed:
-        acting.remember(context, who)
-    schedule_id = store.add(
-        context.state,
-        {
-            "kb_id": kb_id,
-            "owner": who,
-            "task": found.task,
-            "rule": found.rule.as_dict(),
-            "sources": list(found.sources),
-            "place": found.place,
-            "state": store.PROPOSED if proposed else store.ACTIVE,
-            "made_by": ask.agent[:80] or "person",
-            "next_at": store.stamp(next_after(found.rule, datetime.now(UTC))),
-        },
+    schedule_id = _placed(
+        context,
+        lambda most: store.add(
+            context.state,
+            {
+                "kb_id": kb_id,
+                "owner": who,
+                "task": found.task,
+                "rule": found.rule.as_dict(),
+                "sources": list(found.sources),
+                "place": found.place,
+                "state": store.PROPOSED if proposed else store.ACTIVE,
+                "made_by": ask.agent[:80] or "person",
+                "next_at": store.stamp(next_after(found.rule, datetime.now(UTC))),
+                "identity": {} if proposed else acting.sign_in(context),
+            },
+            None if proposed else most,
+        ),
     )
     if not proposed:
+        acting.remember(context, who)
         _trigger(context, schedule_id, who)
     _audit(
         context, "schedule.proposed" if proposed else "schedule.created", schedule_id, found.task
     )
     return {"saved": True, "schedule": get(context, schedule_id, principal=who)}
+
+
+def _placed(context: ServiceContext, save: Callable[[int], Any]) -> Any:
+    try:
+        return save(agent_settings.rules(context).schedules_per_person)
+    except store.TooMany as full:
+        raise ScheduleLimit(full.held, full.most) from full
 
 
 def trigger_id(schedule_id: str) -> str:
@@ -277,6 +286,8 @@ def listing(
             "available": bool(context.config.agents.schedules_enabled),
             "mode": mode["mode"],
             "paused_for_everyone": bool(mode.get("paused")),
+            "used": store.counted(context.state, who),
+            "most": agent_settings.rules(context).schedules_per_person,
             "schedules": [
                 {**shape(item, last.get(item["id"])), "post_waiting": posts.get(item["id"])}
                 for item in held
@@ -381,7 +392,15 @@ def update(
         values["next_at"] = store.stamp(after) if after else None
         if after is None:
             raise InvalidRequest("that time has passed; pick a later one")
-    if not store.change(context.state, schedule_id, version, values):
+    if ask is not None or action in ("resume", "approve"):
+        values["identity"] = acting.sign_in(context)
+    adds = held["state"] not in store.COUNTED_STATES
+    if not _placed(
+        context,
+        lambda most: store.change(
+            context.state, schedule_id, version, values, owner=who, most=most if adds else None
+        ),
+    ):
         raise ScheduleChanged("this task has changed since you opened it; read it again first")
     acting.remember(context, who)
     if values.get("state") == store.ACTIVE:

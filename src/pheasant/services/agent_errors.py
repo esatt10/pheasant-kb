@@ -12,6 +12,7 @@ __all__ = [
     "PreparedItemChanged",
     "PreparedItemNotFound",
     "ScheduleChanged",
+    "ScheduleLimit",
     "ScheduleNotFound",
 ]
 
@@ -95,6 +96,15 @@ class ScheduleNotFound(ServiceError):
 
     def __init__(self, schedule_id: str) -> None:
         super().__init__(f"You have no scheduled task {schedule_id}")
+
+
+class ScheduleLimit(ServiceError):
+    status = 409
+    code = "SCHEDULE_LIMIT"
+
+    def __init__(self, held: int, most: int) -> None:
+        self.held, self.most = held, most
+        super().__init__(f"You use {held} of {most}. Delete or merge one first.")
 
 
 class ScheduleChanged(ServiceError):

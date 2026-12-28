@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 
 from pheasant.persistence import commit_fence, pack_tables, reconcile_outbox, workspace_scope
 from pheasant.search import embedding_selection
+from pheasant.security import workers
 from pheasant.sync.partitions import partition_of
 
 logger = logging.getLogger(__name__)
@@ -106,7 +107,11 @@ class Catcher:
         self._thread: threading.Thread | None = None
 
     def start(self) -> Catcher:
-        self._thread = threading.Thread(target=self._run, name="pheasant-meaning", daemon=True)
+        self._thread = threading.Thread(
+            target=workers.running_as(workers.SYNCS, self._run),
+            name="pheasant-meaning",
+            daemon=True,
+        )
         self._thread.start()
         return self
 
@@ -296,4 +301,6 @@ def tend(stop: threading.Event, state: Any, kb_id: str, owner: str | None, start
             except Exception:  # noqa: BLE001 - asked again in a moment
                 logger.warning("could not check for owed embeddings", exc_info=True)
 
-    threading.Thread(target=watch, name="pheasant-meaning-tend", daemon=True).start()
+    threading.Thread(
+        target=workers.running_as(workers.SYNCS, watch), name="pheasant-meaning-tend", daemon=True
+    ).start()

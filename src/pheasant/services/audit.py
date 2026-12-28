@@ -11,6 +11,7 @@ from typing import Any
 from pheasant.persistence import workspace_scope
 from pheasant.security.authorization import require_permission
 from pheasant.security.identity import current_identity
+from pheasant.services import agent_session
 from pheasant.services.errors import InvalidRequest
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,9 @@ def record(
     from pheasant.persistence import audit_rows
     from pheasant.telemetry.usage import current_channel
 
+    session = agent_session.current()
+    if session is not None:
+        details = {**(details or {}), "agent_session": session}
     identity = current_identity()
     who = actor or (identity.principal if identity is not None else None) or "local"
     return audit_rows.append(

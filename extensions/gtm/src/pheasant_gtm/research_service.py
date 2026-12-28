@@ -10,7 +10,12 @@ import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
+from pheasant.security import workers
+
 logger = logging.getLogger(__name__)
+RESEARCHER = workers.declare(
+    "gtm-research", "Researches companies on schedule", ("knowledge.use", "sources.manage")
+).name
 
 MODE_ENV = "PHEASANT_GTM_RESEARCH"
 LEASE = "__gtm_research__"
@@ -139,7 +144,9 @@ class ResearchService:
 
     def start(self) -> ResearchService:
         self._pool = ThreadPoolExecutor(self.workers, thread_name_prefix="gtm-research")
-        self._thread = threading.Thread(target=self._loop, name="gtm-research", daemon=True)
+        self._thread = threading.Thread(
+            target=workers.running_as(RESEARCHER, self._loop), name="gtm-research", daemon=True
+        )
         self._thread.start()
         logger.info("GTM research service started with %d workers", self.workers)
         return self
@@ -248,7 +255,7 @@ class ResearchService:
 
         name, company = source.name, row["company_id"]
         try:
-            with channel("gtm"):
+            with channel("gtm"), workers.act_as(RESEARCHER):
                 connector = self._connector(source)
                 if work == "research":
                     error = connector._research_company(row, 1, 1)

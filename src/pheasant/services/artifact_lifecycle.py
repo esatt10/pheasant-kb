@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+import json
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 from typing import Any
@@ -9,7 +11,8 @@ from pheasant.services import ServiceContext
 from pheasant.services import artifacts as store
 from pheasant.services.errors import InvalidRequest
 
-MAX_BULK = 500
+MAX_IDS = 5_000
+BATCH = 500
 RETENTION_PER_BEAT = 200
 
 
@@ -21,11 +24,39 @@ class Selection:
     kind: str | None = None
     before: str | None = None
     archived: bool | None = None
+    seen: dict[str, str] | None = None
+
+
+def version_of(record: dict[str, Any]) -> str:
+    said = json.dumps(
+        [record.get("kind"), record.get("title"), record.get("payload")],
+        sort_keys=True,
+        default=str,
+    )
+    return hashlib.sha256(said.encode()).hexdigest()[:20]
 
 
 def select(
-    context: ServiceContext, selection: Selection, *, unpublished_only: bool = False
+    context: ServiceContext,
+    selection: Selection,
+    *,
+    unpublished_only: bool = False,
+    most: int | None = None,
 ) -> list[dict[str, Any]]:
+    ids = list(dict.fromkeys(selection.ids or selection.seen or ()))
+    if len(ids) > BATCH:
+        if len(ids) > MAX_IDS:
+            raise InvalidRequest(f"at most {MAX_IDS} artifacts per call; split the ids")
+        return [
+            record
+            for start in range(0, len(ids), BATCH)
+            for record in select(
+                context,
+                replace(selection, ids=ids[start : start + BATCH], seen=None),
+                unpublished_only=unpublished_only,
+            )
+        ]
+    selection = replace(selection, ids=ids or None)
     if not (
         selection.ids
         or selection.owner
@@ -36,8 +67,6 @@ def select(
         raise InvalidRequest(
             "name the artifacts: ids, or at least one of owner, conversation_id, kind, before"
         )
-    if selection.ids and len(selection.ids) > MAX_BULK:
-        raise InvalidRequest(f"at most {MAX_BULK} artifacts per call; split the ids")
     clauses, params = ["kb_id=?"], [context.knowledge_base()]
     if unpublished_only:
         clauses.append(
@@ -69,7 +98,7 @@ def select(
     rows = context.state.rows(
         f"SELECT {store.COLUMNS} FROM saved_artifacts WHERE {' AND '.join(clauses)} "
         "ORDER BY created_at, id LIMIT ?",
-        (*params, MAX_BULK),
+        (*params, most),
     )
     return [store._record(row) for row in rows]
 
@@ -84,6 +113,14 @@ def delete_many(
     chosen = select(context, selection)
     for record in chosen:
         store._load(context, record["id"], principal)
+    seen = selection.seen
+    changed = [
+        record["id"]
+        for record in chosen
+        if seen is not None and seen.get(record["id"]) != version_of(record)
+    ]
+    versions = {record["id"]: version_of(record) for record in chosen}
+    chosen = [record for record in chosen if record["id"] not in set(changed)]
     summaries = [store.summary_of(record) for record in chosen]
     from pheasant.services import watch_notices, watches
 
@@ -96,10 +133,17 @@ def delete_many(
             "matched": len(chosen),
             "artifacts": summaries,
             "watchers": watching,
+            "versions": versions,
         }
     with watch_notices.removing("deleted_bulk", actor, batch=True):
         deleted = [store.delete(context, record["id"], principal)["deleted"] for record in chosen]
-    return {"dry_run": False, "matched": len(chosen), "deleted": deleted, "watchers": watching}
+    return {
+        "dry_run": False,
+        "matched": len(chosen),
+        "deleted": deleted,
+        "watchers": watching,
+        "changed": changed,
+    }
 
 
 def _now() -> str:
@@ -218,7 +262,10 @@ def _retain(context: ServiceContext, *, now: datetime | None = None) -> dict[str
     archived: list[str] = []
     for kind in kinds:
         chosen = select(
-            context, Selection(kind=kind, before=cutoff, archived=False), unpublished_only=True
+            context,
+            Selection(kind=kind, before=cutoff, archived=False),
+            unpublished_only=True,
+            most=BATCH,
         )
         protected = {
             str(r["artifact_id"])

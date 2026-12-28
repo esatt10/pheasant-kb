@@ -6,6 +6,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from pheasant.config.schema import PheasantConfig
+from pheasant.security import workers
 
 if TYPE_CHECKING:
     from pheasant.sync.engine import SyncEngine
@@ -206,7 +207,7 @@ class SchedulerService:
             return
         self._stop.clear()
         self._thread = threading.Thread(
-            target=self._run,
+            target=workers.running_as(workers.SYNCS, self._run),
             name="pheasant-scheduler",
             daemon=True,
         )

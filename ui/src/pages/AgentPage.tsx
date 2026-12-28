@@ -18,12 +18,12 @@ const TRY = ["Show my knowledge bases", "What's ready?", "Show my tasks", "Most 
 
 export function AgentPage() {
   const [params, setParams] = useSearchParams();
-  const { turns, busy, steps, preview } = useAgent();
+  const { id: session, turns, busy, steps, preview } = useAgent();
   const list = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, staleTime: 30_000, retry: false });
   const count = list.data?.knowledge_bases.filter((entry) => entry.lifecycle === "active").length ?? 0;
   const newest = turns[turns.length - 1];
   const ends = useRef(new Map<string, HTMLDivElement>());
-  const aimed = useMemo(() => ({ scope: "workspace" as const, knowledgeBase: "" }), []);
+  const aimed = useMemo(() => ({ scope: "workspace" as const, knowledgeBase: "", session }), [session]);
   const show = (id: string) => ends.current.get(id)?.scrollIntoView({ block: "start" });
 
   useEffect(() => agent.resume(), []);

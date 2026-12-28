@@ -11,9 +11,13 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from pheasant.persistence import change_events, workspace_scope
+from pheasant.security import workers
 from pheasant_workplace import store
 
 logger = logging.getLogger(__name__)
+DELIVERER = workers.declare(
+    "workplace-delivery", "Delivers notices to Slack and Teams", ("knowledge.use",)
+).name
 
 INTERVAL_SECONDS = 30.0
 BATCH = 100
@@ -243,7 +247,11 @@ class DeliveryService:
         self._thread: threading.Thread | None = None
 
     def start(self) -> DeliveryService:
-        self._thread = threading.Thread(target=self._loop, name="workplace-delivery", daemon=True)
+        self._thread = threading.Thread(
+            target=workers.running_as(DELIVERER, self._loop),
+            name="workplace-delivery",
+            daemon=True,
+        )
         self._thread.start()
         return self
 

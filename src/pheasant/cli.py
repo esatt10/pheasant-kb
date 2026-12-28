@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+from pheasant.security import workers
 from pheasant.sync.worker import PROGRESS_MARKER as worker_progress_marker
 
 
@@ -305,7 +306,9 @@ class _OrchestrationSupervisor:
         if self.consumer is not None:
             self.consumer.start()
         self._thread = threading.Thread(
-            target=self._run, name="pheasant-orchestrator-election", daemon=True
+            target=workers.running_as(workers.SYNCS, self._run),
+            name="pheasant-orchestrator-election",
+            daemon=True,
         )
         self._thread.start()
 
@@ -352,7 +355,7 @@ class _OrchestrationSupervisor:
                         self.promotion_lock.release()
 
             self._promotion_thread = threading.Thread(
-                target=reconcile,
+                target=workers.running_as(workers.SYNCS, reconcile),
                 name="pheasant-leader-startup",
                 daemon=True,
             )
@@ -497,7 +500,11 @@ class _QueueDrainer:
         import threading
 
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="pheasant-drainer", daemon=True)
+        self._thread = threading.Thread(
+            target=workers.running_as(workers.SYNCS, self._run),
+            name="pheasant-drainer",
+            daemon=True,
+        )
         self._thread.start()
 
     def stop(self) -> None:

@@ -37,6 +37,7 @@ import {
 } from "./KeywordReference";
 import { ArtifactCard } from "../artifacts/ArtifactsPanel";
 import { DraftCard, OpenAsDraft } from "../drafts/open";
+import { Aim } from "../agent/aim";
 import { hear } from "../agent/hear";
 import { changesState, onlyAQuestion } from "../agent/talkModel";
 import { TalkOpening } from "../agent/TalkOpening";
@@ -133,6 +134,7 @@ export function ChatPanel({
   compact = false,
 }: ChatPanelProps) {
   const { state, dispatch } = useSession();
+  const agentAim = useMemo(() => ({ scope: "knowledge_base" as const, session: state.conversationId }), [state.conversationId]);
   const { turns, draft, sourceFilter, sourceTypeFilter, workflow, answerDepth, pathScope, browser } = state;
   useCaptureAttach();
   const [params, setParams] = useSearchParams();
@@ -907,13 +909,13 @@ export function ChatPanel({
               </div>
             ) : turn.talk ? (
               <div className="msg talk__reply">
-                <Suspense fallback={null}><ReplyParts
+                <Suspense fallback={null}><Aim.Provider value={agentAim}><ReplyParts
                   parts={turn.talk.parts}
                   onShown={turn.id === newest?.id ? () => turnRefs.current.get(turn.id)?.scrollIntoView({ block: "start" }) : undefined}
                   onSay={(text) => void submit(text)}
                   onAsk={(text) => void submit(text, true)}
                   onSettled={(at, parts) => dispatch({ type: "talk-settled", id: turn.id, at, parts })}
-                /></Suspense>
+                /></Aim.Provider></Suspense>
                 {turn.id === newest?.id ? (
                   <p className="talk__instead">
                     <Button variant="ghost" size="small" disabled={busy} onClick={() => void submit(turn.question, true)}>Ask it as a question instead</Button>

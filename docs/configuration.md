@@ -1283,6 +1283,7 @@ starting value; all but the two switches can be changed while the region runs.
 | `max_event_age_hours` | number | `24` | Older changes go to the digest. |
 | `max_cause_depth` | integer | `2` | How long a chain of causes may be. An agent's own writes never wake an agent. |
 | `jobs_per_person_per_hour` | integer | `4` | Counted in PostgreSQL, across every process. |
+| `schedules_per_person` | integer | `15` | Active and paused schedules one person can hold, in all knowledge bases together. Proposals and finished one-time tasks do not count. |
 | `max_running` | integer | `2` | Jobs running at once in this install. |
 | `retry_seconds` | list | `[60, 300]` | Waits between tries; two waits mean three tries. |
 | `pause_after_failures` | integer | `3` | Jobs set aside in a row before their trigger pauses. |
