@@ -331,8 +331,8 @@ Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). 
 | GET | `/artifacts/records` | List records. Query: `scope`, `current_only`. Each record carries `tier` (`hot`/`cold`) and `subsumed_by`. |
 | GET | `/artifacts/records/{id}` | Read one record. |
 | POST | `/artifacts/consolidate` | Archive superseded/expired records, prune past `artifacts.learning.max_records`, then re-index. Returns `{"skipped": …}` when consolidation is off — not an error. |
-| GET | `/artifacts/candidates` | Memory formation has **proposed** but nothing has admitted. Not memories: nothing here is retrievable until promoted. `status` (default `pending`), `rule_id`, `principal`, `limit`. |
-| POST | `/artifacts/candidates/{id}/promote` | Admit one proposal. Writes through the ordinary `MemoryStore.append`, so the result is an ordinary indexed record. `409` if already decided — a decision is final, and re-deciding would write a second record. |
+| GET | `/artifacts/candidates` | Memory formation has **proposed** but nothing has admitted. Not memories: nothing here is retrievable until promoted. `status` (default `pending`), `rule_id`, `principal`, `limit`. `learning` says whether proposing is on, `can_review` whether this caller may decide. |
+| POST | `/artifacts/candidates/{id}/promote` | Admit one proposal. Writes through the same path as `POST /artifacts/records`, so the result is an ordinary indexed record. 404 `UNKNOWN_PROPOSAL`; 409 `PROPOSAL_DECIDED` if already decided — a decision is final, and re-deciding would write a second record. |
 | POST | `/artifacts/candidates/{id}/reject` | Decline one proposal, permanently. The rule that proposed it will not suggest it again. |
 | POST | `/artifacts/synthesize` | LLM-merge a near-duplicate cluster deterministic compaction could not resolve into one canonical record, subsuming the inputs. Off by default (`artifacts.learning.synthesis.enabled`) and never automatic — only this call runs it. `{"skipped": …}` when disabled, no memory source, or no model reachable; otherwise `{"attempted","synthesized","cached","records"}`. |
 

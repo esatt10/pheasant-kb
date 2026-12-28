@@ -106,6 +106,25 @@ class ArtifactNotFound(ServiceError):
         self.artifact_id = artifact_id
 
 
+class ProposalNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_PROPOSAL"
+
+    def __init__(self, proposal_id: str) -> None:
+        super().__init__(f"No proposed record is held under id: {proposal_id}")
+        self.proposal_id = proposal_id
+
+
+class ProposalDecided(ServiceError):
+    status = 409
+    code = "PROPOSAL_DECIDED"
+
+    def __init__(self, proposal_id: str, decision: str) -> None:
+        said = {"admitted": "accepted"}.get(decision, decision)
+        super().__init__(f"This proposed record was already {said}; a decision is final")
+        self.proposal_id = proposal_id
+
+
 class DraftChanged(ServiceError):
     status = 409
     code = "DRAFT_CHANGED"

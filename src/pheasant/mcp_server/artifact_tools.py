@@ -25,6 +25,51 @@ class ArtifactTools(DraftTools):
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:  # pragma: no cover
         raise NotImplementedError
 
+    def list_memory_candidates(
+        self,
+        knowledge_base: str,
+        status: str = "pending",
+        rule_id: str | None = None,
+        principal: str | None = None,
+        max_results: int = 50,
+    ) -> dict:
+        from pheasant.services import proposals
+
+        self._require_knowledge_base(knowledge_base)
+        return proposals.list_proposals(
+            self.services,
+            status=status,
+            rule_id=rule_id,
+            principal=principal,
+            limit=min(int(max_results), 200),
+            knowledge_base=knowledge_base,
+        )
+
+    def promote_memory_candidate(
+        self, knowledge_base: str, candidate_id: str, principal: str | None = None
+    ) -> dict:
+        return self._decide("accept", knowledge_base, candidate_id, principal)
+
+    def reject_memory_candidate(
+        self, knowledge_base: str, candidate_id: str, principal: str | None = None
+    ) -> dict:
+        return self._decide("reject", knowledge_base, candidate_id, principal)
+
+    def _decide(
+        self, action: str, knowledge_base: str, candidate_id: str, principal: str | None
+    ) -> dict:
+        from pheasant.services import proposals
+
+        self._require_knowledge_base(knowledge_base)
+        decide = proposals.accept if action == "accept" else proposals.reject
+        return decide(
+            self.services,
+            candidate_id,
+            principal=principal,
+            channel="mcp",
+            knowledge_base=knowledge_base,
+        )
+
     def list_artifacts(
         self,
         knowledge_base: str,

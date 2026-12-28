@@ -121,7 +121,7 @@ Legend: — means "not offered on this surface"; use one of the others.
 | Keeping and retention settings | — | `GET`/`PUT /artifacts/settings` | Artifacts → settings | `get_artifact_settings`, `configure_artifacts` |
 | Record a scoped fact | — | `POST /artifacts/records` | Artifacts → Knowledge records | `record_artifact` |
 | List records | — | `GET /artifacts/records` | Artifacts → Knowledge records | `list_artifact_records` |
-| Review proposed records | — | `GET /artifacts/candidates`, `POST /artifacts/candidates/{id}/promote\|reject` | Artifacts → Proposed | `list_artifact_candidates`, `promote_artifact_candidate`, `reject_artifact_candidate` |
+| Review proposed records | — | `GET /artifacts/candidates`, `POST /artifacts/candidates/{id}/promote\|reject` | Artifacts → Proposed records | `list_artifact_candidates`, `promote_artifact_candidate`, `reject_artifact_candidate` |
 | Fold near-duplicates; synthesize | — | `POST /artifacts/consolidate`, `POST /artifacts/synthesize` | — | `consolidate_artifacts`, `synthesize_artifacts` |
 
 ## Hosting a region

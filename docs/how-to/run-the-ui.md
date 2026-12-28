@@ -31,13 +31,16 @@ it belong to the open knowledge base and keep their order at every width:
 **Ask**, **Sources**, **Graph**, **Artifacts** and **Activity**. On a phone they
 are a bar along the bottom edge; from 600px they are a rail on the left,
 labelled from 1240px. Everything else is under **More**: Watches, Scheduled,
-Knowledge gaps, All knowledge bases, Knowledge Builder, Admin, and any
+Knowledge gaps, Quality, Tuning (Admins), All knowledge bases, Knowledge Builder, Admin, and any
 extension's pages.
 
 - **Command bar:** Ctrl K or ⌘K, or the search button in the top bar, jumps to
   a place, runs an action (sync everything, connect an agent, switch theme),
   syncs one source, asks a question or opens a search hit. Arrow keys move,
   Enter runs and Escape closes.
+- **Artifacts:** what was saved, what agents found, **Proposed records** that
+  Pheasant noticed from the questions people ask (accept or reject each one),
+  and what agents are told.
 - **Activity:** every sync, export, cleanup and extension run, from the moment
   you press it until it finishes: *Requested*, *Waiting*, *Claimed*, *Running*,
   *Stalled* or *Done*, with its outcome. **History** holds the sync pipelines

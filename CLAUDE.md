@@ -294,7 +294,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 455 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 456 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1551,6 +1551,12 @@ record, indexed by the ordinary pipeline. Recall *is* search. On top of that:
   the index task's payload (attached *after* the id digest, or the content-
   addressed dedup that makes two replicas enqueue one task would break).
   `docs/observation-and-formation.md`.
+- **Reviewing proposals** is `services/proposals.py` for HTTP, MCP, a gap's
+  `accept_alias` and the web app (Artifacts → Proposed records). Accepting
+  claims the row, then writes through `artifact_records.write`, so an api
+  replica hands the file to the indexer and a failed write leaves it waiting.
+  They belong to the configured knowledge base; another one lists none.
+  `tests/test_proposals.py`.
 - **Formation** (`artifacts.learning.formation`, off) — deterministic rules read the
   observation plane and produce memory. `session-digest-v1` is the first:
   one record per `(session, principal)`, refined by **superseding itself**,

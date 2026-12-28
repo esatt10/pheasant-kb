@@ -558,11 +558,10 @@ field nobody authenticates.
 
 | | Who decides | Default |
 |---|---|---|
-| **Review** | a person, over the API or MCP | **on** |
+| **Review** | a person, in the web app, over the API or MCP | **on** |
 | **Auto-admit** | a rule, above threshold | off |
 
-Promotion goes through `MemoryStore.append` — the same call a person or an
-agent makes — so a formed record is an ordinary file indexed by the ordinary
+Promotion goes through the same write path a person or an agent uses, so a formed record is an ordinary file indexed by the ordinary
 pipeline. There is no second ingestion path for a formed record any more than
 for a written one, which is the entire point of making admission the only
 crossing.
@@ -576,14 +575,21 @@ queue worth ignoring. A pending proposal nobody acted on expires after
 Surfaces: `GET /artifacts/candidates`,
 `GET /artifacts/candidates/{id}/evidence`, `POST /artifacts/candidates/{id}/promote`,
 `POST /artifacts/candidates/{id}/reject`, and the MCP tools `list_artifact_candidates` /
-`promote_artifact_candidate` / `reject_artifact_candidate`. The web app has no
-page for proposals; `GET /artifacts/candidates/{id}/evidence` returns what is
-behind one.
+`promote_artifact_candidate` / `reject_artifact_candidate`. In the web app they
+are **Artifacts → Proposed records**, for anyone who may manage artifacts: each
+proposal says in words what accepting it does and shows the questions behind
+it, and rejecting asks first because it cannot be undone. Every decision is in
+the audit log.
+
+Observations and proposals belong to the region's configured knowledge base.
+Another knowledge base in the same region lists none.
 
 Review is the default because plan 2 asked for it and because it is the
 conservative reading: a candidate is a suggestion until a person agrees. Every
 candidate shows the evidence that produced it, in four layers, because a
-reviewer asks four questions in order and each one is narrower than the last:
+reviewer asks four questions in order and each one is narrower than the last.
+The web app shows the first two; the API returns the spans and keys behind the
+other two:
 
 | Layer | The question | What it shows |
 |---|---|---|

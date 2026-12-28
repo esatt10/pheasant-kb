@@ -269,7 +269,8 @@ See [the graph model](docs/graph_model.md) for the full grammar.
   search, and a newer record supersedes the old one.
 
 Pheasant can also propose records from how it is used. A proposal is reviewed
-over the API or MCP and is not searchable until someone accepts it.
+in **Artifacts → Proposed records**, over the API or by an agent, and is not
+searchable until someone accepts it.
 
 → [Corrections](docs/how-to/corrections.md) ·
 [Findings](docs/how-to/agents-share-knowledge.md) ·
@@ -282,7 +283,7 @@ over the API or MCP and is not searchable until someone accepts it.
 </p>
 
 "Did the sync succeed" and "is this knowledge base any good" are different
-questions. The Effectiveness page (`/evaluation`) answers the second, and deliberately publishes
+questions. The **Quality** page answers the second, and deliberately publishes
 no single accuracy score: every tile carries the denominator it was computed
 over, a measurement that could not be made shows as a gap rather than a zero,
 and hard checks like ACL leakage are evaluated *before* anything is averaged, so
@@ -297,7 +298,7 @@ a good score cannot offset a broken invariant.
 </p>
 
 Retrieval is a pipeline, and after the merge every failure looks the same—an
-absent result. Tuning (`/tuning`) attributes each miss to the **first** stage that lost it
+absent result. The **Tuning** page attributes each miss to the **first** stage that lost it
 and says whether a parameter can even reach that stage, then searches the
 stages it blamed and gates the winner against a held-out set. When the problem
 is upstream (documents simply not in the corpus) it proposes nothing and says

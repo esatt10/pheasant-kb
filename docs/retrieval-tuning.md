@@ -31,8 +31,8 @@ not a tuned parameter — it is the histogram.
 
 ## The four movements
 
-The web app's page is `/tuning` (Admin). It has no menu entry, so open it by
-address.
+In the web app this is **Tuning**, under *This knowledge base* in the menu, for
+Admins.
 
 ![The Tuning page: a completed batch, the objective it optimized with what it trades away, and the live pipeline health tiles beneath it](assets/ui/tuning.png)
 
