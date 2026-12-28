@@ -1174,4 +1174,7 @@ class StateStore:
         return result
 
     def close(self) -> None:
+        from pheasant.persistence.document_uses import WRITER
+
+        WRITER.flush()
         self.backend.close()

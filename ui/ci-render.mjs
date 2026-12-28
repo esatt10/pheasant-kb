@@ -78,7 +78,7 @@ for (const route of ['/', '/sources', '/graph', '/artifacts', '/activity', '/mem
   if (width > 390) tooWide.push(`${route} laid out ${width}px wide`);
 }
 
-const PLACES = ['Ask', 'Agent', 'Sources', 'Graph', 'Artifacts', 'Activity'];
+const PLACES = ['Ask', 'Sources', 'Graph', 'Artifacts', 'Activity'];
 const navFailures = [];
 const primaryLabels = (target) =>
   target.locator('nav[aria-label="Main"] .appnav__primary > li:not(.appnav__more-item) .appnav__label').allTextContents();

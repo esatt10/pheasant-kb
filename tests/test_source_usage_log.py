@@ -81,3 +81,15 @@ def test_both_surfaces_refuse_the_same_way(region):
         with pytest.raises(ServiceError) as refused:
             document_uses.usage(context, document_uses.UseQuery(**query))
         assert reply.json()["detail"] == str(refused.value)
+
+
+def test_uses_still_waiting_are_written_when_the_database_closes(region, monkeypatch):
+    state = region["tools"].state
+    written: list[int] = []
+    store.WRITER.flush()
+    monkeypatch.setattr(store, "write", lambda _state, uses: written.append(len(uses)))
+    closed: list[list[int]] = []
+    monkeypatch.setattr(state.backend, "close", lambda: closed.append(list(written)))
+    region["client"].post("/search", json={"query": "hybrid retrieval", "max_results": 5})
+    state.close()
+    assert closed and sum(closed[0]) >= 1
