@@ -180,3 +180,26 @@ def test_a_question_about_the_app_is_weighed_apart_from_a_change():
     weighed = reader.weigh(ASKED, "", Both(0.9))
     assert weighed.change == 0 and weighed.look >= reader.LOOKS
     assert reader.weigh("What is a pheasant?", "", None) == reader.Weighed()
+
+
+def test_a_source_that_failed_to_sync_is_named_first(region):
+    state = region["tools"].services.state
+    with state.conn:
+        state.conn.execute("UPDATE sources SET last_status='remote_error' WHERE name='docs'")
+    try:
+        _say(region, ASKED, {"kind": "look", "look": [{"get": "syncs"}]}, {"answer": "docs."})
+        found = {one["name"]: one["found"] for one in _results(region)[0]["knowledge_bases"]}
+    finally:
+        with state.conn:
+            state.conn.execute("UPDATE sources SET last_status='healthy' WHERE name='docs'")
+    [held] = [one for one in found.values() if one.get("sources")]
+    assert held["failed_sources"] == ["docs"]
+    assert held["sources"][0]["last_sync_failed"] and held["sources"][0]["status"] == "remote_error"
+    assert found["Q3 launch"]["failed_sources"] == "none"
+
+
+def test_a_new_or_stopped_source_is_not_called_failed():
+    for status in (None, "healthy", "degraded", "registered", "cancelled", "disabled"):
+        assert not agent_lookups._failed(status), status
+    for status in ("remote_error", "failed", "timeout", "limit_exceeded", "error"):
+        assert agent_lookups._failed(status), status

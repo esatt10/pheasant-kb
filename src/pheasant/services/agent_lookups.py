@@ -22,6 +22,7 @@ MOST_PASSAGES = 5
 MOST_TEXT = 500
 MOST_SIZE = 14_000
 CUTS = (30, 14, 7, 3)
+RUN_SAYS = ("status", "finished_at", "indexed", "removed", "unreadable", "error")
 _NOISE = frozenset({"principal", "generation", "digest", "portability", "settings", "pacing"})
 Values = dict[str, Any]
 
@@ -63,9 +64,18 @@ def _topics(asked: Asked, kb_id: str, source: str) -> list[str]:
     return list(dict.fromkeys(str(one) for one in named if one))
 
 
+def _failed(status: Any) -> bool:
+    from pheasant.job_snapshots import FAILED_SYNC_STATUSES
+
+    said = str(status or "")
+    return said in FAILED_SYNC_STATUSES or "error" in said
+
+
 def _contents(asked: Asked, kb_id: str, _values: Values) -> dict[str, Any]:
     held = _overview(asked, kb_id)
-    ranked = sorted(held["sources"], key=lambda one: -one["documents"])
+    ranked = sorted(
+        held["sources"], key=lambda one: (not _failed(one["status"]), -one["documents"])
+    )
     sources = []
     for at, one in enumerate(ranked):
         shown = {
@@ -120,14 +130,30 @@ def _syncs(asked: Asked, kb_id: str, values: Values) -> dict[str, Any]:
     from pheasant.services import sync_pipelines
 
     only = _named_source(asked, kb_id, values)
+    status = {one["name"]: one["status"] for one in _overview(asked, kb_id)["sources"]}
     found = sync_pipelines.pipelines(asked.context, kb_id)
-    keys = ("state", "documents", "schedule", "last_run", "running", "queued", "next_run", "health")
-    rows = [
-        {"source": local_name(one["name"]), **{key: one[key] for key in keys}}
-        for one in found["pipelines"]
-        if only in (None, one["name"])
-    ]
-    return {"totals": found["totals"], "sources": rows}
+    rows = []
+    for one in found["pipelines"]:
+        if only not in (None, one["name"]):
+            continue
+        last, said = one["last_run"] or {}, status.get(one["name"])
+        rows.append(
+            {
+                "source": local_name(one["name"]),
+                "last_sync_failed": _failed(said),
+                "status": said or "never read",
+                "documents": int(one["documents"] or 0),
+                "schedule": one["schedule"].get("label") or one["state"],
+                "last_sync": {key: last.get(key) for key in RUN_SAYS},
+                "running": bool(one["running"]),
+                "waiting": len(one["queued"]),
+                "next_sync": one["next_run"],
+                "readable_percent": (one["health"] or {}).get("percent"),
+            }
+        )
+    rows.sort(key=lambda row: not row["last_sync_failed"])
+    failed = [row["source"] for row in rows if row["last_sync_failed"]]
+    return {"failed_sources": failed or "none", "sources_checked": len(rows), "sources": rows}
 
 
 def _problems(asked: Asked, kb_id: str, values: Values) -> dict[str, Any]:
