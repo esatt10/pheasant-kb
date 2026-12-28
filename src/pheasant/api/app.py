@@ -903,6 +903,7 @@ def create_app(
         indexing=Indexing(
             local=role_policy.indexes_locally,
             start_sync=lambda name, mode="incremental": _start_sync_receipt(name, mode),
+            remove_source=lambda name: remove_source(name),
             remove_documents=lambda name: {
                 "queued_tasks": _publish_background_sync(
                     [name], "incremental", task_payload={"operation": "prune_documents"}

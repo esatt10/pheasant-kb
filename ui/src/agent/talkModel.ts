@@ -1,7 +1,13 @@
-import type { ChatAnswer, HistoryTurn, VisualResponse } from "../api/types";
+import type { ChatAnswer } from "../api/types";
+import type { ActionPart } from "../learning/ActionCard";
+import type { Correction, CorrectionDraft } from "../learning/api";
 import type { Finding } from "../findings/api";
 import type { Task, TaskCard, TaskRun } from "../schedules/api";
 import type { PreparedItem } from "../watches/api";
+import type { ChatTurn } from "../state/session";
+import { pagesOf } from "../learning/model";
+
+const LONGEST = 1_500;
 
 export type Tone = "plain" | "note" | "problem";
 
@@ -25,6 +31,10 @@ export type Part =
   | { type: "answer"; answer: ChatAnswer }
   | { type: "question"; question: string }
   | { type: "choices"; options: Suggestion[] }
+  | ActionPart
+  | ({ type: "correction" } & CorrectionDraft)
+  | { type: "corrected"; made: Correction }
+  | { type: "open_kb"; id: string }
   | { type: "link"; label: string; to: string };
 
 export interface Suggestion {
@@ -40,30 +50,9 @@ export interface Reply {
   suggestions: Suggestion[];
 }
 
-export interface Turn {
-  id: string;
-  said: string | null;
+export interface Talked {
+  intent: string;
   parts: Part[];
-  pending: boolean;
-  step?: string;
-  draft?: string;
-  answerId?: string;
-  answer?: ChatAnswer;
-  drawn?: VisualResponse;
-  error?: string;
-}
-
-const REMEMBERED = 6;
-
-export function historyOf(turns: readonly Turn[]): HistoryTurn[] {
-  return turns
-    .filter((turn) => turn.said && turn.answer?.answer)
-    .slice(-REMEMBERED)
-    .map((turn) => ({ question: turn.said!, answer: turn.answer!.answer }));
-}
-
-export function shownItems(turns: readonly Turn[]): Set<string> {
-  return new Set(turns.flatMap((turn) => turn.parts.flatMap((part) => (part.type === "item" ? [part.item.id] : []))));
 }
 
 export function changesState(intent: string): boolean {
@@ -74,6 +63,21 @@ export function settledSays(title: string, action: "use" | "not_useful"): string
   return action === "use" ? `Done: ${title}` : `Closed as not useful: ${title}`;
 }
 
-export function settled(turn: Turn, at: number, parts: Part[]): Part[] {
-  return turn.parts.flatMap((part, index) => (index === at ? parts : [part]));
+export function settled(held: readonly Part[], at: number, parts: Part[]): Part[] {
+  return held.flatMap((part, index) => (index === at ? parts : [part]));
+}
+
+export function onlyAQuestion(text: string): boolean {
+  return text.startsWith("@") || text.length > LONGEST;
+}
+
+export function previousOf(turns: readonly ChatTurn[]) {
+  const last = [...turns].reverse().find((turn) => turn.answer);
+  if (!last?.answer) return null;
+  return {
+    question: last.answer.question || last.question,
+    answer: last.answer.answer,
+    answer_id: last.answerId ?? null,
+    documents: pagesOf(last.answer),
+  };
 }

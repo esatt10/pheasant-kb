@@ -9,10 +9,11 @@ BACKGROUND_INDEXES = {EDGE_TYPE_INDEX: "graph_edges(kb_id, type)"}
 
 
 def migrate_derived_indexes(store: Any) -> None:
-    from pheasant.persistence import team_schema, usage_ledger
+    from pheasant.persistence import corrections, team_schema, usage_ledger
 
     usage_ledger.protect(store)
     team_schema.protect(store)
+    corrections.protect(store)
     _artifact_terms_node_lookup(store)
     _graph_edges_hierarchy(store)
     _graph_artifact_lookup(store)

@@ -4,7 +4,7 @@ The agent looks at what changed and prepares work for one person at a time. It n
 sends anything by itself: each item waits in **Agent** and in **Watches → Ready for you** until
 that person uses it. [Talk to the agent](talk-to-the-agent.md) says how to ask it things.
 
-Preparing work is an extension, and it ships switched off. Without it, the Agent page still
+Preparing work is an extension, and it ships switched off. Without it, the chat still
 answers questions, and scheduled tasks and findings work as they are set up.
 
 ## Switch it on

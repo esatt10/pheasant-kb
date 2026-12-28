@@ -1,11 +1,15 @@
-# Talk to the agent
+# Ask, correct and manage in the chat
 
-Open **Agent**, write in plain words, and act on what comes back without leaving the
-conversation.
+Open **Ask** and write in plain words. The chat answers questions, takes corrections and manages
+your knowledge bases. There is no separate Agent page; `/agent` opens the chat.
 
 | Say | You get |
 |---|---|
 | Any question | The ordinary answer from your sources, with tables, code, math, diagrams, figures and the pages it used |
+| *That's wrong, it is 500*, *Change the city of Acme to Indianapolis* | A card with what is wrong now and what is right. See [Corrections](corrections.md) |
+| *Create a knowledge base called Q3 launch*, *Copy*, *Rename*, *Archive*, *Restore*, *Delete*, *Keep ... for 30 days*, *Describe ...* | A card with exactly what happens. Nothing changes until you confirm |
+| *Add https://example.com to Q3 launch*, *Remove*, *Copy* or *Move* a source, *Sync*, *Pause*, *Sync ... every day* | The same, for sources, in this knowledge base or another |
+| *Show my knowledge bases*, *Most used sources*, *How often is handbook used?* | The list, or the [usage](source-usage.md) |
 | *Every weekday at 8, tell me what changed in the refund docs* | A card with what it understood, the next three runs and the cost. Nothing is saved until you press **Save** |
 | *What's ready?*, *Catch me up* | Work prepared for you: the wording now and the new wording, or the exact post. Use it, change it first, or say it is not useful |
 | *Show my tasks*, *Latest results* | Your scheduled tasks and what they found |
@@ -14,7 +18,14 @@ conversation.
 | *Pause*, *Resume*, *Turn on*, *Turn off* | Stops or starts work prepared for you |
 
 Only a whole phrase counts as one of these. "How do I pause a deployment?" is a question. Reading
-your words uses no AI model; only a question does.
+your words uses rules, not an AI model, so an unusual wording is answered as a question instead.
+**Ask it as a question instead** does the opposite.
+
+A card is checked again when you confirm it. If something changed since you saw it, nothing
+happens and you get a new card. An agent can prepare a card but never confirm it. Deleting a
+knowledge base waits out the grace period, and **Undo** restores it until then.
+
+Settings for work prepared for you are under **Scheduled**, *Work prepared for you*.
 
 The conversation stays in this browser tab. A reload starts a new one, and nothing about it is kept
 in the knowledge base.
@@ -31,6 +42,8 @@ its own way.
 | Prepared item | Before and after, edit in place | Before and after, buttons | Before and after, buttons | To read only |
 | New task | Card you can change and save | Link to the card | Link to the card | To read only |
 | Finding | Confirm, edit, reject, flag | **Confirm** button, reject by its code | **Confirm** button, reject by its code | To read only |
+| Change to a knowledge base or source | Card you confirm | Link to the card | Link to the card | To read only |
+| Correction | Card you change and save | Not offered | Not offered | `correct_answer` proposes one |
 | Status, limits | Tiles | Fields | Fact list | `parts` and `text` |
 
 If Slack refuses a layout, the same words are sent as plain text.
@@ -50,3 +63,7 @@ If Slack refuses a layout, the same words are sent as plain text.
 `POST /agent/talk` with `{"text": "What's ready?", "tz": "Europe/Oslo"}`. Leave `text` out for the
 opening. The reply has `intent`, `parts`, `text` and `suggestions`. `"answer": false` hands a
 question back as a `question` part, so a client can stream it from `/assistant/chat/stream`.
+
+`previous` (`question`, `answer`, `answer_id`, `documents`) is the last answer, so "that's wrong"
+has something to correct. An `action` part carries an `action` and a `code`; send both to
+`POST /agent/actions` to do it. `409 ACTION_CHANGED` means it changed since: ask again.

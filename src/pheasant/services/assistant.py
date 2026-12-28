@@ -14,6 +14,7 @@ from pheasant.extensions import annotate_hits
 from pheasant.services import (
     ServiceContext,
     attachments,
+    document_uses,
     kb_scope,
     live_sources,
     usage_traces,
@@ -97,6 +98,7 @@ class AnswerRequest:
     complete_search: bool = False
     as_of: str | None = None
     filters: dict[str, Any] | None = None
+    answer_id: str | None = None
 
 
 def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
@@ -491,6 +493,9 @@ def _answer(
             payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
             answer_extras.finish(context, kb_id, probe, payload, cost, retain=not direct_search)
             usage_traces.annotate_answer(request, payload)
+            document_uses.answered(
+                context, answer_kb, payload, request.answer_id or payload.get("run_id")
+            )
             answered = True
             return payload
     except Exception as exc:

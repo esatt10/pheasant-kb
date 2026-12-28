@@ -1,14 +1,23 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from pheasant.assistant import agent_words as words
+from pheasant.assistant import correction_words
 from pheasant.persistence import run_store
-from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext, acting, agent_settings, prepared, schedules
+from pheasant.security.authorization import PermissionDenied, require_permission
+from pheasant.services import (
+    ServiceContext,
+    acting,
+    agent_settings,
+    corrections,
+    manage_talk,
+    prepared,
+    schedules,
+)
 from pheasant.services.errors import ServiceError
 
 SHOWN = 5
@@ -26,6 +35,10 @@ CAN_DO = (
     "Talk to me in plain words. I can:\n\n"
     "- **Answer a question** from your sources, with the pages I used. Ask for a table, steps, "
     "code or a diagram and you get one.\n"
+    "- **Fix a wrong answer**: say what is right, such as *That's wrong, it is 500*. You check it, "
+    "and answers use it from then on. You can undo it.\n"
+    "- **Manage knowledge bases and sources**: *Create a knowledge base called Q3 launch*, *Add "
+    "https://example.com to Q3 launch*, *Archive Q3 launch*, *Most used sources*.\n"
     "- **Do something later or again**: *Every weekday at 8, tell me what changed in the refund "
     "docs*. You check it before it starts.\n"
     "- **Show what I prepared** for you: *What's ready?* or *Catch me up*. Nothing is used until "
@@ -33,9 +46,9 @@ CAN_DO = (
     "- **Show results** of your scheduled tasks: *Latest results*.\n"
     "- **Show what other agents learned**, for a person to confirm: *Findings*.\n"
     "- **Stop or start**: *Pause*, *Resume*. *Limits* says what I may spend.\n\n"
-    "I only read and prepare. I never send, change or delete anything by myself."
+    "I never send, change or delete anything until you confirm the card I show you."
 )
-PERSON_ONLY = "Only the person can do that, on the Agent page or in a direct message."
+PERSON_ONLY = "Only the person can do that, in the chat or in a direct message."
 
 
 @dataclass(frozen=True)
@@ -43,6 +56,7 @@ class Say:
     text: str = ""
     tz: str = "UTC"
     history: tuple[dict[str, Any], ...] = ()
+    previous: Mapping[str, Any] | None = None
     sources: tuple[str, ...] = ()
     channel: str = "api"
     conversation: str | None = None
@@ -351,6 +365,38 @@ def _schedule(talk: Talk, text: str) -> None:
     talk.parts.append({"type": "card", "ask": text, "card": card})
 
 
+def _manage(talk: Talk, heard: manage_talk.Heard, text: str) -> None:
+    if heard.problem:
+        talk.text(heard.problem, "problem")
+        if heard.options:
+            options = [{"label": said, "say": said} for said in heard.options]
+            talk.parts.append({"type": "choices", "options": options})
+        return
+    if heard.managed.do in manage_talk.words.READS:
+        talk.parts += manage_talk.show(talk.context, heard)
+        return
+    shown = manage_talk.part(talk.context, heard.action or {}, talk.say.by_agent)
+    talk.parts.append({**shown, "said": text})
+    if talk.say.by_agent:
+        talk.text("A person confirms this in the chat, or you call the matching tool.", "note")
+
+
+def _correction(talk: Talk, heard: correction_words.Heard) -> bool:
+    before = talk.say.previous or {}
+    asked = corrections.Asked(
+        said=heard.correct,
+        question=before.get("question"),
+        answer=before.get("answer"),
+        answer_id=before.get("answer_id"),
+        documents=tuple(page for page in before.get("documents") or () if isinstance(page, dict)),
+    )
+    draft = corrections.draft(talk.context, asked)
+    if heard.needs_field and not draft["suggested"]:
+        return False
+    talk.parts.append(draft)
+    return True
+
+
 def _question(talk: Talk, text: str) -> None:
     from pheasant.services.assistant import AnswerRequest, answer
 
@@ -398,6 +444,17 @@ def _reply(talk: Talk, text: str) -> str:
         return "opening"
     heard = words.read(text)
     if heard is None:
+        try:
+            managed = manage_talk.hear(talk.context, text)
+            if managed is not None:
+                _manage(talk, managed, text)
+                return "manage"
+            fixed = correction_words.read(text, bool((talk.say.previous or {}).get("answer")))
+            if fixed is not None and _correction(talk, fixed):
+                return "correction"
+        except (ServiceError, PermissionDenied) as exc:
+            talk.text(str(exc), "problem")
+            return "manage"
         if talk.context.config.agents.schedules_enabled and schedules.asks(text):
             try:
                 _schedule(talk, text)

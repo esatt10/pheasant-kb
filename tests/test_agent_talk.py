@@ -196,7 +196,8 @@ def test_every_kind_of_part_has_a_text_form():
     drawn["visual"] = {"status": "declined", "diagram": bars}
     assert "May: 4" not in as_text([{"type": "answer", "answer": drawn}])
     assert set(TEXTS) == {
-        *("text facts item log task card result finding answer question choices link".split())
+        *("text facts item log task card result finding answer question choices link".split()),
+        *("action", "correction"),
     }
 
 

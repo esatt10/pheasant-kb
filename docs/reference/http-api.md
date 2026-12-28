@@ -338,6 +338,20 @@ Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). 
 
 See [Agent records](../how-to/agent-records.md).
 
+## Corrections and usage
+
+See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-usage.md).
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/corrections` | The ledger, newest first. `state` (`active`, `proposed`, `replaced`, `undone`), `source_name`, `path`, `as_of`, `limit`, `offset` |
+| POST | `/corrections` | `{"correct", "question", "wrong", "documents", "target"}`. `target` (`extension`, `source`, `id`, `field`) also changes that field |
+| POST | `/corrections/draft` | What a correction would change, for a person to check |
+| POST | `/corrections/{correction_id}/undo` | Undo one. The ledger keeps both |
+| POST | `/corrections/{correction_id}/decision` | `{"action": "accept"}` or `"reject"` for one an agent proposed |
+| GET | `/usage/sources` | Times found, used in answers and opened. Every source, or the documents of `source_name`, or one `path` with its log. `days`, `sort` (`cited`, `found`, `opened`, `last_used`, `unused`) |
+| POST | `/agent/actions` | `{"action", "code"}` from an `action` part of `/agent/talk`: does what the card showed. `409 ACTION_CHANGED` if it changed since |
+
 ## Knowledge gaps
 
 Questions people keep asking that the knowledge base does not answer. On when
@@ -353,7 +367,9 @@ The same service backs the MCP tools `list_gaps`, `describe_gap`,
 | GET | `/gaps/{gap_id}` | One gap with `asks`, `history`, `cause_detail` and the `actions` the caller may take. `404 UNKNOWN_GAP` for an id it does not hold. |
 | POST | `/gaps/{gap_id}/actions` | Body: `action` (`assign`, `add_source`, `write_record`, `accept_alias`, `fix_applied`, `reject`, `reopen`) and its field (`owner`, `target`, `text`, `candidate_id`, `reason`). Needs `artifacts.manage`. Returns `{action, result, gap}`. |
 | POST | `/gaps/{gap_id}/recheck` | Ask the question again now. `{closed, document, gap}`: it closes only if a document the asks did not reach covers it. |
-| POST | `/interactions/{interaction_id}/feedback` | `{"verdict": "not_answered", "question": …, "reason": …, "session_id": …}`. Records the mark and puts the question in its gap at once. The web UI's **Not answered** button under an answer sends it. |
+| POST | `/interactions/{interaction_id}/feedback` | `{"verdict": "not_answered", "question": …, "reason": …, "session_id": …}`. Records the mark and puts the question in its gap at once. The web UI's **Mark unanswered** button under an answer sends it. `web_pages.left_out` names pages found for that answer that are no longer synced. |
+| GET | `/feedback` | Answers marked unanswered, newest first, with who undid which. `undone` filters. |
+| POST | `/feedback/undo` | `{"feedback_id"}` or `{"interaction_id"}`. Takes a mark back, closes its gap if nobody else reported it, and brings its web pages back. |
 
 See [Knowledge gaps](../how-to/knowledge-gaps.md).
 

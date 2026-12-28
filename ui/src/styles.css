@@ -1166,7 +1166,18 @@ select.text-input {
   color: var(--text-soft);
 }
 
-.source-chip {
+.source-chip-wrap {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.source-chip-wrap--unused .source-chip {
   display: inline-flex;
   align-items: center;
   gap: calc(6px * var(--sp));
@@ -1181,14 +1192,39 @@ select.text-input {
   max-width: 100%;
 }
 
-.source-chip-wrap {
-  min-width: 0;
-  max-width: 100%;
-  flex-wrap: wrap;
-}
-
 .source-chip:hover {
   border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.source-chip-wrap > .source-chip {
+  color: var(--muted);
+}
+
+.source-chip-wrap--active {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 1px var(--warn);
+}
+
+.source-chip-wrap > .source-chip {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: calc(6px * var(--sp));
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px calc(8px * var(--sp)) 2px calc(6px * var(--sp));
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: calc(12px * var(--fs));
+  color: var(--text-soft);
+  text-align: left;
+  cursor: pointer;
+}
+
+.source-chip-wrap > .source-chip:hover {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -1221,10 +1257,6 @@ select.text-input {
   padding-left: calc(6px * var(--sp));
   border-left: 1px solid var(--border);
   color: var(--muted);
-}
-
-.source-chip--unused {
-  opacity: 0.55;
 }
 
 .thinking {
@@ -3622,10 +3654,15 @@ select.text-input {
 .mcp-app-frame--fullscreen { position: fixed; inset: 12px; z-index: 1000;
   width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); border-radius: 12px;
   box-shadow: 0 0 0 100vmax rgba(8, 10, 14, 0.6); }
-.source-chip-wrap { display: inline-flex; align-items: stretch; gap: calc(2px * var(--sp)); }
 .source-chip__visualize { border: 1px solid var(--border); background: var(--bg-raised);
   color: var(--muted); border-radius: 6px; padding: 0 calc(6px * var(--sp)); cursor: pointer; font-size: calc(11px * var(--fs)); }
 .source-chip__visualize:hover { color: var(--accent); border-color: var(--accent); }
+.source-chip-wrap > .source-chip__visualize { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 30px;
+  border: 0; border-left: 1px solid var(--border); background: none; color: var(--muted); padding: 0 6px; cursor: pointer;
+  font-size: calc(12px * var(--fs)); text-decoration: none; border-radius: 0; }
+.source-chip-wrap > .source-chip__words { padding: 0 10px; }
+.source-chip-wrap > .source-chip__visualize:hover { color: var(--accent-text); background: var(--accent-soft); }
+.msg__marked { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: max(12px, calc(12px * var(--fs))); }
 .composer__depth { font-size: calc(12px * var(--fs)); padding: calc(2px * var(--sp)) calc(4px * var(--sp)); border-radius: 6px;
   border: 1px solid var(--border); background: var(--bg-raised); color: var(--text); }
 .composer__context { display: inline-flex; align-items: center; gap: calc(6px * var(--sp)); }
@@ -4773,11 +4810,6 @@ select.text-input {
 ::highlight(pheasant-capture) {
   background-color: color-mix(in srgb, var(--accent, var(--warn)) 22%, transparent);
   text-decoration: underline dotted currentColor;
-}
-
-.source-chip--active {
-  border-color: var(--warn);
-  box-shadow: 0 0 0 1px var(--warn);
 }
 
 .pdf-shell {
@@ -6535,6 +6567,10 @@ select.text-input {
   gap: calc(2px * var(--sp));
 }
 
+.chat__scroll .msg--user + .msg {
+  margin-top: 14px;
+}
+
 .msg__actions {
   display: flex;
   flex-wrap: wrap;
@@ -6962,9 +6998,17 @@ select.text-input {
 
 @media (max-width: 860px) {
   .notebook--tabs .chat { padding-bottom: var(--keyboard-inset, 0px); }
-  .notebook--tabs .chat > .chat__float .floating__button { height: 44px; }
-  .notebook--tabs .chat > .chat__scroll { padding: 64px 14px 10px; }
-  .notebook--tabs .chat > .chat__scroll:has(> .chat-empty) { padding-top: 58px; }
+  .notebook--tabs .chat > .chat__float { position: static; flex: none; justify-content: flex-end; max-width: 100%; padding: 4px 10px; border-bottom: 1px solid var(--border); }
+  .notebook--tabs .chat > .chat__float .floating__button { height: 44px; box-shadow: none; }
+  .notebook--tabs .chat > .chat__scroll { padding: 12px 14px 10px; scroll-padding-top: 12px; }
+  .notebook--tabs .chat__scroll > * { scroll-margin-top: 12px; }
+  .notebook--tabs .sources-strip { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .notebook--tabs .source-chip-wrap { display: flex; }
+  .notebook--tabs .source-chip { min-height: 44px; }
+  .notebook--tabs .source-chip__visualize { min-width: 44px; }
+  .notebook--tabs .source-chip__label { max-width: none; flex: 0 1 auto; }
+  .notebook--tabs .source-chip__section { max-width: none; flex: 1 1 0; }
+  .notebook--tabs .sources-strip__toggle { min-height: 44px; justify-self: start; }
   .notebook--tabs .chat-empty { margin-block: auto; padding: 8px 4px; }
   .notebook--tabs .chat__composer {
     padding: 6px calc(8px + env(safe-area-inset-right, 0px)) 6px calc(8px + env(safe-area-inset-left, 0px));

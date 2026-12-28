@@ -1,4 +1,5 @@
 import { Button } from "../components/form";
+import { Icon } from "../shell/Icon";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -74,11 +75,14 @@ export function SourceStrip({
           ? ` · ${detection.coverage.checked}/${detection.coverage.listed ?? "?"} pages checked`
           : " · coverage unknown";
         return (
-          <span key={citation.index} className="source-chip-wrap">
-          <Button variant="plain"
-            className={`source-chip${citation.used ? "" : " source-chip--unused"}${
-              activeChunkId && citation.chunk_id === activeChunkId ? " source-chip--active" : ""
+          <span
+            key={citation.index}
+            className={`source-chip-wrap${citation.used ? "" : " source-chip-wrap--unused"}${
+              activeChunkId && citation.chunk_id === activeChunkId ? " source-chip-wrap--active" : ""
             }`}
+          >
+          <Button variant="plain"
+            className="source-chip"
             aria-pressed={activeChunkId ? citation.chunk_id === activeChunkId : undefined}
             onClick={() => onSelect(citation)}
             title={`${chipTooltip(citation)}\n\n${provider} · ${detection?.schedule ?? "Detection schedule unknown"}${coverage}`}
@@ -132,10 +136,9 @@ export function SourceStrip({
               </span>
             ) : null}
             {section ? <span className="source-chip__section">{section}</span> : null}
-            <span className="source-chip__section">{detection?.last_provider_check_at ? "source checked" : "check unknown"}</span>
           </Button>
           {citation.attribution?.open?.startsWith("/") ? (
-            <Link className="small" to={citation.attribution.open}>Open the conversation</Link>
+            <Link className="source-chip__visualize source-chip__words" to={citation.attribution.open}>Open the conversation</Link>
           ) : null}
           {citation.origin === "live" ? <LiveActions citation={citation} /> : null}
           {web ? (
@@ -147,7 +150,7 @@ export function SourceStrip({
               title={`Open ${citation.title} on ${citation.site ?? "the web"}`}
               aria-label={`Open web source ${citation.index}`}
             >
-              ↗
+              <Icon name="web" size={16} />
             </a>
           ) : null}
           {onOpen && openable(citation) ? (
@@ -158,7 +161,7 @@ export function SourceStrip({
               title="Open this file at the cited passage"
               aria-label={`Open source ${citation.index}`}
             >
-              ↗
+              <Icon name="file" size={16} />
             </Button>
           ) : null}
           {onVisualize ? (
@@ -169,7 +172,7 @@ export function SourceStrip({
               title="Draw a diagram of this passage"
               aria-label={`Draw a diagram of source ${citation.index}`}
             >
-              ◇
+              <Icon name="diagram" size={16} />
             </Button>
           ) : null}
           </span>
@@ -206,13 +209,13 @@ function LiveActions({ citation }: { citation: Citation }) {
           title="Open it where it lives"
           aria-label={`Open source ${citation.index} in its own system`}
         >
-          ↗
+          <Icon name="web" size={16} />
         </a>
       ) : null}
       {citation.item_id && citation.source_id ? (
         <Button variant="plain"
           type="button"
-          className="source-chip__visualize"
+          className="source-chip__visualize source-chip__words"
           data-permission="sources.manage"
           disabled={keep.isPending || keep.isSuccess}
           onClick={() => keep.mutate()}

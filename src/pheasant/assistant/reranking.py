@@ -145,7 +145,7 @@ def _pool(batches: list[list[Any]], candidates: int) -> tuple[list[Any], list[An
     for batch in batches:
         for rank, passage in enumerate(batch):
             key = passage.key()
-            if passage.raw.get("origin") == "attachment":
+            if passage.raw.get("origin") in ("attachment", "correction"):
                 pinned.setdefault(key, passage)
                 continue
             held = ranked.get(key)

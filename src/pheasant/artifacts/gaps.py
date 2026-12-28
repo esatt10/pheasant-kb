@@ -271,7 +271,7 @@ def _join(
         rejected = int(gap.get("rejected_demand") or 0)
         window = gap_store.demand(state, kb_id, _window_start(config, utc_now())).get(gap["id"])
         asks_now = int((window or {}).get("asks") or 0)
-        if asks_now >= max(2, 2 * rejected):
+        if asks_now >= (1 if gap.get("rejected_demand") == 0 else max(2, 2 * rejected)):
             fields.update(status="open", cause="pending", rejected_demand=None)
             gap.update(status="open", cause="pending", rejected_demand=None)
             record(

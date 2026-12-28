@@ -12,7 +12,7 @@ const gtm = { id: "gtm", routes: [{ path: "/gtm", label: "GTM" }] };
 test("the primary places, in one order, whatever is installed (UI-1)", () => {
   const bare = navigation([], everyone).primary.map((place) => place.label);
   const loaded = navigation([example, gtm], everyone).primary.map((place) => place.label);
-  assert.deepEqual(bare, ["Ask", "Agent", "Sources", "Graph", "Artifacts", "Activity"]);
+  assert.deepEqual(bare, ["Ask", "Sources", "Graph", "Artifacts", "Activity"]);
   assert.deepEqual(loaded, bare);
   assert.ok(bare.length <= PRIMARY_LIMIT);
 });

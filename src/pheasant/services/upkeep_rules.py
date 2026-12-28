@@ -138,6 +138,9 @@ def _live_calls(state: Any) -> None:
     from pheasant.federation import audit
 
     audit.prune(state)
+    from pheasant.persistence import document_uses
+
+    document_uses.prune(state)
 
 
 def _web_calls(context: ServiceContext) -> None:

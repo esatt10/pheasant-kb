@@ -8,10 +8,13 @@ from pheasant.persistence.answer_slots import SCHEMA as SLOT_SCHEMA
 from pheasant.persistence.answer_tables import ANSWER_SCHEMA
 from pheasant.persistence.change_events import SCHEMA as CHANGE_SCHEMA
 from pheasant.persistence.commit_fence import FENCE_SCHEMA
+from pheasant.persistence.corrections import SCHEMA as CORRECTIONS_SCHEMA
 from pheasant.persistence.document_history import SCHEMA as HISTORY_SCHEMA
 from pheasant.persistence.document_timings import TIMINGS_SCHEMA
+from pheasant.persistence.document_uses import SCHEMA as USES_SCHEMA
 from pheasant.persistence.embedding_space_tables import SCHEMA as EMBEDDING_SPACES_SCHEMA
 from pheasant.persistence.exa_calls import SCHEMA as EXA_CALLS_SCHEMA
+from pheasant.persistence.feedback_undo import SCHEMA as FEEDBACK_UNDO_SCHEMA
 from pheasant.persistence.gap_store import GAP_SCHEMA
 from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
@@ -1160,6 +1163,7 @@ CORE_SCHEMA += PACK_SCHEMA + SERVED_SCHEMA + A2A_SCHEMA + SPEECH_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA + JOB_SCHEMA + RELIANCE_SCHEMA + PREPARED_SCHEMA + SCHEDULE_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA + SPEND_SCHEMA + CHANGE_SCHEMA + SLOT_SCHEMA + RUN_SCHEMA
 CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA + UPKEEP_SCHEMA + EMBEDDING_SPACES_SCHEMA
+CORE_SCHEMA += CORRECTIONS_SCHEMA + USES_SCHEMA + FEEDBACK_UNDO_SCHEMA
 
 POSTGRES_EXTRAS = """\
 CREATE TABLE IF NOT EXISTS chunks_fts (

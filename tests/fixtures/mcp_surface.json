@@ -2677,7 +2677,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Mark that an answer did not answer its question (give the question or\nthe call's interaction_id); opens or joins its gap and returns it.",
+    "description": "Mark that an answer did not answer its question (give the question or\nthe call's interaction_id); opens or joins its gap and returns it. undo takes\na mark back, by the interaction_id or feedback_id it was made with.",
     "inputSchema": {
      "properties": {
       "interaction_id": {
@@ -2726,6 +2726,10 @@
         }
        ],
        "default": null
+      },
+      "undo": {
+       "default": false,
+       "type": "boolean"
       }
      },
      "required": [
@@ -7456,6 +7460,108 @@
     },
     "name": "control_gtm_run"
    },
+   "correct_answer": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Propose the right answer when pheasant's was wrong. A person accepts it in pheasant; from then on search and answers use it. Pass the question, what was wrong, what is correct and the documents ({source, path}) it is about. target ({extension, source, id, field}) proposes a new value for one field, such as a GTM company's. withdraw=<id> takes back a proposal.",
+    "inputSchema": {
+     "properties": {
+      "correct": {
+       "default": "",
+       "type": "string"
+      },
+      "documents": {
+       "anyOf": [
+        {
+         "items": {
+          "additionalProperties": {
+           "type": "string"
+          },
+          "type": "object"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "note": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "question": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "target": {
+       "anyOf": [
+        {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "withdraw": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "wrong": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "correct_answer"
+   },
    "create_draft": {
     "annotations": {
      "readOnlyHint": false
@@ -10688,6 +10794,67 @@
     },
     "name": "get_snapshot"
    },
+   "get_source_usage": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "How often each source was found by searches, used in answers and opened over the last days, with a daily trend. source_name lists its documents; path adds one document's log. sort: cited, found, opened, last_used or unused.",
+    "inputSchema": {
+     "properties": {
+      "days": {
+       "default": 30,
+       "type": "integer"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 50,
+       "type": "integer"
+      },
+      "offset": {
+       "default": 0,
+       "type": "integer"
+      },
+      "path": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sort": {
+       "default": "cited",
+       "type": "string"
+      },
+      "source_name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "get_source_usage"
+   },
    "get_sync_history": {
     "annotations": {
      "readOnlyHint": true
@@ -11821,6 +11988,81 @@
      "type": "object"
     },
     "name": "list_connections"
+   },
+   "list_corrections": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "The ledger of corrections: what was wrong, what is right, who said so and when it applied. state is active, proposed, replaced or undone. as_of reads it as it was then.",
+    "inputSchema": {
+     "properties": {
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 50,
+       "type": "integer"
+      },
+      "offset": {
+       "default": 0,
+       "type": "integer"
+      },
+      "path": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source_name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "state": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_corrections"
    },
    "list_document_links": {
     "annotations": {
@@ -12960,6 +13202,44 @@
     },
     "name": "list_tuning_trials"
    },
+   "list_unanswered": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "Answers people marked unanswered, with who undid which and the web pages left out. Undo one with mark_unanswered(undo=true).",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "default": 50,
+       "type": "integer"
+      },
+      "undone": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_unanswered"
+   },
    "list_usage_sessions": {
     "annotations": {
      "readOnlyHint": true
@@ -13580,6 +13860,17 @@
        ],
        "default": null
       },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "owner": {
        "anyOf": [
         {
@@ -13685,7 +13976,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Mark that an answer did not answer its question (give the question or\nthe call's interaction_id); opens or joins its gap and returns it.",
+    "description": "Mark that an answer did not answer its question (give the question or\nthe call's interaction_id); opens or joins its gap and returns it. undo takes\na mark back, by the interaction_id or feedback_id it was made with.",
     "inputSchema": {
      "properties": {
       "interaction_id": {
@@ -13734,6 +14025,10 @@
         }
        ],
        "default": null
+      },
+      "undo": {
+       "default": false,
+       "type": "boolean"
       }
      },
      "required": [

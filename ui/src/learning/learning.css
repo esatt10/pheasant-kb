@@ -1,0 +1,36 @@
+.fixcard { display: grid; gap: 12px; min-width: 0; padding: 14px 16px; border: 1px solid var(--border-strong, var(--border)); border-radius: var(--radius-md); background: var(--bg-raised); }
+.fixcard > * { min-width: 0; }
+.fixcard h2, .sourceuse h2 { margin: 0; font-size: 15px; }
+.fixcard p { margin: 0; overflow-wrap: anywhere; }
+.fixcard--danger { border-color: var(--danger); }
+.fixcard__rows { margin: 0; display: grid; gap: 6px; }
+.fixcard__rows > div { display: grid; grid-template-columns: minmax(90px, 30%) minmax(0, 1fr); gap: 12px; }
+.fixcard__rows dt { color: var(--text-soft); }
+.fixcard__rows dd { margin: 0; overflow-wrap: anywhere; }
+.fixcard__warning { border-left: 3px solid var(--warn); padding-left: 10px; }
+.fixcard__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fixcard__done { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.learnlog { list-style: none; margin: 0; padding: 0; }
+.learnlog > li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.learnlog__what { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.learnlog del { color: var(--text-soft); }
+.learnlog ins { text-decoration: none; font-weight: 600; }
+.learnlog__filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.sourceuse { display: grid; gap: 16px; min-width: 0; }
+.sourceuse > * { min-width: 0; margin: 0; }
+.sourceuse__trail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.sourceuse__totals { display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.sourceuse__totals dt { color: var(--text-soft); font-size: 12px; }
+.sourceuse__totals dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; }
+.sourceuse__totals dd .small { font-weight: 400; }
+.sourceuse__scroll { overflow-x: auto; }
+.sourceuse table { width: 100%; border-collapse: collapse; }
+.sourceuse :is(th, td) { padding: 8px 16px 8px 0; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.sourceuse :is(th, td):first-child { text-align: left; min-width: 150px; overflow-wrap: anywhere; }
+.sourceuse th { color: var(--text-soft); font-size: 12px; font-weight: 600; }
+.sourceuse__name { border: 0; background: none; padding: 4px 0; min-height: 24px; text-align: left; color: var(--accent-text, var(--accent)); cursor: pointer; }
+.sourceuse__name:hover { text-decoration: underline; }
+@media (max-width: 860px) {
+  .fixcard__actions .btn, .learnlog .btn, .sourceuse__trail .btn { min-height: 44px; }
+  .sourceuse__name { min-height: 44px; }
+}

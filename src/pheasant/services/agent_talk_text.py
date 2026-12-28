@@ -134,7 +134,21 @@ def answer_text(part: Part) -> str:
     return "\n\n".join(said)
 
 
+def action_text(part: Part) -> str:
+    lines = [f"**{part['title']}**", ""]
+    lines += [f"- **{row['label']}:** {row['value']}" for row in part["rows"]]
+    lines += [f"- {warning}" for warning in part["warnings"]]
+    return "\n".join(lines)
+
+
+def correction_text(part: Part) -> str:
+    said = part["correct"] or "Say what the right answer is."
+    return f"Check this correction before it is used: {said}"
+
+
 TEXTS = {
+    "action": action_text,
+    "correction": correction_text,
     "text": lambda part: part["text"],
     "facts": facts_text,
     "log": log_text,

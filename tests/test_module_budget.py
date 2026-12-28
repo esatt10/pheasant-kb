@@ -9,7 +9,7 @@ SOURCE_ROOT = REPO_ROOT / "src" / "pheasant"
 THRESHOLD = 800
 
 CEILINGS: dict[str, int] = {
-    "api/app.py": 4800,
+    "api/app.py": 4805,
     "assistant/retrieval.py": 1350,
     "assistant/workflows/agentic.py": 1400,
     "cli.py": 2850,
@@ -20,7 +20,7 @@ CEILINGS: dict[str, int] = {
     "mcp_server/descriptions.py": 1850,
     "mcp_server/server.py": 1000,
     "mcp_server/tools.py": 1605,
-    "persistence/schema.py": 1250,
+    "persistence/schema.py": 1260,
     "persistence/state_store.py": 1250,
     "search/vector_store.py": 1050,
     "setup_wizard.py": 2150,

@@ -1044,7 +1044,8 @@ TOOLS: dict[str, str] = {
     ),
     "mark_unanswered": (
         "Mark that an answer did not answer its question (give the question or\n"
-        "the call's interaction_id); opens or joins its gap and returns it."
+        "the call's interaction_id); opens or joins its gap and returns it. undo takes\n"
+        "a mark back, by the interaction_id or feedback_id it was made with."
     ),
     "mark_watch_notices_read": (
         "Mark the caller's notices read: ids, or every unread one when omitted."

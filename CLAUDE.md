@@ -279,7 +279,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 446 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 452 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2267,9 +2267,23 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `receipt` (seconds, calls, tokens, cached share, operator cost). Both off
   on the standalone table, so its payloads are byte-identical.
   `tests/test_evidence_conflicts.py`, `tests/test_answer_reuse.py`.
+- **The chat corrects, manages and undoes** (`services/corrections.py`,
+  `persistence/corrections.py`, `assistant/corrected.py`; `services/manage_talk.py` with
+  `assistant/manage_words.py`; `services/unanswered.py`; `services/document_uses.py`). A
+  correction is a row in an append-only ledger (triggers refuse change), folded per subject
+  and read at the request's `as_of`, so a question about a day before it gets the old answer.
+  Search and answers carry it as evidence; an extension's `Corrector` (GTM's
+  `pheasant_gtm/corrections.py`) also changes the field, and undo restores the override that
+  was there. Reuse keys mix in the ledger's generation. Every change said in the chat is a
+  card whose code digests the action, what it showed and the target's state;
+  `POST /agent/actions` refuses a stale one, and an agent never confirms. Undoing an
+  unanswered mark withdraws it from its gap and brings back the web pages it left out.
+  Document uses are buffered off the request path into a one-year log and daily totals kept
+  for good. `tests/test_corrections.py`, `test_gtm_corrections.py`, `test_manage_from_chat.py`,
+  `test_unanswered_undo.py`, `test_source_usage_log.py`, `test_chat_corrections_browser.py`.
 - **Talking to the agent is one operation drawn per channel** (`services/agent_talk.py`,
   words in `assistant/agent_words.py`, text form `services/agent_talk_text.py`; `POST
-  /agent/talk`, MCP `talk_to_agent`, the core Agent page `ui/src/agent/`, Slack blocks and
+  /agent/talk`, MCP `talk_to_agent`, the Ask chat through `ui/src/agent/`, Slack blocks and
   Teams cards in `extensions/workplace/.../cards.py`). A reply is typed parts plus the same
   as text. Whole phrases are read with no model; anything else is a question for
   `services.assistant.answer`. An agent may look, propose and pause, never decide. Buttons

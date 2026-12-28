@@ -166,6 +166,7 @@ def describe_gap(
         {
             "question": ask["question"],
             "signal": ask["signal"],
+            "feedback_id": str(ask["ask_id"])[3:] if str(ask["ask_id"]).startswith("fb:") else None,
             "modality": ask.get("modality"),
             "asked_at": ask["asked_at"],
             **({"principal": ask.get("principal")} if admin else {}),
@@ -373,16 +374,19 @@ def mark_unanswered(context: ServiceContext, request: UnansweredMark) -> dict[st
     )
     report = domain.ScanReport(enabled=True)
     gaps, redo, placed = domain.group(context.config, context.state, kb, [ask], report)
+    from pheasant.services import unanswered
+
+    left = unanswered.leave_out(context, kb, feedback_id, reference, question)
+    done = {"recorded": True, "feedback_id": feedback_id, "web_pages": left}
     gap_id = placed.get(ask.id)
     if gap_id is None:
-        return {"recorded": True, "feedback_id": feedback_id, "gap": None}
+        return {**done, "gap": None}
     pending = [g for g in gaps if g["id"] in redo and g["status"] in domain.WORKING]
     if pending and context.searcher is not None:
         domain.explain(context.config, context.state, kb, pending, context.searcher)
     gap = _load(context, kb, gap_id)
     return {
-        "recorded": True,
-        "feedback_id": feedback_id,
+        **done,
         "gap": _view(context, gap, _demand(context, kb)),
         "new_gap": report.created > 0,
     }

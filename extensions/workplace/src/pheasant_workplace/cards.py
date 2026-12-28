@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
 from typing import Any
 
 from pheasant.services.agent_talk_text import TEXTS
@@ -36,6 +37,9 @@ def buttons(part: Part, base: str) -> list[dict[str, str]]:
         found.append({"label": "Confirm", "say": f"confirm {part['code']}"})
     elif kind == "choices":
         found += [{"label": o["label"], "say": o["say"]} for o in part["options"][:5]]
+    elif kind == "action":
+        said = urllib.parse.quote(str(part.get("said") or part["title"])[:1500])
+        found.append({"label": "Check it in pheasant", "to": f"/?say={said}"})
     elif kind == "link":
         found.append({"label": part["label"], "to": part["to"]})
     return [

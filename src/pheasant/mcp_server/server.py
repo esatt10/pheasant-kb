@@ -34,6 +34,7 @@ from pheasant.mcp_server.guard_tools import register_guard_tools
 from pheasant.mcp_server.history_tools import register_history_tools
 from pheasant.mcp_server.inventory_tools import register_inventory_tools
 from pheasant.mcp_server.job_tools import register_job_tools
+from pheasant.mcp_server.learning_tools import register_learning_tools
 from pheasant.mcp_server.live_source_tools import register_live_source_tools
 from pheasant.mcp_server.model_tools import register_model_tools
 from pheasant.mcp_server.pack_tools import register_pack_tools
@@ -651,6 +652,7 @@ def create_mcp_server(
     register_watch_tools(mcp, tools, anticipated)
     register_team_tools(mcp, tools, anticipated)
     register_work_tools(mcp, tools, anticipated)
+    register_learning_tools(mcp, tools, anticipated)
     subscriptions.register_resources(mcp, tools, anticipated_resource)
     register_source_url_tools(mcp, tools, anticipated)
     register_live_source_tools(mcp, tools, anticipated)

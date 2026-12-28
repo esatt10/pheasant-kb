@@ -211,6 +211,10 @@ def add_ask(state: Any, gap_id: str, ask: dict[str, Any]) -> None:
     )
 
 
+def drop_ask(state: Any, gap_id: str, ask_id: str) -> None:
+    state.execute("DELETE FROM knowledge_gap_asks WHERE gap_id=? AND ask_id=?", (gap_id, ask_id))
+
+
 def asked(state: Any, kb_id: str, ask_ids: list[str]) -> set[str]:
     found: set[str] = set()
     for start in range(0, len(ask_ids), 500):
@@ -336,7 +340,8 @@ def feedback_since(state: Any, kb_id: str, since: str, limit: int) -> list[dict[
         for row in state.rows(
             """SELECT id, interaction_id, verdict, question, reason, principal, session_id,
                       modality, created_at
-               FROM answer_feedback WHERE kb_id=? AND created_at >= ?
+               FROM answer_feedback f WHERE kb_id=? AND created_at >= ?
+                 AND NOT EXISTS (SELECT 1 FROM feedback_withdrawals w WHERE w.feedback_id=f.id)
                ORDER BY created_at, id LIMIT ?""",
             (kb_id, since, int(limit)),
         )

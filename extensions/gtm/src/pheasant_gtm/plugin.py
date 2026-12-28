@@ -1,5 +1,6 @@
 from pheasant.extensions import (
     Command,
+    Corrector,
     Extension,
     Provenance,
     ReadyTask,
@@ -92,6 +93,30 @@ READY_TASKS = (
 )
 
 
+def _about(context, knowledge_base, source, path):
+    from pheasant_gtm import corrections
+
+    return corrections.about(context, knowledge_base, source, path)
+
+
+def _find(context, knowledge_base, text):
+    from pheasant_gtm import corrections
+
+    return corrections.find(context, knowledge_base, text)
+
+
+def _check(context, knowledge_base, target, value):
+    from pheasant_gtm import corrections
+
+    return corrections.check(context, knowledge_base, target, value)
+
+
+def _change(context, knowledge_base, target, value):
+    from pheasant_gtm import corrections
+
+    corrections.change(context, knowledge_base, target, value)
+
+
 def extension() -> Extension:
     return Extension(
         id="gtm",
@@ -133,4 +158,5 @@ def extension() -> Extension:
         entity_seeds=entity_seeds,
         page_renderer=page_renderer,
         ready_tasks=READY_TASKS,
+        corrector=Corrector(_about, _find, _check, _change),
     )

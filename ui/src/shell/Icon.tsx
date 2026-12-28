@@ -33,6 +33,9 @@ const PATHS: Record<string, string> = {
   back: "M12 4l-6 6 6 6",
   sliders: "M3 6h8M15 6h2M13 4v4M3 14h2M9 14h8M7 12v4",
   plug: "M7 2v4M13 2v4M5 6h10v3a5 5 0 0 1-10 0zM10 14v4",
+  web: "M8 4H4v12h12v-4M11 3h6v6M17 3l-8 8",
+  file: "M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5M7.5 10.5h5M7.5 13.5h5",
+  diagram: "M7 3h6v4H7zM2.5 13h6v4h-6zM11.5 13h6v4h-6zM10 7v3M5.5 13v-3h9v3",
   sync: "M4 9a6 6 0 0 1 10.5-3.5L16 7M16 3v4h-4M16 11a6 6 0 0 1-10.5 3.5L4 13M4 17v-4h4",
 };
 

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { AnswerText } from "../schedules/AnswerText";
@@ -7,6 +8,11 @@ import { schedulesApi, type Task } from "../schedules/api";
 import { Button } from "../components/form";
 import { FindingRow } from "../findings/FindingsPanel";
 import { PreparedCard } from "../watches/ReadyForYou";
+import { setActiveKnowledgeBase } from "../api/client";
+import { ActionCard } from "../learning/ActionCard";
+import { CorrectionCard, CorrectionSaved } from "../learning/CorrectionCard";
+import "../watches/ready.css";
+import "./agent.css";
 import { settledSays, type LogEntry, type Part } from "./talkModel";
 
 interface Doing {
@@ -17,7 +23,8 @@ interface Doing {
 
 const DECIDED = { confirm: "Confirmed. Other agents can use it now.", reject: "Rejected. The agent can read why.", flag: "Flagged." };
 
-export function ReplyParts({ parts, onSay, onAsk, onSettled }: { parts: Part[] } & Doing) {
+export function ReplyParts({ parts, onSay, onAsk, onSettled, onShown }: { parts: Part[]; onShown?: () => void } & Doing) {
+  useEffect(() => onShown?.(), []);
   return <>{parts.map((part, at) => <OnePart key={at} part={part} at={at} onSay={onSay} onAsk={onAsk} onSettled={onSettled} />)}</>;
 }
 
@@ -55,6 +62,25 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
       return <ul className="findings__list"><FindingRow finding={part.finding} canReview={part.can_review} onSettled={(choice) => settle(DECIDED[choice])} /></ul>;
     case "choices":
       return <div className="talk__choices">{part.options.map((option) => <Button key={option.say} size="small" onClick={() => onSay(option.say)}>{option.label}</Button>)}</div>;
+    case "action":
+      return (
+        <ActionCard
+          part={part}
+          onSay={onSay}
+          onClose={() => settle("Cancelled. Nothing was changed.")}
+          onDone={(done) => settle(
+            done.says,
+            ...(done.open ? [{ type: "open_kb" as const, id: done.open }] : []),
+            ...(done.undo ? [{ type: "choices" as const, options: [{ label: "Undo", say: done.undo }] }] : []),
+          )}
+        />
+      );
+    case "correction":
+      return <CorrectionCard draft={part} onSaved={(made) => onSettled(at, [{ type: "corrected", made }])} onClose={() => settle("Cancelled. Nothing was corrected.")} />;
+    case "corrected":
+      return <CorrectionSaved made={part.made} onAskAgain={part.made.question ? () => onAsk(part.made.question!) : undefined} />;
+    case "open_kb":
+      return <p className="talk__link"><Button size="small" onClick={() => setActiveKnowledgeBase(part.id)}>Open it</Button></p>;
     case "link":
       return <p className="talk__link"><Link to={part.to}>{part.label}</Link></p>;
     default:

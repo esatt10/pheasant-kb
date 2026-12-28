@@ -1,3 +1,4 @@
+import { settled, type Part, type Talked } from "../agent/talkModel";
 import { createContext, useContext, useEffect, useMemo, useReducer } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -53,6 +54,8 @@ export interface ChatTurn {
   answer?: ChatAnswer;
   error?: string;
   drawn?: VisualResponse;
+  talk?: Talked;
+  marked?: { pages: number };
 }
 
 export interface SessionState {
@@ -177,6 +180,9 @@ export type SessionAction =
   | { type: "toggle-draft-collapsed" }
   | { type: "answered"; id: string; answer: ChatAnswer }
   | { type: "ask-failed"; id: string; error: string }
+  | { type: "talked"; id: string; talk: Talked }
+  | { type: "talk-settled"; id: string; at: number; parts: Part[] }
+  | { type: "marked"; id: string; marked: { pages: number } | null }
   | { type: "visual-drawn"; id: string; drawn: VisualResponse }
   | { type: "clear-view" }
   | { type: "new-conversation" }
@@ -353,6 +359,19 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
           turn.id === action.id ? { ...turn, drawn: action.drawn } : turn,
         ),
       };
+    case "talked":
+      return { ...state, turns: state.turns.map((turn) => (turn.id === action.id ? { ...turn, talk: action.talk } : turn)) };
+    case "talk-settled":
+      return {
+        ...state,
+        turns: state.turns.map((turn) =>
+          turn.id === action.id && turn.talk
+            ? { ...turn, talk: { ...turn.talk, parts: settled(turn.talk.parts, action.at, action.parts) } }
+            : turn,
+        ),
+      };
+    case "marked":
+      return { ...state, turns: state.turns.map((turn) => (turn.id === action.id ? { ...turn, marked: action.marked ?? undefined } : turn)) };
     case "ask-failed":
       return {
         ...state,

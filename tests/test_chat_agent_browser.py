@@ -16,12 +16,13 @@ from tests.fake_realtime import serve, stop
 from tests.test_findings_browser import SIZES, _fits
 from tests.test_receipt_browser import browser  # noqa: F401
 
+playwright_expect = pytest.importorskip("playwright.sync_api").expect
 BUNDLE = Path(os.environ.get("PHEASANT_UI_DIST") or "missing")
 
 
 @pytest.fixture()
 def region(loaded_config: Any) -> Iterator[dict[str, Any]]:
-    if not list(BUNDLE.glob("assets/AgentPage*.js")):
+    if not list(BUNDLE.glob("assets/ScheduledPage*.js")):
         pytest.skip("build the UI first")
     loaded_config.agents = replace(loaded_config.agents, enabled=True)
     loaded_config.sync.scheduler.enabled = False
@@ -38,7 +39,7 @@ def test_switching_on_counts_for_a_day_before_it_may_run(browser, region, size):
     services = region["services"]
     page = browser.new_page(viewport={"width": size[0], "height": size[1]})
     page.goto(f"{region['url']}/agent?view=settings")
-    page.get_by_role("heading", name="Agent", exact=True).wait_for()
+    page.wait_for_url("**/schedules?view=agent")
     assert page.get_by_role("button", name="Let it run").count() == 0
     page.get_by_role("button", name="Start one day of counting").click()
     start = page.get_by_role("button", name="Let it run")
@@ -81,14 +82,15 @@ def test_a_person_talks_to_the_agent(browser, region, monkeypatch, size):  # noq
     monkeypatch.setattr(assistant, "answer", lambda *a, **k: {**real(*a, **k), "answer": SAID})
     agent_settings._store(services, {"mode": "running"}, "ana")
     page = browser.new_page(viewport={"width": size[0], "height": size[1]})
-    page.goto(f"{region['url']}/agent")
-    page.get_by_text("I do not prepare work for you yet").wait_for()
-    box = page.get_by_label("Message the agent")
+    page.goto(f"{region['url']}/agent?say=status")
+    box = page.get_by_label("Ask a question")
+    playwright_expect(box).to_have_value("status")
+    assert page.url.rstrip("/") == region["url"].rstrip("/")
 
     def say(text: str) -> Any:
         box.fill(text)
         box.press("Enter")
-        return page.locator(f'[data-turn="{text}"]')
+        return page.locator(f'[data-turn="{text}"]').last
 
     say("turn on").get_by_text("watching what changes").wait_for()
     said = say("When does it restart?")
@@ -120,6 +122,46 @@ def test_a_person_talks_to_the_agent(browser, region, monkeypatch, size):  # noq
     assert at["y"] + at["height"] <= shown["y"] + shown["height"], "the newest reply is in view"
     _fits(page, "agent-status", size)
     page.reload()
-    page.get_by_label("Message the agent").wait_for()
+    page.get_by_label("Ask a question").wait_for()
     assert page.locator('[data-turn="status"]').count() == 0
+    page.close()
+
+
+def _seen(page: Any, name: str, size: tuple[int, int]) -> None:
+    page.wait_for_timeout(250)
+    _fits(page, name, size)
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_knowledge_base_is_made_and_archived_from_the_chat(browser, region, size):  # noqa: F811
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    page.goto(region["url"])
+    page.get_by_role("button", name="Show my knowledge bases").wait_for()
+    _seen(page, "chat-open", size)
+    box = page.get_by_label("Ask a question")
+
+    def say(text: str) -> Any:
+        box.fill(text)
+        box.press("Enter")
+        return page.locator(f'[data-turn="{text}"]').last
+
+    made = say("Create a knowledge base called Q3 launch")
+    made.get_by_role("button", name="Create", exact=False).first.wait_for()
+    _seen(page, "chat-create-kb", size)
+    made.locator(".fixcard .btn--primary").click()
+    made.get_by_text("Q3 launch is ready.").wait_for()
+    say("Show my knowledge bases").get_by_text("Q3 launch").first.wait_for()
+    gone = say("Archive Q3 launch")
+    gone.locator(".fixcard__actions .btn").first.click()
+    gone.get_by_text("Q3 launch is archived.").wait_for()
+    gone.get_by_role("button", name="Undo").click()
+    back = page.locator('[data-turn="Restore the knowledge base Q3 launch"]')
+    back.locator(".fixcard__actions .btn").first.click()
+    back.get_by_text("Done.", exact=False).or_(
+        back.get_by_text("Q3 launch is", exact=False)
+    ).first.wait_for()
+    plain = say("What can you do?")
+    plain.get_by_text("Fix a wrong answer").wait_for()
+    plain.get_by_role("button", name="Ask it as a question instead").click()
+    page.locator('[data-turn="What can you do?"]').nth(1).locator(".msg__answer").wait_for()
     page.close()

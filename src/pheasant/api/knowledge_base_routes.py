@@ -82,6 +82,7 @@ class PrivateMarkBody(BaseModel):
 
 
 class UpdateBody(BaseModel):
+    name: str | None = None
     description: str | None = None
     ttl_days: int | None = None
     visibility: str | None = None
@@ -213,6 +214,7 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
             services,
             kb_id,
             kb_service.UpdateRequest(
+                name=body.name,
                 description=body.description,
                 ttl_days=body.ttl_days,
                 visibility=body.visibility,

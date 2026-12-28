@@ -174,10 +174,10 @@ def _handle(services: Any, incoming: Incoming, outlet: Outlet, identity_service:
 
 
 def _for_agent(services: Any, incoming: Incoming) -> bool:
-    from pheasant.assistant import agent_words
+    from pheasant.assistant import agent_words, manage_words
     from pheasant.services import schedules
 
-    if agent_words.read(incoming.text) is not None:
+    if agent_words.read(incoming.text) is not None or manage_words.read(incoming.text) is not None:
         return True
     later = services.config.agents.schedules_enabled and schedules.asks(incoming.text)
     return incoming.direct and later
@@ -186,13 +186,13 @@ def _for_agent(services: Any, incoming: Incoming) -> bool:
 def _agent(
     services: Any, incoming: Incoming, outlet: Outlet, identity: Identity, identity_service: Any
 ) -> None:
-    from pheasant.assistant import agent_words
+    from pheasant.assistant import agent_words, manage_words
     from pheasant.services import agent_talk
 
     base = public_url(services, identity_service)
-    if agent_words.read(incoming.text) is None:
+    if agent_words.read(incoming.text) is None and manage_words.read(incoming.text) is None:
         text = "I can do that on a schedule. Check it in pheasant before it starts."
-        to = f"/agent?say={urllib.parse.quote(incoming.text[:1500])}"
+        to = f"/?say={urllib.parse.quote(incoming.text[:1500])}"
         link = {"type": "link", "label": "Check the task", "to": to}
         outlet.post(text, [{"type": "text", "text": text}, link], base)
         return

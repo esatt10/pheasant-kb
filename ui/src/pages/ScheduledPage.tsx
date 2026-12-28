@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
+import { AgentSettings } from "../agent/AgentSettings";
+import "../agent/agent.css";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Field, TextArea, serviceErrorMessage } from "../components/form";
+import { Button, Field, SegmentedControl, TextArea, serviceErrorMessage } from "../components/form";
 import { SkeletonRows } from "../components/Skeleton";
 import { CheckCard } from "../schedules/CheckCard";
 import { TaskRow } from "../schedules/TaskRow";
@@ -8,6 +11,21 @@ import { schedulesApi } from "../schedules/api";
 import { GROUPS, groupOf } from "../schedules/model";
 
 export function ScheduledPage() {
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view") === "agent" ? "agent" : "tasks";
+  const tabs = (
+    <SegmentedControl
+      aria-label="Scheduled"
+      value={view}
+      onChange={(next: "tasks" | "agent") => setParams(next === "agent" ? { view: next } : {})}
+      options={[{ value: "tasks", label: "Tasks" }, { value: "agent", label: "Work prepared for you" }]}
+    />
+  );
+  if (view === "agent") return <div className="page tasks"><h1>Scheduled</h1>{tabs}<AgentSettings /></div>;
+  return <Tasks tabs={tabs} />;
+}
+
+function Tasks({ tabs }: { tabs: ReactNode }) {
   const client = useQueryClient();
   const [words, setWords] = useState("");
   const [asking, setAsking] = useState<string | null>(null);
@@ -22,6 +40,7 @@ export function ScheduledPage() {
   return (
     <div className="page tasks">
       <h1>Scheduled</h1>
+      {tabs}
       <p className="muted">Tasks pheasant does for you later or again. Each one reads what you can open and writes you a result.</p>
       {listing.isError ? <p className="error" role="alert">{serviceErrorMessage(listing.error)}</p> : null}
       {listing.data && !listing.data.available ? <p className="msg__hint">Scheduled tasks are turned off in this install.</p> : null}

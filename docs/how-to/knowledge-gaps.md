@@ -43,7 +43,7 @@ Three signals, each a fact rather than a score:
 - **Answer cited nothing**: an answer whose route was a search and that cited
   no passage. Inventory answers (questions about the knowledge base itself)
   are not counted.
-- **Marked not answered**: a person pressed **Not answered** under an answer,
+- **Marked not answered**: a person pressed **Mark unanswered** under an answer,
   or an agent called `mark_unanswered`. This one joins its gap at once rather
   than waiting for the next scan.
 
@@ -81,3 +81,8 @@ finished syncs read from `sync_events`, for a cursor that runs where answers
 are made), and **Ask again** (`recheck_gap`) does it on demand. A closed gap reopens when
 the question is asked and fails again; a gap marked won't fix reopens when
 twice as many people ask it as when it was rejected.
+
+## Undo a mark
+
+Under **Knowledge gaps**, *Marked unanswered* lists every mark. **Undo** takes one back. See
+[Corrections](corrections.md#mark-an-answer-unanswered).

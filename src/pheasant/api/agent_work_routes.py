@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from pheasant.security.identity import effective_principal
-from pheasant.services import acting, agent_settings, agent_talk, prepared
+from pheasant.services import acting, agent_settings, agent_talk, manage_talk, prepared
 
 
 class SettingsBody(BaseModel):
@@ -38,10 +38,16 @@ class TalkBody(BaseModel):
     text: str = ""
     tz: str = "UTC"
     history: list[dict[str, Any]] = []
+    previous: dict[str, Any] | None = None
     sources: list[str] = []
     conversation_id: str | None = None
     answer: bool = True
     principal: str | None = None
+
+
+class ActionBody(BaseModel):
+    action: dict[str, Any]
+    code: str
 
 
 def register_agent_work_routes(app: FastAPI, services: Any) -> None:
@@ -57,12 +63,21 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
                 text=body.text,
                 tz=body.tz,
                 history=tuple(body.history),
+                previous=body.previous,
                 sources=tuple(body.sources),
                 conversation=body.conversation_id,
                 answer=body.answer,
                 principal=body.principal,
             ),
         )
+
+    @app.post(
+        "/agent/actions",
+        description="Do what an action card from /agent/talk shows. The code is that card's; "
+        "if anything it shows has changed since, nothing is done (409 ACTION_CHANGED).",
+    )
+    def run_agent_action(body: ActionBody) -> dict:
+        return manage_talk.run(services, body.action, body.code)
 
     @app.get("/agent/settings", description="The limits for work that runs by itself.")
     def agent_rules() -> dict:

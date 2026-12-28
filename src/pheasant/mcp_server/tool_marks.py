@@ -23,6 +23,7 @@ READS = frozenset(
     list_activity list_archived_documents
     list_artifact_candidates list_artifact_records list_artifacts list_audit_events
     list_changes list_findings who_relies_on
+    get_source_usage list_corrections list_unanswered
     list_prepared list_schedules get_schedule_results
     list_composition_history list_compositions list_connections list_document_links
     list_document_versions list_documents list_exa_calls list_fleet list_gaps list_jobs
@@ -41,7 +42,7 @@ CHANGES = frozenset(
     acknowledge_ingest add_past_pages add_source agents apply_composition
     apply_pilot_entity_change apply_pilot_task_promotion apply_tuning_bundle ask_composition
     ask_knowledge_base ask_pilot_task ask_table assess_evidence cancel_retrieval_tuning
-    claim_work flag_finding leave_findings open_job pause_agent review_finding
+    claim_work correct_answer flag_finding leave_findings open_job pause_agent review_finding
     create_schedule update_schedule run_schedule read_aloud talk_to_agent
     cancel_sync check_draft compose_artifact configure_answer_reuse configure_artifacts
     configure_model_routing configure_sync_defaults configure_sync_pipeline

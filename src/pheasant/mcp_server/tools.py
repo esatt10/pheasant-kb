@@ -149,6 +149,7 @@ class PheasantTools(
                 local=not self._remote_graph,
                 start_sync=self._sync_for_archive,
                 remove_documents=self._remove_documents,
+                remove_source=self._remove_source,
             ),
         )
 
