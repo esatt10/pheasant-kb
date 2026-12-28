@@ -137,3 +137,54 @@ def test_source_chips_keep_their_buttons_on_one_line(browser, region, monkeypatc
         words = page.locator(".chat__scroll").bounding_box()
         assert bar["y"] + bar["height"] <= words["y"] + 1, "the buttons do not cover the answer"
     page.close()
+
+
+STEPS = "We need a home for Q3, described, and then tidied away again"
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_one_message_is_done_in_steps_and_stops_before_a_removal(
+    browser,  # noqa: F811
+    region,
+    monkeypatch,
+    size,
+):
+    from pheasant.services import request_plan
+    from tests.test_plain_requests import MADE, Judge, Model
+
+    plan = [
+        {**MADE},
+        {"do": "set_description", "kb": "Q3 launch", "description": "Everything for the launch"},
+        {"do": "remove", "kb": "Q3 launch"},
+    ]
+    model = Model()
+    model.replies = [
+        {"kind": "do", "steps": plan},
+        {"kind": "ask", "ask": "Which one?", "options": ["Archive Q3 launch"]},
+    ]
+    monkeypatch.setattr(request_plan, "_model", lambda _context: model)
+    monkeypatch.setattr(request_plan, "_decider", lambda *_: Judge(0.9))
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    page.set_default_timeout(15_000)
+    page.goto(region["url"])
+    box = page.get_by_label("Ask a question")
+
+    def say(text: str) -> Any:
+        box.fill(text)
+        box.press("Enter")
+        return page.locator(f'[data-turn="{text}"]').last
+
+    said = say(STEPS)
+    said.get_by_role("button", name="Do all 3").wait_for()
+    _seen(page, "chat-steps", size)
+    said.get_by_role("button", name="Do all 3").click()
+    remove = said.get_by_role("button", name="Remove", exact=False).last
+    remove.wait_for()
+    said.get_by_text("is changed", exact=False).wait_for()
+    assert said.get_by_role("button", name="Do all", exact=False).count() == 0
+    _seen(page, "chat-steps-stopped", size)
+    asked = say("@agent put the old one away")
+    asked.get_by_text("Which one?").wait_for()
+    asked.get_by_role("button", name="Archive Q3 launch").wait_for()
+    _seen(page, "chat-asks", size)
+    page.close()

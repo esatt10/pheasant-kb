@@ -10,12 +10,14 @@ from pheasant.assistant import manage_words as words
 from pheasant.assistant.replies import json_object
 
 QUESTION, DO, CORRECT, SCHEDULE, ASK = "question", "do", "correct", "schedule", "ask"
+UNREAD = "unread"
 KINDS = (QUESTION, DO, CORRECT, SCHEDULE, ASK)
 MOST_STEPS = 10
 LONGEST = 4_000
 GATE_SECONDS = 4.0
 READ_SECONDS = 20.0
-LIKELY = 0.3
+LIKELY = 0.01
+CLEARLY = 0.5
 REPLY_TOKENS = 700
 
 SAID_TO_AGENT = re.compile(r"^\s*@agent\b[\s:,]*", re.I)
@@ -142,19 +144,20 @@ def said_to_agent(text: str) -> tuple[str, bool]:
     return (text[found.end() :].strip(), True) if found else (text, False)
 
 
-def worth_reading(text: str, before: str, decider: Any) -> bool:
+def likely(text: str, before: str, decider: Any) -> float:
     if not text.strip() or len(text) > LONGEST or _ASKING.match(text.strip()):
-        return False
+        return 0.0
+    by_words = LIKELY if _HINT.search(text) else 0.0
     if decider is None:
-        return bool(_HINT.search(text))
+        return by_words
     said = f"{before}\n\nMESSAGE:\n{text}" if before else f"MESSAGE:\n{text}"
     asked = [decisions.predicate("wants_change", WANTS_CHANGE)]
     try:
         judged = decider.with_deadline(time.monotonic() + GATE_SECONDS).decide(said, asked)
     except Exception:  # noqa: BLE001 - an unanswered judgement falls back to the word list
-        return bool(_HINT.search(text))
-    likely = judged.probability("wants_change")
-    return bool(_HINT.search(text)) if likely is None else likely >= LIKELY
+        return by_words
+    found = judged.probability("wants_change")
+    return by_words if found is None else found
 
 
 def system(extra: dict[str, tuple[str, str]]) -> str:

@@ -77,7 +77,8 @@ def read(
         if llm is None:
             return None
         before = _before(recent)
-        if not sure and not reader.worth_reading(text, before, _decider(context, llm)):
+        likely = 1.0 if sure else reader.likely(text, before, _decider(context, llm))
+        if likely < reader.LIKELY:
             return reader.Plan(reader.QUESTION)
         found = reader.plan(text, _names(context), before, llm, manage_more.described())
     except Exception:  # noqa: BLE001 - what cannot be read is answered as a question
@@ -85,6 +86,7 @@ def read(
         return None
     if found is None:
         logger.warning("the model gave no usable plan: %s", llm.last_failure or "unreadable reply")
+        return reader.Plan(reader.UNREAD) if likely >= reader.CLEARLY else None
     return found
 
 

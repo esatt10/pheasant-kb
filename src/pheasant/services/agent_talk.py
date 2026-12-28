@@ -443,6 +443,12 @@ def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
     }
 
 
+UNREAD = (
+    "That sounds like something for me to do, but the AI model did not read it. Nothing is "
+    "changed. Say it in other words, or one thing at a time."
+)
+
+
 def _reply(talk: Talk, text: str) -> str:
     text, to_agent = request_reader.said_to_agent(text)
     if not text:
@@ -481,12 +487,13 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
         return "manage"
     if not later:
         plan = request_plan.read(talk.context, text, talk.say.recent, to_agent)
+        unread = plan is None or plan.kind == request_reader.UNREAD
+        if unread and _by_words(talk, text):
+            return "manage"
+        if unread and fixed is not None and _correction(talk, fixed):
+            return "correction"
         if plan is not None and plan.kind != request_reader.QUESTION:
             return _planned(talk, plan, text)
-        if plan is None and _by_words(talk, text):
-            return "manage"
-        if plan is None and fixed is not None and _correction(talk, fixed):
-            return "correction"
         _question(talk, text)
         return "question"
     _schedule(talk, text)
@@ -502,6 +509,9 @@ def _by_words(talk: Talk, text: str) -> bool:
 
 
 def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
+    if plan.kind == request_reader.UNREAD:
+        talk.text(UNREAD, "problem")
+        return "ask"
     if plan.kind == request_reader.ASK:
         talk.text(plan.text)
         if plan.options:

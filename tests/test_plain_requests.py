@@ -180,8 +180,16 @@ class Judge:
 
 def test_a_judge_decides_what_is_worth_reading_and_words_do_without_one():
     said = "The marketing site is no longer ours"
-    assert reader.worth_reading(said, "", Judge(0.8))
-    assert not reader.worth_reading("Remove Q3", "", Judge(0.1))
-    assert reader.worth_reading("Remove Q3", "", Judge(None))
-    assert not reader.worth_reading(said, "", None)
-    assert not reader.worth_reading("What did the team remove", "", Judge(0.9))
+    assert reader.likely(said, "", Judge(0.02)) >= reader.LIKELY
+    assert reader.likely("Remove Q3", "", Judge(0.001)) < reader.LIKELY
+    assert reader.LIKELY <= reader.likely("Remove Q3", "", Judge(None)) < reader.CLEARLY
+    assert reader.likely(said, "", None) == 0
+    assert reader.likely("What did the team remove", "", Judge(0.9)) == 0
+
+
+def test_a_clear_request_the_model_did_not_read_is_not_answered_as_a_question(region, monkeypatch):
+    monkeypatch.setattr(request_plan, "_decider", lambda *_: Judge(0.98))
+    reply = _say(region, "Set up a space and later put it away", None)
+    assert reply["intent"] == "ask" and "Nothing is changed" in reply["text"]
+    [card] = _say(region, "pause docs", None)["parts"]
+    assert card["title"] == "Pause syncing docs"
