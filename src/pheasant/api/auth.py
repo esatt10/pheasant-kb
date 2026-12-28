@@ -81,6 +81,7 @@ def install_guard(
             or path.startswith(SPEECH_LINKS)
             or is_public_ui_request(request)
         ):
+            request.state.open_door = True
             return await call_next(request)
         started = time.monotonic()
         scheme, _, supplied = (request.headers.get("authorization") or "").partition(" ")

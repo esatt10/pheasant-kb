@@ -14,6 +14,7 @@ from pheasant.api.app import create_app  # noqa: E402
 from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.mcp_server.tools import PheasantTools  # noqa: E402
 from pheasant.persistence import private_scope, workspace_scope  # noqa: E402
+from pheasant.security import workers  # noqa: E402
 from pheasant.services import kb_scope, workspaces  # noqa: E402
 from pheasant.telemetry.usage import METER  # noqa: E402
 from tests.test_entra_identity import BASE, CLIENT, TENANT, Tenant  # noqa: E402
@@ -102,7 +103,7 @@ def region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str
     dana = _person(tenant, "dana@example.com", 30)
     made = client.post("/knowledge-bases", json={"name": KB, "visibility": "private"}, headers=dana)
     assert made.status_code == 200, made.text
-    with workspace_scope.pool(), workspace_scope.system():
+    with workspace_scope.pool(), workspace_scope.system(), workers.act_as(workers.SYNCS):
         tools.register_source(
             KB,
             "notes",

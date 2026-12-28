@@ -129,6 +129,7 @@ def test_an_install_without_sign_in_is_open_as_before(loaded_config: Any) -> Non
 def test_id_2_an_app_with_sign_in_requires_a_name(region: Any) -> None:
     client, context = region
     assert client.get("/sources").status_code == 401
+    assert client.get("/health").status_code == 200 == client.get("/ready").status_code
     assert not allowed("knowledge.use")
     with pytest.raises(NobodyActing):
         schedules.listing(context)
