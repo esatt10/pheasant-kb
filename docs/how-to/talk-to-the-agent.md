@@ -19,6 +19,7 @@ handbook*. A correction goes to the knowledge base the wrong answer came from.
 
 | Say | You get |
 |---|---|
+| *What is in each of my knowledge bases?*, *Which sources failed to sync?*, *What could nobody answer this month?*, *Who can open Q3 launch?* | The answer itself. The agent [looks it up](#it-looks-for-itself) in the running app |
 | Any question | The ordinary answer from your sources, with tables, code, math, diagrams, figures and the pages it used |
 | *That's wrong, it is 500*, *Change the city of Acme to Indianapolis* | A card with what is wrong now and what is right. See [Corrections](corrections.md) |
 | *Create a knowledge base called Q3 launch*, *Copy*, *Rename*, *Archive*, *Restore*, *Delete*, *Keep ... for 30 days*, *Describe ...* | A card with exactly what happens. Nothing changes until you confirm |
@@ -34,6 +35,25 @@ handbook*. A correction goes to the knowledge base the wrong answer came from.
 These are examples, not commands. With a chat model connected, say it your own way: *We need
 somewhere private for the Q3 launch with a copy of the handbook, just for a month*. A short, exact
 phrase is read without a model. Without one, only phrases like those above work.
+
+## It looks for itself
+
+A question about the app is not a question for your documents. The agent looks in the running app
+and answers from what it finds. It does not tell you where to look. It can look at:
+
+- what each knowledge base holds and is about, its documents, and who can open it
+- syncs, files with problems, and how much sources and documents are used
+- questions nobody could answer, watched questions, saved reports and scheduled tasks
+- passages in the documents, when the answer needs both
+
+It can look again if the first look was not enough, up to three times and for at most 50 seconds.
+It sees only what you can open, and in the chat only the open knowledge base. If you ask it to
+look and then act (*sync whichever sources failed*), it looks first and then shows a card for each
+change. Without a chat model, common questions such as those above show the facts as they are.
+
+If the agent looks when you wanted your documents searched, press **Ask it as a question instead**.
+
+## Changes
 
 **Several things at once** become steps. You get the first card with the rest listed below it.
 Confirm them one by one, or press **Do all**, which stops and asks before any step that removes
@@ -87,7 +107,8 @@ If Slack refuses a layout, the same words are sent as plain text.
 ## API
 
 `POST /agent/talk` with `{"text": "What's ready?", "tz": "Europe/Oslo"}`. Leave `text` out for the
-opening. The reply has `intent`, `parts`, `text` and `suggestions`. `"answer": false` hands a
+opening. The reply has `intent`, `parts`, `text` and `suggestions`. `intent` is `look` when the
+agent looked something up in the app; that can take up to a minute. `"answer": false` hands a
 question back as a `question` part, so a client can stream it from `/assistant/chat/stream`.
 
 `scope` is `knowledge_base` (only the one the request names, or the configured one) or `workspace`

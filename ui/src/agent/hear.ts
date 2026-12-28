@@ -4,7 +4,7 @@ import type { ChatTurn } from "../state/session";
 import type { AgentScope } from "./aim";
 import { previousOf, recentOf, type Reply, type Talked } from "./talkModel";
 
-const PATIENCE = 30_000;
+const PATIENCE = 75_000;
 
 export async function hearReply(
   text: string,

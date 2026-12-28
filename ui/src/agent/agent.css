@@ -51,3 +51,11 @@
 @media (max-width: 860px) {
   .agent-sources__page, .agentpage__head .btn { min-height: 44px; }
 }
+@media (max-width: 860px), (pointer: coarse) {
+  .agentpage .chat__composer { padding: 8px calc(12px + env(safe-area-inset-right, 0px)) 8px calc(12px + env(safe-area-inset-left, 0px)); }
+  .agentpage .composer { align-items: flex-end; gap: 4px; padding: 3px 3px 3px 14px; border-radius: 26px; }
+  .agentpage .composer :is(.composer__send, .composer__mic-btn) { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; }
+  .agentpage .composer .composer__mic-btn { border-color: transparent; background: transparent; }
+  .agentpage .composer .composer__mic-btn--on { background: var(--danger); }
+  .agentpage .composer textarea { min-width: 0; min-height: 44px; padding: 10px 0; font-size: 16px; line-height: 24px; }
+}

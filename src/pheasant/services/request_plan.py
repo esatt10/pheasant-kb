@@ -5,10 +5,11 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
+from pheasant.assistant import look_reader
 from pheasant.assistant import manage_words as words
 from pheasant.assistant import request_reader as reader
 from pheasant.registry.kb_names import local_name
-from pheasant.services import ServiceContext, manage_hear, manage_more
+from pheasant.services import ServiceContext, agent_lookups, manage_hear, manage_more
 from pheasant.services.agent_scope import Scope
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,11 @@ def _before(recent: Sequence[Any]) -> str:
     return "EARLIER IN THIS CHAT\n" + "\n".join(lines) if lines else ""
 
 
+def _by_words(text: str) -> reader.Plan | None:
+    looks = look_reader.by_words(text)
+    return reader.Plan(reader.LOOK, looks=looks) if looks else None
+
+
 def read(
     context: ServiceContext, text: str, recent: Sequence[Any], scope: Scope, sure: bool = False
 ) -> reader.Plan | None:
@@ -87,18 +93,26 @@ def read(
     try:
         llm = _model(context)
         if llm is None:
-            return None
+            return _by_words(text)
         before = _before(recent)
-        likely = 1.0 if sure else reader.likely(text, before, _decider(context, llm))
-        if likely < reader.LIKELY:
+        if sure:
+            weighed = reader.Weighed(1.0)
+        else:
+            weighed = reader.weigh(text, before, _decider(context, llm))
+        if weighed.change < reader.LIKELY and weighed.look < reader.LOOKS:
             return reader.Plan(reader.QUESTION)
-        found = reader.plan(text, _names(context, scope), before, llm, manage_more.described())
+        lookups = (agent_lookups.described(), agent_lookups.LOOKUPS)
+        found = reader.plan(
+            text, _names(context, scope), before, llm, manage_more.described(), lookups
+        )
     except Exception:  # noqa: BLE001 - what cannot be read is answered as a question
         logger.warning("could not read a request with the model", exc_info=True)
-        return None
+        return _by_words(text)
     if found is None:
         logger.warning("the model gave no usable plan: %s", llm.last_failure or "unreadable reply")
-        return reader.Plan(reader.UNREAD) if likely >= reader.CLEARLY else None
+        if weighed.change >= reader.CLEARLY:
+            return reader.Plan(reader.UNREAD)
+        return _by_words(text)
     return found
 
 

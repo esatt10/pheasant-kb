@@ -12,6 +12,7 @@ from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.services import (
     ServiceContext,
     acting,
+    agent_look,
     agent_scope,
     agent_settings,
     corrections,
@@ -38,6 +39,8 @@ SUGGESTED = (
 )
 CAN_DO = (
     "Talk to me in plain words. I can:\n\n"
+    "- **Look around for you**: *What is in each of my knowledge bases?*, *Which sources failed "
+    "to sync?*, *What could nobody answer this month?* I look now and tell you what I found.\n"
     "- **Answer a question** from your sources, with the pages I used. Ask for a table, steps, "
     "code or a diagram and you get one.\n"
     "- **Fix a wrong answer**: say what is right, such as *That's wrong, it is 500*. You check it, "
@@ -587,6 +590,9 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
     if not later and request_reader.simple(text) and _by_words(talk, text):
         return "manage"
     if not later:
+        if not to_agent and _listed(talk, text):
+            _question(talk, text)
+            return "question"
         plan = request_plan.read(talk.context, text, talk.say.recent, talk.scope, to_agent)
         unread = plan is None or plan.kind == request_reader.UNREAD
         if unread and _by_words(talk, text):
@@ -601,6 +607,27 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
     return "schedule"
 
 
+def _listed(talk: Talk, text: str) -> bool:
+    from pheasant.assistant import inventory
+
+    names = [
+        name for kb_id in talk.scope.bases for name in manage_hear._sources(talk.context, kb_id)
+    ]
+    mode = talk.context.config.assistant.inventory.mode
+    return inventory.read_question(text, mode=mode, sources=names) is not None
+
+
+def _look(talk: Talk, plan: request_reader.Plan, text: str) -> str:
+    say = talk.say
+    seen = agent_look.see(
+        talk.context, text, say.recent, talk.scope, plan.looks, principal=say.principal
+    )
+    if seen.plan is not None:
+        return _planned(talk, seen.plan, text)
+    talk.text(seen.text)
+    return "look"
+
+
 def _by_words(talk: Talk, text: str) -> bool:
     managed = manage_hear.hear(talk.context, text, talk.scope)
     if managed is None:
@@ -613,6 +640,8 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
     if plan.kind == request_reader.UNREAD:
         talk.text(UNREAD, "problem")
         return "ask"
+    if plan.kind == request_reader.LOOK:
+        return _look(talk, plan, text)
     if plan.kind == request_reader.ASK:
         talk.text(plan.text)
         if plan.options:
