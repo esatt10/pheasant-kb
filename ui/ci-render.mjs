@@ -72,13 +72,13 @@ await open(phone, '/', 3000);
 const composer = await phone.locator('textarea').count();
 
 const tooWide = [];
-for (const route of ['/', '/sources', '/graph', '/artifacts', '/activity', '/memory', '/evaluation', '/tuning', '/config']) {
+for (const route of ['/', '/agent', '/sources', '/graph', '/artifacts', '/activity', '/memory', '/evaluation', '/tuning', '/config']) {
   await open(phone, route);
   const width = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (width > 390) tooWide.push(`${route} laid out ${width}px wide`);
 }
 
-const PLACES = ['Ask', 'Sources', 'Graph', 'Artifacts', 'Activity'];
+const PLACES = ['Ask', 'Agent', 'Sources', 'Graph', 'Artifacts', 'Activity'];
 const navFailures = [];
 const primaryLabels = (target) =>
   target.locator('nav[aria-label="Main"] .appnav__primary > li:not(.appnav__more-item) .appnav__label').allTextContents();
@@ -103,7 +103,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 1000]]) {
 }
 
 const smallTargets = [];
-for (const route of ['/', '/sources', '/activity']) {
+for (const route of ['/', '/agent', '/sources', '/activity']) {
   await open(phone, route);
   const found = await phone.evaluate(() => {
     const out = [];

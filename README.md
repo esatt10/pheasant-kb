@@ -102,7 +102,7 @@ work, because unchanged content is skipped by checksum before it is even read.
 
 ### Navigate and track work
 
-Ask, Sources, Graph, Artifacts and Activity stay in the same order on desktop,
+Ask, Agent, Sources, Graph, Artifacts and Activity stay in the same order on desktop,
 tablet and phone. Use **Ctrl+K** or **⌘K** to open the command bar, search indexed
 content, and jump to a page or action.
 
