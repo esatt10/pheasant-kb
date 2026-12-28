@@ -156,6 +156,10 @@ one-shot idempotent migration that preserves originals.
   test suite against `deploy/postgres` and a JetStream broker on Python 3.11
   and 3.12, the browser tests, the package build, Compose validation and the
   image build with smoke tests.
+- `.github/workflows/release-version.yml` comments on a pull request with the
+  release increments it can take. Patch is the default; reply `minor` or
+  `major` to change it. A pull request from a fork is checked when somebody
+  comments on it, because it gets a read-only token when it opens.
 - `.github/workflows/container.yml` publishes after CI passes on `main`:
   `ghcr.io/esatt10/pheasant:<version>` and `:latest` (no extensions), and the database image
   `ghcr.io/esatt10/pheasant-postgres:<tag>`. It resolves the release increment
