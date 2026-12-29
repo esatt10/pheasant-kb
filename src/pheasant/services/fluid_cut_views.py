@@ -16,6 +16,10 @@ class CutSearcher:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
+    @property
+    def union(self) -> Any:
+        return self._union
+
     def search_context(
         self,
         knowledge_base: str,

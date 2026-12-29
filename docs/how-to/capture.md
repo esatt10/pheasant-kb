@@ -39,8 +39,8 @@ node extensions/capture/browser/build.mjs
   `extensions/capture/browser/dist/firefox/manifest.json`. It is gone when
   Firefox restarts.
 
-Open it, enter the region's address and sign in. It signs in with Microsoft
-Entra ID, so a region without `security.entra` cannot use it; save with an
+Open it, enter the region's address and sign in. It uses the
+region's own sign-in, so a region without `security.entra` cannot use it; save with an
 agent's `capture_page` or `pheasant capture watch <folder>` there.
 
 ## Three ways in

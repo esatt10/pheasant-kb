@@ -343,7 +343,7 @@ def capture_guide(context: ServiceContext, *, region_url: str = "") -> dict[str,
         "obtain": OBTAIN,
         "unavailable_reason": None
         if ready
-        else "The extension signs in with Microsoft Entra ID, which this region does not use."
+        else "The extension needs people to sign in, and sign-in is off in this region."
         if not settings.enabled
         else "This region lists no browser extension that may sign in.",
     }

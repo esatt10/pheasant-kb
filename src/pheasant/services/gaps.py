@@ -280,19 +280,14 @@ def _apply_fix(
             ),
         )
         return {"record_id": written.get("artifact_id")}
-    from pheasant.artifacts.formation import admit
+    from pheasant.services import proposals
 
     candidate = (request.candidate_id or "").strip() or str(
         (gap.get("cause_detail") or {}).get("candidate_id") or ""
     )
     if not candidate:
         raise InvalidRequest("accept_alias needs candidate_id: no alias was proposed for this gap")
-    if context.engine is None:
-        raise InvalidRequest("accept_alias is not available on this surface")
-    try:
-        admitted = admit(context.engine, candidate, admitted_by=actor)
-    except (KeyError, ValueError) as exc:
-        raise InvalidRequest(str(exc).strip("'\"")) from exc
+    admitted = proposals.accept(context, candidate, principal=actor, channel=request.transport)
     return {"candidate_id": candidate, "record_id": admitted.get("record_id")}
 
 

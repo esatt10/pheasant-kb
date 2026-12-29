@@ -14,6 +14,8 @@ import { fileIcon, formatBytes } from "./fileIcons";
 import { OmitToggle } from "./OmitToggle";
 import { RemoveButton } from "./RemoveButton";
 import { focusFromPassage, passageText, useCaptureHighlights, usePassageHighlight } from "./passage";
+import { sourceLabel } from "../util/sourceLabel";
+import { MoreButton } from "./MoreButton";
 import { ScopeToggle } from "./ScopeToggle";
 import { useViewerKnowledgeBase } from "./viewerScope";
 import { UsedBy } from "./UsedBy";
@@ -169,6 +171,7 @@ function LoadedViewer({
   const [find, setFind] = useState("");
   const [findIndex, setFindIndex] = useState(0);
   const [findCount, setFindCount] = useState(0);
+  const [details, setDetails] = useState(false);
   const [showOutline, setShowOutline] = useState(false);
   const [jump, setJump] = useState<{ item: OutlineItem; nonce: number } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -230,7 +233,7 @@ function LoadedViewer({
   const crumbs = data.breadcrumbs;
 
   return (
-    <div className="viewer">
+    <div className={`viewer${details ? " viewer--details" : ""}`}>
       <header className="viewer__header">
         <div className="viewer__title-row">
           <span className="viewer__icon" aria-hidden>
@@ -245,19 +248,20 @@ function LoadedViewer({
                 <span key={`${crumb.path}-${index}`}>
                   {index > 0 ? <span className="viewer__sep">/</span> : null}
                   <Button variant="plain" className="link-button" onClick={() => onBrowse(crumb.path)}>
-                    {crumb.name}
+                    {crumb.path ? crumb.name : sourceLabel(crumb.name)}
                   </Button>
                 </span>
               ))}
             </nav>
           </div>
           {knowledgeBase ? null : (
-            <>
+            <div className="viewer__acts">
               <ScopeToggle source={doc.source} path={doc.path} kind="file" />
               <OmitToggle source={doc.source} path={doc.path} />
               <RemoveButton source={doc.source} path={doc.path} onRemoved={onClose} />
-            </>
+            </div>
           )}
+          <MoreButton open={details} label="File details and actions" onToggle={setDetails} />
           <Button variant="ghost" size="small" onClick={onClose} aria-label="Close file" title="Close file">
             ✕
           </Button>

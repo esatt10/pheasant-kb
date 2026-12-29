@@ -49,8 +49,8 @@ passed CI (`.github/workflows/container.yml`):
    CI is not run again. Otherwise (main moved under the pull request, or a
    direct push) CI runs on the merge commit first.
 2. If it is green, the workflow builds the `Dockerfile` and pushes
-   `ghcr.io/esatt10/pheasant:<next version>` and `:latest` (and the
-   `pheasant-ui` image under the same version).
+   `ghcr.io/esatt10/pheasant:<next version>` and `:latest`, with the web app
+   baked in and no extensions ([add them](index.md#add-extensions)).
 3. It reads the tags back from the registry to confirm they are live.
 4. Only then does it commit `chore: release <version>` to `main`, rewriting the
    image tag in `compose.yaml` and every other deployment file

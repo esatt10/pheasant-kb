@@ -258,8 +258,15 @@ ordinary knowledge bases by negotiating `composition_v1` (on unless the region s
 - Send `X-Pheasant-Capabilities: composition_v1` (or `?composition_v1=true`).
   Clients that do not negotiate it see only native knowledge bases and receive
   `422 COMPOSITION_UNSUPPORTED` if they name a composed or task ID directly.
-- Composed and task knowledge bases are read-only (`422 READ_ONLY_COMPOSITION`
-  on writes, `PATCH`, `DELETE`, or `save: true`). They hold no sources, cursors,
+- **Admin → Knowledge bases** lists the ones you made under *Virtual knowledge bases*, with what
+  each reads, **Edit** (Knowledge Builder) and **Delete**. `GET /knowledge-bases/overview` has them
+  in `virtual`, and `DELETE /knowledge-bases/{id}`, MCP `manage_knowledge_base` with `remove`, and
+  the [Agent](talk-to-the-agent.md) remove one. It goes at once, without the grace period; what it
+  read stays as it was. Only the person who made one can see or delete it, so an Admin sees just
+  how many other people have (`virtual_of_others`). One that another is built from is kept until
+  that one is gone.
+- Otherwise composed and task knowledge bases are read-only (`422 READ_ONLY_COMPOSITION`
+  on writes, `PATCH`, or `save: true`). They hold no sources, cursors,
   or writers of their own — each read resolves to the caller's current
   authorized document cut.
 - In the web UI, the switcher and Workspace page mark composed KBs with `◇` and

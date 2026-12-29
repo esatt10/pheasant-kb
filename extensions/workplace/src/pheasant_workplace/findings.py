@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pheasant.services import findings
+from pheasant.services import findings, workspace_search
 from pheasant.services.agent_talk import finding_code as code
 from pheasant.services.errors import ServiceError
 
@@ -12,9 +12,16 @@ CODE = re.compile(r"([0-9a-f]{8})\.(\d+)", re.IGNORECASE)
 
 
 def _waiting(
-    services: Any, knowledge_base: str | None, sources: list[str] | None
+    services: Any, knowledge_base: str | None, sources: list[str] | None, everywhere: bool = False
 ) -> list[dict[str, Any]]:
-    held = findings.list_findings(services, knowledge_base=knowledge_base, limit=200)["findings"]
+    bases: list[str | None] = [knowledge_base]
+    if everywhere:
+        bases = list(workspace_search.visible(services))
+    held = [
+        finding
+        for kb_id in bases
+        for finding in findings.list_findings(services, knowledge_base=kb_id, limit=200)["findings"]
+    ]
     if not sources:
         return held
     return [
@@ -34,8 +41,9 @@ def show(
     knowledge_base: str | None,
     sources: list[str] | None,
     base: str = "",
+    everywhere: bool = False,
 ) -> None:
-    waiting = _waiting(services, knowledge_base, sources)
+    waiting = _waiting(services, knowledge_base, sources, everywhere)
     if not waiting:
         outlet.post("No findings are waiting for a decision here.")
         return
@@ -73,8 +81,10 @@ def decide(
     short: str,
     version: int,
     reason: str,
+    everywhere: bool = False,
 ) -> None:
-    chosen = [f for f in _waiting(services, knowledge_base, sources) if code(f)[:8] == short]
+    waiting = _waiting(services, knowledge_base, sources, everywhere)
+    chosen = [finding for finding in waiting if code(finding)[:8] == short]
     if len(chosen) != 1:
         outlet.post("That finding isn't waiting any more. Say *findings* to see what is.")
         return
@@ -85,7 +95,7 @@ def decide(
             action,
             version,
             reason=reason,
-            knowledge_base=knowledge_base,
+            knowledge_base=chosen[0]["knowledge_base"] if everywhere else knowledge_base,
         )
     except ServiceError as exc:
         outlet.post(f"Not {action}ed: {exc}")

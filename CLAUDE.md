@@ -9,10 +9,11 @@ docs and code disagree, **the code is authoritative**.
 
 ## 1. What this project is
 
-**pheasant** is a Docker-first **MCP context server** that turns
-configured sources (git repositories, folders, single files, web
-collections, the Google Drive connector, APIs) into a queryable **knowledge graph**
-with hybrid self-search, for agents and humans.
+**pheasant** is a **knowledge harness** for people and their agents: it turns
+sources (git repositories, folders, single files, web collections, Google
+Drive, OneDrive/SharePoint, APIs, live MCP servers) into searchable, cited
+knowledge bases over a graph, and lets people and agents ask, correct, manage
+and share them from the web app, MCP, HTTP, A2A, Slack and Teams.
 
 Design pillars — these are product guarantees, not preferences:
 
@@ -62,13 +63,19 @@ pheasant-kb/
 ├── deploy/                    ← postgres/ (the database image),
 │                                compose/ (pheasant-kb.yaml + its answers,
 │                                init-secrets.sh, backup/restore, the generic
-│                                fleet and worker configs, foundry/, ci/)
+│                                fleet and worker configs, the public,
+│                                self-hosted, web-search and GTM overlays,
+│                                offline-install.sh, foundry/, ci/),
+│                                terraform/ (azure-storage, -observability)
 ├── docs/                      ← GitHub-rendered Markdown; index.md is the hub,
 │                                pheasant-kb/ the primary guide
-├── examples/                  ← demo-agent-framework, vscode MCP config
-├── extensions/                ← optional Pheasant packages and UI contributions (GTM,
-│                                workplace: @pheasant in Slack and Teams)
-├── scripts/                   ← release_version.py, sync_version.py
+├── examples/                  ← gtm-research, vscode MCP config
+├── extensions/                ← optional Pheasant packages and UI contributions (gtm,
+│                                workplace: Slack and Teams, capture: pages,
+│                                trail, AI history, always-on: prepared work).
+│                                The published image is built without them
+├── scripts/                   ← release_version, sync_version, offline_bundle,
+│                                screenshot_ui, benchmark_*, calibrate_decisions
 ├── src/pheasant/
 │   ├── cli.py                 ← setup/start/serve/worker/sync/scan/queue/
 │   │                            shard/export/eval/tune/readiness/mcp/…
@@ -121,7 +128,15 @@ pheasant-kb/
 │   │                            file worker hands the writer), worker_pool,
 │   │                            worker_transport, grpc, pdf_split (one
 │   │                            long PDF's pages read by the fleet)
-│   ├── connectors/            ← first-party SDK plugins: gdrive
+│   ├── a2a/                   ← A2A protocol, cards and signing
+│   ├── drafts/                ← grounded drafts and their six exports
+│   ├── packs/                 ← knowledge packs: the signed file, versions
+│   ├── registry/              ← sources, knowledge base names, owners,
+│   │                            placement
+│   ├── upkeep/                ← the one caretaker: rules, holds, repairs
+│   ├── extensions.py          ← the extension contract
+│   ├── connectors/            ← first-party SDK plugins: gdrive,
+│   │                            sharepoint, exa_webset
 │   ├── federation/            ← live sources: the client, read policy, the
 │   │                            fourth arm, telemetry, the call audit, keep
 │   ├── connections/           ← accounts connected while the region runs:
@@ -280,7 +295,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 454 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 460 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -608,7 +623,8 @@ other strategies put `PLANNER_VERSION` in the source fingerprint and record
 the plan on the artifact node as `chunk_plan`. Every shipped fleet profile
 (`deploy/compose/pheasant-kb.yaml`, `deploy/compose/fleet.yaml` and their answer files)
 sets `sync.source_processing.chunk_strategy: auto`; single-container profiles
-stay `fixed` (rule 7), and `tests/test_fleet_manifests.py` holds both.
+stay `fixed` (rule 7), and `tests/test_flagship_defaults.py` and
+`tests/test_compose_fleet.py` hold both.
 
 **Open Knowledge Format bundles are detected, not registered**
 (`ingestion/okf.py` per file, `graph/okf.py` per source). A concept's
@@ -1537,6 +1553,12 @@ record, indexed by the ordinary pipeline. Recall *is* search. On top of that:
   the index task's payload (attached *after* the id digest, or the content-
   addressed dedup that makes two replicas enqueue one task would break).
   `docs/observation-and-formation.md`.
+- **Reviewing proposals** is `services/proposals.py` for HTTP, MCP, a gap's
+  `accept_alias` and the web app (Artifacts → Proposed records). Accepting
+  claims the row, then writes through `artifact_records.write`, so an api
+  replica hands the file to the indexer and a failed write leaves it waiting.
+  They belong to the configured knowledge base; another one lists none.
+  `tests/test_proposals.py`.
 - **Formation** (`artifacts.learning.formation`, off) — deterministic rules read the
   observation plane and produce memory. `session-digest-v1` is the first:
   one record per `(session, principal)`, refined by **superseding itself**,
@@ -2303,6 +2325,16 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   carry a version-bound code. A new part type needs an entry in `TEXTS`, a case in
   `ReplyParts.tsx`, and a look in `cards.py`. `tests/test_agent_talk.py`,
   `tests/test_chat_cards.py`.
+- **The chat's agent stays in the open knowledge base; the Agent tab covers all of them**
+  (`services/agent_scope.py`, `services/manage_hear.py`; `scope` on `/agent/talk`,
+  `/agent/actions`, MCP `talk_to_agent`; `ui/src/pages/AgentPage.tsx`,
+  `ui/src/agent/workspaceStore.ts`). `resolve` makes a `Scope`; in `knowledge_base` anything
+  outside is handed over with a link that carries the words, and `manage_talk.run` refuses it
+  even with a valid code. In `workspace` a unique source finds its knowledge base, anything
+  ambiguous asks which, and parts carry `knowledge_base`. The UI aims a card's calls with
+  `inBase` (`api/client.ts`), never by switching the open one. Inventory questions over several
+  are `assistant/inventory_across.py`. `tests/test_agent_scope.py`,
+  `tests/test_chat_agent_browser.py`.
 - **Slack and Teams are an extension with public webhooks**
   (`extensions/workplace/`; `Extension.public_paths`). A public path skips
   the API token and the suspension check at the front door, so the handler
@@ -2674,7 +2706,7 @@ operator provisions, the users decide.
 - **A knowledge base leaves as one signed file and opens through a normal sync**
   (`packs/`, `services/packs.py`, `pack_open.py`, `pack_scope.py`,
   `pack_attach.py`, `portability.py`; `docs/how-to/knowledge-packs.md`,
-  `docs/plans/knowledge-packs.md`). A pack holds parsed documents, passages
+  `docs/how-to/serve-a-knowledge-base.md`). A pack holds parsed documents, passages
   and vectors, never graph rows, so the guard, limits, fence and graph run
   here on what arrives. `portability.rule_for` is the one answer to "may this
   source leave" (`sources[].sharing`); a composition is judged part by part
@@ -3166,7 +3198,7 @@ import the sandbox never wires fails to **load at all**. Two hot loops
 fall back to pure Python on any error — acceleration is a performance path,
 never a correctness dependency.
 
-**Capture from anywhere** (`extensions/capture`, package pheasant_capture; slices S1-S13 in `docs/plans/capture-from-anywhere.md`). A signed-in person saves a page with its note and highlights through `POST /captures` (`http.py`, `service.py`), the MV3 browser extension (`extensions/capture/browser`, built by `build.mjs`, node-tested under `browser/tests`, browser-tested in `tests/test_capture_browser.py`) or the MCP tools `capture_page` and `add_page`. Each save is one receipt and one document under `captures|added|trail|agents/<host>/`, keyed per person and URL within a knowledge base; highlights anchor in `highlights.py` and are cited as "your highlight" (`tests/test_capture_highlights.py`). Trail (`trail.py`, `gates.py`, `sessions.py`) keeps what passes four gates (rules, device, relevance, threshold), with per-person audited settings and deletes through the archive path (`tests/test_capture_surfaces.py`). `agent_log.py` logs agent searches and fetches idempotently (`POST /trail/agent-events`), and the `pheasant-kb` plugin (`extensions/capture/plugin/pheasant-kb`, hooks and skills) is checked by `tests/test_capture_plugin.py`. Private visibility is `services/private_visibility.py` and needs `storage.row_security` (`PRIVATE_NEEDS_ROW_SECURITY`); the extension signs in as `extension_oauth` with the pinned ids in `config/identity.py` and `security/extension_clients.py` (`tests/test_capture_api.py`). Benchmarks: `benchmarks/capture-benchmark.json` is run by `python -m pheasant_capture.benchmark --suite all --scale small`, which judges every target in its report and reports region suites as `not_run` without a region URL; `replay.py` scores the labelled two-week replay in `benchmarks/capture-replay-format.json`; `tests/test_capture_benchmark.py` runs each suite on a fake region. CI runs the browser tests in `mcp-app-browser` and the `capture-benchmarks` job.
+**Capture from anywhere** (`extensions/capture`, package pheasant_capture; `docs/how-to/capture.md`). A signed-in person saves a page with its note and highlights through `POST /captures` (`http.py`, `service.py`), the MV3 browser extension (`extensions/capture/browser`, built by `build.mjs`, node-tested under `browser/tests`, browser-tested in `tests/test_capture_browser.py`) or the MCP tools `capture_page` and `add_page`. Each save is one receipt and one document under `captures|added|trail|agents/<host>/`, keyed per person and URL within a knowledge base; highlights anchor in `highlights.py` and are cited as "your highlight" (`tests/test_capture_highlights.py`). Trail (`trail.py`, `gates.py`, `sessions.py`) keeps what passes four gates (rules, device, relevance, threshold), with per-person audited settings and deletes through the archive path (`tests/test_capture_surfaces.py`). `agent_log.py` logs agent searches and fetches idempotently (`POST /trail/agent-events`), and the `pheasant-kb` plugin (`extensions/capture/plugin/pheasant-kb`, hooks and skills) is checked by `tests/test_capture_plugin.py`. Private visibility is `services/private_visibility.py` and needs `storage.row_security` (`PRIVATE_NEEDS_ROW_SECURITY`); the extension signs in as `extension_oauth` with the pinned ids in `config/identity.py` and `security/extension_clients.py` (`tests/test_capture_api.py`). Benchmarks: `benchmarks/capture-benchmark.json` is run by `python -m pheasant_capture.benchmark --suite all --scale small`, which judges every target in its report and reports region suites as `not_run` without a region URL; `replay.py` scores the labelled two-week replay in `benchmarks/capture-replay-format.json`; `tests/test_capture_benchmark.py` runs each suite on a fake region. CI runs the browser tests in `mcp-app-browser` and the `capture-benchmarks` job.
 
 ---
 
@@ -4773,8 +4805,7 @@ they stay for the lesson, not as a description of the code.
 - **Architecture:** `docs/architecture.md` · **Graph taxonomy:**
   `docs/graph_model.md` · **Config:** `docs/configuration.md`
 - **Setup:** `docs/how-to/setup.md` (the wizard is `src/pheasant/setup_wizard.py`)
-- **Exa search, query/cost log, Websets:** `docs/how-to/exa.md`,
-  `docs/plans/exa-search.md`
+- **Exa search, query/cost log, Websets:** `docs/how-to/exa.md`
 - **MCP:** `docs/mcp_tools.md`, `docs/mcp_client.md` ·
   **HTTP:** `docs/reference/http-api.md`
 - **Scale:** `docs/how-to/capacity-planning.md`,
@@ -4783,9 +4814,9 @@ they stay for the lesson, not as a description of the code.
   fleet's three boundaries, and which startup refusals enforce them
 - **Analytics/exports:** `docs/how-to/parquet-exports.md`,
   `docs/reference/export-schema.md` (the contract an outside reader gets)
-  — `/exports` is a PVC/named volume an outside reader mounts; nothing is
+  — `/exports` is a named volume an outside reader mounts; nothing is
   served over HTTP
-- **Memory:** `docs/artifact-records.md`, `docs/how-to/agent-records.md`
+- **Records:** `docs/artifact-records.md`, `docs/how-to/agent-records.md`
 - **Observation & formation:** `docs/observation-and-formation.md` — the two planes,
   the log tier, and the two combination designs that were rejected
 - **Evaluation:** `docs/knowledge-effectiveness.md` — the evidence taxonomy,
@@ -4798,8 +4829,13 @@ they stay for the lesson, not as a description of the code.
 - **Readiness:** `docs/stress-test-readiness.md` — the capability contract, the
   probes that turn a claim into evidence, the four go/no-go gates, and the two
   capabilities this build declares it does not have
-- **Synapse region spec:** `docs/SYNAPSE_INTEGRATION.md`
-- **Deployment:** `docs/deployment.md`, `deploy/kubernetes/`
+- **The agent:** `docs/how-to/talk-to-the-agent.md`, `docs/how-to/corrections.md`,
+  `docs/how-to/agent-safeguards.md`, `docs/how-to/agents-share-knowledge.md`
+- **Deployment:** `docs/deployment.md` (every way to run it),
+  `docs/pheasant-kb/`
+
+`tests/test_docs_current.py` fails when a route or MCP tool is undocumented, a
+relative link in the docs is broken, or a page is reachable from no other.
 
 
 ### Upkeep
@@ -4823,8 +4859,8 @@ machine from `conftest._roomy_machine`.
 ### Artifact transition
 
 `artifacts/` is the canonical home of scoped assertions and retrieval policies.
-`memory/` modules and `/memory`/MCP memory tools are deprecated compatibility
-adapters. New calls use `/artifacts/records`, `record_artifact`, and
+The `memory/` package, the `/memory` routes and the `memory_*` tools are gone.
+Calls use `/artifacts/records`, `record_artifact`, and
 `artifact_policy`; old persisted IDs and `memory_*` derived tables stay stable.
 `artifacts.learning` owns the prior formation, steering, compaction, synthesis
 and validity policies (`config.memory` aliases the same object).
@@ -4849,4 +4885,4 @@ not consulted; `job_publication.lookup` now falls back to it).
 ranking bundles can be applied after reconfiguration and job deletion. Evidence
 numbering/rendering is centralized in `services/artifact_evidence.py`; preserve
 original code file bytes and carry local-to-global maps. See
-`docs/how-to/artifact-migration.md` and the transition tests on SQLite/PostgreSQL.
+`docs/how-to/artifact-migration.md` and `tests/test_artifact_transition.py`.

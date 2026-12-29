@@ -1,14 +1,30 @@
-# Ask, correct and manage in the chat
+# Talk to the agent
 
-Open **Ask** and write in plain words. The chat answers questions, takes corrections and manages
-your knowledge bases. There is no separate Agent page; `/agent` opens the chat.
+Write in plain words. The same agent is in two places, and they differ in what they can reach.
+
+| | **Agent** (`/agent`, at the top of the sidebar) | **Ask** (the chat) |
+|---|---|---|
+| Works in | Every knowledge base you can open | Only the knowledge base that is open |
+| Questions | Answered from all of them; sources are grouped by knowledge base | Answered from the open one |
+| Changes | Any of them, and creating, copying, archiving or removing one | The open one and its sources |
+| Tasks, prepared work, findings | From all of them, each marked with its knowledge base | From the open one |
+| Conversation | Its own, kept in this browser tab through a reload | Its own; a reload starts a new one |
+
+Ask for something outside the open knowledge base in the chat and nothing happens. The chat says so
+and gives you a link that carries your words to the Agent.
+
+The Agent never guesses where to make a change. If a source is in one knowledge base it uses that
+one; otherwise it asks *Which knowledge base?*. You can say it yourself: *In Q3 launch: sync
+handbook*. A correction goes to the knowledge base the wrong answer came from.
 
 | Say | You get |
 |---|---|
+| *What is in each of my knowledge bases?*, *Which sources failed to sync?*, *What could nobody answer this month?*, *Who can open Q3 launch?* | The answer itself. The agent [looks it up](#it-looks-for-itself) in the running app |
 | Any question | The ordinary answer from your sources, with tables, code, math, diagrams, figures and the pages it used |
 | *That's wrong, it is 500*, *Change the city of Acme to Indianapolis* | A card with what is wrong now and what is right. See [Corrections](corrections.md) |
 | *Create a knowledge base called Q3 launch*, *Copy*, *Rename*, *Archive*, *Restore*, *Delete*, *Keep ... for 30 days*, *Describe ...* | A card with exactly what happens. Nothing changes until you confirm |
-| *Add https://example.com to Q3 launch*, *Remove*, *Copy* or *Move* a source, *Sync*, *Pause*, *Sync ... every day* | The same, for sources, in this knowledge base or another |
+| *Make one knowledge base out of handbook and support*, *Remove launch-dev* | A card that makes or removes a [virtual knowledge base](knowledge-bases.md#composed-and-task-knowledge-bases). The ones it reads are never changed |
+| *Add https://example.com to Q3 launch*, *Remove*, *Copy* or *Move* a source, *Sync*, *Pause*, *Sync ... every day* | The same, for sources, in the open knowledge base, or in any from the Agent |
 | *Show my knowledge bases*, *Most used sources*, *How often is handbook used?* | The list, or the [usage](source-usage.md) |
 | *Every weekday at 8, tell me what changed in the refund docs* | A card with what it understood, the next three runs and the cost. Nothing is saved until you press **Save** |
 | *What's ready?*, *Catch me up* | Work prepared for you: the wording now and the new wording, or the exact post. Use it, change it first, or say it is not useful |
@@ -20,6 +36,25 @@ your knowledge bases. There is no separate Agent page; `/agent` opens the chat.
 These are examples, not commands. With a chat model connected, say it your own way: *We need
 somewhere private for the Q3 launch with a copy of the handbook, just for a month*. A short, exact
 phrase is read without a model. Without one, only phrases like those above work.
+
+## It looks for itself
+
+A question about the app is not a question for your documents. The agent looks in the running app
+and answers from what it finds. It does not tell you where to look. It can look at:
+
+- what each knowledge base holds and is about, its documents, and who can open it
+- syncs, files with problems, and how much sources and documents are used
+- questions nobody could answer, watched questions, saved reports and scheduled tasks
+- passages in the documents, when the answer needs both
+
+It can look again if the first look was not enough, up to three times and for at most 50 seconds.
+It sees only what you can open, and in the chat only the open knowledge base. If you ask it to
+look and then act (*sync whichever sources failed*), it looks first and then shows a card for each
+change. Without a chat model, common questions such as those above show the facts as they are.
+
+If the agent looks when you wanted your documents searched, press **Ask it as a question instead**.
+
+## Changes
 
 **Several things at once** become steps. You get the first card with the rest listed below it.
 Confirm them one by one, or press **Do all**, which stops and asks before any step that removes
@@ -36,12 +71,15 @@ out*), and in a GTM catalog add a company, research one again or remove one (*lo
 
 A card is checked again when you confirm it. If something changed since you saw it, nothing
 happens and you get a new card. An agent can prepare a card but never confirm it. Deleting a
-knowledge base waits out the grace period, and **Undo** restores it until then.
+knowledge base waits out the grace period, and **Undo** restores it until then. A virtual knowledge base goes at once: only the selection is
+deleted, with anything you saved or uploaded in it, and the card says how many files that is.
+
+A name that is almost right is offered back (*Did you mean launch-dev?*). A name that is like
+nothing you have is answered with your list, never with another knowledge base to remove.
 
 Settings for work prepared for you are under **Scheduled**, *Work prepared for you*.
 
-The conversation stays in this browser tab. A reload starts a new one, and nothing about it is kept
-in the knowledge base.
+Nothing about a conversation is kept in the knowledge base.
 
 ## The same reply in each channel
 
@@ -74,8 +112,15 @@ If Slack refuses a layout, the same words are sent as plain text.
 ## API
 
 `POST /agent/talk` with `{"text": "What's ready?", "tz": "Europe/Oslo"}`. Leave `text` out for the
-opening. The reply has `intent`, `parts`, `text` and `suggestions`. `"answer": false` hands a
+opening. The reply has `intent`, `parts`, `text` and `suggestions`. `intent` is `look` when the
+agent looked something up in the app; that can take up to a minute. `"answer": false` hands a
 question back as a `question` part, so a client can stream it from `/assistant/chat/stream`.
+
+`scope` is `knowledge_base` (only the one the request names, or the configured one) or `workspace`
+(every one the caller can open). Left out, a request that names a knowledge base stays in it and one
+that names none covers all. With `workspace`, parts carry `knowledge_base` and
+`knowledge_base_name`; send the first back to `POST /agent/actions` with the same `scope`. An action
+outside the scope is `409 OUTSIDE_KNOWLEDGE_BASE`.
 
 `recent` (`said`, `replied`, `asked`) is the last few turns, so a short reply makes sense.
 `previous` (`question`, `answer`, `answer_id`, `documents`) is the last answer, so "that's wrong"

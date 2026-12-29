@@ -601,6 +601,10 @@ def _mark_for_removal(context, kb_id, acknowledged, when, archived_at):
 def schedule_purge(
     context: ServiceContext, kb_id: str, acknowledge_dependents: bool = False
 ) -> dict[str, Any]:
+    from pheasant.services import virtual_kbs
+
+    if virtual_kbs.find(context, kb_id) is not None:
+        return virtual_kbs.remove(context, kb_id)
     row = _require_pooled(context, kb_id)
     _require_manager(row)
     if row["status"] != "purge_scheduled":
@@ -723,8 +727,10 @@ def beat(
 
 def overview(context: ServiceContext) -> dict[str, Any]:
     require_permission("security.manage")
+    from pheasant.services import kb_activity
+
     entries = list_all(context)
-    activity = _activity(context)
+    activity = kb_activity.last_week(context)
     for entry in entries:
         entry["activity"] = activity.get(entry["id"], {"requests_7d": 0, "last_request_at": None})
     totals = {
@@ -735,7 +741,7 @@ def overview(context: ServiceContext) -> dict[str, Any]:
         "documents": sum(e["documents"] for e in entries),
         "bytes": sum(e["bytes"] for e in entries),
     }
-    from pheasant.services import kb_storage
+    from pheasant.services import kb_storage, virtual_kbs
 
     totals["storage"] = kb_storage.attach(context, entries, _kb_key(context))
     expiring = sorted(
@@ -746,6 +752,8 @@ def overview(context: ServiceContext) -> dict[str, Any]:
         "configured": context.config.knowledge_base_id,
         "totals": totals,
         "knowledge_bases": entries,
+        "virtual": virtual_kbs.mine(context),
+        "virtual_of_others": virtual_kbs.others(context),
         "expiring_soon": [{"id": e["id"], "expires_at": e["expires_at"]} for e in expiring],
         "settings": {
             "enabled": bool(_settings(context).enabled),
@@ -755,44 +763,3 @@ def overview(context: ServiceContext) -> dict[str, Any]:
             "pooled_limit_gb": float(getattr(_settings(context), "pooled_limit_gb", 0) or 0),
         },
     }
-
-
-def _activity(context: ServiceContext) -> dict[str, dict[str, Any]]:
-    import json
-
-    since, configured = _iso(_now() - timedelta(days=7)), context.config.knowledge_base_id
-    try:
-        total = context.state.rows(
-            "SELECT COUNT(*) AS n, MAX(started_at) AS last FROM interaction_events "
-            "WHERE started_at >= ?",
-            (since,),
-        )
-        tagged = context.state.rows(
-            "SELECT attributes_json, started_at FROM interaction_events WHERE started_at >= ? "
-            "AND attributes_json LIKE ?",
-            (since, '%"knowledge_base"%'),
-        )
-    except Exception:  # noqa: BLE001 - observation off or no ledger: no figures
-        return {}
-    out: dict[str, dict[str, Any]] = {}
-    pooled_calls = 0
-    for row in tagged:
-        try:
-            kb = json.loads(row["attributes_json"] or "{}").get("knowledge_base")
-        except ValueError:
-            continue
-        if not kb or kb == configured:
-            continue
-        pooled_calls += 1
-        entry = out.setdefault(str(kb), {"requests_7d": 0, "last_request_at": None})
-        entry["requests_7d"] += 1
-        if entry["last_request_at"] is None or str(row["started_at"]) > str(
-            entry["last_request_at"]
-        ):
-            entry["last_request_at"] = row["started_at"]
-    if total:
-        out[configured] = {
-            "requests_7d": max(0, int(total[0]["n"] or 0) - pooled_calls),
-            "last_request_at": total[0]["last"],
-        }
-    return out

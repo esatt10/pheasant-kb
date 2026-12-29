@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -12,15 +13,20 @@ from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.services import (
     ServiceContext,
     acting,
+    agent_look,
+    agent_scope,
     agent_settings,
     corrections,
+    kb_scope,
+    manage_hear,
     manage_show,
     manage_talk,
     prepared,
     request_plan,
     schedules,
+    virtual_kbs,
 )
-from pheasant.services.errors import InvalidRequest, ServiceError
+from pheasant.services.errors import InvalidRequest, ReadOnlyComposition, ServiceError
 
 SHOWN = 5
 MOST_TEXT = 8_000
@@ -35,12 +41,13 @@ SUGGESTED = (
 )
 CAN_DO = (
     "Talk to me in plain words. I can:\n\n"
+    "- **Look around for you**: *What is in each of my knowledge bases?*, *Which sources failed "
+    "to sync?*, *What could nobody answer this month?* I look now and tell you what I found.\n"
     "- **Answer a question** from your sources, with the pages I used. Ask for a table, steps, "
     "code or a diagram and you get one.\n"
     "- **Fix a wrong answer**: say what is right, such as *That's wrong, it is 500*. You check it, "
     "and answers use it from then on. You can undo it.\n"
-    "- **Manage knowledge bases and sources**: *Create a knowledge base called Q3 launch*, *Add "
-    "https://example.com to Q3 launch*, *Archive Q3 launch*, *Most used sources*.\n"
+    "{manage}\n"
     "- **Do something later or again**: *Every weekday at 8, tell me what changed in the refund "
     "docs*. You check it before it starts.\n"
     "- **Show what I prepared** for you: *What's ready?* or *Catch me up*. Nothing is used until "
@@ -49,6 +56,14 @@ CAN_DO = (
     "- **Show what other agents learned**, for a person to confirm: *Findings*.\n"
     "- **Stop or start**: *Pause*, *Resume*. *Limits* says what I may spend.\n\n"
     "I never send, change or delete anything until you confirm the card I show you."
+)
+MANAGE_ALL = (
+    "- **Manage knowledge bases and sources**: *Create a knowledge base called Q3 launch*, *Add "
+    "https://example.com to Q3 launch*, *Archive Q3 launch*, *Most used sources*."
+)
+MANAGE_HERE = (
+    "- **Manage this knowledge base**: *Add https://example.com*, *Sync handbook*, *Rename this "
+    "to Autumn launch*, *Most used sources*. The Agent tab works in all your knowledge bases."
 )
 PERSON_ONLY = "Only the person can do that, in the chat or in a direct message."
 
@@ -67,6 +82,7 @@ class Say:
     by_agent: bool = False
     knowledge_base: str | None = None
     principal: str | None = None
+    scope: str | None = None
 
 
 @dataclass
@@ -74,6 +90,7 @@ class Talk:
     context: ServiceContext
     say: Say
     who: str
+    scope: agent_scope.Scope
     parts: list[Part] = field(default_factory=list)
 
     def text(self, text: str, tone: str = "plain") -> None:
@@ -84,7 +101,32 @@ class Talk:
         self.parts.append({"type": "facts", "title": title, "rows": shown})
 
     def view(self) -> dict[str, Any]:
-        return prepared.overview(self.context, self.say.principal)
+        seen = prepared.overview(self.context, self.say.principal)
+        if not self.scope.across:
+            return seen
+        held = agent_scope.holding(self.context, self.scope, "prepared_items", self.who)
+        ready, digest = [], []
+        for kb_id in agent_scope.each(self.scope, held):
+            one = prepared.overview(self.context, self.say.principal)
+            tag = self.scope.tag(kb_id)
+            ready += [{**item, **tag} for item in one["ready"]]
+            digest += [{**item, **tag} for item in one["digest"]]
+        return {**seen, "ready": ready, "digest": digest}
+
+    def tasks(self) -> dict[str, Any]:
+        seen = schedules.listing(self.context, self.say.principal)
+        if not self.scope.across:
+            return seen
+        found = []
+        held = agent_scope.holding(self.context, self.scope, "schedules", self.who)
+        for kb_id in agent_scope.each(self.scope, held):
+            listed = schedules.listing(self.context, self.say.principal)["schedules"]
+            found += [{**task, **self.scope.tag(kb_id)} for task in listed]
+        return {**seen, "schedules": found}
+
+
+def _tag(held: dict[str, Any]) -> dict[str, str]:
+    return {key: held[key] for key in ("knowledge_base", "knowledge_base_name") if key in held}
 
 
 def code_of(item: dict[str, Any]) -> str:
@@ -103,9 +145,17 @@ def usable(item: dict[str, Any]) -> bool:
 def _items(talk: Talk, items: list[dict[str, Any]]) -> None:
     for item in items[:SHOWN]:
         talk.parts.append(
-            {"type": "item", "item": item, "code": code_of(item), "usable": usable(item)}
+            {
+                "type": "item",
+                "item": item,
+                "code": code_of(item),
+                "usable": usable(item),
+                **_tag(item),
+            }
         )
-    if len(items) > SHOWN:
+    if len(items) > SHOWN and talk.scope.across:
+        talk.text(f"{len(items) - SHOWN} more. Open their knowledge bases to see them.", "note")
+    elif len(items) > SHOWN:
         talk.parts.append(
             {
                 "type": "link",
@@ -122,8 +172,8 @@ def standing(view: dict[str, Any], tasks_available: bool) -> str:
     if not view["available"]:
         if not tasks_available:
             return (
-                "Preparing work and scheduled tasks are switched off in this install, so I only "
-                "answer questions for now. An Admin can switch them on."
+                "Preparing work and scheduled tasks are switched off in this install. I still "
+                "answer questions and change things when you ask."
             )
         if view["mode"] == run_store.RUNNING:
             return "I run your scheduled tasks. Preparing work is switched off in this install."
@@ -140,7 +190,7 @@ def standing(view: dict[str, Any], tasks_available: bool) -> str:
 
 def _status(talk: Talk) -> None:
     view = talk.view()
-    tasks = schedules.listing(talk.context, talk.say.principal)
+    tasks = talk.tasks()
     talk.text(standing(view, tasks["available"]))
     running = len(view["still_running"])
     active = sum(1 for task in tasks["schedules"] if task["state"] == "active")
@@ -207,7 +257,7 @@ def _log(talk: Talk) -> None:
 
 
 def _tasks(talk: Talk) -> None:
-    held = schedules.listing(talk.context, talk.say.principal)
+    held = talk.tasks()
     if not held["available"]:
         talk.text("Scheduled tasks are switched off in this install.")
         return
@@ -219,13 +269,15 @@ def _tasks(talk: Talk) -> None:
     count = len(held["schedules"])
     talk.text(f"You have {count} scheduled {'task' if count == 1 else 'tasks'}.")
     for task in held["schedules"][:SHOWN]:
-        talk.parts.append({"type": "task", "task": task})
-    if count > SHOWN:
+        talk.parts.append({"type": "task", "task": task, **_tag(task)})
+    if count > SHOWN and talk.scope.across:
+        talk.text(f"{count - SHOWN} more. Open their knowledge bases to see them.", "note")
+    elif count > SHOWN:
         talk.parts.append({"type": "link", "label": f"See all {count}", "to": "/schedules"})
 
 
 def _results(talk: Talk) -> None:
-    held = schedules.listing(talk.context, talk.say.principal)["schedules"]
+    held = talk.tasks()["schedules"]
     done = sorted(
         (task for task in held if task["last_run"]),
         key=lambda task: str(task["last_run"]["due_at"]),
@@ -235,36 +287,43 @@ def _results(talk: Talk) -> None:
         talk.text("None of your scheduled tasks has run yet.")
         return
     for task in done[:3]:
-        found = schedules.results(
-            talk.context,
-            task["id"],
-            principal=talk.say.principal,
-            limit=1,
-            opened=not talk.say.by_agent,
-        )
+        with kb_scope.bound(task.get("knowledge_base") or kb_scope.requested()):
+            found = schedules.results(
+                talk.context,
+                task["id"],
+                principal=talk.say.principal,
+                limit=1,
+                opened=not talk.say.by_agent,
+            )
         for run in found["results"]:
-            talk.parts.append({"type": "result", "task": task, "run": run})
+            talk.parts.append({"type": "result", "task": task, "run": run, **_tag(task)})
 
 
 def _findings(talk: Talk) -> None:
     from pheasant.services import findings
 
-    held = findings.list_findings(talk.context, limit=SHOWN + 1)
-    waiting = held["findings"]
+    scope = talk.scope
+    waiting = []
+    for kb_id in agent_scope.each(scope, [scope.here] if scope.here else scope.bases):
+        held = findings.list_findings(talk.context, limit=SHOWN + 1)
+        waiting += [(one, held["can_review"], scope.tag(kb_id)) for one in held["findings"]]
     if not waiting:
         talk.text("No findings are waiting for a decision.")
         return
     talk.text("Other agents want to share these. Nobody else's agent sees one until you confirm.")
-    for finding in waiting[:SHOWN]:
+    for finding, can_review, tag in waiting[:SHOWN]:
         talk.parts.append(
             {
                 "type": "finding",
                 "finding": finding,
                 "code": finding_code(finding),
-                "can_review": held["can_review"],
+                "can_review": can_review,
+                **tag,
             }
         )
-    if len(waiting) > SHOWN:
+    if len(waiting) > SHOWN and scope.across:
+        talk.text("There are more. Decide these first, then say *findings* again.", "note")
+    elif len(waiting) > SHOWN:
         talk.parts.append(
             {"type": "link", "label": "See all findings", "to": "/artifacts?view=findings"}
         )
@@ -288,7 +347,7 @@ def _limits(talk: Talk) -> None:
 
 
 def _help(talk: Talk) -> None:
-    talk.text(CAN_DO)
+    talk.text(CAN_DO.format(manage=MANAGE_ALL if talk.scope.wide else MANAGE_HERE))
 
 
 def _pause(talk: Talk) -> None:
@@ -319,14 +378,15 @@ def _act(talk: Talk, heard: words.Heard) -> None:
     if held is None:
         talk.text("That one changed or is gone. Say *ready* to see what is waiting.", "problem")
         return
-    done = prepared.act(
-        talk.context,
-        held["id"],
-        "use" if heard.intent == words.USE else "not_useful",
-        held["version"],
-        digest=held["digest"],
-        principal=talk.say.principal,
-    )
+    with kb_scope.bound(held.get("knowledge_base") or kb_scope.requested()):
+        done = prepared.act(
+            talk.context,
+            held["id"],
+            "use" if heard.intent == words.USE else "not_useful",
+            held["version"],
+            digest=held["digest"],
+            principal=talk.say.principal,
+        )
     if heard.intent == words.NOT_USEFUL:
         talk.text(f"Noted. I closed “{held['title']}” and count it as not useful.")
     elif done["state"] == "sent":
@@ -361,16 +421,47 @@ def _opening(talk: Talk) -> None:
         _items(talk, view["ready"])
 
 
+def _where(talk: Talk, text: str) -> bool:
+    if not talk.scope.across:
+        return True
+    talk.parts += agent_scope.which(talk.scope, text)
+    return False
+
+
 def _schedule(talk: Talk, text: str) -> None:
+    if not _where(talk, text):
+        return
     say = talk.say
     ask = schedules.Ask(text, tz=say.tz, sources=say.sources, principal=say.principal)
     card = schedules.create(talk.context, ask)["card"]
-    talk.parts.append({"type": "card", "ask": text, "card": card})
+    here = talk.scope.tag(talk.scope.here)
+    talk.parts.append({"type": "card", "ask": text, "card": card, **here})
+
+
+def _near(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
+    several = "one of these" if len(heard.near) > 1 else "this one"
+    talk.text(f"I found no knowledge base called “{heard.said}”. Did you mean {several}?")
+    options = []
+    for kb_id in heard.near:
+        said = re.sub(re.escape(heard.said), lambda _, name=kb_id: name, text, flags=re.I)
+        if said == text:
+            said = f"{text} (I mean the knowledge base {kb_id})"
+        options.append({"label": kb_id, "say": said})
+    talk.parts.append({"type": "choices", "options": options})
 
 
 def _manage(
-    talk: Talk, heard: manage_talk.Heard, text: str, then: tuple[request_reader.Step, ...] = ()
+    talk: Talk, heard: manage_hear.Heard, text: str, then: tuple[request_reader.Step, ...] = ()
 ) -> None:
+    if heard.outside:
+        talk.parts += agent_scope.hand_over(talk.scope, text)
+        return
+    if heard.which is not None:
+        talk.parts += agent_scope.which(talk.scope, text, heard.which)
+        return
+    if heard.near:
+        _near(talk, heard, text)
+        return
     if heard.problem:
         talk.text(heard.problem, "problem")
         if heard.options:
@@ -378,36 +469,56 @@ def _manage(
             talk.parts.append({"type": "choices", "options": options})
         return
     if heard.managed.do in manage_talk.words.READS:
-        talk.parts += manage_show.show(talk.context, heard)
+        talk.parts += manage_show.show(talk.context, heard, talk.scope)
         return
-    shown = manage_talk.part(talk.context, heard.action or {}, talk.say.by_agent, then)
+    shown = manage_talk.part(talk.context, heard.action or {}, talk.scope, talk.say.by_agent, then)
     talk.parts.append({**shown, "said": text})
     if talk.say.by_agent:
         talk.text("A person confirms this in the chat, or you call the matching tool.", "note")
 
 
-def _correction(talk: Talk, heard: correction_words.Heard) -> bool:
+def _corrects_in(talk: Talk, pages: tuple[dict[str, Any], ...]) -> list[str]:
+    configured = talk.context.config.knowledge_base_id
+    owners = {
+        kb_scope.owner_of(str(page.get("source") or page.get("source_id") or ""), configured)
+        for page in pages
+    }
+    return [kb_id for kb_id in talk.scope.bases if kb_id in owners]
+
+
+def _correction(talk: Talk, heard: correction_words.Heard, text: str) -> bool:
     before = talk.say.previous or {}
+    pages = tuple(page for page in before.get("documents") or () if isinstance(page, dict))
+    here = talk.scope.here
+    if talk.scope.across:
+        held = _corrects_in(talk, pages)
+        if len(held) != 1:
+            if heard.needs_field:
+                return False
+            talk.parts += agent_scope.which(talk.scope, text, held)
+            return True
+        here = held[0]
     asked = corrections.Asked(
         said=heard.correct,
         question=before.get("question"),
         answer=before.get("answer"),
         answer_id=before.get("answer_id"),
-        documents=tuple(page for page in before.get("documents") or () if isinstance(page, dict)),
+        documents=pages,
+        knowledge_base=here,
     )
     draft = corrections.draft(talk.context, asked)
     if heard.needs_field and not draft["suggested"]:
         return False
-    talk.parts.append(draft)
+    talk.parts.append({**draft, **talk.scope.tag(here)})
     return True
 
 
 def _question(talk: Talk, text: str) -> None:
     from pheasant.services.assistant import AnswerRequest, answer
 
-    say = talk.say
+    say, scope = talk.say, talk.scope
     if not say.answer:
-        talk.parts.append({"type": "question", "question": text})
+        talk.parts.append({"type": "question", "question": text, **scope.tag(scope.here)})
         return
     found = answer(
         talk.context,
@@ -418,24 +529,36 @@ def _question(talk: Talk, text: str) -> None:
             conversation_id=say.conversation,
             channel=say.channel,
             history=list(say.history),
+            knowledge_bases=list(scope.bases) if scope.across else None,
         ),
     )
-    talk.parts.append({"type": "answer", "answer": found})
+    talk.parts.append({"type": "answer", "answer": found, **scope.tag(scope.here)})
 
 
 def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
-    from pheasant.services import kb_scope
-
     require_permission("knowledge.use")
-    kb_id = context.knowledge_base(say.knowledge_base)
-    with kb_scope.bound(kb_id):
-        talk = Talk(context, say, acting.person(say.principal))
-        text = str(say.text or "").strip()[:MOST_TEXT]
-        intent = _reply(talk, text)
+    text, to_agent = request_reader.said_to_agent(str(say.text or "").strip()[:MOST_TEXT])
+    scope = agent_scope.resolve(context, say.scope, say.knowledge_base, say.sources)
+    outside = False
+    if (named := agent_scope.said_where(text)) is not None:
+        found = manage_hear.find_base(context, named[0], scope)
+        mine = found is not None and scope.wide and virtual_kbs.find(context, found)
+        if found is not None and (found in scope.names or mine):
+            scope, text = scope.at(found), named[1]
+        elif found is not None and not scope.wide:
+            outside = True
+    with kb_scope.bound(scope.here):
+        talk = Talk(context, say, acting.person(say.principal), scope)
+        if outside:
+            talk.parts += agent_scope.hand_over(scope, text)
+            intent = "manage"
+        else:
+            intent = _reply(talk, text, to_agent)
     from pheasant.services.agent_talk_text import as_text
 
     return {
-        "knowledge_base": kb_id,
+        "scope": scope.kind,
+        "knowledge_base": scope.here,
         "intent": intent,
         "parts": talk.parts,
         "text": as_text(talk.parts),
@@ -449,8 +572,7 @@ UNREAD = (
 )
 
 
-def _reply(talk: Talk, text: str) -> str:
-    text, to_agent = request_reader.said_to_agent(text)
+def _reply(talk: Talk, text: str, to_agent: bool) -> str:
     if not text:
         _opening(talk)
         return "opening"
@@ -459,6 +581,12 @@ def _reply(talk: Talk, text: str) -> str:
         if heard is not None:
             return _standing_order(talk, heard)
         return _request(talk, text, to_agent)
+    except ReadOnlyComposition as exc:
+        if talk.scope.wide:
+            talk.text(str(exc), "problem")
+        else:
+            talk.parts += agent_scope.hand_over(talk.scope, text)
+        return "manage"
     except (ServiceError, PermissionDenied) as exc:
         talk.text(str(exc), "problem")
         return "manage"
@@ -473,6 +601,8 @@ def _standing_order(talk: Talk, heard: words.Heard) -> str:
             _act(talk, heard)
         else:
             HEARD[heard.intent](talk)
+    except ReadOnlyComposition:
+        raise
     except ServiceError as exc:
         talk.text(str(exc), "problem")
     return heard.intent
@@ -480,17 +610,20 @@ def _standing_order(talk: Talk, heard: words.Heard) -> str:
 
 def _request(talk: Talk, text: str, to_agent: bool) -> str:
     fixed = correction_words.read(text, bool((talk.say.previous or {}).get("answer")))
-    if fixed is not None and fixed.sure and _correction(talk, fixed):
+    if fixed is not None and fixed.sure and _correction(talk, fixed, text):
         return "correction"
     later = talk.context.config.agents.schedules_enabled and schedules.asks(text)
     if not later and request_reader.simple(text) and _by_words(talk, text):
         return "manage"
     if not later:
-        plan = request_plan.read(talk.context, text, talk.say.recent, to_agent)
+        if not to_agent and _listed(talk, text):
+            _question(talk, text)
+            return "question"
+        plan = request_plan.read(talk.context, text, talk.say.recent, talk.scope, to_agent)
         unread = plan is None or plan.kind == request_reader.UNREAD
         if unread and _by_words(talk, text):
             return "manage"
-        if unread and fixed is not None and _correction(talk, fixed):
+        if unread and fixed is not None and _correction(talk, fixed, text):
             return "correction"
         if plan is not None and plan.kind != request_reader.QUESTION:
             return _planned(talk, plan, text)
@@ -500,8 +633,29 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
     return "schedule"
 
 
+def _listed(talk: Talk, text: str) -> bool:
+    from pheasant.assistant import inventory
+
+    names = [
+        name for kb_id in talk.scope.bases for name in manage_hear._sources(talk.context, kb_id)
+    ]
+    mode = talk.context.config.assistant.inventory.mode
+    return inventory.read_question(text, mode=mode, sources=names) is not None
+
+
+def _look(talk: Talk, plan: request_reader.Plan, text: str) -> str:
+    say = talk.say
+    seen = agent_look.see(
+        talk.context, text, say.recent, talk.scope, plan.looks, principal=say.principal
+    )
+    if seen.plan is not None:
+        return _planned(talk, seen.plan, text)
+    talk.text(seen.text)
+    return "look"
+
+
 def _by_words(talk: Talk, text: str) -> bool:
-    managed = manage_talk.hear(talk.context, text)
+    managed = manage_hear.hear(talk.context, text, talk.scope)
     if managed is None:
         return False
     _manage(talk, managed, text)
@@ -512,6 +666,8 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
     if plan.kind == request_reader.UNREAD:
         talk.text(UNREAD, "problem")
         return "ask"
+    if plan.kind == request_reader.LOOK:
+        return _look(talk, plan, text)
     if plan.kind == request_reader.ASK:
         talk.text(plan.text)
         if plan.options:
@@ -527,9 +683,9 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
         _schedule(talk, text)
         return "schedule"
     if plan.kind == request_reader.CORRECT:
-        _correction(talk, correction_words.Heard(plan.text))
+        _correction(talk, correction_words.Heard(plan.text), text)
         return "correction"
-    first, rest = request_plan.begin(talk.context, plan)
+    first, rest = request_plan.begin(talk.context, plan, talk.scope)
     if first is None:
         raise InvalidRequest("I could not tell what to change. Name it and say it again.")
     _manage(talk, first, text, rest)

@@ -6,6 +6,7 @@ from typing import Any
 
 KBS, KB, USED = "list_knowledge_bases", "describe_knowledge_base", "source_usage"
 CREATE, COPY, RENAME = "create", "copy", "rename"
+COMBINE = "combine"
 DESCRIBE, SHOW_TO, OWNER = "set_description", "set_visibility", "set_owner"
 JOIN, LEAVE, KEEP = "add_member", "remove_member", "keep"
 ARCHIVE, RESTORE, REMOVE = "archive", "restore", "remove"
@@ -16,6 +17,7 @@ REMOVE_DOCUMENT, RESTORE_DOCUMENT = "remove_documents", "restore_documents"
 READS = frozenset({KBS, KB, USED})
 
 _KB = r"(?:knowledge[ -]?bases?|kbs?)"
+_ENDS_KB = re.compile(rf"\s{_KB}$", re.I)
 _THE = r"(?:the |my |our |this |a )?"
 _LEAD = re.compile(
     r"^(?:(?:please|ok(?:ay)?|hey|now|then|and)[, ]+)*"
@@ -273,6 +275,7 @@ def read(text: str) -> Managed | None:
         named = bool(held.pop("said", None) or held.pop("said2", None))
         if "kb2" in held:
             held["kb"] = held.pop("kb2")
+        named = named or bool(_ENDS_KB.search(held.get("kb", "")))
         values: dict[str, Any] = {
             key: value if key == "target" else _clean(value) for key, value in held.items()
         }

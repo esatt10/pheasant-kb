@@ -36,6 +36,8 @@ def _check(browser, url, sync_api, width, height):
         page.locator(".browser-row", has_text="pricing.md").first.click()
         viewer = page.locator(".viewer")
         expect(viewer).to_contain_text("ninety dollars")
+        if phone:
+            page.get_by_role("button", name="File details and actions").tap()
         picker = viewer.get_by_label("Version", exact=True)
         expect(picker).to_have_value("latest")
         picker.select_option(label="Mar 1, 2026 to May 1, 2026")

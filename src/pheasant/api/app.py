@@ -114,6 +114,7 @@ from pheasant.services import (
     live_sources,
     pack_follow,
     private_text,
+    proposals,
     visibility,
 )
 from pheasant.services import assistant as assistant_service
@@ -2319,15 +2320,9 @@ def create_app(
         principal: str | None = None,
         limit: int = 100,
     ) -> dict:
-        return {
-            "candidates": state.list_memory_candidates(
-                status=status or None,
-                rule_id=rule_id,
-                principal=principal,
-                limit=max(1, min(int(limit), 500)),
-            ),
-            "counts": state.memory_candidate_counts(),
-        }
+        return proposals.list_proposals(
+            services, status=status, rule_id=rule_id, principal=principal, limit=limit
+        )
 
     @app.get(
         "/artifacts/candidates/{candidate_id}/evidence",
@@ -2347,22 +2342,7 @@ def create_app(
         ),
     )
     def memory_candidate_evidence(candidate_id: str) -> dict:
-        candidate = state.get_memory_candidate(candidate_id)
-        if candidate is None:
-            raise HTTPException(status_code=404, detail=f"Unknown memory candidate: {candidate_id}")
-        try:
-            evidence = json.loads(candidate.get("evidence_json") or "{}")
-        except (TypeError, ValueError):
-            evidence = {}
-        event_ids = [str(item) for item in (evidence.get("event_ids") or [])]
-        interactions = state.interaction_events_by_id(event_ids)
-        return {
-            "candidate": candidate,
-            "evidence": evidence,
-            "interactions": interactions,
-            "named": len(event_ids),
-            "found": len(interactions),
-        }
+        return proposals.evidence(services, candidate_id)
 
     @app.post(
         "/artifacts/candidates/{candidate_id}/promote",
@@ -2376,14 +2356,7 @@ def create_app(
         ),
     )
     def memory_candidate_promote(candidate_id: str, principal: str | None = None) -> dict:
-        from pheasant.artifacts.formation import admit
-
-        try:
-            return admit(engine, candidate_id, admitted_by=principal or "ui")
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return proposals.accept(services, candidate_id, principal=principal, channel="ui")
 
     @app.post(
         "/artifacts/candidates/{candidate_id}/reject",
@@ -2396,12 +2369,7 @@ def create_app(
         ),
     )
     def memory_candidate_reject(candidate_id: str, principal: str | None = None) -> dict:
-        from pheasant.artifacts.formation import reject
-
-        try:
-            return reject(engine, candidate_id, rejected_by=principal or "ui")
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+        return proposals.reject(services, candidate_id, principal=principal, channel="ui")
 
     @app.post(
         "/evaluation/evidence",

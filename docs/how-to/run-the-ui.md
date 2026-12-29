@@ -25,16 +25,22 @@ rather than the API route of the same name: a document navigation gets the UI,
 
 ## Getting around
 
-The same five places sit in the same order at every width: **Ask**, **Sources**,
-**Graph**, **Artifacts** and **Activity**. On a phone they are a bar along the
-bottom edge; from 600px they are a rail on the left, labelled from 1240px.
-Everything else (Quality, Settings, Admin and any extension's pages) is under
-**More**.
+**Agent** comes first, in its own section: it works across every knowledge base
+you can open ([Talk to the agent](talk-to-the-agent.md)). The five places below
+it belong to the open knowledge base and keep their order at every width:
+**Ask**, **Sources**, **Graph**, **Artifacts** and **Activity**. On a phone they
+are a bar along the bottom edge; from 600px they are a rail on the left,
+labelled from 1240px. Everything else is under **More**: Watches, Scheduled,
+Knowledge gaps, Quality, Tuning (Admins), All knowledge bases, Knowledge Builder, Admin, and any
+extension's pages.
 
 - **Command bar:** Ctrl K or ⌘K, or the search button in the top bar, jumps to
   a place, runs an action (sync everything, connect an agent, switch theme),
   syncs one source, asks a question or opens a search hit. Arrow keys move,
   Enter runs and Escape closes.
+- **Artifacts:** what was saved, what agents found, **Proposed records** that
+  Pheasant noticed from the questions people ask (accept or reject each one),
+  and what agents are told.
 - **Activity:** every sync, export, cleanup and extension run, from the moment
   you press it until it finishes: *Requested*, *Waiting*, *Claimed*, *Running*,
   *Stalled* or *Done*, with its outcome. **History** holds the sync pipelines
@@ -46,7 +52,9 @@ Everything else (Quality, Settings, Admin and any extension's pages) is under
 - **Ask:** the **Taxonomy** panel beside the chat starts with your sources:
   tick the ones to ask, sync one, or open one for its folders and files. On a
   phone, floating buttons over the chat open Taxonomy and the answer settings,
-  and **Chat** in Taxonomy returns.
+  and **Chat** in Taxonomy returns. A folder or an open file there shows one line of
+  header; **⋯** opens the rest: search only here, export, omit, older versions,
+  where it was used, and Remove.
 
 ## Develop the UI
 

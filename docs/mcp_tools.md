@@ -122,7 +122,7 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `list_corrections` | The ledger of corrections. `as_of` reads it as it was then |
 | `get_source_usage` | How often sources and documents were found, used in answers and opened |
 | `list_unanswered` | Answers marked unanswered; `mark_unanswered` with `undo` takes one back |
-| `talk_to_agent` | Say something to the person's agent in plain words. Returns typed parts and text; only the person can use an item, resume it or save a task |
+| `talk_to_agent` | Say something to the person's agent in plain words. `scope` is `knowledge_base` or `workspace` (every one the caller can open). Returns typed parts and text; only the person can use an item, resume it or save a task |
 | `list_prepared`, `pause_agent` | What the always-on agent prepared for the caller, and stopping it. Using an item and resuming are for the person |
 | `create_schedule` | Propose a scheduled task. It runs only after the person saves it |
 | `list_schedules`, `get_schedule_results` | The caller's tasks and their past results |
@@ -554,3 +554,28 @@ leased task knowledge bases (`task--<id>`) without changing existing callers:
   `READ_ONLY_COMPOSITION` and expired tasks return `TASK_EXPIRED` (HTTP 410).
 - Restricted MCP endpoints (`/mcp/workspace?kb=...` and `/k/<kb>/mcp`) enforce
   their origin bounds against every composed KB's resolved origins.
+
+### Every tool for composed knowledge bases, boards and private tasks
+
+| Tool | What it does |
+|---|---|
+| `list_compositions`, `undo_composition` | Your compositions; restore one to how it was before your change. |
+| `knowledge_builder_canvas` | Read a canvas, or save its layout with the revision you read. |
+| `search_builder_concepts`, `summarize_builder_file` | Find files by name or text; summarize one. |
+| `find_composition_evidence`, `get_composition_evidence` | Your receipts that used a document; read one. |
+| `list_composition_history`, `get_composition_history`, `replay_composition_history`, `compare_composition_history` | Runs kept with their passages: list, read, replay without searching again, compare two. |
+| `create_pilot_task`, `get_pilot_task`, `extend_pilot_task`, `end_pilot_task` | Freeze a set of documents for a short task; read, extend or end it. |
+| `search_pilot_task`, `ask_pilot_task` | Search or ask inside it. |
+| `get_pilot_task_evidence`, `list_pilot_task_history`, `get_pilot_task_history`, `compare_pilot_task_history` | What it read, while it is live. |
+| `preview_pilot_task_promotion`, `apply_pilot_task_promotion` | Preview keeping its selection, then keep it. |
+| `list_pilot_boards`, `create_pilot_board`, `get_pilot_board`, `operate_pilot_board`, `propose_canvas_changes` | Private boards: list, make, read, change, or suggest cards and connections. |
+| `get_pilot_entity`, `plan_pilot_entity_change`, `apply_pilot_entity_change`, `undo_pilot_entity_change` | Read an entity; preview, apply or undo joining and splitting. |
+
+## Tables, trail and other tools
+
+| Tool | What it does |
+|---|---|
+| `describe_table`, `get_table_receipt` | Columns and types of a table; what a table answer read. See [Tables](how-to/table-pilot.md). |
+| `list_trail`, `trail_note`, `remove_from_trail`, `forget_trail`, `trail_settings` | Your own trail (the `capture` extension): read it, report what an agent read, mark noise, delete, change collectors and retention. See [Trail](how-to/trail.md). |
+| `run_previewed_sync` | Start a sync you previewed. Follow it with `list_activity`. |
+| `get_retrieval_lineage`, `get_tuning_objective` | Every ranking configuration served; what "better" means to the tuner. |

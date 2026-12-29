@@ -1,7 +1,7 @@
 deployment:
   compose:
     image_repository: ghcr.io/esatt10/pheasant
-    image_tag: 2.13.0
+    image_tag: 2.14.0
     workspace_path: .
 
 pheasant:
@@ -218,9 +218,6 @@ sync:
   source_processing:
     chunk_max_chars: null
     taxonomy_enabled: null
-  startup:
-    full_validation: true
-    repair_missing_indexes: true
   watcher:
     enabled: true
     max_watch_paths: 100
@@ -231,14 +228,9 @@ sync:
     detect_commit_changes: true
     detect_branch_switch: true
     reindex_on_commit: true
-    reindex_on_branch_switch: validate_only
   scheduler:
     enabled: true
     interval_seconds: 900
-  idempotency:
-    hash_algorithm: sha256
-    compare_size_mtime_hash: true
-    skip_unchanged_files: true
   concurrency:
     max_parallel_sources: 4
     max_parallel_files: 8

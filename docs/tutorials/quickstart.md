@@ -110,7 +110,7 @@ curl -fsS -X POST http://127.0.0.1:8765/assistant/chat \
 
 The answer cites the passages it came from (`[1]` is `atlas.md`), and its
 `steps` show what each stage did and how long it took. In the UI, the same
-question in the Notebook streams the answer and links each citation to the
+question on **Ask** streams the answer and links each citation to the
 passage in the viewer.
 
 ## 6. Hand it to an agent

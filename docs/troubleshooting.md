@@ -1,84 +1,66 @@
 # Troubleshooting
 
-## Health checks fail
-
-- Confirm the container is running and port `8765` is exposed.
-- Check `PHEASANT_CONFIG` points to `/config/pheasant.yaml`.
-- Confirm `/state` is writable.
-
-## Image pull fails
-
-- Confirm the image exists at the semver tag from `pyproject.toml`.
-- Check the GitHub Actions container publish workflow completed successfully.
-- If the package is private, authenticate Docker with a token that can read GitHub Packages or make the package public in GitHub Packages.
-
-## Sources are not indexed
-
-- Verify source paths exist inside the container, not just on the host.
-- Confirm paths resolve under allowlisted workspace roots.
-- Check include/exclude patterns are not filtering everything.
-- Inspect sync status and event logs for parser or permission errors.
-
-## Watcher events are missed
-
-Docker mount watcher behavior differs across macOS, Windows/WSL2, and Linux. Keep scheduled fallback sync enabled and use explicit `sync_source` after agent commits.
-
-## Obsidian vault is too noisy
-
-Disable chunk notes, keep file notes concise, and store large graph exports under `/state` or `/exports` instead of the vault.
-
-## State appears stale or inconsistent
-
-Validate, then repair or re-sync. There is no `rebuild` command — use `repair`
-(rebuilds missing/invalid state from manifests + DB) or a `full` sync (rebuilds
-everything for a source):
+Start with **Admin → Health**, or from the folder that holds `compose.yaml`:
 
 ```bash
-pheasant validate pheasant.yaml
-pheasant repair --config pheasant.yaml
-pheasant sync --config pheasant.yaml --source <source> --mode repair
-pheasant sync --config pheasant.yaml --source <source> --mode full
-pheasant sync --config pheasant.yaml --all --mode full
+docker compose ps
+docker compose exec api pheasant doctor
 ```
 
-`validate_only` mode checks readability without writing anything, which is handy
-for diagnosing a source before a heavier rebuild:
+| Symptom | Cause | Fix |
+|---|---|---|
+| A container keeps restarting | It refused to start; its last log lines name the reason | `docker compose logs --tail 50 <service>` |
+| Every page says the API refused | No token, or an old one | Paste the current token into **Connect API** ([Run the web UI](how-to/run-the-ui.md#troubleshooting)) |
+| `port is already allocated` | Something else uses 8765 | Set `PHEASANT_PORT` in `.env` |
+| The image cannot be pulled | The tag in `.env` does not exist, or the machine has no route to `ghcr.io` | Remove `PHEASANT_IMAGE`, or [install without internet](pheasant-kb/offline-install.md) |
+| Captures, Slack, GTM or prepared work is missing | The published image has no extensions | [Build an image with them](pheasant-kb/index.md#add-extensions) |
+| Answers stop with `SPEND_LIMIT_REACHED` | This month's model spending limit | **Admin → Controls** |
+| Writes stop with `DISK_FULL` or `KNOWLEDGE_BASE_FULL` | The disk, or the knowledge base's own limit | [Upkeep](how-to/upkeep.md), or remove content |
+| `REGION_WAKING` | The database is starting after a scale-to-zero | Retry after the seconds in `Retry-After` |
+
+## A source is not indexed
+
+1. **Activity** shows where the sync is: waiting, running, stalled or done.
+   Nothing moving means no indexer is claiming it: `docker compose ps indexer`.
+2. **Activity → Ingest** names each file that could not be read and what would
+   fix it.
+3. A folder must be mounted into the containers and sit under an allowed root.
+   See [Index a folder on the host](pheasant-kb/configure.md#index-a-folder-on-the-host).
+4. An `include` or `exclude` pattern may be leaving everything out.
+
+Changes in a mounted folder can go unseen on macOS and Windows, where Docker
+does not pass every file event on. The scheduled sync finds them; press **Sync**
+to do it now.
+
+## Results look stale or wrong
+
+A `repair` sync rebuilds what is missing. A `full` sync reads one source again
+from the start:
 
 ```bash
-pheasant sync --config pheasant.yaml --source <source> --mode validate_only
+docker compose exec indexer pheasant sync -c /config/pheasant.yaml --source <source> --mode repair
+docker compose exec indexer pheasant sync -c /config/pheasant.yaml --source <source> --mode full
 ```
 
-## Images are not indexed
+`--mode validate_only` checks that a source can be read and writes nothing. If
+an answer itself is wrong, [correct it](how-to/corrections.md).
 
-- The captioner is only built when a source's `include` globs admit an image
-  extension (`.png` `.jpg` `.jpeg` `.webp` `.gif`). Add the glob, e.g.
-  `"**/*.png"`, then re-sync.
-- An unchanged image is skipped by content `sha256` on incremental sync — that
-  is expected (it was already captioned). Use `--mode full` to force.
-- See [Multi-modal ingest](how-to/multimodal-ingest.md).
+## Images and audio
 
-## Audio is not transcribed
+- They are read only when a source's `include` patterns admit them, for example
+  `"**/*.png"`.
+- Without a model, a placeholder is indexed. Put the real text beside the file
+  as `<file>.caption.txt` or `<file>.transcript.txt`, or connect a model.
+  See [Images and audio](how-to/multimodal-ingest.md).
+- An unchanged file is not read again unless you run a `full` sync.
 
-- The transcriber is only built when a source's `include` globs admit an audio
-  extension (`.wav` `.mp3` `.m4a` `.flac` `.ogg`). Add the glob, then re-sync.
-- An unchanged audio file is skipped by `sha256` on incremental sync — expected.
-  Use `--mode full` to force re-transcription.
-- The default `stub` transcriber needs no model; to use a real one, set
-  `ingestion.transcriber.provider: openai-spec`. See
-  [Multi-modal ingest](how-to/multimodal-ingest.md).
+## Embeddings fail
 
-## Embedding requests fail
+Text and graph search keep working. Check the provider's key and address under
+**Admin → Models**. After changing the model, see
+[Switch the embedding model](how-to/switch-embedding-models.md).
 
-- Vector search is off unless `search.embeddings.enabled: true`. With it off,
-  text/graph search still works.
-- For `provider: openai-spec`, confirm the env var named by `api_key_env`
-  (default `OPENAI_API_KEY`) is set in the container/process, and that
-  `base_url` is reachable.
-- For air-gapped or test runs, set `provider: stub` (deterministic, offline).
-- If `vector_store.provider: lancedb` errors, install the extra
-  (`pip install 'pheasant-kb[vector]'`) or switch to `provider: numpy`.
-- See [Vector self-search](how-to/vector-search.md).
+## Two stacks
 
-## Multiple instances conflict
-
-Do not point multiple independent pheasant containers at the same writable `/state` volume. Use one namespace/PVC per instance.
+Two stacks must not share a `/state` volume or a database. Give the second its
+own `COMPOSE_PROJECT_NAME`, `PHEASANT_PORT` and `pheasant.name`.

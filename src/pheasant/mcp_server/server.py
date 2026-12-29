@@ -70,8 +70,9 @@ def create_mcp_server(
     mcp = server_class(
         "pheasant",
         instructions=(
-            "Use pheasant to sync configured knowledge sources, search indexed context, "
-            "inspect graph relationships, and record or recall typed artifacts. To offload "
+            "Use pheasant to search and ask knowledge bases with citations, add and sync "
+            "sources, walk the graph, correct wrong answers, share findings with other "
+            "agents, and record or recall typed artifacts. To offload "
             "building a new artifact (a configuration, script or set of files) assembled "
             "from many documented parts, call compose_artifact and follow its job with "
             "get_job: the region plans, retrieves, writes and checks it against the sources. "

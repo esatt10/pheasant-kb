@@ -88,7 +88,7 @@ def _normal(name: Any, config: Any) -> str:
     return text
 
 
-SEARCHES_ACROSS = frozenset({"search_context", "search_context_batch"})
+SEARCHES_ACROSS = frozenset({"search_context", "search_context_batch", "talk_to_agent"})
 
 
 def arguments_for(

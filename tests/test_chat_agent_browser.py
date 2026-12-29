@@ -27,6 +27,8 @@ def region(loaded_config: Any) -> Iterator[dict[str, Any]]:
     loaded_config.agents = replace(loaded_config.agents, enabled=True)
     loaded_config.sync.scheduler.enabled = False
     app = create_app(loaded_config)
+    for source in loaded_config.sources:
+        app.state.services.engine.sync_source(source.name, "incremental")
     server, serving, url = serve(app)
     try:
         yield {"url": url, "services": app.state.services}
@@ -82,7 +84,7 @@ def test_a_person_talks_to_the_agent(browser, region, monkeypatch, size):  # noq
     monkeypatch.setattr(assistant, "answer", lambda *a, **k: {**real(*a, **k), "answer": SAID})
     agent_settings._store(services, {"mode": "running"}, "ana")
     page = browser.new_page(viewport={"width": size[0], "height": size[1]})
-    page.goto(f"{region['url']}/agent?say=status")
+    page.goto(f"{region['url']}/?say=status")
     box = page.get_by_label("Ask a question")
     playwright_expect(box).to_have_value("status")
     assert page.url.rstrip("/") == region["url"].rstrip("/")
@@ -132,13 +134,44 @@ def _seen(page: Any, name: str, size: tuple[int, int]) -> None:
     _fits(page, name, size)
 
 
+def _add(services: Any, name: str) -> str:
+    from pheasant.services import knowledge_bases
+
+    return knowledge_bases.create(services, knowledge_bases.CreateRequest(name=name))["id"]
+
+
 @pytest.mark.parametrize("size", SIZES)
-def test_a_knowledge_base_is_made_and_archived_from_the_chat(browser, region, size):  # noqa: F811
+def test_chat_stays_in_its_knowledge_base_and_hands_the_rest_over(browser, region, size):  # noqa: F811
+    _add(region["services"], "Q3 launch")
     page = browser.new_page(viewport={"width": size[0], "height": size[1]})
     page.goto(region["url"])
-    page.get_by_role("button", name="Show my knowledge bases").wait_for()
+    page.get_by_role("link", name="Work in all knowledge bases").wait_for()
+    assert page.get_by_role("button", name="Show my knowledge bases").count() == 0
     _seen(page, "chat-open", size)
     box = page.get_by_label("Ask a question")
+    said = "Archive Q3 launch"
+    box.fill(said)
+    box.press("Enter")
+    turn = page.locator(f'[data-turn="{said}"]')
+    turn.get_by_text("This chat works only in").wait_for()
+    assert turn.locator(".fixcard").count() == 0
+    _seen(page, "chat-hands-over", size)
+    turn.get_by_role("link", name="Do it in the Agent tab").click()
+    agent = page.get_by_label("Tell the agent")
+    playwright_expect(agent).to_have_value(said)
+    playwright_expect(page).to_have_url(f"{region['url']}/agent")
+    page.close()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_agent_works_across_every_knowledge_base(browser, region, size):  # noqa: F811
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    failures: list[str] = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.goto(f"{region['url']}/agent")
+    page.get_by_role("heading", name="What should I do?").wait_for()
+    _seen(page, "agent-open", size)
+    box = page.get_by_label("Tell the agent")
 
     def say(text: str) -> Any:
         box.fill(text)
@@ -146,11 +179,25 @@ def test_a_knowledge_base_is_made_and_archived_from_the_chat(browser, region, si
         return page.locator(f'[data-turn="{text}"]').last
 
     made = say("Create a knowledge base called Q3 launch")
-    made.get_by_role("button", name="Create", exact=False).first.wait_for()
-    _seen(page, "chat-create-kb", size)
+    made.locator(".fixcard").wait_for()
+    _seen(page, "agent-create-kb", size)
     made.locator(".fixcard .btn--primary").click()
     made.get_by_text("Q3 launch is ready.").wait_for()
-    say("Show my knowledge bases").get_by_text("Q3 launch").first.wait_for()
+    asks = say("add https://example.com/a")
+    asks.get_by_text("Which knowledge base?").wait_for()
+    _seen(page, "agent-which", size)
+    asks.get_by_role("button", name="Q3 launch").click()
+    placed = page.locator('[data-turn="In Q3 launch: add https://example.com/a"]')
+    placed.locator(".fixcard").wait_for()
+    assert "Q3 launch" in placed.inner_text()
+    _seen(page, "agent-placed", size)
+
+    answered = say("What is the architecture?")
+    answered.locator(".msg__answer").wait_for()
+    answered.get_by_role("region", name="Sources").wait_for()
+    _seen(page, "agent-answer", size)
+    turns = page.locator("[data-turn]").count()
+
     gone = say("Archive Q3 launch")
     gone.locator(".fixcard__actions .btn").first.click()
     gone.get_by_text("Q3 launch is archived.").wait_for()
@@ -160,8 +207,15 @@ def test_a_knowledge_base_is_made_and_archived_from_the_chat(browser, region, si
     back.get_by_text("Done.", exact=False).or_(
         back.get_by_text("Q3 launch is", exact=False)
     ).first.wait_for()
-    plain = say("What can you do?")
-    plain.get_by_text("Fix a wrong answer").wait_for()
-    plain.get_by_role("button", name="Ask it as a question instead").click()
-    page.locator('[data-turn="What can you do?"]').nth(1).locator(".msg__answer").wait_for()
+
+    page.reload()
+    page.locator('[data-turn="What is the architecture?"] .msg__answer').wait_for()
+    assert page.locator("[data-turn]").count() == turns + 2
+    page.locator('[data-turn="What is the architecture?"] .agent-sources__page').first.click()
+    playwright_expect(page).to_have_url(f"{region['url']}/")
+    assert page.locator("[data-turn]").count() == 0, "chat has its own conversation"
+    page.goto(f"{region['url']}/agent")
+    page.get_by_role("button", name="New conversation").click()
+    page.get_by_role("heading", name="What should I do?").wait_for()
+    assert not failures
     page.close()

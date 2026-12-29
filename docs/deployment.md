@@ -1,5 +1,18 @@
 # Deployment
 
+| You want | Use | Guide |
+|---|---|---|
+| Pheasant on one machine | `compose.yaml` | [Run pheasant-kb](pheasant-kb/index.md) |
+| The same, reachable over HTTPS from a phone or another computer | `docker-compose.public.yml` on top | [Give it a web address](how-to/public-address.md) |
+| Nothing leaving your network | `docker-compose.self-hosted.yml` with your own model servers | [Self-hosted profile](pheasant-kb/self-hosted.md) |
+| A machine with no internet at all | A signed bundle built on a connected machine | [Install without internet](pheasant-kb/offline-install.md) |
+| Models from Azure AI Foundry | `foundry/compose.foundry.yaml` on top | [Foundry](pheasant-kb/foundry.md) |
+| Captures, prepared work, Slack and Teams, or GTM research | The image built with those extensions | [Add extensions](pheasant-kb/index.md#add-extensions) |
+| A production region that scales to zero | The same image on Azure Container Apps | [Below](#production-azure-container-apps) |
+| Knowledge bases for several companies | One region with workspaces, or a fleet of slots | [Company workspaces](how-to/workspaces.md), [Host a region](how-to/hosted-regions.md) |
+
+What each shape was tested for is in [Profiles](pheasant-kb/profiles.md).
+
 pheasant runs in one shape: a **region** of separate tiers over PostgreSQL and
 NATS JetStream, built from one image. Locally that region is **pheasant-kb**,
 `compose.yaml` at the repository root. In production it is the same tiers on
@@ -9,7 +22,7 @@ Azure Container Apps.
 |---|---|---|
 | `api` | `serve --role api` | The UI, HTTP API and MCP endpoint on `:8765`. Publishes syncs to the queue; never indexes. Scales out. |
 | `graph` | `serve --role graph` | Answers graph walks and slices for the api tier from the graph's rows. |
-| `indexer` | `serve --role indexer` | The one writer per region: drains the index queue, commits chunks, graph rows and vectors. A second indexer is a hot standby. |
+| `indexer` | `serve --role indexer` | The writer: drains the index queue, commits chunks, graph rows and vectors. Several share the sources between them; commits to one knowledge base's graph still take turns. |
 | `worker` | `worker --transport grpc` | Parses and chunks files for the indexer. Holds no database credential, no model key and no source list. Scales on queue depth. |
 | `logger` | `serve --role logger` | Drains the observation queue into the interaction ledger, rolls it to Parquet. |
 | `postgres` | `deploy/postgres` | PostgreSQL 17 with pg_textsearch preloaded: all state, the full-text index and the graph's rows. |
@@ -58,6 +71,12 @@ compatible image to every tier that opens that knowledge base's database,
 including the graph, logger, and database initialization job. Test a cold
 start and check `/ready`, graph-backed queries, and Admin telemetry after
 the rollout.
+Two Terraform modules in this repository cover parts of a region on Azure:
+[`deploy/terraform/azure-storage`](../deploy/terraform/azure-storage/README.md)
+for vectors in Blob storage and
+[`deploy/terraform/azure-observability`](../deploy/terraform/azure-observability/README.md)
+for telemetry. The Container Apps themselves are yours to define.
+
 Hosting several knowledge bases for other people — delegated access, the model
 catalog, usage and spend limits, the fleet directory of slots — is in
 [Host a region for someone else](how-to/hosted-regions.md).
@@ -87,8 +106,8 @@ pheasant scan                     # projected RAM, disk and time, and the warnin
 pheasant shard plan --emit out/   # which sources go where, plus each region's config
 ```
 
-A region is a separate knowledge base: a query is answered within one region,
-never across them. See [Capacity planning](how-to/capacity-planning.md).
+Each region is its own index. One region can ask another as a [live source or
+agent](how-to/agents-a2a.md). See [Capacity planning](how-to/capacity-planning.md).
 
 ## MCP server inside a container
 
@@ -137,8 +156,12 @@ one-shot idempotent migration that preserves originals.
   test suite against `deploy/postgres` and a JetStream broker on Python 3.11
   and 3.12, the browser tests, the package build, Compose validation and the
   image build with smoke tests.
+- `.github/workflows/release-version.yml` comments on a pull request with the
+  release increments it can take. Patch is the default; reply `minor` or
+  `major` to change it. A pull request from a fork is checked when somebody
+  comments on it, because it gets a read-only token when it opens.
 - `.github/workflows/container.yml` publishes after CI passes on `main`:
-  `ghcr.io/esatt10/pheasant:<version>` and `:latest`, and the database image
+  `ghcr.io/esatt10/pheasant:<version>` and `:latest` (no extensions), and the database image
   `ghcr.io/esatt10/pheasant-postgres:<tag>`. It resolves the release increment
   from every commit since the last `chore: release`, pushes the images first,
   and only then commits the new version into `compose.yaml` and the other

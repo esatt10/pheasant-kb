@@ -55,7 +55,7 @@ changes run under an Azure-authorized human or deployment identity.
 
 ## API tokens and personal keys
 
-Sign in with Microsoft, open **Connect API â†’ Personal keys**, and choose the
+Sign in, open **Connect API â†’ Personal keys**, and choose the
 current permissions or a lower role. Send the returned key as
 `Authorization: Bearer <key>` to either HTTP or MCP. A Reader cannot mint a
 Contributor key. Keys are shown once and only their secret digest is stored.

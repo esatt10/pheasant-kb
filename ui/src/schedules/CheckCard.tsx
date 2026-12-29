@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAim } from "../agent/aim";
 import { Button, Field, Select, TextArea, TextInput, serviceErrorMessage } from "../components/form";
 import { AnswerText } from "./AnswerText";
 import { schedulesApi, type Rule, type Task, type TaskAsk, type TaskCard } from "./api";
@@ -17,13 +18,14 @@ export function CheckCard({ text, editing, place, onSaved, onClose, onAnswerNow 
   onAnswerNow?: () => void;
 }) {
   const client = useQueryClient();
+  const { at } = useAim();
   const [ask, setAsk] = useState<TaskAsk>(() =>
     editing
       ? { task: editing.task, rule: editing.rule, tz: editing.rule.tz, sources: editing.sources, place: editing.place }
       : { text, tz: localZone(), place });
   const [changing, setChanging] = useState(Boolean(editing));
   const [card, setCard] = useState<TaskCard | null>(null);
-  const send = (body: TaskAsk) => (editing ? schedulesApi.edit(editing, body) : schedulesApi.make(body));
+  const send = (body: TaskAsk) => at(() => (editing ? schedulesApi.edit(editing, body) : schedulesApi.make(body)));
   const look = useMutation({
     mutationFn: send,
     onSuccess: (made) => {
@@ -38,7 +40,7 @@ export function CheckCard({ text, editing, place, onSaved, onClose, onAnswerNow 
       onSaved(made.schedule);
     },
   });
-  const attempt = useMutation({ mutationFn: () => schedulesApi.attempt(ask) });
+  const attempt = useMutation({ mutationFn: () => at(() => schedulesApi.attempt(ask)) });
   useEffect(() => look.mutate(ask), []);
   const fields = card ?? (editing ? { task: editing.task, rule: editing.rule } : null);
   const failed = look.error ?? save.error ?? attempt.error;

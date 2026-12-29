@@ -45,7 +45,9 @@ Every source has an **owner**, the person who added it unless handed on
 (`https://login.example.com/oauth2/default`) in `security.entra.tenant_id` and
 the app's client id in `client_id`. The region reads the provider's discovery
 document, signs people in with its endpoints and verifies tokens against its
-keys and issuer. Tested against a local stand-in provider, not a real one.
+keys and issuer. The sign-in button
+names the provider (Google, Okta, Auth0 and others, or the issuer's host).
+Tested against a local stand-in provider, not a real one.
 
 ## Verified answers
 

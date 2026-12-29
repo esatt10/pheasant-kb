@@ -23,6 +23,7 @@ def answer(
     max_items: int,
     report: Any,
 ) -> tuple[Any, dict | None]:
+    from pheasant.assistant import inventory_across
     from pheasant.assistant.workflows import WorkflowResult, WorkflowStep
     from pheasant.services import ServiceContext
 
@@ -34,7 +35,16 @@ def answer(
     started = time.perf_counter()
     try:
         context = ServiceContext(config=config, state=state, searcher=search, graph=graph)
-        if asked.action == "taxonomy":
+        if several := inventory_across.bases(asked, search):
+            text, found = inventory_across.answer(
+                asked,
+                context,
+                several,
+                max_items=max_items,
+                principal=principal,
+                principal_groups=principal_groups,
+            )
+        elif asked.action == "taxonomy":
             from pheasant.assistant import inventory_browse
 
             asked, found = inventory_browse.lookup(
@@ -52,7 +62,8 @@ def answer(
                 principal_groups=principal_groups,
                 max_items=max_items,
             )
-        text = render(asked, found, max_items=max_items)
+        if not several:
+            text = render(asked, found, max_items=max_items)
     except Exception:
         logger.exception("inventory lookup failed for %r; answering by retrieval", question)
         return None, None
@@ -273,8 +284,12 @@ def _focus_ids(result: dict[str, Any]) -> list[str]:
 
 
 def render(asked: InventoryQuestion, found: dict[str, Any], *, max_items: int = 50) -> str:
+    return f"{body(asked, found, max_items=max_items)}\n\n{footer(asked, found['tool'])}"
+
+
+def body(asked: InventoryQuestion, found: dict[str, Any], *, max_items: int = 50) -> str:
     result = found["result"]
-    body = {
+    text = {
         "help": _render_help,
         "overview": _render_overview,
         "sources": _render_sources,
@@ -290,7 +305,7 @@ def render(asked: InventoryQuestion, found: dict[str, Any], *, max_items: int = 
     }[asked.action](asked, result, max_items)
     notes = "".join(f"\n\n_Note: {note}._" for note in asked.notes)
     paging = _render_page(found.get("page"))
-    return f"{body}{paging}{notes}\n\n{_footer(asked, found['tool'])}"
+    return f"{text}{paging}{notes}"
 
 
 def _render_taxonomy(asked: InventoryQuestion, result: dict[str, Any], max_items: int) -> str:
@@ -312,7 +327,7 @@ def _render_page(page: dict[str, Any] | None) -> str:
     )
 
 
-def _footer(asked: InventoryQuestion, tool: str) -> str:
+def footer(asked: InventoryQuestion, tool: str) -> str:
     how = (
         f"asked with {asked.keyword or KEYWORD}"
         if asked.trigger == "keyword"

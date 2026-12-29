@@ -2,7 +2,7 @@
   "id": "/",
   "name": "pheasant",
   "short_name": "pheasant",
-  "description": "Ask, browse and connect your knowledge base.",
+  "description": "Ask, correct and manage your knowledge bases.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

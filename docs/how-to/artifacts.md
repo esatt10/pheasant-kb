@@ -83,8 +83,7 @@ mapping for their `[n]` comments ("This turn's files cite its own numbering:
 
 ## Find artifacts
 
-- **Artifacts panel**: the Notebook's **Artifacts** tab (a section of its own on
-  a phone). Open one to see its files rendered: highlighted code, Markdown,
+- **Artifacts panel**: the **Artifacts** page, or the **Artifacts** tab beside the chat. Open one to see its files rendered: highlighted code, Markdown,
   an HTML report running in a sandbox that cannot reach the network, and the
   diagram drawn by pheasant's viewer. **Download**, **.zip**, **Export HTML**
   and **Markdown** save it. **Live** / **Archived** switch the list.

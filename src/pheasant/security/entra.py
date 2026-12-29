@@ -74,6 +74,31 @@ _DISCOVERY: dict[str, tuple[float, dict[str, Any]]] = {}
 _DISCOVERY_LOCK = threading.Lock()
 
 
+PROVIDERS = (
+    ("accounts.google.com", "Google"),
+    ("login.microsoftonline.com", "Microsoft"),
+    ("sts.windows.net", "Microsoft"),
+    ("ciamlogin.com", "Microsoft"),
+    ("okta.com", "Okta"),
+    ("oktapreview.com", "Okta"),
+    ("auth0.com", "Auth0"),
+    ("onelogin.com", "OneLogin"),
+    ("pingone.com", "Ping Identity"),
+    ("jumpcloud.com", "JumpCloud"),
+    ("gitlab.com", "GitLab"),
+)
+
+
+def provider_name(tenant_id: str) -> str:
+    if not is_issuer(tenant_id):
+        return "Microsoft"
+    host = (urllib.parse.urlsplit(str(tenant_id).strip()).hostname or "").lower()
+    for domain, name in PROVIDERS:
+        if host == domain or host.endswith(f".{domain}"):
+            return name
+    return host
+
+
 def discovery(issuer: str) -> dict[str, Any]:
     issuer = issuer.strip()
     now = time.monotonic()
