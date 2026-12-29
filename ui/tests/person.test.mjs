@@ -51,6 +51,14 @@ test("words with no owner, or a new sign-in nobody can confirm, are wiped", () =
   }
 });
 
+test("a chosen knowledge base with no owner stays, and one known to be another person's goes", () => {
+  const held = shelf({ "pheasant.agent.v1": "secret words", "pheasant.knowledge-base": "launch" });
+  settlePerson([held], "one", { is: "known", person: GMAIL });
+  assert.deepEqual(personalKeys(held), ["pheasant.knowledge-base"]);
+  settlePerson([held], "two", { is: "known", person: OUTLOOK });
+  assert.deepEqual(personalKeys(held), []);
+});
+
 test("a server that is waking does not cost the same person their conversation", () => {
   const held = saved("nobody", "");
   assert.equal(needsAsking([held], ""), true);

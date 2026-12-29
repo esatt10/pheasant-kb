@@ -1,6 +1,7 @@
 export const PERSON_KEY = "pheasant.person";
 export const PERSON_CHANGED_EVENT = "pheasant:person-changed";
 const TOKEN_KEY = "pheasant.api.token";
+const KNOWLEDGE_BASE_KEY = "pheasant.knowledge-base";
 const ASK_MS = 8_000;
 
 const DEVICE = new Set([
@@ -94,7 +95,9 @@ export function settlePerson(shelves: Shelf[], token: string, asked: Asked): boo
     const tag = tagOf(shelf);
     const theirs = asked.is === "known" ? tag?.person === asked.person : asked.is === "unreachable" && tag?.mark === mark;
     if (!theirs && personalKeys(shelf).length) {
+      const chosen = tag ? null : shelf.getItem(KNOWLEDGE_BASE_KEY);
       forget([shelf]);
+      if (chosen) shelf.setItem(KNOWLEDGE_BASE_KEY, chosen);
       wiped = true;
     }
     if (asked.is === "known") shelf.setItem(PERSON_KEY, JSON.stringify({ person: asked.person, mark }));
