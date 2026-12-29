@@ -143,7 +143,9 @@ def test_a_long_chat_lists_its_questions_clear_of_the_composer(
         page.route(address, lambda route: route.fulfill(status=502, body="<html>away</html>"))
     page.goto(url)
     box = page.get_by_label("Ask a question")
-    asked = [f"{name} question " + "with many words " * 250 for name in ("First", "Second", "Third")]
+    asked = [
+        f"{name} question " + "with many words " * 250 for name in ("First", "Second", "Third")
+    ]
     for number, words in enumerate(asked, start=1):
         box.fill(words)
         box.press("Enter")
