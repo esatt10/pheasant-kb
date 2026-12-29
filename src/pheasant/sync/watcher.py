@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 FILESYSTEM_SOURCE_TYPES = frozenset(
     {"repository", "markdown_folder", "document_folder", "single_file"}
 )
+READS = frozenset({"opened", "closed_no_write"})
 
 
 class _SourceEventHandler(FileSystemEventHandler):
@@ -36,7 +37,7 @@ class _SourceEventHandler(FileSystemEventHandler):
         self._target = source.path.resolve() if single_file else None
 
     def on_any_event(self, event: FileSystemEvent) -> None:
-        if event.is_directory:
+        if event.is_directory or event.event_type in READS:
             return
         for raw in (event.src_path, getattr(event, "dest_path", None)):
             if raw and self._matches(os.fsdecode(raw)):

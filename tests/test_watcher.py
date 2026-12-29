@@ -5,9 +5,17 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+from watchdog.events import (
+    FileClosedEvent,
+    FileClosedNoWriteEvent,
+    FileModifiedEvent,
+    FileOpenedEvent,
+)
+
 from pheasant.config.loader import load_config
 from pheasant.sync.engine import SyncEngine
-from pheasant.sync.watcher import WatcherService
+from pheasant.sync.watcher import WatcherService, _SourceEventHandler
 
 POLL_TIMEOUT_S = 5.0
 
@@ -100,3 +108,25 @@ def test_watcher_without_filesystem_sources_is_noop(config_path: Path) -> None:
     assert not watcher.running
     assert set(threading.enumerate()) == baseline_threads
     watcher.stop()
+
+
+@pytest.mark.parametrize(
+    ("event", "changes"),
+    (
+        (FileOpenedEvent, False),
+        (FileClosedNoWriteEvent, False),
+        (FileModifiedEvent, True),
+        (FileClosedEvent, True),
+    ),
+)
+def test_a_sync_reading_a_file_does_not_start_the_next_sync(
+    config_path: Path, workspace_copy: Path, event: type, changes: bool
+) -> None:
+    cfg = load_config(config_path)
+    seen: list[str] = []
+    watcher = WatcherService(None, cfg)
+    watcher.record_event = seen.append
+    source = next(one for one in cfg.sources if one.name == "pheasant-repo")
+    path = workspace_copy / "pheasant-repo" / "README.md"
+    _SourceEventHandler(watcher, source).dispatch(event(str(path)))
+    assert bool(seen) is changes
