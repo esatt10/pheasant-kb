@@ -9,6 +9,8 @@ import { ReplyParts } from "../agent/ReplyParts";
 import { Aim } from "../agent/aim";
 import { settled, type Part, type Reply } from "../agent/talkModel";
 import { agent, useAgent } from "../agent/workspaceStore";
+import { AgentSession } from "../agent/AgentSession";
+import { SessionsView } from "../session/SessionsView";
 import { STEP_LABELS } from "../chat/ChatPanel";
 import { Button } from "../components/form";
 import { localZone } from "../schedules/model";
@@ -37,6 +39,7 @@ export function AgentPage() {
     if (newest) show(newest.id);
   }, [newest?.id, Boolean(newest?.answer || newest?.talk || newest?.error)]);
 
+  if (params.get("view") === "sessions") return <SessionsView />;
   if (params.get("view") === "settings") return <Navigate to="/schedules?view=agent" replace />;
   const say = (text: string) => agent.say(text);
   const last = steps[steps.length - 1];
@@ -89,6 +92,7 @@ export function AgentPage() {
           ))}
         </div>
         <AgentComposer busy={Boolean(busy)} />
+        <AgentSession id={session} turns={turns} />
       </div>
     </Aim.Provider>
   );

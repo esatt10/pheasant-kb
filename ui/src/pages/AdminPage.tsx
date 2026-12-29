@@ -13,6 +13,7 @@ import { HealthPanel } from "../admin/health/HealthPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
 import { KnowledgeBaseAccessPanel } from "../admin/KnowledgeBaseAccessPanel";
 import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
+import { SessionDefaults } from "../admin/SessionDefaults";
 import { TelemetryPanel } from "../admin/TelemetryPanel";
 import { UsagePanel } from "../admin/UsagePanel";
 import { WebResearchPanel } from "../admin/WebResearchPanel";
@@ -112,7 +113,10 @@ export function AdminPage() {
         {current.id === "web-search" ? <WebSearchPanel /> : null}
         {current.id === "answers" ? <AnswersPanel scope={scope} /> : null}
         {current.id === "agents" ? (
-          <AgentsPanel key={scopeKb ?? ""} knowledgeBase={scopeKb} onChange={setScopeKb} />
+          <>
+            {can("settings.manage") ? <SessionDefaults /> : null}
+            <AgentsPanel key={scopeKb ?? ""} knowledgeBase={scopeKb} onChange={setScopeKb} />
+          </>
         ) : null}
         {current.id === "guard" ? <ContentGuardPanel scope={scope} /> : null}
         {current.id === "config" ? (

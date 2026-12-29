@@ -301,11 +301,35 @@ def _keyword_web(context: ServiceContext, question: str) -> str | None:
     return None if not said or said == "status" else OFF if said == OFF else ON
 
 
+def _of_its_session(context: ServiceContext, request: Any) -> dict[str, Any]:
+    from pheasant.persistence import agent_records
+    from pheasant.services import acting
+
+    named = str(getattr(request, "conversation_id", None) or "").strip()
+    if not named or getattr(context, "state", None) is None:
+        return {}
+    held = agent_records.session(context.state, named)
+    if held is None or held["principal"] != acting.person(getattr(request, "principal", None)):
+        return {}
+    return dict(held["settings"] or {})
+
+
+def _web(context: ServiceContext, kept: str) -> str | None:
+    from pheasant.services import web_research
+
+    if kept != AUTO:
+        return _WEB[kept]
+    return "fallback" if web_research.current(context).mode == OFF else None
+
+
 def hold(context: ServiceContext, request: Any) -> Any:
-    saved = _saved(context)
-    if not saved or not _by_a_person(request):
+    if not _by_a_person(request):
+        return request
+    workspace, own = _saved(context), _of_its_session(context, request)
+    if not workspace and not own:
         return request
     locked, given = locks(context), {}
+    saved = {**workspace, **{name: one for name, one in own.items() if name not in locked}}
     names = [name for name in (*_REQUEST, "reasoning") if name in saved or name in locked]
     for name in names:
         said = _said(request, name)
@@ -316,12 +340,14 @@ def hold(context: ServiceContext, request: Any) -> Any:
             if name in locked and said != kept:
                 raise SettingLocked(SETTINGS[name].label, str(kept))
             continue
-        if kept == AUTO:
+        if name == "web":
+            kept = _web(context, kept)
+        if kept in (None, AUTO):
             continue
         if name == "reasoning":
             given["options"] = {**(request.options or {}), "reasoning_effort": kept}
         else:
-            given[_REQUEST[name]] = _WEB[kept] if name == "web" else kept
+            given[_REQUEST[name]] = kept
     return replace(request, **given) if given else request
 
 

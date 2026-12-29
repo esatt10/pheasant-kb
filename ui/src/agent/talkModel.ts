@@ -33,6 +33,7 @@ export type Part = { knowledge_base?: string; knowledge_base_name?: string } & (
   | { type: "finding"; finding: Finding; code: string; can_review: boolean }
   | { type: "answer"; answer: ChatAnswer }
   | { type: "question"; question: string }
+  | { type: "done"; title: string; says?: string; step?: string; can_undo?: boolean; open?: string }
   | { type: "choices"; options: Suggestion[] }
   | ActionPart
   | ({ type: "correction" } & CorrectionDraft)
@@ -97,6 +98,7 @@ export function recentOf(turns: readonly ChatTurn[]) {
 
 function partSays(part: Part): string {
   if (part.type === "text") return part.text;
+  if (part.type === "done") return part.says ?? part.title;
   if (part.type === "action") return `Card, not confirmed: ${part.title}`;
   return part.type === "choices" ? part.options.map((option) => option.label).join(" / ") : "";
 }

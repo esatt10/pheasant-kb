@@ -2,7 +2,6 @@ import { settled, type Part, type Talked } from "../agent/talkModel";
 import { createContext, useContext, useEffect, useMemo, useReducer } from "react";
 import type { ReactNode } from "react";
 import type {
-  AnswerDepth,
   ChatAnswer,
   GraphLink,
   GraphNode,
@@ -78,12 +77,10 @@ export interface SessionState {
   surfacedIds: string[];
   focusIds: string[];
   answer: ChatAnswer | null;
-  workflow: string | null;
   turns: ChatTurn[];
   draft: string;
   contextFrom: number;
   conversationId: string;
-  answerDepth: AnswerDepth | null;
   modelRouting: ModelRoutingPolicy | null;
   railWidth: number;
   panelWidth: number;
@@ -131,12 +128,10 @@ const INITIAL: SessionState = {
   surfacedIds: [],
   focusIds: [],
   answer: null,
-  workflow: null,
   turns: [],
   draft: "",
   contextFrom: 0,
   conversationId: newConversationId(),
-  answerDepth: null,
   modelRouting: null,
   railWidth: DEFAULT_RAIL_WIDTH,
   panelWidth: DEFAULT_PANEL_WIDTH,
@@ -171,7 +166,6 @@ export type SessionAction =
   | { type: "set-layout"; layout: GraphLayout }
   | { type: "toggle-panel" }
   | { type: "clear-answer-filter" }
-  | { type: "set-workflow"; workflow: string | null }
   | { type: "set-draft"; text: string }
   | { type: "ask"; id: string; question: string; answerId?: string }
   | { type: "open-artifact"; id: string | null }
@@ -188,7 +182,6 @@ export type SessionAction =
   | { type: "new-conversation" }
   | { type: "switch-knowledge-base" }
   | { type: "new-topic" }
-  | { type: "set-answer-depth"; depth: AnswerDepth | null }
   | { type: "set-model-routing"; routing: ModelRoutingPolicy | null }
   | { type: "set-pane-width"; pane: "rail" | "panel" | "inner" | "browser" | "tree"; width: number }
   | { type: "open-browser"; source: string | null; path?: string; within?: boolean }
@@ -310,8 +303,6 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       return { ...state, showAll: action.value };
     case "clear-answer-filter":
       return { ...state, surfacedIds: [] };
-    case "set-workflow":
-      return { ...state, workflow: action.workflow };
     case "set-draft":
       return { ...state, draft: action.text };
     case "ask":
@@ -466,8 +457,6 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       };
     case "new-topic":
       return { ...state, contextFrom: state.turns.length, conversationId: newConversationId() };
-    case "set-answer-depth":
-      return { ...state, answerDepth: action.depth };
     case "set-model-routing":
       return { ...state, modelRouting: action.routing };
     case "new-conversation":
@@ -599,8 +588,7 @@ const PERSISTED_KEYS = [
   "hiddenTypes",
   "depth",
   "panelTab",
-  "workflow",
-  "answerDepth",
+  "conversationId",
   "railWidth",
   "panelWidth",
   "innerWidth",
@@ -620,7 +608,7 @@ function hydrate(): SessionState {
     const parsed = JSON.parse(raw) as Partial<SessionState> & { knowledgeBase?: string };
     const saved =
       typeof parsed.knowledgeBase === "string" && parsed.knowledgeBase !== (getActiveKnowledgeBase() ?? "")
-        ? { ...parsed, sourceFilter: null, alsoSources: [], pathScope: null, sourceTypeFilter: null, excluded: [], artifactId: null, draftId: null, browser: undefined }
+        ? { ...parsed, sourceFilter: null, alsoSources: [], pathScope: null, sourceTypeFilter: null, excluded: [], conversationId: undefined, artifactId: null, draftId: null, browser: undefined }
         : parsed;
     return {
       ...INITIAL,
@@ -638,8 +626,7 @@ function hydrate(): SessionState {
       draftId: typeof saved.draftId === "string" ? saved.draftId : null,
       draftInFront: saved.draftInFront === true && typeof saved.draftId === "string",
       panelCollapsed: saved.panelCollapsed === true,
-      workflow: saved.workflow ?? INITIAL.workflow,
-      answerDepth: saved.answerDepth ?? INITIAL.answerDepth,
+      conversationId: typeof saved.conversationId === "string" ? saved.conversationId : INITIAL.conversationId,
       railWidth: Number(saved.railWidth) || DEFAULT_RAIL_WIDTH,
       panelWidth: Number(saved.panelWidth) || DEFAULT_PANEL_WIDTH,
       innerWidth: Number(saved.innerWidth) || DEFAULT_INNER_WIDTH,

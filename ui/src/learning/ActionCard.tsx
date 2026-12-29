@@ -3,6 +3,7 @@ import { ApiError, inBase, request } from "../api/client";
 import { useAim } from "../agent/aim";
 import { Button, serviceErrorMessage } from "../components/form";
 import type { Part } from "../agent/talkModel";
+import "../session/session.css";
 import "./learning.css";
 
 export interface ActionPart {
@@ -17,10 +18,13 @@ export interface ActionPart {
   said?: string;
   then?: Record<string, unknown>[];
   then_says?: string[];
+  items?: { address: string; title?: string; why?: string; already_in?: string }[];
 }
 
 export interface ActionDone {
   says: string;
+  step?: string;
+  can_undo?: boolean;
   undo?: string;
   open?: string;
   parts?: Part[];
@@ -56,6 +60,18 @@ export function ActionCard({ part, onDone, onClose, onSay }: {
         <dl className="fixcard__rows">
           {part.rows.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
         </dl>
+      ) : null}
+      {part.items?.length ? (
+        <ol className="fixcard__items">
+          {part.items.map((item) => (
+            <li key={item.address}>
+              {item.title ? <strong>{item.title}</strong> : null}
+              <span>{item.address}</span>
+              {item.why ? <span className="muted">{item.why}</span> : null}
+              {item.already_in ? <span className="muted small">Already in {item.already_in}</span> : null}
+            </li>
+          ))}
+        </ol>
       ) : null}
       {part.warnings.map((warning) => <p key={warning} className="fixcard__warning">{warning}</p>)}
       {later.length ? (

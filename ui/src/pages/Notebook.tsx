@@ -19,7 +19,6 @@ import { useHorizonGraph } from "../graph/useHorizonGraph";
 import { QuickAdd } from "../components/QuickAdd";
 import { EmptyState } from "../components/EmptyState";
 import { PaneResizer } from "../components/PaneResizer";
-import { WorkflowPanel } from "../components/WorkflowPanel";
 import { useSessionId } from "../hooks/useSessionId";
 import {
   TileColumnView,
@@ -63,7 +62,6 @@ export function Notebook() {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [showModelDialog, setShowModelDialog] = useState(false);
-  const [showWorkflowDialog, setShowWorkflowDialog] = useState(false);
   const layoutRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
 
@@ -486,7 +484,6 @@ export function Notebook() {
                 contentError={contentError}
                 onCitationClick={focusNode}
                 onConnectModel={() => setShowModelDialog(true)}
-                onWorkflow={() => setShowWorkflowDialog(true)}
                 onTaxonomy={
                   compact
                     ? () => {
@@ -613,32 +610,6 @@ export function Notebook() {
             void queryClient.invalidateQueries({ queryKey: ["source-rail-summary"] });
           }}
         />
-      ) : null}
-
-      {showWorkflowDialog ? (
-        <div className="modal-scrim" onClick={() => setShowWorkflowDialog(false)}>
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <header className="modal__header">
-              <h2>How questions are answered</h2>
-              <Button variant="plain"
-                className="btn btn--ghost btn--icon"
-                onClick={() => setShowWorkflowDialog(false)}
-                aria-label="Close"
-              >
-                ✕
-              </Button>
-            </header>
-            <WorkflowPanel
-              selected={state.workflow}
-              onSelect={(workflow) => dispatch({ type: "set-workflow", workflow })}
-            />
-            <div className="modal__footer">
-              <Button variant="primary" onClick={() => setShowWorkflowDialog(false)}>
-                Done
-              </Button>
-            </div>
-          </div>
-        </div>
       ) : null}
 
       {showModelDialog ? (

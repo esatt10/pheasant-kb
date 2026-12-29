@@ -419,3 +419,25 @@ def test_nothing_changes_while_a_session_looks_at_a_past_day(region):
     step = {"kind": "do", "steps": [{"do": "set_description", "kb": "temp", "description": "Old"}]}
     reply = _say(region, "@agent describe temp as Old", step, **past)
     assert reply["parts"][0]["tone"] == "problem" and "2026-01-05" in reply["parts"][0]["text"]
+
+
+def test_set_2_a_sessions_own_choice_beats_the_workspace_even_when_it_is_auto(region):
+    from pheasant.services import session_settings
+    from pheasant.services.assistant import AnswerRequest
+
+    context = region["tools"].services
+    changes = {"settings": {"length": "long", "web": "off"}}
+    _call(region, "PUT", "/agent/session-settings", "op", changes)
+    for session, settings in (("own-1", {"length": "auto", "web": "auto"}), ("own-2", {})):
+        body = {"settings": settings, "place": "ask"}
+        _call(region, "PUT", f"/agent/sessions/{session}/settings", "dana", body)
+
+    def held(session: str, who: str) -> Any:
+        asked = AnswerRequest(question="What is new?", conversation_id=session, principal=who)
+        return session_settings.hold(context, asked)
+
+    owner = agent_records.session(region["state"], "own-1")["principal"]
+    assert (held("own-1", owner).depth, held("own-1", owner).web) == (None, "fallback")
+    assert (held("own-2", owner).depth, held("own-2", owner).web) == ("long", "off")
+    assert held("own-1", "somebody-else").depth == "long"
+    _call(region, "PUT", "/agent/session-settings", "op", {"settings": {"length": None}})

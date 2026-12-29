@@ -9,6 +9,7 @@ import { Button } from "../components/form";
 import { FindingRow } from "../findings/FindingsPanel";
 import { PreparedCard } from "../watches/ReadyForYou";
 import { ActionCard } from "../learning/ActionCard";
+import { StepDone } from "../session/StepDone";
 import { CorrectionCard, CorrectionSaved } from "../learning/CorrectionCard";
 import "../watches/ready.css";
 import "./agent.css";
@@ -61,7 +62,7 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
   const navigate = useNavigate();
   const { open } = useAim();
   const settle = (text: string, ...more: Part[]) => {
-    onSettled(at, [{ type: "text", text, tone: "note" }, ...more]);
+    onSettled(at, text ? [{ type: "text", text, tone: "note" }, ...more] : more);
     void client.invalidateQueries({ queryKey: ["prepared"] });
   };
   switch (part.type) {
@@ -99,13 +100,16 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
           onSay={onSay}
           onClose={() => settle("Cancelled. Nothing was changed.")}
           onDone={(done) => settle(
-            done.says,
+            done.step ? "" : done.says,
+            ...(done.step ? [{ type: "done" as const, title: part.title, says: done.says, step: done.step, can_undo: done.can_undo }] : []),
             ...(done.open ? [{ type: "open_kb" as const, id: done.open }] : []),
             ...(done.parts ?? []),
             ...(done.undo ? [{ type: "choices" as const, options: [{ label: "Undo", say: done.undo }] }] : []),
           )}
         />
       );
+    case "done":
+      return <StepDone title={part.title} says={part.says} step={part.step} canUndo={part.can_undo} />;
     case "correction":
       return <CorrectionCard draft={part} onSaved={(made) => onSettled(at, [{ type: "corrected", made }])} onClose={() => settle("Cancelled. Nothing was corrected.")} />;
     case "corrected":

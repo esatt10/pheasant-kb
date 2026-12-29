@@ -200,6 +200,7 @@ def read(context: ServiceContext, session: str, reason: str | None = None) -> di
     closed = words is None
     return {
         "id": session,
+        "own": own,
         "person": held["principal"],
         "place": held["place"],
         "channel": held["channel"],
