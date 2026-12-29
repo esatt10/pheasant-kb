@@ -322,6 +322,7 @@ ACTIONS = (
         takes=("page",),
         level=3,
         right=STEWARD,
+        undo="Publish the change after all, from the page's history",
         example="Turn down the waiting wiki page on margins",
     ),
     _action(
@@ -334,6 +335,7 @@ ACTIONS = (
         takes=("page",),
         level=3,
         right=STEWARD,
+        undo="Take the undo back",
         example="Undo the last change to the wiki page on margins",
     ),
     _action(
@@ -402,6 +404,7 @@ ACTIONS = (
         takes=("pages",),
         level=3,
         right=ADMIN,
+        undo="Delete them again",
         example="Bring back the wiki page on lunch menus",
     ),
 )

@@ -162,4 +162,7 @@ def extension() -> Extension:
         ready_tasks=READY_TASKS,
         corrector=Corrector(_about, _find, _check, _change),
         chat_actions=ACTIONS,
+        person_only={
+            "POST /gtm/catalogs/{source_name}/query": "It is a look, asked for like any question."
+        },
     )

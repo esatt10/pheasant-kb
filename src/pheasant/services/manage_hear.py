@@ -149,6 +149,8 @@ def _place(
 ) -> str | Heard | None:
     if scope.here is not None:
         return scope.here
+    if manage_more.whole(managed.do):
+        return context.config.knowledge_base_id
     if named := values.get("source"):
         target = values.get("knowledge_base")
         held = [k for k in scope.bases if k != target and _source(context, k, named)]
@@ -272,6 +274,8 @@ def _typed(said: dict[str, Any]) -> dict[str, Any]:
                 raise InvalidRequest(f"Say the {key} as a number.") from None
             if not 0 < kept[key] <= 10_000:
                 raise InvalidRequest(f"Say a number of {key} above 0.")
+        elif isinstance(value, (dict, bool)):
+            kept[key] = value
         elif isinstance(value, (list, tuple)):
             kept[key] = [one if isinstance(one, dict) else str(one) for one in value]
         else:

@@ -9,7 +9,7 @@ from typing import Any
 from pheasant.assistant import manage_words as words
 from pheasant.assistant.request_reader import Step, steps_of
 from pheasant.registry.kb_names import local_name, qualify
-from pheasant.security.authorization import PermissionDenied, require_permission
+from pheasant.security.authorization import PermissionDenied
 from pheasant.services import (
     ServiceContext,
     acting,
@@ -378,7 +378,8 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
         return Card(**deleting.card_of(context, action, found), danger=True)
     if manage_more.takes(do):
         kb_id = str(action["knowledge_base"])
-        knowledge_bases.require_writable(context, kb_id)
+        if not manage_more.whole(do):
+            knowledge_bases.require_writable(context, kb_id)
         return manage_more.card(context, action)
     return _source_card(context, action) if "source" in _FIELDS[do] else _kb_card(context, action)
 
@@ -405,7 +406,7 @@ def part(
     session: str | None = None,
 ) -> dict[str, Any]:
     action = checked(action)
-    require_permission(agent_actions.of(action["do"]).right)
+    agent_actions.require(action["do"])
     deletes = deleting.items_of(context, action) if action["do"] in deleting.DOES else []
     shown = card(context, action)
     later = [as_said(step) for step in then]
@@ -455,7 +456,7 @@ def run(
     how: str = "pressed",
 ) -> dict[str, Any]:
     action = checked(action)
-    require_permission(agent_actions.of(action["do"]).right)
+    agent_actions.require(action["do"])
     held = agent_sessions.mine(context, session)
     agent_sessions.require_latest(held)
     known = {*_FIELDS, *words.READS, *manage_more.offered(), *manage_more.DOCUMENTS}

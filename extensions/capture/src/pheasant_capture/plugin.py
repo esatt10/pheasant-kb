@@ -177,6 +177,8 @@ AI_HISTORY = SourceContribution(
 
 
 def extension() -> Extension:
+    from pheasant_capture.chat_actions import ACTIONS, PERSON_ONLY
+
     return Extension(
         id="capture",
         api_version=1,
@@ -209,6 +211,8 @@ def extension() -> Extension:
         telemetry=telemetry,
         activity=activity,
         clear_activity=clear_activity,
+        chat_actions=ACTIONS,
+        person_only=PERSON_ONLY,
         mcp_profiles={"agent": AGENT_TOOLS, "work": ("log_agent_search",)},
         brief=brief,
         skills=(

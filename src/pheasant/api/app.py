@@ -896,6 +896,8 @@ def create_app(
                     "Vector index warm-up failed; first query will warm it", exc_info=True
                 )
 
+    from pheasant.services.desk import of as desk_of
+
     services = ServiceContext(
         config=config,
         state=state,
@@ -903,6 +905,7 @@ def create_app(
         graph=serving_graph,
         engine=engine,
         landing=landing,
+        desk=desk_of(config),
         indexing=Indexing(
             local=role_policy.indexes_locally,
             start_sync=lambda name, mode="incremental": _start_sync_receipt(name, mode),
@@ -4674,6 +4677,9 @@ def create_app(
     from pheasant.api.authorization import install_authorization
 
     register_extension_routes(app, services)
+    from pheasant.api.desk_calls import fill_desk
+
+    fill_desk(services.desk, app)
     install_authorization(app)
     _mount_ui(app, config)
     install_knowledge_base_binding(app, services=services)

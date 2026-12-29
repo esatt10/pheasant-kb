@@ -8,8 +8,7 @@ from pheasant.registry.kb_names import local_name
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
 from pheasant_gtm import catalog_service, corrections
-
-PAID = "Research reads public web pages and uses paid models."
+from pheasant_gtm.more_actions import AREA, COST, MORE, PAID
 
 
 def _found(context: ServiceContext, kb_id: str, said: Mapping[str, str]) -> dict[str, Any]:
@@ -121,6 +120,11 @@ ACTIONS = (
         _new,
         _add_card,
         _add,
+        undo="Remove the company",
+        example="Add Acme to the company catalog",
+        area=AREA,
+        covers=("POST /gtm/collections", "register_gtm_collection"),
+        cost=COST,
     ),
     ChatAction(
         "refresh_company",
@@ -130,6 +134,14 @@ ACTIONS = (
         _found,
         _refresh_card,
         _refresh,
+        undo="No undo: values you set stay",
+        example="Research Acme again",
+        area=AREA,
+        covers=(
+            "POST /gtm/catalogs/{source_name}/companies/{company_id}/sync",
+            "sync_gtm_company",
+        ),
+        cost=COST,
     ),
     ChatAction(
         "remove_company",
@@ -139,5 +151,14 @@ ACTIONS = (
         _found,
         _remove_card,
         _remove,
+        level=5,
+        undo="No undo: research the company again",
+        example="Remove Acme from the company catalog",
+        area=AREA,
+        covers=(
+            "DELETE /gtm/catalogs/{source_name}/companies/{company_id}",
+            "remove_gtm_company",
+        ),
     ),
+    *MORE,
 )

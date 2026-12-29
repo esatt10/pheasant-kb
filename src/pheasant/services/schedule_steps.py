@@ -6,7 +6,7 @@ from typing import Any
 from pheasant.assistant import manage_words as words
 from pheasant.assistant import request_reader as reader
 from pheasant.persistence import schedules as store
-from pheasant.security.authorization import PermissionDenied, require_permission
+from pheasant.security.authorization import PermissionDenied
 from pheasant.services import (
     ServiceContext,
     agent_actions,
@@ -78,7 +78,9 @@ def allowed(context: ServiceContext, steps: list[Any]) -> list[dict[str, Any]]:
     for one in kept:
         if one["do"] in words.READS:
             raise InvalidRequest("a schedule's steps change something; a look needs no step")
-        require_permission(agent_actions.of(one["do"]).right)
+        known = agent_actions.require(one["do"])
+        if not known.schedulable:
+            raise InvalidRequest(f"This can't run by itself: {known.does}")
     return kept
 
 

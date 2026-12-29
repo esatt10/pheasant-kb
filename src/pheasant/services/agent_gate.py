@@ -137,7 +137,7 @@ def safe(value: Any) -> Any:
 def action(
     context: ServiceContext, session: str, who: str, does: dict[str, Any], **given: Any
 ) -> Iterator[Step]:
-    known = agent_actions.of(str(does["do"]))
+    known = agent_actions.require(str(does["do"]))
     inputs = {key: value for key, value in does.items() if key != "do"}
     with step(
         context,

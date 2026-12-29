@@ -36,6 +36,11 @@ def fields_of(do: str) -> tuple[str, ...] | None:
     return ("knowledge_base", *action.fields) if action else None
 
 
+def whole(do: str) -> bool:
+    action = offered().get(do)
+    return action is not None and action.whole
+
+
 def takes(do: str) -> bool:
     return fields_of(do) is not None
 

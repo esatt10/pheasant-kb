@@ -5,8 +5,10 @@ from typing import Any
 
 from pheasant.assistant import manage_words as words
 from pheasant.assistant import request_reader
+from pheasant.persistence import workspace_scope
 from pheasant.security.authorization import allowed, require_permission
-from pheasant.services import manage_more
+from pheasant.security.operations import REGION_HTTP, RegionOperation
+from pheasant.services import agent_parity, manage_more
 
 LOOK, PREPARE, CHANGE, REACH, DELETE = 1, 2, 3, 4, 5
 LEVELS = {
@@ -29,6 +31,9 @@ class Action:
     right: str = RIGHT
     undo: str = ""
     example: str = ""
+    cost: str = ""
+    schedulable: bool = True
+    covers: tuple[str, ...] = ()
 
 
 _KNOWN: dict[str, tuple[str, int, str, str]] = {
@@ -84,7 +89,8 @@ def every() -> dict[str, Action]:
     for name, (does, _fields) in request_reader.OPERATIONS.items():
         area, level, undo, example = _KNOWN[name]
         right = "knowledge.use" if level == LOOK else RIGHT
-        found[name] = Action(name, does, area, level, right, undo, example)
+        covers = agent_parity.COVERED.get(name, ())
+        found[name] = Action(name, does, area, level, right, undo, example, covers=covers)
     for name, offered in manage_more.offered().items():
         found[name] = Action(
             name,
@@ -94,6 +100,9 @@ def every() -> dict[str, Action]:
             offered.right,
             offered.undo,
             offered.example,
+            offered.cost,
+            offered.schedulable,
+            (*offered.covers, *agent_parity.COVERED.get(name, ())),
         )
     return found
 
@@ -103,8 +112,22 @@ def of(name: str) -> Action:
     return known.get(name) or Action(name, name, "", DELETE)
 
 
+def for_operator(name: str) -> bool:
+    routes = [tuple(one.split(" ", 1)) for one in of(name).covers if " " in one]
+    return bool(routes) and all(one in REGION_HTTP for one in routes)
+
+
+def require(name: str) -> Action:
+    known = of(name)
+    require_permission(known.right)
+    if workspace_scope.is_company_caller() and for_operator(name):
+        raise RegionOperation(known.does.rstrip("."))
+    return known
+
+
 def listing() -> dict[str, Any]:
     require_permission("knowledge.use")
+    company = workspace_scope.is_company_caller()
     return {
         "levels": [{"level": level, "says": says} for level, says in LEVELS.items()],
         "actions": [
@@ -114,9 +137,11 @@ def listing() -> dict[str, Any]:
                 "area": one.area,
                 "level": one.level,
                 "right": one.right,
-                "allowed": allowed(one.right),
+                "allowed": allowed(one.right) and not (company and for_operator(one.name)),
                 "undo": one.undo or None,
                 "example": one.example or None,
+                "cost": one.cost or None,
+                "can_be_scheduled": one.schedulable and one.level != LOOK,
             }
             for one in every().values()
         ],
