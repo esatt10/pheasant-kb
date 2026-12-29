@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 # ``pheasant`` is taken on PyPI by an unrelated project; the import root and the
 # console script are still ``pheasant``.
 name = "pheasant-kb"
-version = "2.14.0"
+version = "2.14.1"
 description = "A knowledge harness for you and your agents: your sources, indexed into one searchable, cited and interactive knowledge base"
 readme = "README.md"
 requires-python = ">=3.11"
