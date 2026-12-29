@@ -478,6 +478,8 @@ class PheasantRetriever:
                 if self.path_prefix or self.exclusion
                 else {}
             ),
+            **({"source_names": sorted(self.source_names)} if self.source_names else {}),
+            **({"exclude_sources": sorted(self.exclude_sources)} if self.exclude_sources else {}),
             **({"live": self.live} if self.live is not None and mode == "hybrid" else {}),
             **({"complete": True} if self.complete else {}),
         )
