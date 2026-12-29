@@ -6,13 +6,13 @@ another. A knowledge base can take both parts:
 - **Published**, it answers other agents' questions with cited passages.
 - As a **live source**, another agent is asked at question time and cited.
 
-Both are on **Admin → Agents**, over HTTP (`/agents*`) and in MCP (`agents`).
+Both are on **Admin → Agents → Agents over A2A**, over HTTP (`/agents*`) and in MCP (`agents`).
 
 ## Publish a knowledge base
 
 Publishing is off until the knowledge base's owner (or an Admin) turns it on.
 
-- **UI:** Admin → Agents → **Publish**.
+- **UI:** Admin → Agents → Agents over A2A → **Publish**.
 - **MCP:** `agents(knowledge_base="notes", action="publish")`.
 - **HTTP:** `PUT /agents/publication` with an optional `name`, `description`,
   `tags` and `examples`.
@@ -77,7 +77,7 @@ surface `a2a`, against the workspace that owns the knowledge base.
 
 Give the agent's address or its card's.
 
-- **UI:** Admin → Agents → **Add agent**.
+- **UI:** Admin → Agents → Agents over A2A → **Add agent**.
 - **MCP:** `agents(knowledge_base="notes", action="add", name="atlas", address="https://atlas.example.com")`.
 - **HTTP:** `POST /agents` with `name`, `address`, optional `mode`,
   `connection`, `key`.

@@ -213,7 +213,7 @@ standalone is selected:
 > settings block lands in that file without a mention here and without being
 > reachable from `pheasant setup` — see [Generate a configuration](how-to/setup.md).
 > You rarely need to write any of this by hand: `pheasant setup` asks about
-> every section, and **Admin → Configuration** edits most of them live.
+> every section, and **Admin → System → Configuration** edits most of them live.
 
 ---
 
@@ -1630,7 +1630,7 @@ policy** — never files, never chunked, never indexed, never returned by a
 search. A UI session's chat does not become knowledge because it was observed;
 only an admission crosses that line.
 
-The **Telemetry** part of Admin → Health (`GET /telemetry`, MCP `get_telemetry_status`)
+**Admin → Spending and records → Telemetry** (`GET /telemetry`, MCP `get_telemetry_status`)
 shows what this block resolves to on the server that answered: each destination
 and whether it is connected, the sampling ratio and log export, the signals the
 region and its extensions emit, and KQL to find them. Application Insights counts
@@ -2698,7 +2698,7 @@ one structured model call whether the pairs of documents it cites disagree
 both passages are unchanged, so a repeated question makes no call. A pair judged
 `conflicting`, `outdated` or `misinformation` at `threshold` or above adds a
 `conflicts` block and one note to the answer and joins the queue
-(`GET /conflicts`, MCP `conflicts`, Admin → Answers). With no model the check
+(`GET /conflicts`, MCP `conflicts`, Admin → Answers and models). With no model the check
 is skipped and the answer's step says so; the indexer never judges.
 
 | Key | Type | Default | Notes |

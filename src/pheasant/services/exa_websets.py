@@ -72,7 +72,10 @@ def preview(
     with workspace_scope.bind(workspace):
         settings = search_providers.workspace_settings(context, kb_id)
     if "websets" not in settings.exa_features:
-        raise InvalidRequest("Websets are turned off for this workspace under Admin > Web search")
+        raise InvalidRequest(
+            "Websets are turned off for this workspace under "
+            "Admin > Answers and models > Web search"
+        )
     name = str(connection or "").strip() or settings.exa_connection
     client = search_providers.client_for(
         context, kb_id, workspace, settings, "webset_preview", None, name

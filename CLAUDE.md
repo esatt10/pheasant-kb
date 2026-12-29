@@ -294,7 +294,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 463 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 465 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2871,9 +2871,17 @@ operator provisions, the users decide.
   is not `storage.max_state_size_gb`, the snapshot-history cap the first cut
   of the usage page reported as the limit. `tests/test_knowledge_base_limit.py`.
 - **The Admin page is the same services again** (`ui/src/pages/AdminPage.tsx`,
-  `ui/src/admin/`): Access, Models, Usage, Telemetry, Controls, Knowledge
-  bases, then each extension's `adminTabs` (GTM). Each tab offers
-  only what the server says the caller may do.
+  `ui/src/admin/`), in seven areas. **Every setting is one `Item` in
+  `services/setting_catalog.py`** (name, sentence, page, kind, who, common
+  words), read and written by `services/admin_settings.py` through the
+  section's own update function: `GET`/`PUT /admin/settings`, MCP
+  `admin_settings`, `ui/src/admin/SettingsList.tsx`. A new field in a
+  section's `CHANGEABLE` owes an `Item`, and a page holds at most 15
+  (`tests/test_admin_settings.py`). `services/admin_needs.py` says what waits
+  for an Admin. Extension `adminTabs` sit under Apps; old `?tab=` ids still
+  open their page (`settle` in `settingsModel.ts`). What an agent may do and
+  session locks need `security.manage`; other settings keep their own rule.
+  `docs/how-to/admin-settings.md`.
 - **Telemetry is visible where it is configured** (`telemetry/destinations.py`,
   `services/telemetry_status.py`; `GET /telemetry`, `POST /telemetry/test`, MCP
   `get_telemetry_status` / `test_telemetry_destination`, Admin → Telemetry).

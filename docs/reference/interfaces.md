@@ -129,17 +129,18 @@ Legend: — means "not offered on this surface"; use one of the others.
 
 | Capability | CLI | HTTP | Web UI | MCP |
 |---|---|---|---|---|
-| Who may use the region | — | `GET /access`, `POST /access/grants`, `DELETE /access/grants/{id}` | Admin → Access | `list_access`, `grant_access`, `revoke_access` |
-| Offboarding: disabled people, session limits | — | `GET`/`POST /access/disabled`, `DELETE /access/disabled/{person}`, `GET`/`PUT /access/sessions` | Admin → Access | `offboarding` |
-| Connect a customer's Entra tenant | — | `POST /access/organizations`, `DELETE /access/organizations/{tenant}` | Admin → Access | `connect_organization`, `disconnect_organization` |
+| Every setting, by name or common words | — | `GET`/`PUT /admin/settings`, `GET /admin/needs` | Admin → Find a setting | `admin_settings` |
+| Who may use the region | — | `GET /access`, `POST /access/grants`, `DELETE /access/grants/{id}` | Admin → People and access | `list_access`, `grant_access`, `revoke_access` |
+| Offboarding: disabled people, session limits | — | `GET`/`POST /access/disabled`, `DELETE /access/disabled/{person}`, `GET`/`PUT /access/sessions` | Admin → People and access | `offboarding` |
+| Connect a customer's Entra tenant | — | `POST /access/organizations`, `DELETE /access/organizations/{tenant}` | Admin → People and access | `connect_organization`, `disconnect_organization` |
 | Connected accounts (Drive, SharePoint) | — | `GET`/`POST /connections`, `POST /connections/oauth/start`, `POST /connections/{name}/test` | Sources → connections | `list_connections`, `connect_service`, `start_service_sign_in`, `test_connection`, `remove_connection` |
-| Model catalog, defaults, prices | — | `GET /models`, `PUT /models/defaults`, `GET`/`PUT /models/prices` | Admin → Models | `list_models`, `set_default_models`, `get_model_prices`, `set_model_prices` |
-| Switch the embedding model | — | `PUT /models/embedding` | Admin → Models | `select_embedding_model` |
-| Usage, cost and traces | — | `GET /usage`, `GET /usage/sessions[/{id}]`, `GET /usage/export` | Admin → Usage | `get_usage`, `list_usage_sessions`, `get_usage_session`, `export_usage`, `export_usage_traces` |
-| Kill switch and monthly spend limit | — | `GET`/`PUT /region/controls` | Admin → Controls | `get_region_controls`, `set_region_controls` |
-| Telemetry: destinations, signals, each extension's | — | `GET /telemetry`, `POST /telemetry/test` | Admin → Health | `get_telemetry_status`, `test_telemetry_destination` |
-| GTM research telemetry | — | `GET /gtm/telemetry` | Admin → GTM | `gtm_telemetry` |
-| Health, tidying, held items | `pheasant doctor [--host]` | `GET /region/status`, `GET /region/upkeep`, `POST /region/upkeep/run`, `POST /region/upkeep/holds/{id}/restore` | Admin → Health | `get_region_status`, `region_upkeep` |
+| Model catalog, defaults, prices | — | `GET /models`, `PUT /models/defaults`, `GET`/`PUT /models/prices` | Admin → Answers and models | `list_models`, `set_default_models`, `get_model_prices`, `set_model_prices` |
+| Switch the embedding model | — | `PUT /models/embedding` | Admin → Answers and models | `select_embedding_model` |
+| Usage, cost and traces | — | `GET /usage`, `GET /usage/sessions[/{id}]`, `GET /usage/export` | Admin → Spending and records | `get_usage`, `list_usage_sessions`, `get_usage_session`, `export_usage`, `export_usage_traces` |
+| Kill switch and monthly spend limit | — | `GET`/`PUT /region/controls` | Admin → System, and Spending and records → Limits | `get_region_controls`, `set_region_controls` |
+| Telemetry: destinations, signals, each extension's | — | `GET /telemetry`, `POST /telemetry/test` | Admin → Spending and records → Telemetry | `get_telemetry_status`, `test_telemetry_destination` |
+| GTM research telemetry | — | `GET /gtm/telemetry` | Admin → Apps → GTM | `gtm_telemetry` |
+| Health, tidying, held items | `pheasant doctor [--host]` | `GET /region/status`, `GET /region/upkeep`, `POST /region/upkeep/run`, `POST /region/upkeep/holds/{id}/restore` | Admin → System → Health | `get_region_status`, `region_upkeep` |
 | Waking from zero | — | `GET /region/status` | Banner | `get_region_status` |
 | Fleet directory: slots and capacity requests | — | `GET /fleet`, `POST /fleet/knowledge-bases`, `POST /fleet/requests` | Admin → Knowledge bases | `list_fleet`, `create_knowledge_base`, `request_capacity`, `resolve_capacity_request` |
 

@@ -38,7 +38,7 @@ class Item:
     unit: str = ""
     who: str = SETTINGS_MANAGE
     words: str = ""
-    lockable: bool = False
+    warns: str = ""
 
     @property
     def name(self) -> str:
@@ -269,7 +269,7 @@ ITEMS = (
     ),
     _web(
         *("mode", "When answers read the web"),
-        "off, when the knowledge base falls short, on every answer, or inside each search.",
+        "How often an answer may search the internet.",
         choices=("off", "fallback", "always", "agentic"),
         words="internet online search google browse",
     ),
@@ -448,6 +448,7 @@ ITEMS = (
         "Mask secrets and identifiers before anything is indexed.",
         SWITCH,
         words="pii secrets sensitive privacy mask dlp",
+        warns="New documents will be indexed without being checked. Turn the content guard off?",
     ),
     Item(
         *("content_guard", "business_contact_exception", "guard", "Keep business contacts"),
@@ -471,6 +472,7 @@ ITEMS = (
         *("content_guard", "disabled", "guard", "Checks switched off"),
         "Checks that do not run.",
         MANY,
+        warns="New documents will not be checked for this. Switch the check off?",
     ),
     Item(
         *("region_controls", "monthly_spend_limit", "limits", "All models in a month"),

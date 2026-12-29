@@ -1,15 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type SettingScope } from "../api/client";
-import type { AnswerReuseSettings, EvidenceConflict } from "../api/types";
-import { ageText, sideDate, sideName } from "../chat/AnswerExtras";
+import type { EvidenceConflict } from "../api/types";
+import { sideDate, sideName } from "../chat/AnswerExtras";
 import { usePermissions } from "../state/permissions";
-import { Button, Select, TextInput } from "../components/form";
-
-const REUSE_LABEL: Record<AnswerReuseSettings["mode"], string> = {
-  off: "Off: every question is answered anew",
-  auto: "On: a repeat that finds the same evidence gets the kept answer",
-};
+import { Button, Select } from "../components/form";
 
 export function AnswersPanel({ scope }: { scope?: SettingScope } = {}) {
   return (
@@ -30,15 +25,6 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
   const queryClient = useQueryClient();
   const key = ["answer-reuse", scope?.knowledgeBase ?? null];
   const settings = useQuery({ queryKey: key, queryFn: () => api.answerReuse(scope) });
-  const change = useMutation({
-    mutationFn: (body: Partial<Pick<AnswerReuseSettings, "mode" | "ttl_seconds">>) =>
-      api.configureAnswerReuse(body, scope),
-    onSuccess: (data) => {
-      queryClient.setQueryData(key, data);
-      void queryClient.invalidateQueries({ queryKey: ["answer-reuse"] });
-      void queryClient.invalidateQueries({ queryKey: ["setting-scopes"] });
-    },
-  });
   const clear = useMutation({
     mutationFn: api.clearAnswerReuse,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["answer-reuse"] }),
@@ -65,39 +51,6 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
         answered anew. {kept.answers} {kept.answers === 1 ? "answer" : "answers"} kept, {kept.hits}{" "}
         reused.
       </p>
-      {change.isError ? (
-        <div className="banner banner--error">{(change.error as Error).message}</div>
-      ) : null}
-      <fieldset className="controls-card__form" disabled={change.isPending}>
-        <legend className="muted small">Default for every answer</legend>
-        {data.modes.map((value) => (
-          <label key={value} className="small">
-            <TextInput plain
-              type="radio"
-              name="answer-reuse-mode"
-              checked={data.mode === value}
-              onChange={() => change.mutate({ mode: value })}
-            />{" "}
-            {REUSE_LABEL[value]}
-          </label>
-        ))}
-        <label className="small">
-          Keep an answer for{" "}
-          <Select plain
-            value={data.ttl_seconds}
-            onChange={(event) => change.mutate({ ttl_seconds: Number(event.target.value) })}
-          >
-            {[3600, 21600, 86400, 604800, data.ttl_seconds]
-              .filter((value, index, all) => all.indexOf(value) === index)
-              .sort((a, b) => a - b)
-              .map((value) => (
-                <option key={value} value={value}>
-                  {ageText(value)}
-                </option>
-              ))}
-          </Select>
-        </label>
-      </fieldset>
       <p className="small">
         <Button
           size="small"

@@ -187,12 +187,27 @@ def _may(context: ServiceContext, item: Item) -> bool:
     return allowed(item.who)
 
 
-def _choices(context: ServiceContext, item: Item) -> list[str]:
-    if item.section != "model_defaults":
-        return list(item.choices)
+def _labels(context: ServiceContext, name: str) -> dict[str, str]:
     catalog = context.config.models
-    entries = catalog.chat if item.key == "chat" else catalog.decisions
-    return [str(entry.id) for entry in entries]
+    if name in ("model_defaults.chat", f"{SESSION}.model"):
+        return {str(one.id): one.label or str(one.id) for one in catalog.chat}
+    if name in ("model_defaults.decision", f"{SESSION}.decision_model"):
+        return {str(one.id): one.label or str(one.id) for one in catalog.decisions}
+    if name == f"{SESSION}.workflow":
+        from pheasant.assistant.workflows import list_workflows
+
+        return {str(one["name"]): str(one["name"]) for one in list_workflows()}
+    return {}
+
+
+def _choices(item: Item, labels: dict[str, str]) -> list[str]:
+    if item.name == "content_guard.disabled":
+        from pheasant.security import content_guard
+
+        return [one.name for one in content_guard.DETECTORS]
+    if item.name == "artifacts.retention_kinds":
+        return ["files", "report", "thread", "draft", "question"]
+    return list(item.choices) or list(labels)
 
 
 def _shown(context: ServiceContext, item: Item, held: Held) -> dict[str, Any]:
@@ -201,6 +216,7 @@ def _shown(context: ServiceContext, item: Item, held: Held) -> dict[str, Any]:
     page = next(page for page in setting_catalog.PAGES if page.id == item.page)
     origin = OWN if item.key in held.own else WORKSPACE if item.key in held.here else BUILT_IN
     per_kb = item.key in setting_scopes.section(item.section).per_kb
+    labels = _labels(context, item.name)
     return {
         "name": item.name,
         "label": item.label,
@@ -208,7 +224,8 @@ def _shown(context: ServiceContext, item: Item, held: Held) -> dict[str, Any]:
         "area": page.area,
         "page": item.page,
         "kind": item.kind,
-        "choices": _choices(context, item),
+        "choices": _choices(item, labels),
+        "labels": labels,
         "unit": item.unit,
         "value": held.values.get(item.key),
         "default": held.defaults.get(item.key),
@@ -217,6 +234,7 @@ def _shown(context: ServiceContext, item: Item, held: Held) -> dict[str, Any]:
         "per_knowledge_base": per_kb,
         "can_change": _may(context, item),
         "who": _WHO[item.who],
+        "warns": item.warns,
     }
 
 
@@ -224,6 +242,7 @@ def _sessions(context: ServiceContext) -> list[dict[str, Any]]:
     from pheasant.services import session_settings
 
     told = session_settings.describe(context)["settings"]
+    labels = {one["name"]: _labels(context, f"{SESSION}.{one['name']}") for one in told}
     return [
         {
             "name": f"{SESSION}.{one['name']}",
@@ -232,7 +251,8 @@ def _sessions(context: ServiceContext) -> list[dict[str, Any]]:
             "area": setting_catalog.AGENTS,
             "page": "sessions",
             "kind": setting_catalog.CHOICE,
-            "choices": one["choices"],
+            "choices": one["choices"] or ["auto", *labels[one["name"]]],
+            "labels": labels[one["name"]],
             "unit": "",
             "value": one["value"],
             "default": session_settings.SETTINGS[one["name"]].default,
@@ -243,6 +263,7 @@ def _sessions(context: ServiceContext) -> list[dict[str, Any]]:
             "per_knowledge_base": False,
             "can_change": allowed(setting_catalog.SECURITY),
             "who": "An Admin",
+            "warns": "",
         }
         for one in told
         if one["name"] in session_settings.SETTINGS
@@ -284,10 +305,17 @@ def everything(context: ServiceContext, query: str = "") -> list[dict[str, Any]]
     return found
 
 
+def _paused(context: ServiceContext) -> bool:
+    from pheasant.persistence import run_store
+
+    return bool(run_store.switch(context.state, context.config.knowledge_base_id).get("paused"))
+
+
 def describe(context: ServiceContext, query: str = "") -> dict[str, Any]:
     require_permission(setting_catalog.SETTINGS_MANAGE)
     return {
         "knowledge_base": context.knowledge_base(),
+        "agents_paused": _paused(context),
         "areas": [
             {
                 "id": area,

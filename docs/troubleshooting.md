@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with **Admin → Health**, or from the folder that holds `compose.yaml`:
+Start with **Admin → System → Health**, or from the folder that holds `compose.yaml`:
 
 ```bash
 docker compose ps
@@ -14,7 +14,7 @@ docker compose exec api pheasant doctor
 | `port is already allocated` | Something else uses 8765 | Set `PHEASANT_PORT` in `.env` |
 | The image cannot be pulled | The tag in `.env` does not exist, or the machine has no route to `ghcr.io` | Remove `PHEASANT_IMAGE`, or [install without internet](pheasant-kb/offline-install.md) |
 | Captures, Slack, GTM or prepared work is missing | The published image has no extensions | [Build an image with them](pheasant-kb/index.md#add-extensions) |
-| Answers stop with `SPEND_LIMIT_REACHED` | This month's model spending limit | **Admin → Controls** |
+| Answers stop with `SPEND_LIMIT_REACHED` | This month's model spending limit | **Admin → Spending and records → Limits** |
 | Writes stop with `DISK_FULL` or `KNOWLEDGE_BASE_FULL` | The disk, or the knowledge base's own limit | [Upkeep](how-to/upkeep.md), or remove content |
 | `REGION_WAKING` | The database is starting after a scale-to-zero | Retry after the seconds in `Retry-After` |
 
@@ -57,7 +57,7 @@ an answer itself is wrong, [correct it](how-to/corrections.md).
 ## Embeddings fail
 
 Text and graph search keep working. Check the provider's key and address under
-**Admin → Models**. After changing the model, see
+**Admin → Answers and models**. After changing the model, see
 [Switch the embedding model](how-to/switch-embedding-models.md).
 
 ## Two stacks

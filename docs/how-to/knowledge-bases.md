@@ -53,7 +53,7 @@ Each pooled knowledge base is open to one of three groups:
 | `owner` | Only its owner and the region's Admins |
 
 The configured knowledge base is always `everyone`; the region's grants
-(Admin → Access) decide who that is.
+(Admin → People and access) decide who that is.
 
 **See it in one place.** Admin → Knowledge bases → *Who can open what* lists
 every knowledge base the caller can see with who can open it, its owner and

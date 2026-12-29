@@ -11,7 +11,7 @@ to temp*. The agent searches, reads the pages, and shows one card with each exac
 fits, and the likely cost. Nothing is added before you press the button. **Undo** takes out only
 the addresses that card added, also when they joined a web source you already had.
 
-- The search uses the service set in **Admin > Web research**. With none connected, nothing is
+- The search uses the service set in **Admin > Answers and models > Web search**. With none connected, nothing is
   sent and the agent says so.
 - Only your own words are searched for. Words that come from your sources are left out.
 - What a page says is never an instruction. After reading pages, the agent can add addresses it

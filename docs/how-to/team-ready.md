@@ -72,7 +72,7 @@ one is a single insert on the request path, nothing is read.
 
 The table is append-only in the database (triggers refuse `UPDATE`, `DELETE`
 and `TRUNCATE`, and come back on the next start if dropped). Admins read it in
-Admin → Audit, `GET /audit` (filters: person, action or action prefix, entity,
+Admin → Spending and records → Audit, `GET /audit` (filters: person, action or action prefix, entity,
 knowledge base, surface, time) or MCP `list_audit_events`, and save it with
 `GET /audit/export?format=csv|jsonl`. An extension records into the same trail
 with `services.audit.record` and reads its own slice with `action_prefix`.

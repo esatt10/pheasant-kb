@@ -412,7 +412,6 @@ function OffboardingSection() {
       </p>
       <DisableForm onDone={refresh} />
       <DisabledTable people={data.people} onChange={refresh} />
-      <SessionForm policy={data.sessions} onDone={refresh} />
     </section>
   );
 }
@@ -491,49 +490,5 @@ function DisabledTable({ people, onChange }: { people: DisabledPerson[]; onChang
         </tbody>
       </table>
     </div>
-  );
-}
-
-function SessionForm({ policy, onDone }: { policy: SessionPolicy; onDone: () => void }) {
-  const [hours, setHours] = useState(String(policy.session_hours));
-  const [idle, setIdle] = useState(String(policy.session_idle_minutes));
-  const save = useMutation({
-    mutationFn: () =>
-      api.setSessionPolicy({
-        session_hours: Number(hours),
-        session_idle_minutes: Number(idle),
-      }),
-    onSuccess: onDone,
-  });
-  return (
-    <form
-      className="admin-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save.mutate();
-      }}
-    >
-      <Field label={<>Session length (hours, at most {policy.ceiling.session_hours})</>}>
-        <NumberInput
-          min={0}
-          max={policy.ceiling.session_hours}
-          value={hours}
-          onChange={(event) => setHours(event.target.value)}
-        />
-      </Field>
-      <Field label="Ends after idle (minutes, 0 for none)">
-        <NumberInput
-          min={0}
-          value={idle}
-          onChange={(event) => setIdle(event.target.value)}
-        />
-      </Field>
-      <Button type="submit" disabled={save.isPending}>
-        Save
-      </Button>
-      {save.isError ? (
-        <div className="banner banner--error">{(save.error as Error).message}</div>
-      ) : null}
-    </form>
   );
 }

@@ -6,13 +6,13 @@ Exa is a managed web search service. pheasant keeps SearXNG (an instance you run
 
 1. As an Admin (`security.manage`), open **Sources > Connections**, pick **Exa** and paste the workspace's API key. The key is sealed in the vault; no page, route or tool returns it.
 2. Press **Check**. The check reports whether the key works and whether the Websets API is available on that account (a 402/403/404 on Websets falls back to one `lite` search, so a search-only key still reads as working). Each check is logged as a `connection_check` row.
-3. Optional: in **Admin > Web search** (`GET/PUT /research/workspace`, MCP `configure_web_search`) set the connection name (`exa_connection`, default `exa`), a workspace monthly cap (`exa_workspace_monthly_cap_dollars`) and which features may use Exa (`exa_features`: `answers`, `gtm`, `websets`).
+3. Optional: in **Admin > Answers and models > Web search** (`GET/PUT /research/workspace`, MCP `configure_web_search`) set the connection name (`exa_connection`, default `exa`), a workspace monthly cap (`exa_workspace_monthly_cap_dollars`) and which features may use Exa (`exa_features`: `answers`, `gtm`, `websets`).
 
 A knowledge base only ever uses the key of its own workspace, also in unattended GTM runs and source syncs.
 
 ## 2. Turn it on per knowledge base
 
-In **Admin > Web research** (`PUT /research/settings`, MCP `configure_web_research`):
+In **Admin > Answers and models > Web search** (`PUT /research/settings`, MCP `configure_web_research`):
 
 | Setting | Meaning |
 |---|---|
@@ -38,7 +38,7 @@ Before each call pheasant checks the knowledge base cap, the workspace cap, the 
 
 Every Exa call, including capped and refused ones, writes one `exa_calls` row: workspace, knowledge base, principal, caller, feature, endpoint, type, category, the query exactly as sent, results, cost (Exa's `costDollars.total`, else an estimate flagged `cost_source: estimate`), latency, outcome, error and request id.
 
-- **Admin > Web search** shows spend by knowledge base and the call log with filters and paging.
+- **Admin > Answers and models > Web search** shows spend by knowledge base and the call log with filters and paging.
 - `GET /research/exa/calls?knowledge_base=&feature=&workspace=&days=30&limit=100&before=` and MCP `list_exa_calls`; `GET /research/exa/spend?days=30` and MCP `get_exa_spend`. Both need `security.manage`. A workspace Admin sees only their workspace; the operator sees every workspace.
 - Rows older than `assistant.web.exa_log_days` (default 180) are pruned. Private knowledge bases' rows carry no query text.
 

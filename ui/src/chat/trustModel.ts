@@ -218,7 +218,7 @@ export const WEB_CHOICES: { value: "off" | "fallback" | "always"; label: string;
 
 export function webChoice(mode: WebMode): { value: WebMode; note: string | null } {
   if (mode === "agentic") {
-    return { value: "always", note: "Reads the web inside every search of the answer (set in Admin → Web research)." };
+    return { value: "always", note: "Reads the web inside every search of the answer (set in Admin → Answers and models → Web search)." };
   }
   return { value: mode, note: null };
 }

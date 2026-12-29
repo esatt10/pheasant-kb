@@ -5,7 +5,7 @@ person. One caretaker runs per installation, on the process that runs the
 schedule, in the order measure, decide, do, prove, record. It gives way to
 syncs and questions.
 
-Look at it in **Admin → Health** (the badge in the top bar opens it),
+Look at it in **Admin → System → Health** (the badge in the top bar opens it),
 `GET /region/status`, MCP `get_region_status`, or `pheasant doctor`.
 
 ## What leaves, and how

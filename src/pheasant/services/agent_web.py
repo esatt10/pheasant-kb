@@ -94,7 +94,7 @@ class Web:
         if search_providers.provider_chain(self.context, self.scope.here, "agentic") is None:
             return (
                 "No web search service is connected, so nothing was sent. "
-                "An Admin can connect one in Admin > Web research."
+                "An Admin can connect one in Admin > Answers and models > Web search."
             )
         return None
 

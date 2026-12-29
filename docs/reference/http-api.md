@@ -361,6 +361,9 @@ See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-
 | POST | `/agent/runs/{run_id}/resume` | Go on after a stop, a failure or a restart |
 | GET | `/agent/address` | Your agent's private A2A address, when it is on |
 | PUT | `/agent/address` | `{"enabled"}`, signed in: a new address each time |
+| GET | `/admin/settings` | Every setting with its value, origin, default and who may change it; `q` finds one by name or common words. See [Admin settings](../how-to/admin-settings.md) |
+| PUT | `/admin/settings` | `{"name", "value", "locked"}`; a `value` of `null` resets it |
+| GET | `/admin/needs` | What waits for an Admin, most urgent first |
 | GET | `/approvals` | What waits for you; `everything=true` adds what was decided |
 | GET | `/approvals/{approval_id}` | One approval with every item it names, 200 at a time (`after`) |
 | POST | `/approvals/{approval_id}` | `{"approve", "everything"}`, by a signed-in person only (`403 PERSON_NEEDED`) |
