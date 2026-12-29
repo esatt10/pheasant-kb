@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from pheasant.services import schedules
+from pheasant.services import schedules, workspace_agent
 
 
 class AskBody(BaseModel):
@@ -18,6 +18,8 @@ class AskBody(BaseModel):
     confirm: str | None = None
     agent: str = ""
     principal: str | None = None
+    steps: list[dict[str, Any]] | None = None
+    workspace: bool = False
 
     def ask(self) -> schedules.Ask:
         return schedules.Ask(
@@ -30,6 +32,8 @@ class AskBody(BaseModel):
             confirm=self.confirm,
             agent=self.agent,
             principal=self.principal,
+            steps=None if self.steps is None else tuple(self.steps),
+            workspace=self.workspace,
         )
 
 
@@ -40,10 +44,36 @@ class ChangeBody(BaseModel):
     principal: str | None = None
 
 
+class WorkspaceAgentBody(BaseModel):
+    name: str | None = None
+    may: list[str] | None = None
+    knowledge_bases: list[str] | None = None
+    answer: bool | None = None
+
+
 def register_schedule_routes(app: FastAPI, services: Any) -> None:
-    @app.get("/schedules", description="Your scheduled tasks, with the next and last run of each.")
-    def list_schedules(principal: str | None = None) -> dict:
-        return schedules.listing(services, principal)
+    @app.get(
+        "/schedules",
+        description="Your scheduled tasks, with the next and last run of each; workspace=true "
+        "gives an Admin the ones the Workspace agent runs.",
+    )
+    def list_schedules(principal: str | None = None, workspace: bool = False) -> dict:
+        return schedules.listing(services, principal, workspace=workspace)
+
+    @app.get(
+        "/agent/workspace",
+        description="The Workspace agent: its name, what it may do and where, and who answers.",
+    )
+    def workspace_agent_now() -> dict:
+        return workspace_agent.describe(services)
+
+    @app.put(
+        "/agent/workspace",
+        description="Change the Workspace agent (name, may, knowledge_bases, answer). Only an "
+        "Admin who is signed in can; a key cannot.",
+    )
+    def change_workspace_agent(body: WorkspaceAgentBody) -> dict:
+        return workspace_agent.update(services, body.model_dump(exclude_none=True))
 
     @app.post(
         "/schedules",
@@ -66,7 +96,7 @@ def register_schedule_routes(app: FastAPI, services: Any) -> None:
 
     @app.put(
         "/schedules/{schedule_id}",
-        description="Change, pause, resume, approve or keep a task, for the version you read.",
+        description="Change, pause, resume, approve, renew or keep a task you have read.",
     )
     def change_schedule(schedule_id: str, body: ChangeBody) -> dict:
         return schedules.update(

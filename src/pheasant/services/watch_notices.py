@@ -42,6 +42,8 @@ REASONS = (
     "verification_lapsed",
     "trigger_paused",
     "budget_most",
+    "workspace_agent_asks",
+    "nobody_answers",
 )
 PAUSING = frozenset({"archived", "archived_retention", "access_lost"})
 RESTORABLE = frozenset({"archived", "archived_retention", "access_lost"})
@@ -62,6 +64,8 @@ REASON_LABELS: dict[str, str] = {
     "verification_lapsed": "Verification needs a re-check: its sources changed",
     "trigger_paused": "Paused after three failures in a row",
     "budget_most": "Most of the agent's spending limit is used",
+    "workspace_agent_asks": "The Workspace agent waits for an Admin's yes",
+    "nobody_answers": "A workspace schedule lost its Admin or key; save it again to keep it",
 }
 
 

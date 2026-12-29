@@ -71,4 +71,8 @@ def _draft_fix(context: Any, work: Any) -> Any:
     return keep(item(edits, "New wording from the changed pages, for you to check."), store.READY)
 
 
-HANDLERS = {DRAFT_FIX: draft_fix, schedule_runs.KIND: schedule_runs.run}
+HANDLERS = {
+    DRAFT_FIX: draft_fix,
+    schedule_runs.KIND: schedule_runs.run,
+    schedule_runs.FAST: schedule_runs.run,
+}

@@ -29,7 +29,7 @@ from pheasant.telemetry import run_scope, spend
 logger = logging.getLogger(__name__)
 
 CONSUMER = "wiki"
-LOOK_AGAIN = 300.0
+LOOK_AGAIN = 60.0
 FIRST_WAIT, LONGEST_WAIT = timedelta(minutes=15), timedelta(days=1)
 KEPT_RUNS = 50
 LEASE = "__wiki__"

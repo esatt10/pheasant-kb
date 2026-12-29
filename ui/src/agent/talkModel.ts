@@ -28,7 +28,7 @@ export type Part = { knowledge_base?: string; knowledge_base_name?: string } & (
   | { type: "item"; item: PreparedItem; code: string; usable: boolean }
   | { type: "log"; title: string; lines: LogEntry[] }
   | { type: "task"; task: Task }
-  | { type: "card"; ask: string; card: TaskCard }
+  | { type: "card"; ask: string; card: TaskCard; workspace?: boolean }
   | { type: "result"; task: Task; run: TaskRun }
   | { type: "finding"; finding: Finding; code: string; can_review: boolean }
   | { type: "answer"; answer: ChatAnswer }

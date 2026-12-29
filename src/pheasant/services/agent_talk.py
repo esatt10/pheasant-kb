@@ -15,6 +15,7 @@ from pheasant.services import (
     ServiceContext,
     acting,
     agent_gate,
+    agent_scheduling,
     agent_scope,
     agent_searching,
     agent_settings,
@@ -464,21 +465,11 @@ def _opening(talk: Talk) -> None:
         _items(talk, view["ready"])
 
 
-def _where(talk: Talk, text: str) -> bool:
+def where(talk: Talk, text: str) -> bool:
     if not talk.scope.across:
         return True
     talk.parts += agent_scope.which(talk.scope, text)
     return False
-
-
-def _schedule(talk: Talk, text: str) -> None:
-    if not _where(talk, text):
-        return
-    say = talk.say
-    ask = schedules.Ask(text, tz=say.tz, sources=say.sources, principal=say.principal)
-    card = schedules.create(talk.context, ask)["card"]
-    here = talk.scope.tag(talk.scope.here)
-    talk.parts.append({"type": "card", "ask": text, "card": card, **here})
 
 
 def _near(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
@@ -493,7 +484,7 @@ def _near(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
     talk.parts.append({"type": "choices", "options": options})
 
 
-def _manage(
+def manage(
     talk: Talk, heard: manage_hear.Heard, text: str, then: tuple[request_reader.Step, ...] = ()
 ) -> None:
     if heard.outside:
@@ -706,6 +697,8 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
     searches = not later and agent_web.asks(text)
     if searches:
         return _seen(talk, agent_searching.search(talk, text), text)
+    if later and agent_scheduling.own_times(talk, text):
+        return "manage"
     if not later and request_reader.simple(text) and _by_words(talk, text):
         return "manage"
     if not later:
@@ -730,7 +723,7 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
             return _planned(talk, plan, text)
         _question(talk, text)
         return "question"
-    _schedule(talk, text)
+    agent_scheduling.schedule(talk, text)
     return "schedule"
 
 
@@ -756,7 +749,7 @@ def _by_words(talk: Talk, text: str) -> bool:
     managed = manage_hear.hear(talk.context, text, talk.scope)
     if managed is None:
         return False
-    _manage(talk, managed, text)
+    manage(talk, managed, text)
     return True
 
 
@@ -778,7 +771,7 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
                 "Scheduled tasks are switched off in this install. An Admin can switch them on."
             )
             return "schedule"
-        _schedule(talk, text)
+        agent_scheduling.schedule(talk, text)
         return "schedule"
     if plan.kind == request_reader.CORRECT:
         _correction(talk, correction_words.Heard(plan.text), text)
@@ -786,5 +779,5 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
     first, rest = request_plan.begin(talk.context, plan, talk.scope)
     if first is None:
         raise InvalidRequest("I could not tell what to change. Name it and say it again.")
-    _manage(talk, first, text, rest)
+    manage(talk, first, text, rest)
     return "manage"

@@ -161,7 +161,7 @@ def test_a_saved_quote_never_leaves_in_a_pack(two: Two) -> None:  # noqa: F811
             return [dict(row)]
 
     everything = type("Every", (), {"__contains__": lambda self, key: True})()
-    assert pack_scope.sources_leave(Rows(), path, everything) is False
+    assert pack_scope.sources_leave(Rows(), "artifacts", path, everything) is False
 
 
 def test_a_question_to_a_served_knowledge_base_can_ask_to_be_kept(two: Two) -> None:  # noqa: F811

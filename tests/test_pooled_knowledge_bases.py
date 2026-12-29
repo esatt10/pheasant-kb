@@ -104,7 +104,7 @@ def region(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]
 @pytest.fixture(scope="module")
 def launched(region: dict[str, Any]) -> dict[str, Any]:
     client, tools = region["client"], region["tools"]
-    response = client.post("/knowledge-bases", json={"name": "Q3 launch", "ttl_days": 14})
+    response = client.post("/knowledge-bases", json={"name": "Q3 launch", "ttl_days": 60})
     assert response.status_code == 200, response.text
     registered = tools.register_source(
         KB,

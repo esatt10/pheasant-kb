@@ -30,6 +30,12 @@ def person() -> str:
     return acting.person(None)
 
 
+def _names(context: ServiceContext, principal: str | None = None) -> tuple[str, ...]:
+    from pheasant.services import workspace_agent
+
+    return (acting.person(principal), *workspace_agent.names(context))
+
+
 def open_for(
     context: ServiceContext,
     session: str | None,
@@ -60,7 +66,7 @@ def mine(
     if not (session or "").strip():
         raise SessionNeeded()
     held = records.session(context.state, str(session).strip())
-    if held is None or held["principal"] != acting.person(principal):
+    if held is None or held["principal"] not in _names(context, principal):
         raise SessionNotFound(str(session))
     return held
 
@@ -77,7 +83,7 @@ def settings(context: ServiceContext, session: str) -> dict[str, Any]:
 
     require_permission("knowledge.use")
     held = records.session(context.state, session)
-    if held is not None and held["principal"] != person():
+    if held is not None and held["principal"] not in _names(context):
         raise SessionNotFound(session)
     told = session_settings.describe(context, held["settings"] if held else {})
     return {**told, "id": session, "spent": _dollars(records.spent(context.state, session))}
@@ -171,7 +177,7 @@ def read(context: ServiceContext, session: str, reason: str | None = None) -> di
     held, who = records.session(context.state, session), person()
     if held is None:
         raise SessionNotFound(session)
-    own = held["principal"] == who
+    own = held["principal"] in _names(context)
     if not own and not allowed("security.manage"):
         raise SessionNotFound(session)
     steps = [
@@ -234,7 +240,7 @@ def forget_words(context: ServiceContext, session: str) -> dict[str, Any]:
 def step_of(context: ServiceContext, step_id: str) -> dict[str, Any]:
     require_permission("knowledge.use")
     held = records.step(context.state, step_id)
-    if held is None or held["principal"] != person():
+    if held is None or held["principal"] not in _names(context):
         raise StepNotFound(step_id)
     told = _shown(held, records.words(context.state, held["session_id"]).get(step_id, {}))
     told["session"] = held["session_id"]
@@ -249,7 +255,7 @@ def undo(context: ServiceContext, step_id: str, channel: str = "api") -> dict[st
     from pheasant.services import agent_undo, kb_scope
 
     held = records.step(context.state, step_id)
-    if held is None or held["principal"] != person():
+    if held is None or held["principal"] not in _names(context):
         raise StepNotFound(step_id)
     back = held["undo"]
     if not back or held["undone_by"] or held["state"] != records.DONE:

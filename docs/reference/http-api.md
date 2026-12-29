@@ -305,7 +305,8 @@ Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). 
 | POST | `/agent/talk` | Say something to the agent: a question, *what's ready*, *my tasks*, *pause*, or a task with its timing. `scope` is `knowledge_base` or `workspace` (all you can open). Returns typed `parts` and the same as `text`. See [Talk to the agent](../how-to/talk-to-the-agent.md) |
 | GET, PUT | `/agent/settings` | The limits; change them or the `mode` (`off`, `counting`, `running`) with `settings.manage` |
 | GET | `/agent/comparison` | Shown items beside those held back. Needs `settings.manage` |
-| GET, POST | `/schedules` | Your tasks, or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
+| GET, POST | `/schedules` | Your tasks (`workspace=true`: the Workspace agent's, for an Admin), or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
+| GET, PUT | `/agent/workspace` | The Workspace agent: `name`, `may`, `knowledge_bases`, `answer`. An Admin; changes need a signed-in person |
 | POST | `/schedules/try` | Run a task once now as your own question |
 | GET | `/schedules/asks` | Whether `text` asks for work later or again |
 | GET, PUT, DELETE | `/schedules/{id}` | Read, change (`version` with `action` or `ask`) or delete one |

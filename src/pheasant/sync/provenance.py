@@ -13,6 +13,8 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import change_events
+
 logger = logging.getLogger(__name__)
 
 MAX_PENDING = 20_000
@@ -120,15 +122,22 @@ def acting_for(principal: Any) -> Iterator[None]:
         _REQUESTER.reset(token)
 
 
+@contextmanager
+def adopted(payload: dict[str, Any]) -> Iterator[None]:
+    cause = change_events.carried(payload.get(change_events.PAYLOAD_KEY))
+    with acting_for(payload.get(PAYLOAD_KEY)), change_events.caused_by(cause):
+        yield
+
+
 def stamp(payload: dict[str, Any]) -> dict[str, Any]:
     if not payload.get(PAYLOAD_KEY) and (who := _actor()):
         payload[PAYLOAD_KEY] = who
-    return payload
+    return change_events.stamp_cause(payload)
 
 
 def child_env() -> dict[str, str]:
     who = _actor()
-    return {ACTOR_ENV: who} if who else {}
+    return {**({ACTOR_ENV: who} if who else {}), **change_events.child_env()}
 
 
 def owner_kb(engine_or_config: Any, source_name: str) -> str:

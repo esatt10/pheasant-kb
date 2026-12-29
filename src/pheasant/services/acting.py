@@ -140,6 +140,10 @@ def remember(context: ServiceContext, principal: str | None, always_on: bool | N
 def identity_of(
     context: ServiceContext, principal: str, kept: dict[str, Any] | None = None
 ) -> Identity | None:
+    if principal.startswith("workspace-agent:"):
+        from pheasant.services import workspace_agent
+
+        return workspace_agent.identity(context, principal)
     if not kept:
         row = prepared.person_row(context.state, context.config.knowledge_base_id, principal)
         kept = json.loads(row["identity_json"] or "{}") if row is not None else {}

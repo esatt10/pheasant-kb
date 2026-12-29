@@ -12,6 +12,7 @@ from pheasant.registry.kb_names import local_name, qualify
 from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.services import (
     ServiceContext,
+    acting,
     agent_actions,
     agent_adding,
     agent_gate,
@@ -471,7 +472,7 @@ def run(
         raise ActionChanged()
     if deletes or agent_actions.of(action["do"]).level >= agent_actions.REACH:
         approvals.require_person(context, asked)
-    press = Press(held["id"], str(held["principal"]), channel, how)
+    press = Press(held["id"], acting.person(None), channel, how)
     with kb_scope.bound(scope.here):
         shown = None
         if not deletes:
@@ -504,6 +505,7 @@ class Press:
     who: str
     channel: str
     how: str
+    trigger: str = "asked"
 
 
 def act(
@@ -525,7 +527,10 @@ def act(
     do = _DO.get(action["do"])
     place = place_of(context, action)
     with agent_gate.action(
-        context, press.session, press.who, action, kb_id=place, approval=approval
+        *(context, press.session, press.who, action),
+        kb_id=place,
+        approval=approval,
+        trigger=press.trigger,
     ) as step:
         back = agent_undo.before(context, action)
         if action["do"] in deleting.DOES and asked is not None:

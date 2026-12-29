@@ -1436,12 +1436,12 @@ class SyncEngine:
 
     def apply_index_task(self, task: Any, *, on_progress: ProgressHook | None = None) -> SyncResult:
         payload = getattr(task, "payload", None) or {}
-        from pheasant.sync.provenance import PAYLOAD_KEY, acting_for
+        from pheasant.sync.provenance import adopted
         from pheasant.telemetry.interactions import adopt_trace
 
         with (
             adopt_trace(payload.get("traceparent")),
-            acting_for(payload.get(PAYLOAD_KEY)),
+            adopted(payload),
             timings.for_task(task),
             commit_fence.adopt(payload),
         ):

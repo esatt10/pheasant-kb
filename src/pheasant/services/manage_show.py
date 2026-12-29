@@ -31,7 +31,7 @@ def _show_bases(context: ServiceContext) -> list[dict[str, Any]]:
         state = "" if kb["lifecycle"] == "active" else f", {kb['lifecycle'].replace('_', ' ')}"
         rows.append((kb["name"], f"{talk._held(kb)}{state}"))
     parts = [_facts("Your knowledge bases", rows)]
-    if allowed(talk.WRITE):
+    if allowed("sources.manage"):
         options = [{"label": said, "say": said} for said in talk.EXAMPLES[:1]]
         parts.append({"type": "choices", "options": options})
     return parts

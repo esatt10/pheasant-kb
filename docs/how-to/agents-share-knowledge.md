@@ -42,7 +42,7 @@ prompt is not sent. If the region does not answer in 2 seconds, work starts with
 
 ### Other agents over A2A
 
-A published knowledge base also offers two skills. Send `metadata.skillId`:
+A published knowledge base also offers these skills. Send `metadata.skillId`:
 
 - `brief`: the pages to read first, from the index only
 - `propose-finding`: leave a finding, with `metadata.evidence` as `[{source, path}]`

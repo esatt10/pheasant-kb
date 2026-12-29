@@ -2,12 +2,24 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from pheasant.schedule_rule import DAY, DAYS, HOURS, MONTH, ONCE, WEEK, WEEKDAYS, BadRule, Rule
+from pheasant import schedule_events as events
+from pheasant.schedule_rule import (
+    DAY,
+    DAYS,
+    EVENT,
+    HOURS,
+    MONTH,
+    ONCE,
+    WEEK,
+    WEEKDAYS,
+    BadRule,
+    Rule,
+)
 from pheasant.schedule_rule import from_dict as rule_from
 
 MORNING, EVENING = "08:00", "18:00"
@@ -84,9 +96,12 @@ _PARTS = {"morning": MORNING, "afternoon": "13:00", "evening": EVENING, "night":
 SYSTEM = (
     "You turn a request into a schedule. Reply with JSON only: "
     '{"task": what to do each time, in the person\'s words without the timing, '
-    '"every": "hours"|"day"|"week"|"month"|"once", "hours": 1-23, '
+    '"every": "hours"|"day"|"week"|"month"|"once"|"event", "hours": 1-23, '
     '"days": [0 for Monday to 6 for Sunday], "day": 1-31, "date": "YYYY-MM-DD" for once, '
-    '"time": "HH:MM" or null when the person named no hour}. '
+    '"time": "HH:MM" or null when the person named no hour, '
+    '"on": for "event" only, one of '
+    + "|".join(f'"{name}"' for name in events.EVENTS)
+    + ', "about": the source an event is about, or null}. '
     'Reply {"every": null} when it asks for no time at all.'
 )
 
@@ -102,7 +117,8 @@ class Read:
 
 _VERB = re.compile(
     r"(?:please\s+)?(?:tell|send|give|show|list|find|check|summari[sz]e|compare|write|remind|post|"
-    r"share|watch|look|report|prepare|draft)\b",
+    r"share|watch|look|report|prepare|draft|sync|pause|resume|add|remove|delete|archive|restore|"
+    r"rename|copy|move|create|describe|refresh|update|keep)\b",
     re.I,
 )
 _REPEATS = re.compile(r"(?:every|each|hourly|daily|nightly|weekly|monthly|on)\b", re.I)
@@ -110,6 +126,12 @@ _REPEATS = re.compile(r"(?:every|each|hourly|daily|nightly|weekly|monthly|on)\b"
 
 def asks(text: str) -> bool:
     text = " ".join(str(text or "").split())
+    if _waits(text) is not None:
+        return True
+    if (missed := events.nothing(text)) is not None and any(
+        pattern.search(missed.rest) for _name, pattern in _WHEN
+    ):
+        return True
     found = next((hit for _name, pattern in _WHEN if (hit := pattern.search(text))), None)
     if found is None:
         return False
@@ -122,6 +144,16 @@ def asks(text: str) -> bool:
         return False
     ends = not after.strip(" .!") or bool(_CLOCK.match(after)) or after.startswith((",", "and "))
     return ends and (bool(_REPEATS.match(found.group(0))) or text.lower().startswith("remind"))
+
+
+def _waits(text: str) -> events.Said | None:
+    said = events.read(text)
+    if said is None or not _VERB.match(said.rest):
+        return None
+    leads = not _VERB.match(text)
+    if leads or not any(pattern.search(said.rest) for _name, pattern in _WHEN):
+        return said
+    return None
 
 
 def _clock(text: str) -> tuple[str | None, str]:
@@ -149,6 +181,15 @@ def read(text: str, tz: str, now: datetime) -> Read | None:
     where = _PLACE.search(text)
     if where:
         text = text[: where.start()] + " " + text[where.end() :]
+    if (said := _waits(text.strip())) is not None:
+        rule = Rule(EVENT, tz=tz, on=said.name, about=said.about)
+        return Read(_task(said.rest), rule, False, where["place"] if where else "")
+    if (missed := events.nothing(text)) is not None:
+        found = read(missed.rest, tz, now)
+        if found is None:
+            return None
+        rule = replace(found.rule, unless=missed.name, about=missed.about)
+        return replace(found, rule=rule, place=where["place"] if where else "")
     hits = ((name, pattern.search(text)) for name, pattern in _WHEN)
     name, found = next((hit for hit in hits if hit[1] is not None), ("", None))
     if found is None:
@@ -219,7 +260,9 @@ def read_with_model(text: str, tz: str, now: datetime, llm: Any) -> Read | None:
         return None
     if not isinstance(values, dict) or not values.get("every") or not values.get("task"):
         return None
-    picked = not values.get("time")
+    picked = not values.get("time") and values["every"] != EVENT
+    if values["every"] != EVENT:
+        values = {name: value for name, value in values.items() if name not in ("on", "about")}
     try:
         rule = rule_from({**values, "time": values.get("time") or MORNING, "tz": tz})
     except (BadRule, TypeError, ValueError):

@@ -501,7 +501,14 @@ def build(
     if isinstance(limit, bool) or not 0 <= float(limit) <= 1000:
         raise InvalidRequest("limit is the most this build may cost, in dollars, up to 1000")
     if not told["pages"]:
-        return {**told, "status": NOTHING, "says": "Every subject already has its page."}
+        least = wiki_settings.current(context).min_documents
+        written = tables.pages(context.state, kb_id, tables.PUBLISHED, tables.HELD)
+        says = (
+            "Every subject already has its page."
+            if written
+            else f"No subject is named in {least} documents yet, so there is no page to write."
+        )
+        return {**told, "status": NOTHING, "says": says}
     if told["each"] is None:
         raise InvalidRequest("the model has no stated price, so a limit cannot be held")
     wanted = {one["slug"] for one in told["subjects"]} if subjects else set()

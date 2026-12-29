@@ -1284,6 +1284,16 @@ starting value; all but the two switches can be changed while the region runs.
 | `max_event_age_hours` | number | `24` | Older changes go to the digest. |
 | `max_cause_depth` | integer | `2` | How long a chain of causes may be. An agent's own writes never wake an agent. |
 | `jobs_per_person_per_hour` | integer | `4` | Counted in PostgreSQL, across every process. |
+| `schedules_act` | bool | `false` | Let a schedule do the steps its owner approved. Off, schedules only read and report. Only an Admin changes it. |
+| `schedule_steps` | integer | `5` | The most things one schedule does in a run. |
+| `schedule_days` | number | `90.0` | A schedule ends after this many days unless its owner renews it. |
+| `schedule_delete_hours` | number | `24.0` | A schedule asks its owner to delete something at most once in this time. |
+| `code_runs_per_person_per_hour` | integer | `30` | Runs that only do saved steps, for each person in an hour. They use no model. |
+| `workspace_schedules` | bool | `false` | Let Admins save schedules that the Workspace agent runs. |
+| `schedules_per_workspace` | integer | `30` | Active and paused schedules the Workspace agent can hold. |
+| `jobs_per_workspace_per_hour` | integer | `8` | Its runs in an hour that use a model. |
+| `workspace_daily_limit` | number | `2.0` | The most it may spend in a day, in dollars. |
+| `workspace_takeover_days` | number | `7.0` | When the Admin or key that saved a workspace schedule loses its rights, the schedule pauses after this many days unless an Admin saves it again. |
 | `schedules_per_person` | integer | `15` | Active and paused schedules one person can hold, in all knowledge bases together. Proposals and finished one-time tasks do not count. |
 | `max_running` | integer | `2` | Jobs running at once in this install. |
 | `retry_seconds` | list | `[60, 300]` | Waits between tries; two waits mean three tries. |

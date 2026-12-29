@@ -6,7 +6,7 @@ you is left out.
 | Area | What is there |
 |---|---|
 | People and access | Who may use this install, organizations, sign-in |
-| Agents | What a session starts with, approvals and deletes, schedules, agents over A2A |
+| Agents | What a session starts with, approvals and deletes, schedules, runs and retries, agents over A2A |
 | Answers and models | Models, web search, kept answers, live sources, saved reports |
 | Knowledge bases | Every knowledge base, who can open it, the content guard |
 | Spending and records | Usage, limits, the audit trail, telemetry |

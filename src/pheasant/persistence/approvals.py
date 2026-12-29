@@ -140,31 +140,35 @@ def add(state: Any, values: dict[str, Any], items: Iterable[dict[str, Any]], hou
     return approval
 
 
-def get(state: Any, approval: str, principal: str) -> dict[str, Any] | None:
+def get(state: Any, approval: str, principals: list[str]) -> dict[str, Any] | None:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT * FROM agent_approvals WHERE id=? AND principal=? AND (workspace_id=? OR ?)",
-            (approval, principal, *_reach()),
+            "SELECT * FROM agent_approvals WHERE id=? AND principal = ANY(?::text[]) "
+            "AND (workspace_id=? OR ?)",
+            (approval, principals, *_reach()),
         )
     return _decode(rows[0]) if rows else None
 
 
-def by_code(state: Any, session: str, code: str, principal: str) -> dict[str, Any] | None:
+def by_code(state: Any, session: str, code: str, principals: list[str]) -> dict[str, Any] | None:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT * FROM agent_approvals WHERE session_id=? AND code=? AND principal=? "
-            "ORDER BY created_at DESC LIMIT 1",
-            (session, code, principal),
+            "SELECT * FROM agent_approvals WHERE session_id=? AND code=? "
+            "AND principal = ANY(?::text[]) ORDER BY created_at DESC LIMIT 1",
+            (session, code, principals),
         )
     return _decode(rows[0]) if rows else None
 
 
-def listed(state: Any, principal: str, states: tuple[str, ...], limit: int) -> list[dict[str, Any]]:
+def listed(
+    state: Any, principals: list[str], states: tuple[str, ...], limit: int
+) -> list[dict[str, Any]]:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT * FROM agent_approvals WHERE (workspace_id=? OR ?) AND principal=? "
-            "AND state = ANY(?::text[]) ORDER BY created_at DESC, id LIMIT ?",
-            (*_reach(), principal, list(states), limit),
+            "SELECT * FROM agent_approvals WHERE (workspace_id=? OR ?) "
+            "AND principal = ANY(?::text[]) AND state = ANY(?::text[]) "
+            "ORDER BY created_at DESC, id LIMIT ?",
+            (*_reach(), principals, list(states), limit),
         )
     return [_decode(row) for row in rows]
 

@@ -4960,7 +4960,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Your agent sessions. action: list (everyone: others' too, without words), read, settings, set_settings, forget_words, open (an Admin, with a reason) with id a session; step, undo with id a step; actions; defaults, set_defaults (settings, locked); export (jsonl, csv, prov); approvals, approval (id), held, bring_back (id).",
+    "description": "Your agent sessions. action: list (everyone: others' too, without words), read, settings, set_settings, forget_words, open (an Admin, with a reason) with id a session; step, undo with id a step; actions; defaults, set_defaults (settings, locked); export (jsonl, csv, prov); approvals, approval (id), held, bring_back (id); workspace_agent (an Admin).",
     "inputSchema": {
      "properties": {
       "action": {
@@ -7988,7 +7988,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Propose a task to do later or again, in plain words with the timing in them. The first call returns how it was understood; call again with that card's confirm to propose it. It runs only after the person saves it on the Scheduled page.",
+    "description": "Propose a task to do later or again, in plain words with the timing in them. The first call returns how it was understood; call again with that card's confirm to propose it. It runs once the person saves it on the Scheduled page. workspace: one the Workspace agent runs, for an Admin.",
     "inputSchema": {
      "properties": {
       "agent": {
@@ -8022,9 +8022,28 @@
        ],
        "default": null
       },
+      "steps": {
+       "anyOf": [
+        {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "tz": {
        "default": "UTC",
        "type": "string"
+      },
+      "workspace": {
+       "default": false,
+       "type": "boolean"
       }
      },
      "required": [
@@ -13000,7 +13019,12 @@
     },
     "description": "The caller's scheduled tasks: what, when, state, next run and last run.",
     "inputSchema": {
-     "properties": {},
+     "properties": {
+      "workspace": {
+       "default": false,
+       "type": "boolean"
+      }
+     },
      "type": "object"
     },
     "name": "list_schedules"

@@ -34,11 +34,15 @@ def by_a_person() -> bool:
 
 
 def link(context: ServiceContext, approval: str) -> str:
+    return page(context, f"/agent?approval={approval}")
+
+
+def page(context: ServiceContext, path: str) -> str:
     entra = getattr(context.config.security, "entra", None)
     base = str(getattr(entra, "public_url", None) or "").rstrip("/")
     if not base:
         base = str(getattr(context.config.server.a2a, "public_url", None) or "").rstrip("/")
-    return f"{base}/agent?approval={approval}"
+    return f"{base}{path}"
 
 
 def ask(
@@ -71,8 +75,14 @@ def ask(
     return store.add(context.state, values, [one.row() for one in items], hours)
 
 
+def _names(context: ServiceContext) -> list[str]:
+    from pheasant.services import workspace_agent
+
+    return list(workspace_agent.names(context))
+
+
 def _mine(context: ServiceContext, approval: str) -> dict[str, Any]:
-    held = store.get(context.state, approval, acting.person(None))
+    held = store.get(context.state, approval, _names(context))
     if held is None:
         raise ApprovalNotFound(approval)
     return _lapsed(held)
@@ -85,7 +95,7 @@ def _lapsed(held: dict[str, Any]) -> dict[str, Any]:
 
 
 def of_code(context: ServiceContext, session: str, code: str) -> dict[str, Any] | None:
-    held = store.by_code(context.state, session, code, acting.person(None))
+    held = store.by_code(context.state, session, code, _names(context))
     return _lapsed(held) if held else None
 
 
@@ -106,7 +116,7 @@ def _shown(context: ServiceContext, held: dict[str, Any]) -> dict[str, Any]:
 def listing(context: ServiceContext, everything: bool = False) -> dict[str, Any]:
     require_permission("knowledge.use")
     states = WAITING if not everything else (*WAITING, store.DONE, store.DECLINED, store.LAPSED)
-    held = [_lapsed(one) for one in store.listed(context.state, acting.person(None), states, PAGE)]
+    held = [_lapsed(one) for one in store.listed(context.state, _names(context), states, PAGE)]
     return {
         "approvals": [_shown(context, one) for one in held if everything or one["state"] in WAITING]
     }
@@ -144,7 +154,7 @@ def decide(
     if held["state"] not in WAITING:
         raise ApprovalSettled(held["state"])
     if not yes:
-        if not store.end(context.state, approval, store.DECLINED, {}, held["principal"]):
+        if not store.end(context.state, approval, store.DECLINED, {}, acting.person(None)):
             raise ApprovalSettled(store.DONE)
         return {"done": False, "state": store.DECLINED, "says": "Nothing was changed."}
     here = held["kb_id"] if held["scope"] != agent_scope.WORKSPACE else None
@@ -174,9 +184,9 @@ def reopen(context: ServiceContext, held: dict[str, Any]) -> None:
 
 def begin(context: ServiceContext, held: dict[str, Any], how: str) -> None:
     if held["state"] not in WAITING or not store.start(
-        context.state, held["id"], held["principal"], how
+        context.state, held["id"], acting.person(None), how
     ):
-        now = store.get(context.state, held["id"], held["principal"]) or held
+        now = store.get(context.state, held["id"], [held["principal"]]) or held
         raise ApprovalSettled(_lapsed(now)["state"])
 
 

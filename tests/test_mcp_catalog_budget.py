@@ -13,7 +13,7 @@ from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.mcp_server import profiles, server, skills  # noqa: E402
 from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: E402
 
-OWNER_CEILINGS = {"core": 188_400, "gtm": 21_000}
+OWNER_CEILINGS = {"core": 188_600, "gtm": 21_000}
 NEW_EXTENSION_CEILING = 25_000
 WORK_CEILING = 16_000
 TOOL_CEILING = 7_500

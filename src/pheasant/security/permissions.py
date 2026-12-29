@@ -374,6 +374,8 @@ HTTP_PERMISSIONS = {
     ("GET", "/agent/actions"): "knowledge.use",
     ("GET", "/agent/session-settings"): "knowledge.use",
     ("PUT", "/agent/session-settings"): "security.manage",
+    ("GET", "/agent/workspace"): "security.manage",
+    ("PUT", "/agent/workspace"): "security.manage",
     ("GET", "/agent/sessions"): "knowledge.use",
     ("POST", "/agent/runs"): "knowledge.use",
     ("GET", "/agent/runs"): "knowledge.use",

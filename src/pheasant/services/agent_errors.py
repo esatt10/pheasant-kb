@@ -26,6 +26,9 @@ __all__ = [
     "ScheduleChanged",
     "ScheduleLimit",
     "ScheduleNotFound",
+    "ScheduleStepLimit",
+    "SchedulesOnlyRead",
+    "WorkspaceAgentLimits",
     "SessionElsewhere",
     "SessionNeeded",
     "SessionNotFound",
@@ -107,6 +110,36 @@ class PreparedItemChanged(ServiceError):
     def __init__(self, item_id: str) -> None:
         super().__init__(
             f"{item_id} is finished or has changed since you opened it; read it again first"
+        )
+
+
+class ScheduleStepLimit(ServiceError):
+    status = 409
+    code = "SCHEDULE_STEP_LIMIT"
+
+    def __init__(self, asked: int, most: int) -> None:
+        super().__init__(f"A schedule does at most {most} things. This one has {asked}.")
+
+
+class SchedulesOnlyRead(ServiceError):
+    status = 409
+    code = "SCHEDULES_ONLY_READ"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Schedules only read and report in this install. An Admin can let them change "
+            "things in Admin, Agents, Schedules."
+        )
+
+
+class WorkspaceAgentLimits(ServiceError):
+    status = 403
+    code = "WORKSPACE_AGENT_LIMITS"
+
+    def __init__(self, what: str) -> None:
+        super().__init__(
+            f"The Workspace agent may not do this: {what}. An Admin ticks it on Scheduled, "
+            "Workspace."
         )
 
 

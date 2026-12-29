@@ -7,8 +7,11 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from pheasant import schedule_events as events
+
 HOURS, DAY, WEEK, MONTH, ONCE = "hours", "day", "week", "month", "once"
-KINDS = (HOURS, DAY, WEEK, MONTH, ONCE)
+EVENT = "event"
+KINDS = (HOURS, DAY, WEEK, MONTH, ONCE, EVENT)
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 WEEKDAYS = (0, 1, 2, 3, 4)
 SEARCH_DAYS = 800
@@ -26,6 +29,9 @@ class Rule:
     days: tuple[int, ...] = ()
     day: int = 1
     date: str = ""
+    on: str = ""
+    about: str = ""
+    unless: str = ""
 
     def __post_init__(self) -> None:
         if self.every not in KINDS:
@@ -49,6 +55,12 @@ class Rule:
                 date.fromisoformat(self.date)
             except ValueError as exc:
                 raise BadRule("a task that runs once needs a date") from exc
+        if (self.every == EVENT) != bool(self.on) or (self.on and self.on not in events.EVENTS):
+            raise BadRule(f"on must be one of {', '.join(events.EVENTS)}")
+        if self.unless and (self.every in (EVENT, ONCE) or self.unless not in events.DOCUMENTS):
+            raise BadRule(f"unless must be one of {', '.join(sorted(events.DOCUMENTS))}")
+        if self.about and (self.on or self.unless) not in events.ABOUT_A_SOURCE:
+            raise BadRule("only an event about documents or syncs names a source")
 
     def as_dict(self) -> dict[str, Any]:
         return {**asdict(self), "days": list(self.days)}
@@ -86,6 +98,8 @@ def _runs_on(rule: Rule, on: date) -> bool:
 
 def next_after(rule: Rule, moment: datetime) -> datetime | None:
     moment = moment.astimezone(UTC)
+    if rule.every == EVENT:
+        return None
     if rule.every == ONCE:
         due = _at(rule, date.fromisoformat(rule.date))
         return due if due > moment else None
@@ -114,6 +128,8 @@ def upcoming(rule: Rule, moment: datetime, count: int = 3) -> list[datetime]:
 
 def latest_due(rule: Rule, first: datetime, now: datetime) -> tuple[datetime, int]:
     due, missed = first, 0
+    if rule.every == EVENT:
+        return due, 0
     if rule.every == HOURS:
         missed = max(0, int((now - first) / timedelta(hours=rule.hours)))
         return first + missed * timedelta(hours=rule.hours), missed
@@ -123,6 +139,8 @@ def latest_due(rule: Rule, first: datetime, now: datetime) -> tuple[datetime, in
 
 
 def a_month(rule: Rule) -> float:
+    if rule.every == EVENT:
+        return 0
     if rule.every == HOURS:
         return round(30 * 24 / rule.hours)
     return {DAY: 30, WEEK: round(len(rule.days) * 30 / 7), MONTH: 1, ONCE: 1}[rule.every]
@@ -147,6 +165,14 @@ def _nth(day: int) -> str:
 
 
 def sentence(rule: Rule) -> str:
+    if rule.every == EVENT:
+        return f"When {events.says(rule.on, rule.about)}"
+    if rule.unless:
+        return f"{_clocked(rule)}, {events.missed(rule.unless, rule.about)}"
+    return _clocked(rule)
+
+
+def _clocked(rule: Rule) -> str:
     at = f"at {clock(rule)}, {place(rule)}"
     if rule.every == HOURS:
         past = int(rule.time.split(":")[1])

@@ -200,18 +200,26 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         tz: str = "UTC",
         sources: list[str] | None = None,
         confirm: str | None = None,
+        steps: list[dict] | None = None,
+        workspace: bool = False,
     ) -> dict:
         return schedules.create(
             tools.services,
             schedules.Ask(
-                ask, tz=tz, sources=tuple(sources or ()), confirm=confirm, agent=agent or "an agent"
+                ask,
+                tz=tz,
+                sources=tuple(sources or ()),
+                confirm=confirm,
+                agent=agent or "an agent",
+                steps=None if steps is None else tuple(steps),
+                workspace=workspace,
             ),
         )
 
     @mcp.tool(description=WORK_TOOLS["list_schedules"])
     @anticipated
-    def list_schedules() -> dict:
-        return schedules.listing(tools.services)
+    def list_schedules(workspace: bool = False) -> dict:
+        return schedules.listing(tools.services, workspace=workspace)
 
     @mcp.tool(description=WORK_TOOLS["update_schedule"])
     @anticipated

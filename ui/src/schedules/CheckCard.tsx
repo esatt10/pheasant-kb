@@ -9,9 +9,10 @@ import "./schedules.css";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function CheckCard({ text, editing, place, onSaved, onClose, onAnswerNow }: {
+export function CheckCard({ text, editing, place, workspace, onSaved, onClose, onAnswerNow }: {
   text?: string;
   editing?: Task;
+  workspace?: boolean;
   place?: string | null;
   onSaved: (task: Task) => void;
   onClose: () => void;
@@ -21,8 +22,8 @@ export function CheckCard({ text, editing, place, onSaved, onClose, onAnswerNow 
   const { at } = useAim();
   const [ask, setAsk] = useState<TaskAsk>(() =>
     editing
-      ? { task: editing.task, rule: editing.rule, tz: editing.rule.tz, sources: editing.sources, place: editing.place }
-      : { text, tz: localZone(), place });
+      ? { task: editing.task, rule: editing.rule, tz: editing.rule.tz, sources: editing.sources, place: editing.place, workspace, steps: editing.steps }
+      : { text, tz: localZone(), place, workspace });
   const [changing, setChanging] = useState(Boolean(editing));
   const [card, setCard] = useState<TaskCard | null>(null);
   const send = (body: TaskAsk) => at(() => (editing ? schedulesApi.edit(editing, body) : schedulesApi.make(body)));
@@ -33,7 +34,7 @@ export function CheckCard({ text, editing, place, onSaved, onClose, onAnswerNow 
     },
   });
   const save = useMutation({
-    mutationFn: () => send({ ...ask, confirm: card!.confirm }),
+    mutationFn: () => send({ ...ask, steps: card!.steps, confirm: card!.confirm }),
     onSuccess: async (made) => {
       if (!made.saved) return setCard(made.card);
       await client.invalidateQueries({ queryKey: ["schedules"] });
@@ -54,7 +55,8 @@ export function CheckCard({ text, editing, place, onSaved, onClose, onAnswerNow 
           rule={fields.rule}
           busy={look.isPending}
           onDone={(task, rule) => {
-            const next = { ...ask, text: undefined, task, rule, tz: rule.tz, place: ask.place ?? card?.posting?.place };
+            const kept = task === fields.task ? (card?.steps ?? editing?.steps) : undefined;
+            const next = { ...ask, steps: kept, text: undefined, task, rule, tz: rule.tz, place: ask.place ?? card?.posting?.place };
             setAsk(next);
             look.mutate(next, { onSuccess: () => setChanging(false) });
           }}
@@ -64,19 +66,26 @@ export function CheckCard({ text, editing, place, onSaved, onClose, onAnswerNow 
           <dl className="taskcard__rows">
             <Row name="Task">{card.task}</Row>
             <Row name="When">{card.when}{card.hour_picked ? <span className="muted"> You left the hour open, so I picked this one.</span> : null}</Row>
-            <Row name={card.next.length === 1 ? "Runs" : `Next ${card.next.length === 3 ? "three" : card.next.length}`}>
+            {card.does.length ? (
+              <Row name="Does">
+                <ol className="taskcard__steps">{card.does.map((step, at) => <li key={at}>{step.says} <span className="muted">{step.asks_first ? "Asks you first." : "Done without asking; you can undo it."}</span></li>)}</ol>
+              </Row>
+            ) : null}
+            {card.next.length ? <Row name={card.next.length === 1 ? "Runs" : `Next ${card.next.length === 3 ? "three" : card.next.length}`}>
               <ul className="taskcard__next">{card.next.map((due) => <li key={due}>{day(due, card.rule.tz)}</li>)}</ul>
-            </Row>
+            </Row> : null}
             <Row name="Looks at">{card.looks_at_says}</Row>
             <Row name="If nothing changed">{card.if_nothing_changed}</Row>
             <Row name="May do alone">{card.may_do_alone}</Row>
             {card.posting ? <Row name="Posting">{card.posting.says}</Row> : null}
+            {card.runs_as ? <Row name="Runs as">{card.runs_as}, with only the rights Admins ticked</Row> : null}
             <Row name="Likely cost">{card.cost}</Row>
+            <Row name="Last day">{day(card.ends, card.rule.tz)}. You can renew it.</Row>
           </dl>
           {card.problem ? <p className="taskcard__problem">{card.problem}</p> : null}
           <div className="taskcard__actions">
             <Button variant="primary" pending={save.isPending} onClick={() => save.mutate()}>Save</Button>
-            {editing ? null : <Button pending={attempt.isPending} onClick={() => attempt.mutate()}>Try it now</Button>}
+            {editing || card.does.length ? null : <Button pending={attempt.isPending} onClick={() => attempt.mutate()}>Try it now</Button>}
             <Button onClick={() => setChanging(true)}>Change something</Button>
             {onAnswerNow ? <Button variant="ghost" onClick={onAnswerNow}>Just answer it once</Button> : null}
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -120,9 +129,10 @@ function Change({ task, rule, busy, onDone }: { task: string; rule: Rule; busy: 
             <option value="week">On days of the week</option>
             <option value="month">Every month</option>
             <option value="once">Once</option>
+            {rule.every === "event" ? <option value="event">When something happens</option> : null}
           </Select>
         </Field>
-        {next.every === "hours" ? (
+        {next.every === "event" ? null : next.every === "hours" ? (
           <Field label="Hours apart"><TextInput type="number" min={1} max={23} value={next.hours} onChange={(event) => set({ hours: Number(event.target.value) })} /></Field>
         ) : (
           <Field label="At"><TextInput type="time" value={next.time} onChange={(event) => set({ time: event.target.value })} /></Field>

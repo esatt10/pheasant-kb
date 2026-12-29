@@ -55,7 +55,8 @@ WORK_TOOLS: dict[str, str] = {
     "create_schedule": (
         "Propose a task to do later or again, in plain words with the timing in them. The first "
         "call returns how it was understood; call again with that card's confirm to propose it. "
-        "It runs only after the person saves it on the Scheduled page."
+        "It runs once the person saves it on the Scheduled page. workspace: one the "
+        "Workspace agent runs, for an Admin."
     ),
     "list_schedules": "The caller's scheduled tasks: what, when, state, next run and last run.",
     "update_schedule": (

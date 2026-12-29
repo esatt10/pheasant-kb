@@ -273,6 +273,7 @@ class _Batch:
             1 if cause is None else cause.depth + 1,
             person=offer.principal,
             job=job["id"],
+            chain=(cause or Cause("")).after(offer.trigger_id),
         )
         return (
             job["id"],
