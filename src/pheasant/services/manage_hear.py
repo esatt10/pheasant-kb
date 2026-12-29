@@ -7,6 +7,7 @@ from pheasant.assistant import manage_words as words
 from pheasant.registry.kb_names import local_name, owner_of
 from pheasant.services import (
     ServiceContext,
+    deleting,
     kb_scope,
     knowledge_bases,
     manage_more,
@@ -80,7 +81,7 @@ def fits(context: ServiceContext, do: str, kb_id: str | None) -> None:
 
 
 def _base(context: ServiceContext, named: str, here: str | None = None) -> dict[str, Any] | None:
-    wanted = _plain(named)
+    wanted = _plain(named).removesuffix(deleting.LEAVING_SAID).strip()
     bases = _bases(context)
     if wanted in _THIS:
         return next((one for one in bases if one["id"] == here), None)
@@ -148,6 +149,8 @@ def _place(
 ) -> str | Heard | None:
     if scope.here is not None:
         return scope.here
+    if manage_more.whole(managed.do):
+        return context.config.knowledge_base_id
     if named := values.get("source"):
         target = values.get("knowledge_base")
         held = [k for k in scope.bases if k != target and _source(context, k, named)]
@@ -179,14 +182,45 @@ def _place_by_trying(
     return fits[0] if len(fits) == 1 else Heard(managed, which=tuple(fits))
 
 
+def _hear_many(
+    context: ServiceContext, managed: words.Managed, values: dict[str, Any], scope: Scope
+) -> Heard | None:
+    if values.get("what") == deleting.BASES:
+        if not scope.wide:
+            return Heard(managed, outside=True)
+        return Heard(managed, action={"do": managed.do, **deleting.settled(values)})
+    place = scope.here
+    if named := values.pop("kb", None):
+        base = _base(context, named, scope.here)
+        if base is None:
+            return _unknown_base(context, managed, named, scope, sure=True)
+        place = base["id"]
+    place = place or _place(context, managed, values, scope)
+    if not isinstance(place, str):
+        return place
+    if named := values.get("source"):
+        values["source"] = _source(context, place, named)
+        if values["source"] is None:
+            return _unknown_source(context, managed, place, named)
+    kept = deleting.settled({**values, "knowledge_base": place})
+    return Heard(managed, action={"do": managed.do, **kept})
+
+
 def _settle(context: ServiceContext, managed: words.Managed, scope: Scope) -> Heard | None:
     values = _typed(managed.values)
-    if managed.do == words.KBS:
+    if managed.do == words.DELETE_MANY:
+        return _hear_many(context, managed, values, scope)
+    if managed.do in (words.KBS, words.SPENT):
         return Heard(managed)
     if managed.do == words.USED:
         return _hear_usage(context, managed, scope)
     if managed.do == words.CREATE and not values.get("name"):
         return Heard(managed, problem="What should it be called? For example:", options=(NAME_ONE,))
+    if managed.do == words.CREATE and values.get("targets"):
+        values["targets"] = [
+            str(one.get("address") or "") if isinstance(one, dict) else one
+            for one in values["targets"]
+        ]
     if managed.do == words.COMBINE:
         return _hear_combine(context, managed, values, scope)
     for said, key in (("kb", "knowledge_base"), ("copy_from", "copy_from"), ("origin", "origin")):
@@ -240,8 +274,10 @@ def _typed(said: dict[str, Any]) -> dict[str, Any]:
                 raise InvalidRequest(f"Say the {key} as a number.") from None
             if not 0 < kept[key] <= 10_000:
                 raise InvalidRequest(f"Say a number of {key} above 0.")
+        elif isinstance(value, (dict, bool)):
+            kept[key] = value
         elif isinstance(value, (list, tuple)):
-            kept[key] = [str(one) for one in value]
+            kept[key] = [one if isinstance(one, dict) else str(one) for one in value]
         else:
             kept[key] = str(value)
     for key in ("targets", "bases"):

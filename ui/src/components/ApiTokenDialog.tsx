@@ -8,6 +8,7 @@ import {
   type AuthIdentity,
   type PersonalKey,
 } from "../api/client";
+import { leave } from "../api/person";
 import { CopyLine } from "./CopyLine";
 import { usePermissions } from "../state/permissions";
 
@@ -61,13 +62,13 @@ export function ApiTokenDialog({
       }
     }
     setApiToken("");
-    onSaved();
-    onClose();
+    leave();
   }
 
-  function signIn() {
+  function signIn(provider?: string) {
     const next = window.location.pathname + window.location.search;
-    window.location.assign(`/auth/login?next=${encodeURIComponent(next)}`);
+    const chosen = provider ? `&org=${encodeURIComponent(provider)}` : "";
+    window.location.assign(`/auth/login?next=${encodeURIComponent(next)}${chosen}`);
   }
 
   const signedIn = Boolean(identity?.principal);
@@ -95,9 +96,19 @@ export function ApiTokenDialog({
 
         {config?.entra && !identity?.person ? (
           <section className="auth-section">
-            <Button variant="primary" className="auth-signin" type="button" onClick={signIn}>
-              {signInLabel(config.provider)}
-            </Button>
+            {(config.providers?.length ?? 0) > 1 ? (
+              <>
+                {config.providers!.map((one) => (
+                  <Button key={one.id} variant="primary" className="auth-signin" type="button" onClick={() => signIn(one.id)}>
+                    {signInLabel(one.name)}
+                  </Button>
+                ))}
+              </>
+            ) : (
+              <Button variant="primary" className="auth-signin" type="button" onClick={() => signIn()}>
+                {signInLabel(config.provider)}
+              </Button>
+            )}
             <p className="muted small">Use an account this region has granted access to.</p>
           </section>
         ) : null}

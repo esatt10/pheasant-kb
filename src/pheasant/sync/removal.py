@@ -93,6 +93,7 @@ def apply_source(engine: Any, source_name: str, on_progress: Any = None) -> Any:
     )
     from pheasant.ingestion.landing import owned_upload_directory
     from pheasant.sync.engine import SyncResult, _progress_reporter
+    from pheasant.upkeep import deleted
 
     report = _progress_reporter(on_progress, source_name)
     report("claimed", 0, 1, f"removing {source_name}")
@@ -133,7 +134,10 @@ def apply_source(engine: Any, source_name: str, on_progress: Any = None) -> Any:
                     ),
                 )
             if uploaded_files is not None and uploaded_files.exists():
-                shutil.rmtree(uploaded_files)
+                if not deleted.set_aside(
+                    engine.state, "source", source_name, uploaded_files, uploaded_files.parent
+                ):
+                    shutil.rmtree(uploaded_files)
             engine.manifests.delete(source_name)
             engine.state.delete_source(source_name)
             engine.config.sources = [s for s in engine.config.sources if s.name != source_name]

@@ -101,10 +101,11 @@ claim that no model is connected.
 
 Under the composer:
 
-- **use memory** (off by default) lets remembered assertions from agent memory
-  inform the answer.
-- **use artifacts** (on) lets what people have saved -- composed files,
-  reports, threads -- be evidence too. Untick it for an answer from the
+- The settings chip opens the answer settings: length, model, reasoning, web, live
+  sources and saved reports. A change lasts for this session. See
+  [Agent sessions](agent-sessions.md#settings-for-one-session).
+- **Saved reports** (on) lets what people have saved -- composed files,
+  reports, threads -- be evidence too. Leave them out for an answer from the
   sources alone.
 - **Save thread** keeps the conversation since the last **New topic** as one
   artifact: every question, answer, source and trace, with its evidence
@@ -364,3 +365,13 @@ schema and the HTTP API can express is reachable from it.
 
 Every one of those is the same HTTP endpoint a script would call, so a
 low-code user and a developer are operating one system rather than two.
+
+## Moving around a long page
+
+Any page, chat or panel at least two screens tall shows a round **On this page**
+button in its lower right corner. It lists the page's sections, or in a chat
+the questions you asked, and takes you to the one you pick. Once you are half a
+screen down, **Back to top** appears above it. Both work with the keyboard;
+Escape closes the list.
+
+If pheasant is restarting, a question says so in words and offers **Try again**.

@@ -63,6 +63,7 @@ standalone is selected:
 | `storage.max_state_size_gb` | `0` | `0` |
 | `storage.row_security` | `true` | `false` |
 | `upkeep.restart_when_stuck` | `true` | `false` |
+| `wiki.enabled` | `true` | `false` |
 | `search.max_results_default` | `100` | `10` |
 | `search.embeddings.enabled` | `true` | `false` |
 | `search.embeddings.dimensions` | `1536` | unset |
@@ -213,7 +214,7 @@ standalone is selected:
 > settings block lands in that file without a mention here and without being
 > reachable from `pheasant setup` — see [Generate a configuration](how-to/setup.md).
 > You rarely need to write any of this by hand: `pheasant setup` asks about
-> every section, and **Admin → Configuration** edits most of them live.
+> every section, and **Admin → System → Configuration** edits most of them live.
 
 ---
 
@@ -1283,6 +1284,17 @@ starting value; all but the two switches can be changed while the region runs.
 | `max_event_age_hours` | number | `24` | Older changes go to the digest. |
 | `max_cause_depth` | integer | `2` | How long a chain of causes may be. An agent's own writes never wake an agent. |
 | `jobs_per_person_per_hour` | integer | `4` | Counted in PostgreSQL, across every process. |
+| `schedules_act` | bool | `false` | Let a schedule do the steps its owner approved. Off, schedules only read and report. Only an Admin changes it. |
+| `schedule_steps` | integer | `5` | The most things one schedule does in a run. |
+| `schedule_days` | number | `90.0` | A schedule ends after this many days unless its owner renews it. |
+| `schedule_delete_hours` | number | `24.0` | A schedule asks its owner to delete something at most once in this time. |
+| `code_runs_per_person_per_hour` | integer | `30` | Runs that only do saved steps, for each person in an hour. They use no model. |
+| `workspace_schedules` | bool | `false` | Let Admins save schedules that the Workspace agent runs. |
+| `schedules_per_workspace` | integer | `30` | Active and paused schedules the Workspace agent can hold. |
+| `jobs_per_workspace_per_hour` | integer | `8` | Its runs in an hour that use a model. |
+| `workspace_daily_limit` | number | `2.0` | The most it may spend in a day, in dollars. |
+| `workspace_takeover_days` | number | `7.0` | When the Admin or key that saved a workspace schedule loses its rights, the schedule pauses after this many days unless an Admin saves it again. |
+| `schedules_per_person` | integer | `15` | Active and paused schedules one person can hold, in all knowledge bases together. Proposals and finished one-time tasks do not count. |
 | `max_running` | integer | `2` | Jobs running at once in this install. |
 | `retry_seconds` | list | `[60, 300]` | Waits between tries; two waits mean three tries. |
 | `pause_after_failures` | integer | `3` | Jobs set aside in a row before their trigger pauses. |
@@ -1298,6 +1310,15 @@ starting value; all but the two switches can be changed while the region runs.
 | `finding_unused_days` | integer | `28` | A shared finding no brief used for this long expires. It stays in the history. |
 | `space_idle_hours` | number | `24` | A job space nobody touched for this long closes. |
 | `claim_minutes` | number | `15` | How long one agent holds a part of a job without extending its claim. |
+| `session_words_days` | number | `90` | How long the words of an agent session are kept (7 to 365). What was done stays. |
+| `approval_hours` | number | `24` | How long a card waits to be pressed before it lapses. |
+| `hold_days` | number | `14` | How long something deleted is kept, and can be brought back. |
+| `delete_batch` | integer | `500` | The most items one press deletes. A longer list asks once for each part. |
+| `keys_delete_at_once` | boolean | `true` | Whether a delete sent to the HTTP API with a key happens at once. `false` makes it wait for a signed-in person. |
+| `tools_delete_at_once` | boolean | `false` | The same for MCP delete tools. |
+| `runs_per_person` | integer | `4` | How many followed requests (`POST /agent/runs`) one person has at work at once. |
+| `own_agent_addresses` | boolean | `false` | Whether a person may switch on a private A2A address for their agent. |
+| `own_agent_tools` | boolean | `false` | Whether `/mcp/me` is served. |
 
 ---
 
@@ -1332,6 +1353,7 @@ starting value; all but the two switches can be changed while the region runs.
 | `entra.allowed_roles` | list[str] | `[Reader, Contributor, Admin]` | A sign-in or token must carry one of these app roles. Unknown application roles grant no operation permissions. |
 | `entra.role_assignments` | map[string,string] or null | `null` | Authoritative object-ID-to-role mapping from Terraform for the configured tenant. Caps all credentials, including previously issued keys. Empty denies all Entra identities; null uses verified claims without directory polling. Deploy updated assignments to all API replicas. |
 | `entra.public_url` | string | `""` | The externally reachable `https://host`. Required for the MCP OAuth server, whose metadata URLs are absolute. |
+| `entra.other_providers` | list | `[]` | More ways to sign in beside the first: each has `tenant_id` (a tenant, an `https://` issuer, or `consumers` for personal Microsoft accounts), `client_id`, `client_secret_env`, and optionally `label` and `role_assignments` (that provider's operator admins, by object id). Needs `delegated_access: true`. See [several ways to sign in](how-to/team-ready.md#several-ways-to-sign-in). |
 | `entra.federated_identity_client_id` | string | `""` | A managed identity whose token is the client credential when redeeming a sign-in code (a federated credential on the app registration, no secret). Empty: the secret in `client_secret_env`. |
 | `entra.client_secret_env` | string | `PHEASANT_ENTRA_CLIENT_SECRET` | Env var holding the app registration's client secret, when no federated identity is used. |
 | `entra.session_hours` / `personal_key_max_days` / `oauth_access_minutes` / `oauth_refresh_days` | integer | `8` / `365` / `60` / `30` | Lifetimes of what the region issues. A session older than `session_hours` stops working on its next use, whenever it was issued. |
@@ -1546,7 +1568,7 @@ A running server reads these per call.
 |---|---|---|---|
 | `enabled` | bool | `true` | Whether new pooled knowledge bases can be created. Off keeps existing ones readable. |
 | `default_ttl_days` | integer | `0` | Lifetime of a new knowledge base whose creator names none. `0` lives until archived. |
-| `purge_grace_hours` | integer | `48` | How long a removal waits before the knowledge base's sources are removed; `cancel_purge` restores it before then. |
+| `purge_grace_hours` | integer | `336` | How long a removal waits before the knowledge base's sources are removed; `cancel_purge` restores it before then. |
 | `private_retention_days` | integer | `30` | When a person is disabled, their private knowledge bases are frozen and scheduled for purge this many days later. Only private knowledge bases are affected, and an owner who returns restores them before the purge. See [security](security.md#private-items-under-forced-row-security). |
 | `max_pooled` | integer | `200` | Pooled knowledge bases the region holds at once (archived ones count). |
 | `pooled_limit_gb` | number | `0` | A ceiling on each pooled knowledge base's indexed content, as `storage.knowledge_base_limit_gb` is the region's. At it, that knowledge base's growing syncs are skipped and submissions refused with `507 KNOWLEDGE_BASE_FULL`; the others carry on. `0`: no ceiling of its own. |
@@ -1620,7 +1642,7 @@ policy** — never files, never chunked, never indexed, never returned by a
 search. A UI session's chat does not become knowledge because it was observed;
 only an admission crosses that line.
 
-The **Telemetry** part of Admin → Health (`GET /telemetry`, MCP `get_telemetry_status`)
+**Admin → Spending and records → Telemetry** (`GET /telemetry`, MCP `get_telemetry_status`)
 shows what this block resolves to on the server that answered: each destination
 and whether it is connected, the sampling ratio and log export, the signals the
 region and its extensions emit, and KQL to find them. Application Insights counts
@@ -2105,6 +2127,22 @@ compact numbering shared by HTML, Markdown and ZIP exports.
 
 A source's beat pacing is general: `sources[].sync.min_interval_seconds` and
 `sources[].sync.yield_to_content` hold any source to it.
+
+## `wiki` (pages written from the documents)
+
+See [The living wiki](how-to/living-wiki.md). On in pheasant-kb, off in standalone. An
+Admin changes every row while the region runs, for the workspace or one knowledge base.
+
+| Key | Type | Default | Purpose |
+|---|---|---|---|
+| `enabled` | bool | `false` (pheasant-kb `true`) | Write pages and keep them current. |
+| `publishing` | string | `publish` | `publish` shows a rewrite when its documents back every sentence and holds the rest; `ask` holds every rewrite for a steward. |
+| `first_build_limit` | number | `1.0` | The most the first build of one knowledge base may cost, in dollars, once. |
+| `monthly_limit` | number | `10.0` | The most upkeep may cost in a month, for the workspace. |
+| `min_documents` | integer | `3` | How many documents must mention a name before it gets a page. |
+| `max_pages` | integer | `200` | The most pages in one knowledge base. |
+| `new_pages_per_sync` | integer | `10` | New pages one round of upkeep may add. |
+| `interval_seconds` | number | `15` | How often waiting work is looked for. |
 
 ## `assistant` (grounded chat)
 
@@ -2688,7 +2726,7 @@ one structured model call whether the pairs of documents it cites disagree
 both passages are unchanged, so a repeated question makes no call. A pair judged
 `conflicting`, `outdated` or `misinformation` at `threshold` or above adds a
 `conflicts` block and one note to the answer and joins the queue
-(`GET /conflicts`, MCP `conflicts`, Admin → Answers). With no model the check
+(`GET /conflicts`, MCP `conflicts`, Admin → Answers and models). With no model the check
 is skipped and the answer's step says so; the indexer never judges.
 
 | Key | Type | Default | Notes |

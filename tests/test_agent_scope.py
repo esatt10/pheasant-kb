@@ -34,6 +34,7 @@ def _talk(region: dict[str, Any], text: str, scope: str, kb: str = "", **more: A
 
 def _act(region: dict[str, Any], card: dict[str, Any], scope: str, kb: str = "") -> Any:
     body = {"action": card["action"], "code": card["code"], "scope": scope}
+    body["conversation_id"] = card["session"]
     headers = {HEADER: kb} if kb else {}
     return region["client"].post("/agent/actions", json=body, headers=headers)
 
@@ -107,6 +108,7 @@ def test_the_agent_never_assumes_a_knowledge_base(region):
 
 def test_a_question_goes_to_all_or_to_the_one_named(region):
     [part] = _talk(region, "What does the guide say about search?", "workspace")["parts"]
+    assert part.pop("session").startswith("s-")
     assert part == {"type": "question", "question": "What does the guide say about search?"}
     [part] = _talk(region, "In Q3 launch: what does the guide say?", "workspace")["parts"]
     assert (part["question"], part["knowledge_base"]) == ("what does the guide say?", OTHER)

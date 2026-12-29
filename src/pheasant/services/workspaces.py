@@ -129,8 +129,8 @@ def is_company_caller(context: Any) -> bool:
 def _home_tenants(context: Any) -> set[str]:
     from pheasant.services.local_account import TENANT
 
-    home = str(getattr(context.config.security.entra, "tenant_id", "") or "").lower()
-    return {home, TENANT.lower()}
+    homes = context.config.security.entra.home_tenants()
+    return {TENANT.lower(), *(str(tenant or "").lower() for tenant in homes)}
 
 
 def _connected_workspace(context: Any, tenant: str) -> str | None:

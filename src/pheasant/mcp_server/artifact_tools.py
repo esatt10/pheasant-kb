@@ -193,9 +193,10 @@ class ArtifactTools(DraftTools):
         self, knowledge_base: str, artifact_id: str, principal: str | None = None
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
-        from pheasant.services import artifacts
+        from pheasant.services import artifacts, asking_first
 
-        return artifacts.delete(self.services, artifact_id, principal)
+        asked = asking_first.saved(self.services, knowledge_base, [artifact_id])
+        return asked or artifacts.delete(self.services, artifact_id, principal)
 
     def artifacts_lifecycle(
         self, knowledge_base: str, action: str, *, dry_run: bool = False, **selection: Any
@@ -206,6 +207,11 @@ class ArtifactTools(DraftTools):
         principal = selection.pop("principal", None)
         chosen = lifecycle.Selection(**selection)
         if action == "delete":
+            from pheasant.services import asking_first
+
+            if not dry_run and asking_first.needed(self.services, "mcp"):
+                ids = [str(one["id"]) for one in lifecycle.select(self.services, chosen)]
+                return asking_first.saved(self.services, knowledge_base, ids) or {}
             return lifecycle.delete_many(
                 self.services, chosen, principal=principal, dry_run=dry_run
             )
@@ -477,11 +483,13 @@ def register_artifact_tools(
         before: str | None = None,
         dry_run: bool = True,
         principal: str | None = None,
+        seen: dict[str, str] | None = None,
     ) -> dict:
         return tools.artifacts_lifecycle(
             knowledge_base,
             "delete",
             dry_run=dry_run,
+            seen=seen,
             ids=ids,
             owner=owner,
             conversation_id=session,

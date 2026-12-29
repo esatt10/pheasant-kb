@@ -28,14 +28,14 @@ _ALL = (
 )
 
 
-def _model(context: ServiceContext) -> Any:
+def _model(context: ServiceContext, effort: str | None = None) -> Any:
     from pheasant.assistant.llm import at_effort
     from pheasant.services import draft_checks
 
     llm = draft_checks.writer_model(context)
     if llm is None:
         return None
-    llm, _ = at_effort(llm, "low")
+    llm, _ = at_effort(llm, effort or "low")
     return replace(llm, timeout=reader.READ_SECONDS)
 
 
@@ -91,22 +91,28 @@ def _by_words(text: str) -> reader.Plan | None:
 
 
 def read(
-    context: ServiceContext, text: str, recent: Sequence[Any], scope: Scope, sure: bool = False
+    context: ServiceContext,
+    text: str,
+    recent: Sequence[Any],
+    scope: Scope,
+    sure: bool = False,
+    effort: str | None = None,
+    web: bool = False,
 ) -> reader.Plan | None:
     last = recent[-1] if recent else None
     sure = sure or bool(isinstance(last, dict) and last.get("asked"))
     try:
-        llm = _model(context)
+        llm = _model(context, effort)
         if llm is None:
             return _by_words(text)
         before = _before(recent)
         if sure:
             weighed = reader.Weighed(1.0)
         else:
-            weighed = reader.weigh(text, before, _decider(context, llm))
+            weighed = reader.weigh(text, before, _decider(context, llm), manage_more.openers())
         if weighed.change < reader.LIKELY and weighed.look < reader.LOOKS:
             return reader.Plan(reader.QUESTION)
-        lookups = (agent_lookups.described(), agent_lookups.LOOKUPS)
+        lookups = (agent_lookups.described(web), agent_lookups.known(web))
         found = reader.plan(
             text, _names(context, scope), before, llm, manage_more.described(), lookups
         )

@@ -88,6 +88,7 @@ class FleetTools:
         name: str | None = None,
     ) -> dict:
         from pheasant.services import (
+            asking_first,
             kb_access,
             kb_members,
             pack_attach,
@@ -96,6 +97,8 @@ class FleetTools:
         )
         from pheasant.services import knowledge_bases as kbs
 
+        if action == "remove_now":
+            asking_first.person_only(self.services, "mcp")
         if action in served_manage.ACTIONS:
             return served_manage.manage(self.services, knowledge_base, action, dict(pack or {}))
         kb_id = self.services.knowledge_base(knowledge_base)
@@ -104,7 +107,10 @@ class FleetTools:
             "archive": lambda: kbs.archive(self.services, kb_id),
             "restore": lambda: kbs.restore(self.services, kb_id),
             "removal_impact": lambda: kbs.removal_impact(self.services, kb_id),
-            "remove": lambda: kbs.schedule_purge(self.services, kb_id, acknowledge_dependents),
+            "remove": lambda: (
+                asking_first.base(self.services, kb_id)
+                or kbs.schedule_purge(self.services, kb_id, acknowledge_dependents)
+            ),
             "cancel_removal": lambda: kbs.cancel_purge(self.services, kb_id),
             "remove_now": lambda: kbs.remove_now(
                 self.services, kb_id, confirm, self._remove_source, acknowledge_dependents

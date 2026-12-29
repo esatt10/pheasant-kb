@@ -1,3 +1,4 @@
+import { failed } from "./failure";
 import { ambientSignal } from "./ambientSignal";
 import type { VisibilityToken } from "../activity/receipt";
 import { browserTraceparent } from "../telemetry";
@@ -226,6 +227,13 @@ export interface AuthConfig {
   entra: boolean;
   login_url: string | null;
   provider?: string | null;
+  providers?: SignInOption[];
+}
+
+export interface SignInOption {
+  id: string;
+  name: string;
+  tenant_id: string;
 }
 
 export interface AuthIdentity {
@@ -508,8 +516,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     let detail = isJson
-      ? errorDetail(body, `${response.status} ${response.statusText}`)
-      : invalidJsonResponse(requestPath, contentType);
+      ? errorDetail(body, failed(response))
+      : response.status >= 502
+        ? failed(response)
+        : invalidJsonResponse(requestPath, contentType);
     let code: string | null = null;
     let retryable = false;
     if (body && typeof body === "object") {
@@ -540,7 +550,7 @@ export async function saveDownload(path: string, fallback: string): Promise<stri
   if (response.status === 401) signalApiAuthRequired();
   if (!response.ok) {
     const detail = await response.json().then((body) => body?.detail).catch(() => null);
-    throw new ApiError(detail ? String(detail) : `${response.status} ${response.statusText}`, response.status);
+    throw new ApiError(detail ? String(detail) : failed(response), response.status);
   }
   const disposition = response.headers.get("content-disposition") ?? "";
   const name = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? fallback;
@@ -604,7 +614,7 @@ export const api = {
     try {
       return (await response.json()) as ReadyStatus;
     } catch {
-      return { status: "not_ready", reason: `${response.status} ${response.statusText}` };
+      return { status: "not_ready", reason: failed(response) };
     }
   },
   regionStatus: async (): Promise<RegionStatus | null> => {
@@ -1056,7 +1066,7 @@ export const api = {
       });
       if (response.status === 401) signalApiAuthRequired();
       if (!response.ok || !response.body) {
-        let detail = `${response.status} ${response.statusText}`;
+        let detail = failed(response);
         try {
           detail = errorDetail(await response.json(), detail);
         } catch {
@@ -1123,7 +1133,7 @@ export const api = {
       headers: requestHeaders(inKnowledgeBase(knowledgeBase).headers),
     });
     if (response.status === 401) signalApiAuthRequired();
-    if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
+    if (!response.ok) throw new ApiError(failed(response), response.status);
     return URL.createObjectURL(await response.blob());
   },
   artifacts: (params: { archived?: boolean; conversation_id?: string; q?: string } = {}) => {
@@ -1274,7 +1284,7 @@ export const api = {
       { headers: requestHeaders() },
     );
     if (response.status === 401) signalApiAuthRequired();
-    if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
+    if (!response.ok) throw new ApiError(failed(response), response.status);
     return response.text();
   },
   downloadSourceExport: async (
@@ -1299,7 +1309,7 @@ export const api = {
       if (response.status === 401) signalApiAuthRequired();
       if (!response.ok) {
         const detail = await response.json().then((body) => body?.detail).catch(() => null);
-        throw new ApiError(detail ? String(detail) : `${response.status} ${response.statusText}`, response.status);
+        throw new ApiError(detail ? String(detail) : failed(response), response.status);
       }
       const disposition = response.headers.get("content-disposition") ?? "";
       const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `${source}.${options.format}`;
@@ -1341,7 +1351,7 @@ export const api = {
     if (response.status === 401) signalApiAuthRequired();
     if (!response.ok) {
       const detail = await response.json().then((body) => body?.detail).catch(() => null);
-      throw new ApiError(detail ? String(detail) : `${response.status} ${response.statusText}`, response.status);
+      throw new ApiError(detail ? String(detail) : failed(response), response.status);
     }
     const disposition = response.headers.get("content-disposition") ?? "";
     const name =
@@ -1370,7 +1380,7 @@ export const api = {
       { headers: requestHeaders() },
     );
     if (response.status === 401) signalApiAuthRequired();
-    if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
+    if (!response.ok) throw new ApiError(failed(response), response.status);
     const disposition = response.headers.get("content-disposition") ?? "";
     const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "artifact";
     const url = URL.createObjectURL(await response.blob());
@@ -1387,7 +1397,7 @@ export const api = {
       headers: requestHeaders(),
     });
     if (response.status === 401) signalApiAuthRequired();
-    if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
+    if (!response.ok) throw new ApiError(failed(response), response.status);
     const blob = await response.blob();
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -1505,7 +1515,7 @@ export const api = {
       { headers: requestHeaders(inKnowledgeBase(options.knowledgeBase).headers) },
     );
     if (response.status === 401) signalApiAuthRequired();
-    if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
+    if (!response.ok) throw new ApiError(failed(response), response.status);
     const bytes = await response.arrayBuffer();
     return URL.createObjectURL(new Blob([bytes], { type: options.mimeType }));
   },
@@ -1522,14 +1532,14 @@ export const api = {
       { headers: requestHeaders(inKnowledgeBase(options.knowledgeBase).headers) },
     );
     if (response.status === 401) signalApiAuthRequired();
-    if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
+    if (!response.ok) throw new ApiError(failed(response), response.status);
     return new TextDecoder("utf-8").decode(await response.arrayBuffer());
   },
   knowledgeView: async (): Promise<string> => {
     const response = await fetch(`${API_BASE}/assistant/apps/knowledge-view`, {
       headers: requestHeaders(),
     });
-    if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
+    if (!response.ok) throw new ApiError(failed(response), response.status);
     return response.text();
   },
 
@@ -1591,7 +1601,7 @@ export const api = {
     });
     if (response.status === 401) signalApiAuthRequired();
     if (!response.ok) {
-      let detail = `${response.status} ${response.statusText}`;
+      let detail = failed(response);
       try {
         detail = errorDetail(await response.json(), detail);
       } catch {

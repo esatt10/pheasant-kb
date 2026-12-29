@@ -37,16 +37,19 @@ _HINT = re.compile(
     r"\b(?:add|archiv\w*|bring back|cancel|chang\w*|clean|clear|clone|copy|correct\w*|creat\w*"
     r"|delet\w*"
     r"|drop|duplicate|fix\w*|forget|get rid|give|grant|incorrect|index|invite|keep|lock|make|merge"
-    r"|mov\w*|open up|outdated|pause|put|re-?index|re-?name|re-?read|re-?search|refresh|remov\w*"
+    r"|mov\w*|open up|outdated|pause|put|register|re-?index|re-?name|re-?read|re-?search"
+    r"|refresh|remov\w*"
     r"|restor\w*|resume|revoke|schedul\w*|set|share|should be|split|start|stop|switch|sync\w*"
     r"|take|track|turn|undo|updat\w*|wrong)\b",
     re.I,
 )
+_FIRST = re.compile(r"^\W*(?:please\s+)?([a-z]+)", re.I)
 _SEVERAL = re.compile(r"[,;\n]| and | then | but |\. ", re.I)
 WANTS_CHANGE = (
     "Is the person asking this app to do something itself: create, change, clean up, share, sync, "
-    "schedule, remove or restore its own knowledge bases, sources, documents, pages, companies or "
-    "access, tell how its sources are used, or fix a fact it has wrong? Say no when they want "
+    "schedule, remove or restore its own knowledge bases, sources, documents, pages, companies, "
+    "access, settings, saved reports, watches or records, export, check or measure one of them, "
+    "tell how its sources are used, or fix a fact it has wrong? Say no when they want "
     "information, an explanation, a summary or a new text, including how to do something in "
     "another tool."
 )
@@ -58,6 +61,7 @@ OPERATIONS: dict[str, tuple[str, str]] = {
         "Say how much sources or documents are used.",
         "sort (most, least or never), what (sources or documents), source",
     ),
+    words.SPENT: ("Say what the agent cost.", "by (day, week or month)"),
     words.CREATE: (
         "Make a new knowledge base. Put addresses it should start with in targets.",
         "name, days (only if it should end by itself), visibility, targets (list of addresses)",
@@ -87,6 +91,10 @@ OPERATIONS: dict[str, tuple[str, str]] = {
         "Add a website, page, repository, folder or Drive address as a source.",
         "target (the address as written), kb",
     ),
+    words.ADD_SOURCES: (
+        "Add several addresses as sources in one go, such as pages found with the web lookup.",
+        'targets (list of {"address": the exact address, "why": one short reason}), kb',
+    ),
     words.COPY_SOURCE: ("Copy a source to another knowledge base.", "source, origin, kb"),
     words.MOVE_SOURCE: ("Move a source to another knowledge base.", "source, origin, kb"),
     words.REMOVE_SOURCE: ("Remove a source and its documents.", "source, kb"),
@@ -98,6 +106,12 @@ OPERATIONS: dict[str, tuple[str, str]] = {
     words.REMOVE_DOCUMENT: (
         "Take documents or pages out of a knowledge base and keep them out.",
         "documents (list of names or paths), source, kb",
+    ),
+    words.DELETE_MANY: (
+        "Delete several things at once, picked by what they share. For one named thing use the "
+        "operation for that kind. One card lists everything before anything is deleted.",
+        "what (documents, sources, saved or knowledge_bases), kb, source, names (list), contains "
+        "(a word in the name), folder, ending (such as pdf), unused (true for never used)",
     ),
     words.RESTORE_DOCUMENT: (
         "Bring back documents that were taken out.",
@@ -117,7 +131,8 @@ and when you are not sure.
 and what they are about, how syncs go, problems, use, tasks, reports or access. You do the \
 looking; never tell the person how to. Also use this when a change depends on something you must \
 look up first, such as syncing whichever sources failed. Leave kb out to look in all of them, or \
-in the open one.
+in the open one. When they ask to search the internet, or to find new pages or sources to add, use \
+the web lookup first, even when they also ask to add what is found: never ask them for addresses.
 {"kind": "do", "steps": [{"do": "<operation>", "<field>": "<value>"}]}
   They want the app itself to do one or more of the operations below. One step for each change, \
 in the order they must happen. A step may name a knowledge base that an earlier step creates.
@@ -182,13 +197,15 @@ def likely(text: str, before: str, decider: Any) -> float:
     return weigh(text, before, decider).change
 
 
-def weigh(text: str, before: str, decider: Any) -> Weighed:
+def weigh(text: str, before: str, decider: Any, starts: frozenset[str] = frozenset()) -> Weighed:
     if not text.strip() or len(text) > LONGEST:
         return Weighed()
     asking = bool(_ASKING.match(text.strip()))
     owned = LIKELY if not asking and _OWN_THINGS.search(text) else 0.0
+    begins = _FIRST.match(text)
+    known = _HINT.search(text) or (begins and begins.group(1).lower() in starts)
     by_words = Weighed(
-        LIKELY if not asking and _HINT.search(text) else 0.0,
+        LIKELY if not asking and known else 0.0,
         LOOKS if look_reader.about_here(text) else 0.0,
     )
     if decider is None:

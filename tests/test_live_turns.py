@@ -20,7 +20,7 @@ ITEMS = [
 def _paging_server(calls: list[dict], mode: dict) -> Any:
     from mcp.server.mcpserver import MCPServer
 
-    server = MCPServer("wiki")
+    server = MCPServer("manual")
 
     @server.tool()
     def search_pages(query: str, limit: int = 3, cursor: str | None = None) -> dict:
@@ -68,13 +68,13 @@ def region(tmp_path: Path) -> Any:
     tools.engine.sync_source("docs", "full")
     calls: list[dict] = []
     mode: dict = {}
-    endpoint = f"inproc://wiki-{uuid.uuid4().hex[:8]}"
+    endpoint = f"inproc://manual-{uuid.uuid4().hex[:8]}"
     client.register_in_process(endpoint, _paging_server(calls, mode))
     arm.reset_rate_limits()
     live_sources.invalidate()
     kb = config.knowledge_base_id
     live_sources.register(
-        tools.services, name="wiki", endpoint=endpoint, kb_id=kb, live={"max_results": 3}
+        tools.services, name="manual", endpoint=endpoint, kb_id=kb, live={"max_results": 3}
     )
     try:
         yield {"tools": tools, "kb": kb, "calls": calls, "mode": mode}
@@ -104,7 +104,7 @@ def test_a_medium_answer_follows_the_cursor_until_the_source_says_it_is_done(
     assert entry["results"] == len(ITEMS)
     assert "more" not in entry
     audit.WRITER.flush()
-    rows = audit.recent(region["tools"].services.state, region["kb"], "wiki")
+    rows = audit.recent(region["tools"].services.state, region["kb"], "manual")
     assert sorted(row["action"] for row in rows[:3]) == ["page", "page", "search"]
 
 
@@ -138,7 +138,7 @@ def test_a_page_that_fails_keeps_the_pages_before_it(region: dict) -> None:
 
 
 def test_a_plain_search_asks_once_and_reports_as_before(region: dict) -> None:
-    payload = region["tools"].search_context(region["kb"], "@wiki failover runbook")
+    payload = region["tools"].search_context(region["kb"], "@manual failover runbook")
 
     assert len(region["calls"]) == 1
     assert "turns" not in payload["live"][0]
@@ -163,11 +163,11 @@ def test_one_answer_asks_a_source_the_same_words_once(region: dict) -> None:
 
 def test_an_answer_is_paced_by_its_depth(region: dict) -> None:
     answer = region["tools"].ask_knowledge_base(
-        region["kb"], "@wiki how does failover work", depth="medium"
+        region["kb"], "@manual how does failover work", depth="medium"
     )
 
     source = answer["live"]["sources"][0]
-    assert source["name"] == "wiki"
+    assert source["name"] == "manual"
     assert source.get("turns", 0) >= 2, answer["live"]
 
 

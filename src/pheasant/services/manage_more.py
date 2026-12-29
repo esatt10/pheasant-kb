@@ -5,10 +5,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pheasant.assistant import manage_words as words
-from pheasant.extensions import ChatAction, installed_extensions
 from pheasant.registry.kb_names import local_name
+from pheasant.security.authorization import PermissionDenied
 from pheasant.services import ServiceContext, kb_scope
-from pheasant.services.errors import InvalidRequest
+from pheasant.services.agent_built_in import offered
+from pheasant.services.errors import InvalidRequest, ServiceError
 
 MOST_DOCUMENTS = 20
 DOCUMENTS = (words.REMOVE_DOCUMENT, words.RESTORE_DOCUMENT)
@@ -22,14 +23,17 @@ class Card:
     warnings: list[str] = field(default_factory=list)
     danger: bool = False
     state: Any = None
+    items: list[dict[str, Any]] = field(default_factory=list)
 
 
-def offered() -> dict[str, ChatAction]:
-    return {
-        f"{extension.id}.{action.name}": action
-        for extension in installed_extensions()
-        for action in extension.chat_actions
-    }
+_NOT_OPENERS = frozenset({"i", "if", "in", "my", "on", "the", "yes"})
+
+
+def openers() -> frozenset[str]:
+    said = (
+        one.split(maxsplit=1)[0] for a in offered().values() for one in (a.does, a.example) if one
+    )
+    return frozenset(word.strip(",").lower() for word in said) - _NOT_OPENERS
 
 
 def described() -> dict[str, tuple[str, str]]:
@@ -41,6 +45,11 @@ def fields_of(do: str) -> tuple[str, ...] | None:
         return ("knowledge_base", "documents")
     action = offered().get(do)
     return ("knowledge_base", *action.fields) if action else None
+
+
+def whole(do: str) -> bool:
+    action = offered().get(do)
+    return action is not None and action.whole
 
 
 def takes(do: str) -> bool:
@@ -59,7 +68,9 @@ def settle(
         documents = [found(context, kb_id, str(name), source) for name in names]
         return {"knowledge_base": kb_id, "documents": list(dict.fromkeys(documents))}
     action = offered()[do]
-    settled = action.settle(context, kb_id, {k: str(v) for k, v in values.items()})
+    said = {key: str(value) for key, value in values.items()} if action.plain else values
+    with kb_scope.bound(kb_id):
+        settled = action.settle(context, kb_id, said)
     return {"knowledge_base": kb_id, **settled}
 
 
@@ -95,7 +106,8 @@ def _one(name: str, rows: list[Any]) -> str:
 def card(context: ServiceContext, action: dict[str, Any]) -> Card:
     do, kb_id = str(action["do"]), str(action["knowledge_base"])
     if do not in DOCUMENTS:
-        shown = offered()[do].card(context, kb_id, action)
+        with kb_scope.bound(kb_id):
+            shown = offered()[do].card(context, kb_id, action)
         return Card(
             title=str(shown["title"]),
             confirm=str(shown["confirm"]),
@@ -103,6 +115,7 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
             warnings=[str(one) for one in shown.get("warnings") or ()],
             danger=bool(shown.get("danger")),
             state=shown.get("state"),
+            items=list(shown.get("items") or ()),
         )
     from pheasant.services import archive
 
@@ -118,10 +131,25 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
     return Card(f"Remove {count}", "Remove", rows, warnings, bool(uploaded))
 
 
+def followed(context: ServiceContext, step: dict[str, Any]) -> dict[str, Any] | None:
+    action, run = offered().get(step["action"]), (step["result"] or {}).get("run")
+    if not run or action is None or action.follow is None:
+        return None
+    try:
+        with kb_scope.bound(step["kb_id"]):
+            return dict(action.follow(context, step["kb_id"], run))
+    except (ServiceError, PermissionDenied):
+        return {"id": run["id"], "state": "gone"}
+
+
 def run(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
     do, kb_id = str(action["do"]), str(action["knowledge_base"])
     if do not in DOCUMENTS:
-        return {"says": offered()[do].run(context, kb_id, action)}
+        with kb_scope.bound(kb_id):
+            told = offered()[do].run(context, kb_id, action)
+        if isinstance(told, str):
+            return {"says": told}
+        return {"says": told["says"], "result": {"run": dict(told["run"])}}
     from pheasant.services import archive
 
     names = [str(one) for one in action["documents"]]

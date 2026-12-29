@@ -5,7 +5,7 @@ from typing import Any
 from pheasant.assistant import manage_words as words
 from pheasant.registry.kb_names import local_name
 from pheasant.security.authorization import allowed
-from pheasant.services import ServiceContext, agent_scope, manage_hear, virtual_kbs
+from pheasant.services import ServiceContext, agent_scope, agent_sessions, manage_hear, virtual_kbs
 from pheasant.services import manage_talk as talk
 
 
@@ -16,6 +16,8 @@ def show(
         return _show_bases(context)
     if heard.managed.do == words.USED:
         return _show_usage(context, heard.managed.values, scope)
+    if heard.managed.do == words.SPENT:
+        return _show_costs(context, str(heard.managed.values.get("by") or "day"))
     return _show_base(context, str((heard.action or {})["knowledge_base"]))
 
 
@@ -31,7 +33,7 @@ def _show_bases(context: ServiceContext) -> list[dict[str, Any]]:
         state = "" if kb["lifecycle"] == "active" else f", {kb['lifecycle'].replace('_', ' ')}"
         rows.append((kb["name"], f"{talk._held(kb)}{state}"))
     parts = [_facts("Your knowledge bases", rows)]
-    if allowed(talk.WRITE):
+    if allowed("sources.manage"):
         options = [{"label": said, "say": said} for said in talk.EXAMPLES[:1]]
         parts.append({"type": "choices", "options": options})
     return parts
@@ -59,6 +61,20 @@ def _show_base(context: ServiceContext, kb_id: str) -> list[dict[str, Any]]:
     if kb["description"]:
         rows.insert(0, ("About", kb["description"]))
     return [_facts(kb["name"], rows)]
+
+
+def _show_costs(context: ServiceContext, by: str) -> list[dict[str, Any]]:
+    by = by.lower() if by.lower() in agent_sessions.PERIODS else "day"
+    told = agent_sessions.costs(context, by)
+    if not told["rows"]:
+        text = f"The agent did nothing for you in the last {told['days']} days."
+        return [{"type": "text", "text": text, "tone": "plain"}]
+    rows = [
+        (f"{by.capitalize()} of {row['starts']}", f"${row['cost']:.4f}, {row['changes']} changes")
+        for row in told["rows"][: talk.MOST_NAMED]
+    ]
+    title = f"What the agent cost you, last {told['days']} days"
+    return [_facts(title, [("Together", f"${told['cost']:.4f}"), *rows])]
 
 
 def _day(stamp: str | None) -> str:

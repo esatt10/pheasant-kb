@@ -8,8 +8,8 @@ from pheasant.registry.kb_names import local_name
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
 from pheasant_gtm import catalog_service, corrections
-
-PAID = "Research reads public web pages and uses paid models."
+from pheasant_gtm.followed import follow, of_company
+from pheasant_gtm.more_actions import AREA, COST, MORE, PAID
 
 
 def _found(context: ServiceContext, kb_id: str, said: Mapping[str, str]) -> dict[str, Any]:
@@ -45,10 +45,11 @@ def _refresh_card(context: ServiceContext, kb_id: str, action: Mapping[str, Any]
     }
 
 
-def _refresh(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> str:
+def _refresh(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> dict[str, Any]:
     source, company = local_name(str(action["source"])), str(action["company"])
     catalog_service.refresh(context, source, company, kb_id)
-    return f"{company} is being researched again. Its values you corrected stay."
+    says = f"{company} is being researched again. Its values you corrected stay."
+    return of_company(source, company, says)
 
 
 def _remove_card(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> dict[str, Any]:
@@ -97,7 +98,7 @@ def _add_card(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) ->
     }
 
 
-def _add(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> str:
+def _add(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> dict[str, Any]:
     from pheasant_gtm.catalog import Request
     from pheasant_gtm.collection_service import CollectionRequest, company_folder, register
 
@@ -109,7 +110,8 @@ def _add(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> str:
     except ValueError as error:
         raise InvalidRequest(f"That company cannot be researched: {error}") from error
     register(context, request, kb_id)
-    return f"{action.get('company') or action['website']} is being researched."
+    says = f"{action.get('company') or action['website']} is being researched."
+    return of_company(str(action["source"]), str(request.company_id), says)
 
 
 ACTIONS = (
@@ -121,6 +123,12 @@ ACTIONS = (
         _new,
         _add_card,
         _add,
+        undo="Remove the company",
+        example="Add Acme to the company catalog",
+        area=AREA,
+        covers=("POST /gtm/collections", "register_gtm_collection"),
+        cost=COST,
+        follow=follow,
     ),
     ChatAction(
         "refresh_company",
@@ -130,6 +138,15 @@ ACTIONS = (
         _found,
         _refresh_card,
         _refresh,
+        undo="No undo: values you set stay",
+        example="Research Acme again",
+        area=AREA,
+        covers=(
+            "POST /gtm/catalogs/{source_name}/companies/{company_id}/sync",
+            "sync_gtm_company",
+        ),
+        cost=COST,
+        follow=follow,
     ),
     ChatAction(
         "remove_company",
@@ -139,5 +156,14 @@ ACTIONS = (
         _found,
         _remove_card,
         _remove,
+        level=5,
+        undo="No undo: research the company again",
+        example="Remove Acme from the company catalog",
+        area=AREA,
+        covers=(
+            "DELETE /gtm/catalogs/{source_name}/companies/{company_id}",
+            "remove_gtm_company",
+        ),
     ),
+    *MORE,
 )

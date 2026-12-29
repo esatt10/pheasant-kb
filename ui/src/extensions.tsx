@@ -6,6 +6,7 @@ import type { SourceRecord } from "./api/types";
 import type { Draft, DraftSentence } from "./drafts/model";
 import { registerExtensionGraphColors } from "./graph/graphStyles";
 import { usePermissions } from "./state/permissions";
+import type { WikiPageData } from "./wiki/wikiModel";
 
 export interface SourceEditorProps {
   source?: SourceRecord;
@@ -62,6 +63,13 @@ export interface DraftActionUi {
   run: (draft: Draft, sentence: DraftSentence) => void | Promise<unknown>;
 }
 
+export interface WikiSectionUi {
+  id: string;
+  title: string;
+  applies?: (page: WikiPageData) => boolean;
+  Section: ComponentType<{ page: WikiPageData }>;
+}
+
 export interface UiExtension {
   id: string;
   apiVersion: 1;
@@ -73,6 +81,7 @@ export interface UiExtension {
   commands?: readonly ExtensionCommandUi[];
   activityKinds?: Readonly<Record<string, ActivityKindUi>>;
   draftActions?: readonly DraftActionUi[];
+  wikiSections?: readonly WikiSectionUi[];
 }
 
 export const bundledUiExtensions = bundledExtensions;

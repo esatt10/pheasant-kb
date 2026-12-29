@@ -58,6 +58,13 @@ class Hold:
     unused: Callable[[Env, Path, dict[str, str]], Found]
 
 
+def words_days(env: Env) -> int:
+    from pheasant.persistence import run_store
+
+    held = run_store.switch(env.state, env.config.knowledge_base_id).get("settings") or {}
+    return int(held.get("session_words_days") or env.config.agents.session_words_days)
+
+
 def delete_rows(state: Any, table: str, where: str, params: tuple[Any, ...], limit: int) -> int:
     if not registry.may_delete(table):
         raise RefusedError(f"{table} is not Upkeep's to clear")
@@ -336,6 +343,26 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
                 "speech_clips",
                 "created_at < ?",
                 lambda env: (ago(env, days=env.config.assistant.speech.keep_days),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "agent_runs",
+                "Finished requests to an agent",
+                "older than agents.session_words_days (90)",
+                "agent_runs",
+                "updated_at < ?",
+                lambda env: (ago(env, days=words_days(env)),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
+                "agent_words",
+                "Words of agent sessions",
+                "older than agents.session_words_days (90); what was done stays",
+                "agent_words",
+                "created_at < ?",
+                lambda env: (ago(env, days=words_days(env)),),
             )
         ),
         aged(

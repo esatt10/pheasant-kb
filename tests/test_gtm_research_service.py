@@ -126,6 +126,18 @@ def test_a_catalog_sync_indexes_what_the_service_researched(
             assert not body["publication_pending"]
 
         fetches.clear()
+        from pheasant_gtm import catalog_store
+
+        reads: list[str] = []
+        real = catalog_store.due
+        monkeypatch.setattr(
+            catalog_store, "due", lambda *a, **k: reads.append(a[1]) or real(*a, **k)
+        )
+        service._quiet.clear()
+        for _ in range(4):
+            service.step()
+        assert reads == [SOURCE], "companies nothing has changed are not read again each round"
+
         reply = client.post(f"{PREFIX}/companies/acme/sync")
         assert reply.status_code == 200, reply.text
         assert reply.json()["sync"] == {"status": "researching", "by": "research_service"}

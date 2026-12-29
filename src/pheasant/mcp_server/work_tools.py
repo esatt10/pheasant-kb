@@ -6,6 +6,11 @@ from pheasant.mcp_server.work_descriptions import WORK_TOOLS
 
 
 def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
+    from pheasant.mcp_server import admin_tools, agent_session_tools, wiki_tools
+
+    agent_session_tools.register(mcp, tools, anticipated)
+    admin_tools.register(mcp, tools, anticipated)
+    wiki_tools.register(mcp, tools, anticipated)
     from pheasant.services import (
         acting,
         agent_settings,
@@ -164,6 +169,8 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         tz: str = "UTC",
         knowledge_base: str | None = None,
         scope: str | None = None,
+        session: str | None = None,
+        settings: dict[str, Any] | None = None,
     ) -> dict:
         from pheasant.services import agent_talk
 
@@ -175,6 +182,8 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             by_agent=True,
             knowledge_base=knowledge_base,
             scope=scope,
+            conversation=session,
+            settings=settings,
         )
         return agent_talk.reply(tools.services, said)
 
@@ -191,18 +200,26 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         tz: str = "UTC",
         sources: list[str] | None = None,
         confirm: str | None = None,
+        steps: list[dict] | None = None,
+        workspace: bool = False,
     ) -> dict:
         return schedules.create(
             tools.services,
             schedules.Ask(
-                ask, tz=tz, sources=tuple(sources or ()), confirm=confirm, agent=agent or "an agent"
+                ask,
+                tz=tz,
+                sources=tuple(sources or ()),
+                confirm=confirm,
+                agent=agent or "an agent",
+                steps=None if steps is None else tuple(steps),
+                workspace=workspace,
             ),
         )
 
     @mcp.tool(description=WORK_TOOLS["list_schedules"])
     @anticipated
-    def list_schedules() -> dict:
-        return schedules.listing(tools.services)
+    def list_schedules(workspace: bool = False) -> dict:
+        return schedules.listing(tools.services, workspace=workspace)
 
     @mcp.tool(description=WORK_TOOLS["update_schedule"])
     @anticipated

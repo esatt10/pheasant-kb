@@ -93,6 +93,7 @@ from pheasant.registry.source_registry import SourceRegistry
 from pheasant.search.hybrid import HybridSearch
 from pheasant.search.ranking import resolver_for
 from pheasant.search.text_store import SearchStore
+from pheasant.security import workers
 from pheasant.security.authorization import background_target
 from pheasant.security.path_policy import (
     PathPolicyError,
@@ -635,6 +636,7 @@ LIVE_APPLICABLE_SECTIONS: dict[str, bool] = {
     "storage": False,
     "upkeep": False,
     "agents": False,
+    "wiki": False,
     "server": False,
     "pheasant": False,
 }
@@ -894,6 +896,8 @@ def create_app(
                     "Vector index warm-up failed; first query will warm it", exc_info=True
                 )
 
+    from pheasant.services.desk import of as desk_of
+
     services = ServiceContext(
         config=config,
         state=state,
@@ -901,6 +905,7 @@ def create_app(
         graph=serving_graph,
         engine=engine,
         landing=landing,
+        desk=desk_of(config),
         indexing=Indexing(
             local=role_policy.indexes_locally,
             start_sync=lambda name, mode="incremental": _start_sync_receipt(name, mode),
@@ -985,7 +990,7 @@ def create_app(
                     skipped,
                 )
 
-            loop.run_in_executor(None, _run_startup)
+            loop.run_in_executor(None, workers.running_as(workers.SYNCS, _run_startup))
 
         def _warm_workflows() -> None:
             from pheasant.assistant.workflows.agentic import warm
@@ -1012,14 +1017,20 @@ def create_app(
                     draft_recheck,
                     source_guides,
                     watch_recheck,
+                    wiki_upkeep,
                 )
 
                 feed = watch_recheck.runner(services, watches=config.artifacts.watches_enabled)
                 source_guides.register(feed, services)
                 answer_reuse.register(feed, services)
                 draft_recheck.register(feed, services, app.state.jobs)
+                wiki_upkeep.register(feed, services)
+                wiki_upkeep.start(services, app.state.jobs, watch_stop)
                 watch_thread = threading.Thread(
-                    target=feed.run, args=(watch_stop,), name="pheasant-watches", daemon=True
+                    target=workers.running_as(workers.WATCHES, feed.run),
+                    args=(watch_stop,),
+                    name="pheasant-watches",
+                    daemon=True,
                 )
                 watch_thread.start()
             except Exception:
@@ -1284,6 +1295,7 @@ def create_app(
 
     identity_service = IdentityService(config, state)
     app.state.identity = identity_service
+    workers.require_names(identity_service.enforcing)
     register_identity_routes(app, identity_service, resource_name=config.pheasant.name)
     from pheasant.api.telemetry_routes import register_telemetry_routes
 
@@ -1946,10 +1958,16 @@ def create_app(
         return {"status": "disabled", "source_name": source_id}
 
     @app.delete("/sources/{source_id}")
-    def remove_source(source_id: str) -> dict:
+    def delete_source(source_id: str) -> dict:
+        from pheasant.services import asking_first, holding
+
         if not state.get_source(source_id):
             raise HTTPException(status_code=404, detail=f"Unknown source: {source_id}")
         pack_follow.require_editable_source(services, source_id)
+        asked = asking_first.source(services, source_id, "api")
+        return asked or holding.remove_source(services, source_id)
+
+    def remove_source(source_id: str) -> dict:
         queued: list[str] = []
         if not role_policy.is_default and config.sync.queue.enabled:
             state.set_source_enabled(source_id, False, "removal_queued")
@@ -3762,6 +3780,13 @@ def create_app(
                 )
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif operation == "nodes_batch":
+            from pheasant.graph.query_service import nodes_batch
+
+            try:
+                result = nodes_batch(graph_obj, list(parameters.get("node_ids") or []))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         elif operation == "slice":
             result = graph_slice(
                 graph_obj,
@@ -4549,6 +4574,7 @@ def create_app(
     @app.get("/mcp/info")
     def mcp_info(request: Request) -> dict:
         from pheasant.api.mcp_connect import connection_info, request_origin
+        from pheasant.services import my_agent
 
         return connection_info(
             config,
@@ -4557,6 +4583,7 @@ def create_app(
             config_path=str(app.state.config_path),
             tools=_mcp_tool_summaries(),
             knowledge_base=kb_scope.requested() or config.knowledge_base_id,
+            own_tools=my_agent.tools_on(services),
         )
 
     @app.post("/sources/quick-add")
@@ -4659,6 +4686,9 @@ def create_app(
     from pheasant.api.authorization import install_authorization
 
     register_extension_routes(app, services)
+    from pheasant.api.desk_calls import fill_desk
+
+    fill_desk(services.desk, app)
     install_authorization(app)
     _mount_ui(app, config)
     install_knowledge_base_binding(app, services=services)
@@ -4697,6 +4727,7 @@ UI_ROUTES = frozenset(
         "/graph",
         "/artifacts",
         "/watches",
+        "/wiki",
         "/schedules",
         "/evaluation",
         "/tuning",

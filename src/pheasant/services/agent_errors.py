@@ -4,15 +4,40 @@ from pheasant.services.errors import ServiceError
 
 __all__ = [
     "AgentsNotReady",
+    "ChangedSince",
     "ClaimLost",
     "FindingChanged",
     "FindingNotFound",
+    "ApprovalNotFound",
+    "ApprovalSettled",
+    "HoldNotFound",
+    "OwnAddressOff",
+    "OwnToolsOff",
+    "PersonNeeded",
+    "RunLimit",
+    "RunNotFound",
+    "RunSettled",
+    "StillLeaving",
     "JobClosed",
     "JobSpaceNotFound",
     "PreparedItemChanged",
     "PreparedItemNotFound",
+    "ReasonNeeded",
+    "RecordUnavailable",
     "ScheduleChanged",
+    "ScheduleLimit",
     "ScheduleNotFound",
+    "ScheduleStepLimit",
+    "SchedulesOnlyRead",
+    "WorkspaceAgentLimits",
+    "SessionElsewhere",
+    "SessionNeeded",
+    "SessionNotFound",
+    "SettingLocked",
+    "StepNotFound",
+    "StepSettled",
+    "WikiOff",
+    "WikiPageNotFound",
 ]
 
 
@@ -89,6 +114,36 @@ class PreparedItemChanged(ServiceError):
         )
 
 
+class ScheduleStepLimit(ServiceError):
+    status = 409
+    code = "SCHEDULE_STEP_LIMIT"
+
+    def __init__(self, asked: int, most: int) -> None:
+        super().__init__(f"A schedule does at most {most} things. This one has {asked}.")
+
+
+class SchedulesOnlyRead(ServiceError):
+    status = 409
+    code = "SCHEDULES_ONLY_READ"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Schedules only read and report in this install. An Admin can let them change "
+            "things in Admin, Agents, Schedules."
+        )
+
+
+class WorkspaceAgentLimits(ServiceError):
+    status = 403
+    code = "WORKSPACE_AGENT_LIMITS"
+
+    def __init__(self, what: str) -> None:
+        super().__init__(
+            f"The Workspace agent may not do this: {what}. An Admin ticks it on Scheduled, "
+            "Workspace."
+        )
+
+
 class ScheduleNotFound(ServiceError):
     status = 404
     code = "UNKNOWN_SCHEDULE"
@@ -97,6 +152,205 @@ class ScheduleNotFound(ServiceError):
         super().__init__(f"You have no scheduled task {schedule_id}")
 
 
+class SessionNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_SESSION"
+
+    def __init__(self, session: str) -> None:
+        super().__init__(f"You have no agent session {session}")
+
+
+class SessionElsewhere(ServiceError):
+    status = 409
+    code = "SESSION_ELSEWHERE"
+
+    def __init__(self, session: str) -> None:
+        super().__init__(f"{session} belongs to the other chat. Start a new session here.")
+
+
+class SessionNeeded(ServiceError):
+    status = 422
+    code = "SESSION_NEEDED"
+
+    def __init__(self) -> None:
+        super().__init__("Name the session this was shown in; the agent's reply carries it.")
+
+
+class StepNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_STEP"
+
+    def __init__(self, step: str) -> None:
+        super().__init__(f"You have no agent step {step}")
+
+
+class StepSettled(ServiceError):
+    status = 409
+    code = "CANNOT_UNDO"
+
+    def __init__(self, undone: bool) -> None:
+        super().__init__("This was undone already." if undone else "This cannot be undone here.")
+
+
+class RecordUnavailable(ServiceError):
+    status = 503
+    code = "RECORD_UNAVAILABLE"
+    retryable = True
+
+    def __init__(self) -> None:
+        super().__init__("This could not be recorded, so nothing was done. Try again.")
+
+
+class ReasonNeeded(ServiceError):
+    status = 422
+    code = "REASON_NEEDED"
+
+    def __init__(self) -> None:
+        super().__init__("Give a reason of 8 to 400 characters. The person can read it.")
+
+
+class SettingLocked(ServiceError):
+    status = 403
+    code = "SETTING_LOCKED"
+
+    def __init__(self, label: str, value: str) -> None:
+        super().__init__(
+            f"{label} is locked to {value} here. An Admin can change that in Admin > Agents."
+        )
+
+
+class ScheduleLimit(ServiceError):
+    status = 409
+    code = "SCHEDULE_LIMIT"
+
+    def __init__(self, held: int, most: int) -> None:
+        self.held, self.most = held, most
+        super().__init__(f"You use {held} of {most}. Delete or merge one first.")
+
+
 class ScheduleChanged(ServiceError):
     status = 409
     code = "SCHEDULE_CHANGED"
+
+
+class ApprovalNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_APPROVAL"
+
+    def __init__(self, approval: str) -> None:
+        super().__init__(f"Nothing with the id {approval} waits for you")
+
+
+class ApprovalSettled(ServiceError):
+    status = 409
+    code = "APPROVAL_SETTLED"
+
+    def __init__(self, state: str) -> None:
+        said = {
+            "done": "This was done already. Nothing is done twice.",
+            "declined": "This was declined, so nothing is done.",
+            "lapsed": "This card is out of date, so nothing was done. Ask again.",
+            "running": "This is being done now.",
+        }
+        super().__init__(said.get(state, "This card cannot be used again."))
+
+
+class PersonNeeded(ServiceError):
+    status = 403
+    code = "PERSON_NEEDED"
+
+    def __init__(self, link: str = "") -> None:
+        where = f" Open {link}" if link else " Open pheasant"
+        super().__init__(
+            f"Only a signed-in person can approve this; a key or another agent cannot.{where} "
+            "and press it there."
+        )
+
+
+class HoldNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_HELD_ITEM"
+
+    def __init__(self, hold_id: str) -> None:
+        super().__init__(f"Nothing you deleted is held under {hold_id}")
+
+
+class StillLeaving(ServiceError):
+    status = 409
+    code = "STILL_LEAVING"
+    retryable = True
+
+    def __init__(self, label: str) -> None:
+        super().__init__(f"{label} is still being taken out. Bring it back in a minute.")
+
+
+class ChangedSince(ServiceError):
+    status = 409
+    code = "CHANGED_SINCE"
+
+    def __init__(self, what: str) -> None:
+        super().__init__(f"{what} was changed again since, so it is left as it is now.")
+
+
+class RunNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_AGENT_RUN"
+
+    def __init__(self, run: str) -> None:
+        super().__init__(f"You have no agent run {run}")
+
+
+class RunSettled(ServiceError):
+    status = 409
+    code = "RUN_SETTLED"
+
+    def __init__(self, state: str) -> None:
+        super().__init__(f"This run is {state}, so that is not possible.")
+
+
+class RunLimit(ServiceError):
+    status = 429
+    code = "RUN_LIMIT"
+    retryable = True
+
+    def __init__(self, most: int) -> None:
+        super().__init__(f"Your agent does {most} things at once. Wait for one or stop one.")
+
+
+class OwnAddressOff(ServiceError):
+    status = 409
+    code = "OWN_ADDRESS_OFF"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Agent addresses for people are off here. An Admin can switch them on in Admin."
+        )
+
+
+class OwnToolsOff(ServiceError):
+    status = 409
+    code = "OWN_TOOLS_OFF"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Your agent over MCP is off here. An Admin can switch it on in Admin, "
+            "Agents and schedules."
+        )
+
+
+class WikiPageNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_WIKI_PAGE"
+
+    def __init__(self, slug: str) -> None:
+        super().__init__(f"This wiki has no page {slug!r}")
+
+
+class WikiOff(ServiceError):
+    status = 409
+    code = "WIKI_OFF"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The wiki is off here. An Admin can turn it on in Admin > Knowledge bases > Wiki."
+        )

@@ -13,6 +13,11 @@ from pheasant.services import ServiceContext, agent_scope, manage_hear, virtual_
 from pheasant.services.errors import InvalidRequest, ServiceError
 
 logger = logging.getLogger(__name__)
+WEB = "web"
+WEB_SAYS = (
+    "- web: search the internet for pages, with their exact address and what they say. Fields: "
+    "query (use the words of the person)"
+)
 MOST_BASES = 25
 MOST_GUIDED = 12
 MOST_TOPICS = 8
@@ -211,6 +216,12 @@ def _tasks(asked: Asked, _kb_id: str, _values: Values) -> dict[str, Any]:
     return {key: found[key] for key in ("available", "schedules")}
 
 
+def _wiki(asked: Asked, _kb_id: str, values: Values) -> dict[str, Any]:
+    from pheasant.services import agent_wiki
+
+    return agent_wiki.look(asked.context, values)
+
+
 def _access(asked: Asked, kb_id: str, _values: Values) -> dict[str, Any]:
     from pheasant.services import kb_access
 
@@ -274,13 +285,23 @@ LOOKUPS: dict[str, Lookup] = {
     "watches": Lookup("Questions the person watches, and what changed.", _watches),
     "reports": Lookup("Saved reports and files made from answers.", _reports, "contains"),
     "tasks": Lookup("The person's scheduled tasks.", _tasks),
+    "wiki": Lookup(
+        "What the wiki of a knowledge base says: its pages, one page with its sentences and "
+        "sources, or the pages waiting for a steward.",
+        _wiki,
+        "page, contains, held (true for the waiting ones)",
+    ),
     "access": Lookup("Who can open a knowledge base, its owner and members.", _access),
     "search": Lookup("Passages inside the documents.", _search, "query, source"),
 }
 
 
-def described() -> str:
-    lines = []
+def known(web: bool = False) -> frozenset[str]:
+    return frozenset({*LOOKUPS, WEB}) if web else frozenset(LOOKUPS)
+
+
+def described(web: bool = False) -> str:
+    lines = [WEB_SAYS] if web else []
     for name, one in LOOKUPS.items():
         fields = f"{one.fields}, kb" if one.fields else "kb"
         lines.append(f"- {name}: {one.does} Fields: {fields}.")

@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import workspace_scope
+from pheasant.persistence import prewarm, workspace_scope
 from pheasant.persistence.workspace_scope import APP_ROLE, READ_SETTING, WRITE_SETTING
 
 logger = logging.getLogger(__name__)
@@ -49,6 +49,8 @@ SOURCE_SCOPED: dict[str, tuple[str, bool]] = {
     "document_uses": ("source_id", True),
     "document_use_daily": ("source_id", True),
     "answer_web_pages": ("source_id", True),
+    "wiki_pages": ("source_id", True),
+    "wiki_work": ("source_id", True),
 }
 WRITER_SCOPED: dict[str, bool] = {"connections": True, "idp_groups": True}
 KEY_SCOPED: dict[str, str] = {"region_settings": "kb_id"}
@@ -674,6 +676,7 @@ def _row_security(store: Any, enforced: bool) -> None:
     tables = [t for t in policied_tables() if _columns(store, t)] + _partitions(store)
     if enforced:
         _role(store)
+        prewarm.install(store)
         _indexable_text_match(store)
         for table in tables:
             _policy(store, table)

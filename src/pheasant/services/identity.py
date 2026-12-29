@@ -69,12 +69,9 @@ class IdentityService(DelegatedAccess):
         self.settings = config.security.entra
         from pheasant.security.authorization import ROLE_PERMISSIONS
 
-        if self.settings.role_assignments is not None:
-            for subject, role in self.settings.role_assignments.items():
-                if not subject or role not in ROLE_PERMISSIONS:
-                    raise ValueError(
-                        "Entra role_assignments needs an object id and a valid app role"
-                    )
+        for (_tenant, subject), role in self.settings.pinned().items():
+            if not subject or role not in ROLE_PERMISSIONS:
+                raise ValueError("Entra role_assignments needs an object id and a valid app role")
         token_env = str(getattr(config.security.api_auth, "token_env", "") or "")
         self._shared = os.environ.get(token_env, "").strip() if token_env else ""
         self._role_tokens = []
@@ -140,6 +137,7 @@ class IdentityService(DelegatedAccess):
             "entra": self.entra_enabled,
             "login_url": "/auth/login" if self.entra_enabled else None,
             "provider": self.provider(),
+            "providers": self.providers() if self.entra_enabled else [],
             "tenant_id": self.settings.tenant_id if self.entra_enabled else None,
             "client_id": self.settings.client_id if self.entra_enabled else None,
             "scope": self.api_scope() if self.entra_enabled else None,
@@ -148,7 +146,7 @@ class IdentityService(DelegatedAccess):
         }
 
     def provider(self) -> str | None:
-        if not self.entra_enabled:
+        if not self.entra_enabled or self.settings.other_providers:
             return None
         name = entra.provider_name(self.settings.tenant_id)
         return None if name != "Microsoft" and self.admitted_tenants() else name
@@ -208,8 +206,8 @@ class IdentityService(DelegatedAccess):
         delegated = self.delegated
         if not identity.is_person or (assignments is None and not delegated):
             return identity
-        home = identity.tenant_id == self.settings.tenant_id
-        role = assignments.get(identity.subject) if home and assignments else None
+        home = identity.tenant_id in self.settings.home_tenants()
+        role = self.settings.pinned().get((identity.tenant_id, identity.subject))
         if delegated:
             role = higher_role(role, self._granted_role(identity))
         elif not home:
@@ -317,7 +315,7 @@ class IdentityService(DelegatedAccess):
         orgs = self.admitted_tenants()
         if org:
             tenant = self.organization_tenant(org)
-        elif orgs:
+        elif orgs or self.settings.other_providers:
             choice, _row = auth_tokens.issue(
                 self.state, kind="login_choice", lifetime=LOGIN_TTL, data={"flow": flow, **data}
             )
@@ -331,7 +329,7 @@ class IdentityService(DelegatedAccess):
             data={"flow": flow, "nonce": nonce, "verifier": verifier, "tenant": tenant, **data},
         )
         query = {
-            "client_id": self.settings.client_id,
+            "client_id": self._client_id(tenant),
             "response_type": "code",
             "response_mode": "query",
             "redirect_uri": self.redirect_uri(base_url),
@@ -341,6 +339,8 @@ class IdentityService(DelegatedAccess):
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         }
+        if entra.asks_which_account(tenant):
+            query["prompt"] = "select_account"
         return f"{entra.authorize_endpoint(tenant)}?{urlencode(query)}"
 
     def redirect_uri(self, base_url: str) -> str:
@@ -354,13 +354,13 @@ class IdentityService(DelegatedAccess):
         data = dict(login["data"])
         tenant = str(data.pop("tenant", "") or self.settings.tenant_id)
         form = {
-            "client_id": self.settings.client_id,
+            "client_id": self._client_id(tenant),
             "grant_type": "authorization_code",
             "code": code,
             "redirect_uri": self.redirect_uri(base_url),
             "code_verifier": data.pop("verifier", ""),
             "scope": LOGIN_SCOPE,
-            **self._client_credential(),
+            **self._client_credential(tenant),
         }
         try:
             reply = entra.token_request(tenant, form)
@@ -404,7 +404,15 @@ class IdentityService(DelegatedAccess):
         logger.info("sign-in: principal=%s flow=%s", identity.principal, data.get("flow"))
         return LoginResult(identity=identity, flow=str(data.pop("flow", "ui")), data=data)
 
-    def _client_credential(self) -> dict[str, str]:
+    def _client_credential(self, tenant: str) -> dict[str, str]:
+        other = self.settings.other_provider(tenant)
+        if other is not None:
+            secret = os.environ.get(other.client_secret_env, "")
+            if not secret:
+                raise SignInFailed(
+                    f"the region has no client credential ({other.client_secret_env})"
+                )
+            return {"client_secret": secret}
         federated = str(self.settings.federated_identity_client_id or "").strip()
         if federated:
             assertion = entra.managed_identity_token("api://AzureADTokenExchange", federated)

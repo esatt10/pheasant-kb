@@ -253,9 +253,10 @@ def for_search(
     knowledge_base: str | None = None,
     reader: Any = None,
 ) -> tuple[Any, dict[str, Any]]:
-    from pheasant.services import search_providers, web_research
+    from pheasant.services import search_providers, session_settings, web_research
 
     block: dict[str, Any] = {"asked": True, "ran": False, "effort": effort}
+    session_settings.refuse_locked(context, {"web": session_settings.ON})
     settings = web_research.current(context, knowledge_base)
     if settings.mode == "off":
         block["reason"] = "web research is off in this region"

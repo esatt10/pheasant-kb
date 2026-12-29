@@ -260,7 +260,7 @@ are A2A's.
 `memory` switch for saved artifacts (the `artifacts` source): `"include"`
 (default), `"exclude"` or `"only"`; `true`/`false` mean include/exclude. An
 unknown value, or `only` beside a scope naming another source, is a 422
-`INVALID_REQUEST`. The web UI's **use artifacts** checkbox sends `exclude`.
+`INVALID_REQUEST`. The web UI's **Saved reports** setting sends `exclude` when they are left out.
 
 ### The `memory` argument
 
@@ -305,7 +305,8 @@ Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). 
 | POST | `/agent/talk` | Say something to the agent: a question, *what's ready*, *my tasks*, *pause*, or a task with its timing. `scope` is `knowledge_base` or `workspace` (all you can open). Returns typed `parts` and the same as `text`. See [Talk to the agent](../how-to/talk-to-the-agent.md) |
 | GET, PUT | `/agent/settings` | The limits; change them or the `mode` (`off`, `counting`, `running`) with `settings.manage` |
 | GET | `/agent/comparison` | Shown items beside those held back. Needs `settings.manage` |
-| GET, POST | `/schedules` | Your tasks, or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
+| GET, POST | `/schedules` | Your tasks (`workspace=true`: the Workspace agent's, for an Admin), or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
+| GET, PUT | `/agent/workspace` | The Workspace agent: `name`, `may`, `knowledge_bases`, `answer`. An Admin; changes need a signed-in person |
 | POST | `/schedules/try` | Run a task once now as your own question |
 | GET | `/schedules/asks` | Whether `text` asks for work later or again |
 | GET, PUT, DELETE | `/schedules/{id}` | Read, change (`version` with `action` or `ask`) or delete one |
@@ -351,6 +352,34 @@ See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-
 | POST | `/corrections/{correction_id}/decision` | `{"action": "accept"}` or `"reject"` for one an agent proposed |
 | GET | `/usage/sources` | Times found, used in answers and opened. Every source, or the documents of `source_name`, or one `path` with its log. `days`, `sort` (`cited`, `found`, `opened`, `last_used`, `unused`) |
 | POST | `/agent/actions` | `{"action", "code", "then", "everything", "scope", "knowledge_base"}` from an `action` part of `/agent/talk`: does what the card showed; `parts` holds the next step's card. `409 ACTION_CHANGED` if it changed since |
+| GET | `/agent/actions` | Everything the agent can do: right, level, undo and an example |
+| GET | `/agent/session-settings` | What sessions start with, and what is locked |
+| PUT | `/agent/session-settings` | `{"settings", "locked"}`: workspace defaults and locks (`settings.manage`) |
+| POST | `/agent/runs` | `{"text", "conversation_id", "scope", "knowledge_base", "settings"}`: ask your agent and follow it. See [Approvals](../how-to/agent-approvals.md) |
+| GET | `/agent/runs` | Your last 50 runs |
+| GET | `/agent/runs/{run_id}` | One run; `wait` holds the reply up to 55 s. `waiting` carries the approval's link |
+| POST | `/agent/runs/{run_id}/stop` | Stop it before its next step |
+| POST | `/agent/runs/{run_id}/resume` | Go on after a stop, a failure or a restart |
+| GET | `/agent/address` | Your agent's private A2A address, when it is on |
+| PUT | `/agent/address` | `{"enabled"}`, signed in: a new address each time |
+| GET | `/admin/settings` | Every setting with its value, origin, default and who may change it; `q` finds one by name or common words. See [Admin settings](../how-to/admin-settings.md) |
+| PUT | `/admin/settings` | `{"name", "value", "locked"}`; a `value` of `null` resets it |
+| GET | `/admin/needs` | What waits for an Admin, most urgent first |
+| GET | `/approvals` | What waits for you; `everything=true` adds what was decided |
+| GET | `/approvals/{approval_id}` | One approval with every item it names, 200 at a time (`after`) |
+| POST | `/approvals/{approval_id}` | `{"approve", "everything"}`, by a signed-in person only (`403 PERSON_NEEDED`) |
+| GET | `/held` | What you deleted that can still be brought back |
+| POST | `/held/{hold_id}/restore` | Bring one back |
+| GET | `/agent/sessions` | Your agent sessions; `everyone=true` lists all without words (`security.manage`) |
+| GET | `/agent/costs` | What the agent cost, by person and `by=day\|week\|month`, over `days` (30). `everyone=true` covers others (`security.manage`), never their private knowledge bases |
+| GET | `/agent/sessions/export` | Sessions and steps as `jsonl`, `csv` or `prov` |
+| GET | `/agent/sessions/{session_id}` | One session, step by step |
+| POST | `/agent/sessions/{session_id}/open` | `{"reason"}`: an Admin reads another person's words; that person sees who and why |
+| DELETE | `/agent/sessions/{session_id}/words` | Delete what was said; what was done stays |
+| GET | `/agent/sessions/{session_id}/settings` | A session's settings and where each comes from |
+| PUT | `/agent/sessions/{session_id}/settings` | `{"settings", "place"}`: change them for this session. `403 SETTING_LOCKED` when locked |
+| GET | `/agent/steps/{step_id}` | One step and how it stands now |
+| POST | `/agent/steps/{step_id}/undo` | Take back what one step did. See [Agent sessions](../how-to/agent-sessions.md) |
 
 ## Knowledge gaps
 
@@ -721,7 +750,8 @@ With `fleet.enabled`; `404 FLEET_NOT_ENABLED` without. All Admin.
 | POST | `/fleet/requests` | Ask the operator for more slots (`kind: slots`) or more room here (`kind: storage`). Provisions nothing. |
 | PATCH | `/fleet/requests/{id}` | The operator's answer: `approved`, `declined` or `fulfilled` (`403 FLEET_OPERATOR_REQUIRED` otherwise). |
 
-`GET /auth/login?org=<tenant id or domain>` signs in from a connected
+`GET /auth/config` lists `providers` (`id`, `name`); `GET /auth/login?org=<id>`
+signs in with one of them. `GET /auth/login?org=<tenant id or domain>` signs in from a connected
 organization. See [Host a region for someone else](../how-to/hosted-regions.md).
 
 ## MCP
@@ -729,6 +759,27 @@ organization. See [Host a region for someone else](../how-to/hosted-regions.md).
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/mcp/info` | Transports, a ready-to-paste client config, and the tool list an attached agent gets. |
+
+## Wiki
+
+`{kb}` is a knowledge base's name, or `-` for the one the request is in. See
+[The living wiki](../how-to/living-wiki.md).
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/kb/{kb}/wiki` | The pages you may read and what the wiki is doing. `q` finds a page by its words |
+| GET | `/kb/{kb}/wiki/{slug}` | One page: sentences with citations and marks, sources, related pages, version, what changed |
+| PATCH | `/kb/{kb}/wiki/{slug}` | One change as its steward: `sentence` with `text` (empty removes it), `publish`, `undo`, or `plan` (`pin`, `unpin`, `drop`, `keep`, `note`). `revision` refuses a page that moved on |
+| GET | `/kb/{kb}/wiki/held` | Versions waiting for a steward, with the sentences that come and go |
+| POST | `/kb/{kb}/wiki/compile` | `{"pages", "limit"}`. Without `limit`: how many pages and their cost. With it: writes them, at most for that (Admin) |
+| POST | `/kb/{kb}/wiki/pause` | `{"paused"}`: stop or go on (Admin) |
+| POST | `/kb/{kb}/wiki/remove` | `{"pages"}`: delete pages, held 14 days (Admin). A key gets an approval for a person to press |
+| POST | `/kb/{kb}/wiki/restore` | `{"pages"}`: bring them back |
+| GET | `/kb/{kb}/wiki/measures` | Share of sentences backed, seconds until a page is current, and money spent |
+| GET | `/kb/{kb}/wiki/export` | The published pages as an OKF bundle (ZIP) |
+
+`409 WIKI_OFF` where the wiki is off, `404 UNKNOWN_WIKI_PAGE` for a page that is
+not there or that you may not read.
 
 ## Graph
 
@@ -770,7 +821,7 @@ organization. See [Host a region for someone else](../how-to/hosted-regions.md).
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/auth/config` | What a client may know before it signs in, with `provider`: the name to show on a sign-in button (null when the person picks an organization). |
-| GET | `/auth/choose` | The page that asks which organization to sign in with (`POST` submits it). |
+| GET | `/auth/choose` | The page that asks which provider or organization to sign in with (`POST` submits it). |
 | GET | `/auth/callback` | Where Microsoft Entra returns a sign-in. |
 | GET | `/auth/consent` | The page that asks whether an MCP client may connect (`POST` decides). |
 | GET | `/auth/keys` | Your personal keys. |

@@ -767,6 +767,44 @@ def test_a_stale_vocabulary_is_served_while_one_thread_refreshes_it(tmp_path, mo
         raise AssertionError("the refresh never landed")
 
 
+def test_a_large_corpus_is_sampled_for_its_vocabulary_and_each_reader_has_their_own(
+    tmp_path, monkeypatch
+) -> None:
+    from pheasant.persistence import workspace_scope
+    from pheasant.search import corpus_shape, text_store
+
+    corpus_shape.forget()
+    store = _store(tmp_path)
+    for number in range(40):
+        body = "checkpointing durable workflows " + f"padding{number} " * 400
+        _add_file(store, f"file:demo:{number}.md", f"{number}.md", [("", body)])
+    store.conn.commit()
+    store.execute("ANALYZE chunks_fts")
+    asked: list[str] = []
+    real = store.rows
+
+    def rows(sql, params=()):
+        asked.append(sql)
+        return real(sql, params)
+
+    monkeypatch.setattr(store, "rows", rows)
+    whole = dict(text_store.corpus_vocabulary(store, 24))
+    assert whole["checkpointing"] == 40 and "TABLESAMPLE" not in asked[-1]
+    monkeypatch.setattr(text_store, "VOCAB_SAMPLE_ROWS", 20)
+    part = dict(text_store.corpus_vocabulary(store, 24))
+    assert "TABLESAMPLE SYSTEM (50.0000)" in asked[-1]
+    assert part.get("checkpointing", 0) < 40
+
+    monkeypatch.setattr(
+        text_store,
+        "corpus_vocabulary",
+        lambda state, limit=64: [(str(workspace_scope.request_principal()), 1)],
+    )
+    for person in ("ana@example.com", "bo@example.com"):
+        with workspace_scope.as_principal(person):
+            assert corpus_shape.vocabulary(store, 24) == [(person, 1)]
+
+
 def test_the_vector_count_comes_from_the_resident_copy(tmp_path) -> None:
     from pheasant.search import corpus_shape
 

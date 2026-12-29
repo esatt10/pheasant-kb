@@ -245,7 +245,10 @@ def switcher(context: ServiceContext, request: Any):
 
 def mode_for(context: ServiceContext, request: Any) -> tuple[str, str]:
     from pheasant.assistant import keywords as first_words
+    from pheasant.services import session_settings
 
+    if session_settings.web_is_off(context):
+        return "off", "lock"
     settings = getattr(context.config, "assistant", None)
     if getattr(settings, "keywords", True) is not False:
         directives = first_words.read(getattr(request, "question", "") or "")
@@ -631,12 +634,14 @@ def _keep(
     if not settings.keep:
         block["keep"] = "keeping pages is off"
         return
+    from pheasant.security import workers
     from pheasant.security.identity import bind_identity, current_identity, reset_identity
 
     asker = current_identity()
     token = bind_identity(None)
     try:
-        result = keep_pages(context, helped, getattr(request, "knowledge_base", None))
+        with workers.act_as(workers.WEB_PAGES):
+            result = keep_pages(context, helped, getattr(request, "knowledge_base", None))
     except Exception as exc:
         block["keep"] = f"not kept: {getattr(exc, 'message', None) or exc}"
         return

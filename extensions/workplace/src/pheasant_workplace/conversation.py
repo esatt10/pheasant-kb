@@ -10,7 +10,7 @@ from typing import Any, Protocol
 
 from pheasant.security.identity import WORKPLACE_LINK, Identity, bind_identity, reset_identity
 from pheasant.services.agent_talk_text import drawing_text
-from pheasant_workplace import findings, store
+from pheasant_workplace import cards, findings, store
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,7 @@ HELP = (
     "In a direct message I also show what the agent has for you: *ready*, *digest*, *tasks*, "
     "*results*, *status*, *limits*, *pause* and *resume*."
 )
+_PRESS = re.compile(rf"({cards.APPROVE}|{cards.DECLINE}) (ap-[0-9a-f]{{32}})", re.IGNORECASE)
 ONLY_YOU = "That is about you, so ask me in a direct message."
 
 
@@ -164,6 +165,11 @@ def _handle(services: Any, incoming: Incoming, outlet: Outlet, identity_service:
             findings.show(services, outlet, *scope(services, binding), base, incoming.direct)
         elif (decision := findings.decision(word, rest)) is not None:
             findings.decide(services, outlet, *scope(services, binding), *decision, incoming.direct)
+        elif (press := _PRESS.fullmatch(incoming.text.strip())) is not None:
+            if incoming.direct:
+                _press(services, incoming, outlet, press, public_url(services, identity_service))
+            else:
+                outlet.post(ONLY_YOU)
         elif _for_agent(services, incoming):
             if incoming.direct:
                 _agent(services, incoming, outlet, identity, identity_service)
@@ -173,6 +179,16 @@ def _handle(services: Any, incoming: Incoming, outlet: Outlet, identity_service:
             incoming.direct and _does_work(services, incoming, outlet, identity, identity_service)
         ):
             _answer(services, incoming, outlet, binding, identity)
+
+
+def _press(services: Any, incoming: Incoming, outlet: Outlet, press: Any, base: str) -> None:
+    from pheasant.services import approvals
+
+    yes = press[1].lower() == cards.APPROVE
+    done = approvals.decide(services, press[2], yes, channel=incoming.platform)
+    outlet.post(
+        done["says"], [{"type": "text", "text": done["says"]}, *done.get("parts", [])], base
+    )
 
 
 def _for_agent(services: Any, incoming: Incoming) -> bool:

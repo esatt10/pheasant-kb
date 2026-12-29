@@ -202,7 +202,7 @@ def disable_person(
         raise InvalidRequest("you cannot disable your own account; ask another Admin")
     from pheasant.services.usage import is_operator
 
-    pinned = settings.role_assignments or {}
+    pinned = {subject for _tenant, subject in settings.pinned()}
     if person in pinned and not is_operator(context.config):
         raise OperatorRequired("disable an admin the deployment pinned")
     email, subject = (person.lower(), "") if "@" in person else ("", person)

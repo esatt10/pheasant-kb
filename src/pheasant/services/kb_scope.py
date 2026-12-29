@@ -254,9 +254,12 @@ def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
             return False
     if row.get("visibility") not in {"owner", "members", "private"}:
         return True
+    from pheasant.security import workers
     from pheasant.security.authorization import allowed
 
-    if identity is None or allowed("security.manage"):
+    if identity is None:
+        return workers.unattended()
+    if allowed("security.manage"):
         return True
     principal = (identity.principal or "").lower()
     if principal and principal == str(row.get("owner") or "").lower():

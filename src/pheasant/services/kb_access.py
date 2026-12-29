@@ -129,6 +129,7 @@ def _people(context: ServiceContext, entries: list[dict[str, Any]]) -> list[dict
             member = any(str(m["member"]).lower() == name for m in entry["members"])
             if (
                 admin
+                and entry["visibility"] != "private"
                 or entry["visibility"] == "everyone"
                 and (role or name.startswith("group:"))
                 or owner == name

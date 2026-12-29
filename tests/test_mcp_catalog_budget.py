@@ -13,7 +13,7 @@ from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.mcp_server import profiles, server, skills  # noqa: E402
 from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: E402
 
-OWNER_CEILINGS = {"core": 184_500, "gtm": 21_000}
+OWNER_CEILINGS = {"core": 188_600, "gtm": 21_000}
 NEW_EXTENSION_CEILING = 25_000
 WORK_CEILING = 16_000
 TOOL_CEILING = 7_500
@@ -138,7 +138,7 @@ def test_without_extensions_the_agent_url_is_the_core_list(monkeypatch):
     tools = listed(mcp, profiles.AGENT)
     assert {tool.name for tool in tools} == set(profiles.AGENT_CORE_TOOLS)
     assert sum(size(tool) for tool in tools) <= AGENT_CORE_CEILING
-    assert list(mcp.pheasant_profiles) == [profiles.AGENT, profiles.WORK]
+    assert list(mcp.pheasant_profiles) == [profiles.AGENT, profiles.ME, profiles.WORK]
     assert not extension_tools & {tool.name for tool in listed(mcp)}
 
 

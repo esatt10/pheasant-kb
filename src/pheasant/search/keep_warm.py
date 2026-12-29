@@ -6,6 +6,7 @@ import threading
 from typing import Any
 
 from pheasant.search import corpus_shape
+from pheasant.security import workers
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,8 @@ def start(
             vocabulary()
             warm_path()
 
-    thread = threading.Thread(target=beat, name="pheasant-keep-warm", daemon=True)
+    thread = threading.Thread(
+        target=workers.running_as(workers.WARM, beat), name="pheasant-keep-warm", daemon=True
+    )
     thread.start()
     return thread

@@ -3,16 +3,21 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pheasant.persistence import change_events
+from pheasant.persistence import cache_key, change_events
 
 logger = logging.getLogger(__name__)
 
 BATCH = 500
+LATE = timedelta(hours=1)
+SWEEP_SECONDS = 600.0
+
+_swept: dict[tuple, tuple[float, str]] = {}
 
 
 @dataclass(frozen=True)
@@ -84,15 +89,27 @@ def _start(state: Any, kb_id: str, consumer: str) -> bool:
 def pending(state: Any, kb_id: str, consumer: str, *, limit: int = BATCH) -> list[Change]:
     if not _start(state, kb_id, consumer):
         return []
+    now = datetime.now(UTC)
+    key = (cache_key.of(getattr(state, "backend", state)), kb_id, consumer)
+    swept, since = _swept.get(key, (0.0, ""))
+    if since and time.monotonic() - swept > SWEEP_SECONDS:
+        since = ""
     rows = state.rows(
-        "SELECT e.id, e.source_id, e.status, e.finished_at, e.details_json, "
-        "EXISTS (SELECT 1 FROM change_acks r WHERE r.consumer=? AND r.event_id=e.id) AS retried "
-        f"FROM sync_events e WHERE {change_events.OPEN} AND e.event_type='sync.completed' "
-        "AND e.finished_at IS NOT NULL ORDER BY e.finished_at, e.id LIMIT ?",
-        (consumer, consumer, datetime.now(UTC).isoformat(), limit),
+        "SELECT * FROM (SELECT e.id, e.source_id, e.status, e.finished_at, e.details_json, "
+        "r.event_id IS NOT NULL AS retried, COALESCE(r.next_at <= ?, TRUE) AS due "
+        "FROM sync_events e LEFT JOIN change_acks r ON r.consumer=? AND r.event_id=e.id "
+        "WHERE e.finished_at >= ? AND e.event_type='sync.completed' "
+        "AND (r.event_id IS NULL OR r.state='retry')) AS unread "
+        "ORDER BY due DESC, finished_at, id LIMIT ?",
+        (now.isoformat(), consumer, since, limit),
     )
+    if len(rows) < limit:
+        oldest = min([now, *(_when(row["finished_at"]) for row in rows)])
+        _swept[key] = (swept if since else time.monotonic(), _stamp(oldest - LATE))
     changes = []
     for row in rows:
+        if not row["due"]:
+            continue
         try:
             details = json.loads(row["details_json"] or "{}")
         except ValueError:
@@ -108,6 +125,15 @@ def pending(state: Any, kb_id: str, consumer: str, *, limit: int = BATCH) -> lis
             )
         )
     return changes
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _when(stamp: Any) -> datetime:
+    moment = datetime.fromisoformat(str(stamp))
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def acknowledge(state: Any, consumer: str, changes: Sequence[Change]) -> None:

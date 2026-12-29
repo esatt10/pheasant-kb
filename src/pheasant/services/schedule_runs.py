@@ -16,19 +16,26 @@ from pheasant.services import (
     prepared,
     run_engine,
     schedule_places,
+    schedule_steps,
+    schedule_wakes,
     watch_notices,
     watch_recheck,
+    workspace_agent,
 )
 from pheasant.services.schedules import ASK_AFTER, trigger_id
 
 logger = logging.getLogger(__name__)
 
 KIND = "schedule"
+FAST = "schedule_steps"
+LOST = "You no longer have access to what it reads."
+LOST_AGENT = "No Admin answers for the Workspace agent, or workspace schedules are off."
 POST = "schedule_post"
 BRIEF_CHARS = 3_000
 NOT_RUN = {
     "off": "Not run: work that runs by itself is switched off.",
     "digest": "Not run: it was paused, or a spending limit was reached.",
+    "own_change": "Not run: schedules had already started each other as often as they may.",
 }
 TO_RUN = {
     "stopped": store.SKIPPED,
@@ -40,7 +47,10 @@ TO_RUN = {
 def tick(context: ServiceContext, now: datetime | None = None) -> dict[str, int]:
     if not context.config.agents.schedules_enabled:
         return {}
-    due = store.take_due(context.state, now)
+    store.end_old(context.state, agent_settings.rules(context).schedule_days, now)
+    schedule_wakes.look(context, now)
+    workspace_agent.look(context, now)
+    due = store.take_due(context.state, now, configured=context.config.knowledge_base_id)
     offered = _offer_waiting(context)
     ended = _settle(context)
     return {"due": due, "offered": offered, "ended": ended}
@@ -53,18 +63,21 @@ def _offer_waiting(context: ServiceContext) -> int:
     room = _room(context, sorted({run["owner"] for run in waiting}))
     offers: dict[str, Offer] = {}
     for run in waiting:
-        if room[run["owner"]] <= 0:
+        kind = FAST if run["steps"] else KIND
+        if room[run["owner"], kind] <= 0:
             continue
-        room[run["owner"]] -= 1
+        room[run["owner"], kind] -= 1
         offers[run["id"]] = Offer(
             trigger_id=trigger_id(run["schedule_id"]),
-            kind=KIND,
+            kind=kind,
             principal=run["owner"],
             item_id=run["schedule_id"],
             version=run["due_at"],
             title=run["task"][:200],
             payload={"run": run["id"], "kb": run["kb_id"]},
             joins=False,
+            counts_hourly=kind == KIND,
+            cause=change_events.carried(run["woken"].get("cause")),
         )
     outcomes: dict[str, str] = {}
     run_engine.offer(context, list(offers.values()), outcomes=outcomes)
@@ -86,17 +99,23 @@ def _offer_waiting(context: ServiceContext) -> int:
     return len(taken)
 
 
-def _room(context: ServiceContext, owners: list[str]) -> dict[str, int]:
-    most = agent_settings.rules(context).jobs_per_person_per_hour
+def _room(context: ServiceContext, owners: list[str]) -> dict[tuple[str, str], int]:
+    rules = agent_settings.rules(context)
+    most = {KIND: rules.jobs_per_person_per_hour, FAST: rules.code_runs_per_person_per_hour}
     since = run_store.stamp(datetime.now(UTC) - timedelta(hours=1))
     with workspace_scope.pool():
         rows = context.state.rows(
-            "SELECT principal, COUNT(*) AS n FROM run_jobs WHERE kind=? AND created_at>? "
-            "AND principal = ANY(?::text[]) GROUP BY principal",
-            (KIND, since, owners),
+            "SELECT principal, kind, COUNT(*) AS n FROM run_jobs WHERE kind = ANY(?::text[]) "
+            "AND created_at>? AND principal = ANY(?::text[]) GROUP BY principal, kind",
+            (list(most), since, owners),
         )
-    used = {str(row["principal"]): int(row["n"]) for row in rows}
-    return {owner: most - used.get(owner, 0) for owner in owners}
+    whole = {**most, KIND: rules.jobs_per_workspace_per_hour}
+    used = {(str(row["principal"]), str(row["kind"])): int(row["n"]) for row in rows}
+    return {
+        (owner, kind): limit - used.get((owner, kind), 0)
+        for owner in owners
+        for kind, limit in (whole if workspace_agent.is_agent(owner) else most).items()
+    }
 
 
 def _settle(context: ServiceContext) -> int:
@@ -115,31 +134,30 @@ def _settle(context: ServiceContext) -> int:
 
 
 def _pause(context: ServiceContext, schedule_id: str, reason: str) -> None:
-    with workspace_scope.pool():
-        context.state.execute(
-            "UPDATE schedules SET state='paused', pause_reason=?, version=version+1, updated_at=? "
-            "WHERE id=? AND state='active'",
-            (reason, store.stamp(), schedule_id),
-        )
+    store.pause(context.state, schedule_id, reason)
 
 
 def run(context: ServiceContext, work: Any) -> Any:
     claim = work.claim
     kb_id = str(claim.payload["kb"])
+    saved = store.saved_identity(context.state, claim.item_id, claim.principal)
     try:
         with (
             kb_scope.bound_owner(context.state, kb_id),
-            acting.as_person(context, claim.principal),
+            acting.as_person(context, claim.principal, saved),
         ):
             finish = _run(context, work)
     except acting.AccessLost:
-        _pause(context, claim.item_id, "access_lost")
-        watch_notices.pause_principal(context, claim.principal)
+        if workspace_agent.is_agent(claim.principal):
+            _pause(context, claim.item_id, workspace_agent.UNANSWERED)
+        else:
+            _pause(context, claim.item_id, "access_lost")
+            watch_notices.pause_principal(context, claim.principal)
         store.set_run(
             context.state,
             claim.payload["run"],
             state=store.FAILED,
-            error="You no longer have access to what it reads.",
+            error=LOST_AGENT if workspace_agent.is_agent(claim.principal) else LOST,
             finished_at=store.stamp(),
         )
         return lambda: {"stopped": "access_lost"}
@@ -161,6 +179,10 @@ def _run(context: ServiceContext, work: Any) -> Any:
     if held is None:
         return lambda: {"nothing": "the task was deleted"}
     store.set_run(state, run_id, state=store.RUNNING, started_at=store.stamp())
+    if held["steps"]:
+        did = schedule_steps.run(context, work, held, run_id)
+        result = {"answer": schedule_steps.says(did), **did}
+        return lambda: _keep(context, held, run_id, store.DONE, result, "", [])
     seen = watch_recheck.evidence(context, held["task"], who, held["sources"])
     mark = watch_recheck.fingerprint(seen)
     if mark == held["fingerprint"]:
@@ -275,4 +297,8 @@ def _newest(context: ServiceContext, held: dict[str, Any]) -> bool | None:
     return True if rows else None
 
 
+for _kind in (KIND, FAST):
+    run_engine.SAVED_IDENTITY[_kind] = lambda context, claim: store.saved_identity(
+        context.state, claim.item_id, claim.principal
+    )
 prepared.ACTIONS[POST] = prepared.Action(_post, _newest, schedule_places.unclear)

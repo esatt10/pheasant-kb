@@ -55,6 +55,7 @@ def add_many(
 
     added: dict[str, dict[str, Any]] = {}
     extended: set[str] = set()
+    placed: dict[str, str] = {}
     refused: list[dict[str, Any]] = []
     found = address_check.check(context, targets, connection=request.connection, **checks)
     for one in found:
@@ -69,6 +70,7 @@ def add_many(
             continue
         extended.update(set(done["extended"]) - set(added))
         for source in done["sources"]:
+            placed.setdefault(one["address"], source["name"])
             added[source["name"]] = source
             if one["files"] and source["name"] not in extended:
                 expect(context.state, source["name"], one["files"])
@@ -76,6 +78,7 @@ def add_many(
         "status": "registered" if added else "refused",
         "knowledge_base": context.knowledge_base(request.knowledge_base),
         "sources": list(added.values()),
+        "placed": placed,
         "extended": sorted(extended),
         "refused": refused,
     }

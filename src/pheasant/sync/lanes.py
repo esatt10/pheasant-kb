@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.security import workers
+
 logger = logging.getLogger(__name__)
 
 LIVE = "live"
@@ -284,7 +286,7 @@ class LaneScheduler:
     def _start(self, item: Waiting, work: Callable[[], Any] | None = None) -> None:
         self.running[item.source] = item
         thread = threading.Thread(
-            target=self._run_lane,
+            target=workers.running_as(workers.SYNCS, self._run_lane),
             args=(item, work),
             name=f"pheasant-lane-{item.source}",
             daemon=True,
@@ -377,7 +379,9 @@ class LaneScheduler:
 
     def run(self) -> None:
         claimer = threading.Thread(
-            target=self._claim_forever, name="pheasant-lane-claimer", daemon=True
+            target=workers.running_as(workers.SYNCS, self._claim_forever),
+            name="pheasant-lane-claimer",
+            daemon=True,
         )
         claimer.start()
         last_extra = 0.0

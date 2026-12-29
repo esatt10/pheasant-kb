@@ -541,6 +541,8 @@ def _load(
     if not rows:
         raise ArtifactNotFound(artifact_id)
     record = _record(rows[0])
+    if record.get("kind") == "wiki":
+        raise ArtifactNotFound(artifact_id)
     if record["payload"].get("scope", "org") != "org" and record.get("owner") != owner(principal):
         raise ArtifactNotFound(artifact_id)
     _mark_indexed(context, [record])

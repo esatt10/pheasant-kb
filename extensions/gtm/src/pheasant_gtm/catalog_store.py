@@ -212,6 +212,23 @@ def due_params(now: float, refresh_all: bool = False) -> tuple:
     return (refresh_all, now, FAILURE_RETRY_SECONDS, now)
 
 
+def standing(state: Any, source: str) -> tuple:
+    return tuple(
+        tuple(row.values())
+        for row in map(
+            dict,
+            state.rows(
+                "SELECT c.company_id, c.xmin::text AS company, p.xmin::text AS publication, "
+                "(SELECT last_indexed_at FROM sources s WHERE s.id=c.source_id) AS indexed "
+                "FROM gtm_catalog_companies c LEFT JOIN gtm_catalog_publications p "
+                "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
+                "WHERE c.source_id=? ORDER BY c.company_id",
+                (source,),
+            ),
+        )
+    )
+
+
 def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> list[dict]:
     return state.rows(
         "SELECT company_id,settings_json,state_json,requested_at,checked_at "

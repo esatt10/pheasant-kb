@@ -9,7 +9,7 @@ import pytest
 
 from pheasant import request_budget
 from pheasant.artifacts.policy import MemoryPolicy
-from pheasant.persistence import workspace_rls, workspace_scope
+from pheasant.persistence import prewarm, workspace_rls, workspace_scope
 from pheasant.persistence.backends import PostgresBackend
 from pheasant.persistence.graph_candidates import edge_types
 from pheasant.persistence.graph_rows import GraphRowStore
@@ -148,6 +148,20 @@ def test_a_scope_too_rare_to_scan_scores_a_bounded_number_of_rows(
     assert seen == [40, 1]
     assert found and all(hit["relative_path"].startswith("d1/") for hit in found)
     assert [hit["relative_path"] for hit in few] == ["d1/p1000.md"]
+
+
+def test_the_apps_own_role_loads_the_search_index_into_memory(store: StateStore) -> None:
+    with workspace_scope.bind("region"):
+        role = store.rows("SELECT rolsuper AS s FROM pg_roles WHERE rolname = current_role")
+        warmed = prewarm.warm_search_relations(store)
+        names = [name for name, size in prewarm._targets(store, ("chunks_fts",)) if size]
+    assert not role[0]["s"], "the live app never runs as the database's owner"
+    assert warmed["available"] is True and warmed["failed"] == [], warmed
+    part = workspace_scope.partition_table("region")
+    words = [name for name in names if name.endswith("_expr_idx")]
+    assert names[: len(words)] == words, "BM25 indexes are read before anything else"
+    assert any(name.startswith(part) for name in words) and part in names
+    assert warmed["buffered_bytes"] > 0
 
 
 def test_the_scan_never_reaches_another_persons_rows(store: StateStore) -> None:

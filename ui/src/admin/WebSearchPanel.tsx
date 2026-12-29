@@ -46,29 +46,16 @@ export function WebSearchPanel() {
 }
 
 function WorkspaceCard() {
-  const queryClient = useQueryClient();
   const workspace = useQuery({ queryKey: ["web-search-workspace"], queryFn: () => api.webSearchWorkspace() });
-  const change = useMutation({
-    mutationFn: (body: Partial<WebSearchWorkspace["settings"]>) => api.configureWebSearchWorkspace(body),
-    onSuccess: (data) => {
-      queryClient.setQueryData(["web-search-workspace"], data);
-      void queryClient.invalidateQueries({ queryKey: ["web-research"] });
-    },
-  });
   if (workspace.isLoading) return <p className="muted small">Loading…</p>;
   if (workspace.isError) return <div className="banner banner--error">{(workspace.error as Error).message}</div>;
   const data = workspace.data!;
-  const { settings, connection } = data;
-  const enabled = new Set(settings.exa_features);
-  const toggle = (feature: string, on: boolean) => {
-    const next = data.features.filter((name) => (name === feature ? on : enabled.has(name)));
-    change.mutate({ exa_features: next });
-  };
+  const { connection } = data;
   return (
     <section className="section controls-card" aria-labelledby="web-search-title">
       <div className="controls-card__head">
         <h2 className="section__title" id="web-search-title">
-          Exa for this workspace
+          Exa connection
         </h2>
         <span className={`pill ${connection.connected ? "pill--accent" : ""}`}>
           {connection.connected ? "Connected" : "Not connected"}
@@ -78,35 +65,8 @@ function WorkspaceCard() {
         Exa uses the <code>{connection.name}</code> connection
         {connection.checked ? `, checked ${new Date(connection.checked).toLocaleString()}` : ""}
         {connection.detail ? ` (${connection.detail})` : ""}. Add or check it in{" "}
-        <Link to="/sources">Sources &gt; Connections</Link>. Each knowledge base picks its providers under Web
-        research.
+        <Link to="/sources">Sources &gt; Connections</Link>.
       </p>
-      {change.isError ? <div className="banner banner--error">{(change.error as Error).message}</div> : null}
-      <fieldset className="controls-card__form" disabled={change.isPending}>
-        <legend className="muted small">Workspace limits</legend>
-        <label className="small">
-          Workspace monthly Exa cap in dollars{" "}
-          <TextInput
-            type="number"
-            min={0}
-            step="0.01"
-            defaultValue={settings.exa_workspace_monthly_cap_dollars ?? ""}
-            key={String(settings.exa_workspace_monthly_cap_dollars)}
-            onBlur={(event) => {
-              const text = event.target.value.trim();
-              const next = text === "" ? null : Number(text);
-              if (next !== settings.exa_workspace_monthly_cap_dollars)
-                change.mutate({ exa_workspace_monthly_cap_dollars: next });
-            }}
-          />
-        </label>
-        {data.features.map((feature) => (
-          <label key={feature} className="small">
-            <Checkbox checked={enabled.has(feature)} onChange={(event) => toggle(feature, event.target.checked)} />{" "}
-            Exa for {feature}
-          </label>
-        ))}
-      </fieldset>
     </section>
   );
 }

@@ -57,6 +57,16 @@ export const CORE_PLACES: readonly Place[] = [
     keywords: ["build", "documents", "knowledge builder", "canvas", "model", "combine"],
   },
   {
+    id: "wiki",
+    to: "/wiki",
+    label: "Wiki",
+    icon: "wiki",
+    group: "more",
+    section: "This knowledge base",
+    order: 2,
+    keywords: ["pages", "encyclopedia", "subjects", "held", "steward", "@wiki"],
+  },
+  {
     id: "watches",
     to: "/watches",
     label: "Watches",

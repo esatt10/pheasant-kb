@@ -182,8 +182,8 @@ def change(
     return load(context, draft_id, principal), outcome
 
 
-def _remember(payload: dict[str, Any], document: dict[str, Any], label: str) -> None:
-    kept = {key: document.get(key) for key in KEPT_FOR_UNDO}
+def _remember(payload: dict[str, Any], document: dict[str, Any], label: str, **more: Any) -> None:
+    kept = {**{key: document.get(key) for key in KEPT_FOR_UNDO}, **more}
     history = payload.setdefault("undo", [])
     history.append({"label": label, "at": now(), "state": pack(kept)})
     del history[:-UNDO_STEPS]

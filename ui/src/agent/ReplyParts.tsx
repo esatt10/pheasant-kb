@@ -9,6 +9,7 @@ import { Button } from "../components/form";
 import { FindingRow } from "../findings/FindingsPanel";
 import { PreparedCard } from "../watches/ReadyForYou";
 import { ActionCard } from "../learning/ActionCard";
+import { StepDone } from "../session/StepDone";
 import { CorrectionCard, CorrectionSaved } from "../learning/CorrectionCard";
 import "../watches/ready.css";
 import "./agent.css";
@@ -32,9 +33,9 @@ export function ReplyParts({ parts, onSay, onAsk, onSettled, onShown }: { parts:
 }
 
 function PlacedPart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number } & Doing) {
-  const { scope } = useAim();
+  const { scope, session } = useAim();
   const knowledgeBase = part.knowledge_base;
-  const aimed = useMemo(() => ({ scope, knowledgeBase }), [scope, knowledgeBase]);
+  const aimed = useMemo(() => ({ scope, knowledgeBase, session }), [scope, knowledgeBase, session]);
   const where = whereOf(part);
   const one = (
     <OnePart
@@ -61,7 +62,7 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
   const navigate = useNavigate();
   const { open } = useAim();
   const settle = (text: string, ...more: Part[]) => {
-    onSettled(at, [{ type: "text", text, tone: "note" }, ...more]);
+    onSettled(at, text ? [{ type: "text", text, tone: "note" }, ...more] : more);
     void client.invalidateQueries({ queryKey: ["prepared"] });
   };
   switch (part.type) {
@@ -80,7 +81,7 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
     case "task":
       return <ul className="tasks__list"><LiveTask task={part.task} /></ul>;
     case "card":
-      return <CheckCard text={part.ask} onSaved={(task) => settle("Saved. It starts by itself at the time below.", { type: "task", task }, { type: "link", label: "See it on Scheduled", to: "/schedules" })} onClose={() => settle("Cancelled. Nothing was saved.")} onAnswerNow={() => onAsk(part.ask)} />;
+      return <CheckCard text={part.ask} workspace={part.workspace} onSaved={(task) => settle("Saved. It starts by itself at the time below.", { type: "task", task }, { type: "link", label: "See it on Scheduled", to: "/schedules" })} onClose={() => settle("Cancelled. Nothing was saved.")} onAnswerNow={() => onAsk(part.ask)} />;
     case "result":
       return (
         <section className="tasks__item" aria-label={`Result of ${part.task.task}`}>
@@ -99,13 +100,16 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
           onSay={onSay}
           onClose={() => settle("Cancelled. Nothing was changed.")}
           onDone={(done) => settle(
-            done.says,
+            done.step ? "" : done.says,
+            ...(done.step ? [{ type: "done" as const, title: part.title, says: done.says, step: done.step, can_undo: done.can_undo }] : []),
             ...(done.open ? [{ type: "open_kb" as const, id: done.open }] : []),
             ...(done.parts ?? []),
-            ...(done.undo ? [{ type: "choices" as const, options: [{ label: "Undo", say: done.undo }] }] : []),
+            ...(done.undo && !(done.step && done.can_undo) ? [{ type: "choices" as const, options: [{ label: "Undo", say: done.undo }] }] : []),
           )}
         />
       );
+    case "done":
+      return <StepDone title={part.title} says={part.says} step={part.step} canUndo={part.can_undo} />;
     case "correction":
       return <CorrectionCard draft={part} onSaved={(made) => onSettled(at, [{ type: "corrected", made }])} onClose={() => settle("Cancelled. Nothing was corrected.")} />;
     case "corrected":

@@ -8,7 +8,7 @@ import pytest
 
 from pheasant.api.app import create_app
 from pheasant.persistence import fluid as locks
-from pheasant.persistence import graph_subset
+from pheasant.persistence import graph_subset, workspace_scope
 from pheasant.persistence.graph_rows import GraphRowStore
 from pheasant.services import fluid_entities
 from tests.test_composed_kb_reads import Region, region  # noqa: F401
@@ -305,3 +305,27 @@ def test_the_checks_behind_an_answer_run_in_a_built_knowledge_base(
     answer = client.post("/assistant/chat", headers=headers, json={"question": "deliveryplan1"})
     assert answer.status_code == 200, answer.text
     assert judged == ["delivery"]
+
+
+@pytest.mark.parametrize("stored", [False, True])
+def test_an_answer_in_a_built_knowledge_base_is_a_step_only_its_owner_reads(
+    region: Region,  # noqa: F811
+    stored: bool,
+) -> None:
+    client, headers = _launch(region)
+    if stored:
+        kept = {"markdown": "# Kept\n\nTogether."}
+        made = client.post("/artifacts", headers=headers, json=kept)
+        assert made.status_code == 200, made.text
+    said = {"text": "Show my tasks", "scope": "knowledge_base", "answer": False}
+    talk = client.post("/agent/talk", headers=headers, json=said)
+    assert talk.status_code == 200, talk.text
+    asked = {"question": "deliveryplan1", "conversation_id": talk.json()["session"]}
+    for path in ("/assistant/chat", "/assistant/chat/stream"):
+        answer = client.post(path, headers=headers, json=asked)
+        assert answer.status_code == 200 and "READ_ONLY" not in answer.text, answer.text
+    state = client.app.state.services.state
+    with workspace_scope.pool():
+        steps = state.rows("SELECT * FROM agent_steps WHERE action='answer'")
+    assert [step["state"] for step in steps] == ["done", "done"]
+    assert all(step["private_owner"] for step in steps), "its words are its owner's"

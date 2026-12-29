@@ -58,6 +58,7 @@ from pheasant.services import ServiceContext, composed_storage
 from pheasant.services import graph as graph_service
 from pheasant.services import retrieval as retrieval_service
 from pheasant.services.archive import Indexing
+from pheasant.services.desk import of as desk_of
 from pheasant.services.errors import SourceNotFound
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.web_connector import web_source_for_agent
@@ -139,12 +140,15 @@ class PheasantTools(
             usage_tracking=config.memory.usage_tracking,
             stage_sample_rate=config.observability.interactions.stage_sample_rate,
         )
+        desk = desk_of(config)
+        desk.jobs = desk.jobs or self.jobs
         self.services = ServiceContext(
             config=config,
             state=self.state,
             searcher=self.searcher,
             graph=self.graph,
             engine=self.engine,
+            desk=desk,
             indexing=Indexing(
                 local=not self._remote_graph,
                 start_sync=self._sync_for_archive,
@@ -448,13 +452,11 @@ class PheasantTools(
         require_permission("sources.manage")
         self._require_knowledge_base(knowledge_base)
         self._require_source(source_name)
-        if self._remote_graph:
-            raise RuntimeError(
-                "source removal changes the graph and must run on the indexer/control plane"
-            )
-        self.engine.remove_source(source_name)
+        from pheasant.services import holding
+
+        done = holding.remove_source(self.services, source_name)
         self._audit(source_name, "remove_source", actor, transport, client_id, utc_now())
-        return {"status": "removed", "source_name": source_name}
+        return done
 
     def promote_runtime_source_to_config(
         self,

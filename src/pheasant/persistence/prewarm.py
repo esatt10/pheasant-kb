@@ -17,6 +17,8 @@ SEARCH_RELATIONS: tuple[str, ...] = (
 
 MAX_BYTES = 1536 * 1024 * 1024
 
+CACHE_SHARE = 0.6
+
 MARKER = "pheasant-prewarm"
 
 
@@ -29,6 +31,11 @@ def warm_search_relations(
     began = time.monotonic()
     try:
         if not _extension(state):
+            logger.warning(
+                "The search index is not loaded into memory at start, so first searches read "
+                "from disk. An owner of this database fixes it by running once: "
+                "CREATE EXTENSION pg_prewarm"
+            )
             return {"available": False, "reason": "pg_prewarm is not installed on this server"}
         targets = _targets(state, relations)
         shared = int(
@@ -48,22 +55,25 @@ def warm_search_relations(
             continue
         chosen.append((name, size))
         total += size
-    mode = "buffer" if total <= shared // 2 else "read"
-    blocks = 0
+    blocks = held = 0
+    room = int(shared * CACHE_SHARE)
     failed: list[str] = []
-    for name, _size in chosen:
+    for name, size in chosen:
+        mode = "buffer" if held + size <= room else "read"
         try:
             row = state.rows(
                 f"SELECT /* {MARKER} */ pg_prewarm(CAST(? AS regclass), ?) AS blocks",
                 (name, mode),
             )
             blocks += int(row[0]["blocks"] or 0)
+            held += size if mode == "buffer" else 0
         except Exception:  # noqa: BLE001 - one relation (dropped mid-way, say) is not all
             logger.debug("prewarm: %s failed", name, exc_info=True)
             failed.append(name)
     outcome = {
         "available": True,
-        "mode": mode,
+        "mode": "buffer" if held == total else "read",
+        "buffered_bytes": held,
         "relations": len(chosen) - len(failed),
         "bytes": total,
         "blocks": blocks,
@@ -72,13 +82,22 @@ def warm_search_relations(
         "seconds": round(time.monotonic() - began, 2),
     }
     logger.info(
-        "Warmed the search path's tables: %d relation(s), %.0f MB into %s cache in %.1fs",
+        "Warmed the search path's tables: %d relation(s), %.0f MB read, %.0f MB of it into "
+        "the database's own cache, in %.1fs",
         outcome["relations"],
         total / 1048576,
-        "the database's" if mode == "buffer" else "the operating system's",
+        held / 1048576,
         outcome["seconds"],
     )
     return outcome
+
+
+def install(store: Any) -> None:
+    try:
+        with store.conn:
+            store.conn.execute("CREATE EXTENSION IF NOT EXISTS pg_prewarm")
+    except Exception:  # noqa: BLE001 - searches work without it, only colder
+        logger.warning("pg_prewarm could not be installed", exc_info=True)
 
 
 def _extension(state: Any) -> bool:
@@ -98,12 +117,15 @@ def _targets(state: Any, relations: tuple[str, ...]) -> list[tuple[str, int]]:
     out: list[tuple[str, int]] = []
     for relation in relations:
         rows = state.rows(
-            "SELECT c.relname AS name, pg_relation_size(c.oid) AS size, 0 AS ord"
-            " FROM pg_class c WHERE c.oid = to_regclass(?)"
+            "WITH parts AS (SELECT to_regclass(?)::oid AS oid"
+            " UNION SELECT relid::oid FROM pg_partition_tree(to_regclass(?)))"
+            " SELECT c.oid::regclass::text AS name, pg_relation_size(c.oid) AS size, 1 AS ord"
+            " FROM pg_class c JOIN parts p ON p.oid = c.oid"
             " UNION ALL"
-            " SELECT i.relname, pg_relation_size(i.oid), 1"
-            " FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid"
-            " WHERE x.indrelid = to_regclass(?)"
+            " SELECT i.oid::regclass::text, pg_relation_size(i.oid),"
+            " CASE WHEN a.amname = 'bm25' THEN 0 ELSE 2 END"
+            " FROM pg_index x JOIN parts p ON p.oid = x.indrelid"
+            " JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_am a ON a.oid = i.relam"
             " ORDER BY ord, name",
             (relation, relation),
         )

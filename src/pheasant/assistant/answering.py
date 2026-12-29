@@ -20,6 +20,7 @@ from pheasant.connections import environment as connection_environment
 from pheasant.search.criteria import scoped_sources
 
 logger = logging.getLogger(__name__)
+SCOPED = frozenset({"@current", "@dir", "@exclude", "@wiki"})
 
 
 def resolve_llm(config: Any, credential: Any = None, env: dict[str, str] | None = None) -> Any:
@@ -225,12 +226,15 @@ def answer_question(
             source_name=source_name,
             path_prefix=path_prefix,
             exclude_documents=[*(exclude_documents or []), *directives.exclude],
-            used=tuple(k for k in directives.used if k in {"@current", "@dir", "@exclude"}),
+            used=tuple(k for k in directives.used if k in SCOPED),
             principal=principal,
             principal_groups=principal_groups,
             filters=filters,
         )
         source_name, path_prefix = scope.source_name, scope.path_prefix
+        if directives.scope == "wiki":
+            source_names = None
+            exclude_sources = [one for one in exclude_sources or [] if one != source_name]
     depth = directives.depth or depth
     visual = directives.visual or visual
     max_results = max_results or int(getattr(settings, "max_context_chunks", 8) or 8)

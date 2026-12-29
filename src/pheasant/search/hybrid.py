@@ -37,6 +37,7 @@ from pheasant.search.ranking import DEFAULT_RANKING, RankingParameters
 from pheasant.search.text_store import SearchStore
 from pheasant.search.vector_scope import scope_kwargs as _scope_kwargs
 from pheasant.search.vector_store import VectorSearcher
+from pheasant.search.wiki_hits import settled
 from pheasant.security.authorization import scoped_principal
 from pheasant.telemetry.interactions import annotate_current
 
@@ -519,6 +520,14 @@ class HybridSearch:
                 for name in ("text", "vector")
             )
             _filter_stage("acl")
+
+        text_results, vector_results, graph_results = settled(
+            getattr(self.store, "state", None),
+            (text_results, vector_results, graph_results),
+            partial(is_allowed, identities=identities, default_public=default_public)
+            if enforced
+            else None,
+        )
 
         if memory_index and policy.mode == "prefer":
             text_results, vector_results, graph_results = prefer_memory(

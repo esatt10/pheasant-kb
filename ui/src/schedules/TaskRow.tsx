@@ -8,10 +8,10 @@ import { Listen } from "../speech/Listen";
 import { AnswerText } from "./AnswerText";
 import { CheckCard } from "./CheckCard";
 import { schedulesApi, type Task, type TaskAction, type TaskRun } from "./api";
-import { day, runSays, whyHere } from "./model";
+import { DID, day, runSays, whyHere } from "./model";
 import "./schedules.css";
 
-export function TaskRow({ task }: { task: Task }) {
+export function TaskRow({ task, workspace }: { task: Task; workspace?: boolean }) {
   const client = useQueryClient();
   const { at, open: openBase } = useAim();
   const [open, setOpen] = useState(false);
@@ -23,7 +23,7 @@ export function TaskRow({ task }: { task: Task }) {
   const remove = useMutation({ mutationFn: () => at(() => schedulesApi.remove(task.id)), onSettled: refresh });
   const failed = act.error ?? run.error ?? remove.error;
   const why = whyHere(task);
-  if (editing) return <li><CheckCard editing={task} onSaved={() => setEditing(false)} onClose={() => setEditing(false)} /></li>;
+  if (editing) return <li><CheckCard editing={task} workspace={workspace} onSaved={() => setEditing(false)} onClose={() => setEditing(false)} /></li>;
   return (
     <li className="tasks__item" data-task={task.id}>
       <p className="tasks__name">{task.task}</p>
@@ -40,6 +40,7 @@ export function TaskRow({ task }: { task: Task }) {
         {task.state === "active" ? <Button size="small" onClick={() => run.mutate()} pending={run.isPending}>Run now</Button> : null}
         <Button size="small" onClick={() => setEditing(true)}>{task.ask_to_keep ? "Make it rarer" : "Edit"}</Button>
         {task.state === "active" ? <Button size="small" onClick={() => act.mutate("pause")} pending={act.isPending}>Pause</Button> : null}
+        {task.state === "finished" && task.why_paused ? <Button size="small" variant="primary" onClick={() => act.mutate("renew")} pending={act.isPending}>Renew</Button> : null}
         {task.state === "paused" ? <Button size="small" onClick={() => act.mutate("resume")} pending={act.isPending}>Resume</Button> : null}
         {sure ? (
           <>
@@ -72,7 +73,17 @@ export function RunRow({ run, zone, schedule }: { run: TaskRun; zone: string; sc
     <li ref={here}>
       <p className="small"><strong>{day(run.due_at, zone)}</strong>: {runSays(run)}{count ? `, ${count} changed ${count === 1 ? "page" : "pages"}` : ""}</p>
       {run.error ? <p className="small tasks__why">{run.error}</p> : null}
-      {run.answer ? (
+      {run.did?.length ? (
+        <ul className="tasks__did">
+          {run.did.map((one, at) => (
+            <li key={at}>
+              <span className="tasks__state">{DID[one.state]}</span> {one.says}{" "}
+              {one.approval ? <Link to={`/agent?approval=${encodeURIComponent(one.approval)}`}>Decide</Link> : null}
+              {one.step && run.session ? <Link to={`/agent?view=sessions&session=${encodeURIComponent(run.session)}`}>See or undo it</Link> : null}
+            </li>
+          ))}
+        </ul>
+      ) : run.answer ? (
         <>
           <AnswerText answer={run.answer} citations={run.citations} />
           <div className="msg__actions">

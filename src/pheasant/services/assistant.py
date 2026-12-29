@@ -13,6 +13,7 @@ from pheasant.connections import environment as connection_environment
 from pheasant.extensions import annotate_hits
 from pheasant.services import (
     ServiceContext,
+    agent_answers,
     attachments,
     document_uses,
     kb_scope,
@@ -115,6 +116,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
 
     require_permission("knowledge.use")
     from pheasant.services import models as model_catalog
+    from pheasant.services import session_settings
 
     context = model_catalog.effective(context)
     direct_search = _direct_search(context, request)
@@ -167,6 +169,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         attachments.resolve(context, request.attachments, request.knowledge_base)
     if not direct_search:
         web_research.request_mode(request.web)
+        session_settings.hold(context, request)
     if (
         not direct_search
         and request.intent
@@ -177,12 +180,15 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         )
 
 
+@agent_answers.recorded
 def answer(
     context: ServiceContext, request: AnswerRequest, *, credential: Any = None, **given: Any
 ) -> dict[str, Any]:
-    from pheasant.services import models, served, served_answer
+    from pheasant.services import models, served, served_answer, session_settings
 
     started = time.perf_counter()
+    if not _direct_search(context, request):
+        request = session_settings.hold(context, request)
     if served.any_links(context):
         admit(context, request)
     turn, asked = served.begin_answer(context, request)
@@ -492,6 +498,8 @@ def _answer(
             payload["runtime_timings"] = budget.timings()
             payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
             answer_extras.finish(context, kb_id, probe, payload, cost, retain=not direct_search)
+            payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
+            payload["receipt"]["seconds"] = round(payload["server_processing_ms"] / 1000, 3)
             usage_traces.annotate_answer(request, payload)
             document_uses.answered(
                 context, answer_kb, payload, request.answer_id or payload.get("run_id")

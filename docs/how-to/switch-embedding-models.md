@@ -1,6 +1,6 @@
 # Switch the embedding model without a gap
 
-Choose another model in **Admin → Models**, or call `PUT /models/embedding` or
+Choose another model in **Admin → Answers and models → Models**, or call `PUT /models/embedding` or
 MCP `select_embedding_model`. Search keeps answering from the current model
 while the new index is built beside it.
 

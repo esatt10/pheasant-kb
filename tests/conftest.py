@@ -115,6 +115,21 @@ def _row_security_scope_stays_with_its_test():
         setattr(workspace_scope.REGION, name, value)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _a_test_acts_by_hand():
+    from pheasant.security import workers
+
+    workers.by_hand(True)
+
+
+@pytest.fixture(autouse=True)
+def _nobody_is_required_after_a_test():
+    from pheasant.security import workers
+
+    yield
+    workers.require_names(False)
+
+
 @pytest.fixture(autouse=True)
 def _fresh_model_availability():
     from pheasant.assistant import llm

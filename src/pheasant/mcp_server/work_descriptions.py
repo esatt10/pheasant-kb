@@ -45,7 +45,8 @@ WORK_TOOLS: dict[str, str] = {
         "tasks or results, or a new task with its timing. Returns typed parts and the same as "
         "text. Only the person can use an item, resume the agent or save a task. With "
         "knowledge_base (or scope=knowledge_base) it works only there; otherwise in every one "
-        "you can open, or start the text with In <name>: to pick one."
+        "you can open, or start the text with In <name>: to pick one. The reply names its session; "
+        'send it back to go on. settings changes that session, such as {"web": "on"}.'
     ),
     "pause_agent": (
         "Pause the caller's own automatic work before its next step, and say what is still "
@@ -54,7 +55,8 @@ WORK_TOOLS: dict[str, str] = {
     "create_schedule": (
         "Propose a task to do later or again, in plain words with the timing in them. The first "
         "call returns how it was understood; call again with that card's confirm to propose it. "
-        "It runs only after the person saves it on the Scheduled page."
+        "It runs once the person saves it on the Scheduled page. workspace: one the "
+        "Workspace agent runs, for an Admin."
     ),
     "list_schedules": "The caller's scheduled tasks: what, when, state, next run and last run.",
     "update_schedule": (

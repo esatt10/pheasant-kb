@@ -297,8 +297,12 @@ def publication(
 
 def owner_agent(context: ServiceContext, endpoint: str) -> tuple[Any, dict[str, Any]] | None:
     from pheasant.extensions import owner_agent as served
+    from pheasant.services import my_agent
 
-    return served(context, endpoint) if settings(context).enabled else None
+    if not settings(context).enabled:
+        return None
+    mine = my_agent.serves(context, endpoint)
+    return (my_agent.AGENT, mine) if mine is not None else served(context, endpoint)
 
 
 def _signing_key(context: ServiceContext) -> str:
@@ -388,14 +392,14 @@ def card(
                 version=shown["version"],
                 secured=secured,
             )
-        from pheasant.services.a2a_knowledge import SKILLS
+        from pheasant.services.a2a_knowledge import skills_of
 
         return _card(
             context,
             endpoint=endpoint,
             name=row["name"],
             description=row["description"],
-            skills=[*row["skills"], *SKILLS],
+            skills=[*row["skills"], *skills_of(context, endpoint)],
             base=base,
             version=_version([row]),
             secured=secured,

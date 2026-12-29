@@ -257,6 +257,15 @@ def export_columns(state: Any, table: str) -> list[tuple[str, str]]:
     return kept
 
 
+SHOWN_ONLY = {
+    "saved_artifacts": (
+        "NOT EXISTS (SELECT 1 FROM wiki_pages p LEFT JOIN wiki_work k ON k.kb_id=p.kb_id "
+        "WHERE p.artifact_id=saved_artifacts.id AND (k.hidden_at IS NOT NULL "
+        "OR p.state NOT IN ('published', 'held')))"
+    )
+}
+
+
 def _stream_table(
     state: Any, table: str, columns: list[tuple[str, str]], batch: int
 ) -> Iterator[list[tuple]]:
@@ -266,15 +275,17 @@ def _stream_table(
     projection = ", ".join(_quote(name) for name, _ in columns)
     quoted_key = _quote(key)
     after: Any = None
+    shown = SHOWN_ONLY.get(table, "TRUE")
     while True:
         if after is None:
             page = state.rows(
-                f"SELECT {projection} FROM {_quote(table)} ORDER BY {quoted_key} LIMIT ?",
+                f"SELECT {projection} FROM {_quote(table)} WHERE {shown} "
+                f"ORDER BY {quoted_key} LIMIT ?",
                 (batch,),
             )
         else:
             page = state.rows(
-                f"SELECT {projection} FROM {_quote(table)} WHERE {quoted_key} > ? "
+                f"SELECT {projection} FROM {_quote(table)} WHERE {shown} AND {quoted_key} > ? "
                 f"ORDER BY {quoted_key} LIMIT ?",
                 (after, batch),
             )

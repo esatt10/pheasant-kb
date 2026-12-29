@@ -54,9 +54,8 @@ The chat's keyword reference lists each live source's key, read from
 - **Scoped like any source.** `source_name: "linear"` or `source_names`
   chooses live sources as it chooses indexed ones; `exclude_sources: ["linear"]`
   leaves one out.
-- **In the chat:** once a live source is registered the composer shows a
-  **use live sources** box; unticked, the question is sent with
-  `live: "exclude"`.
+- **In the chat:** once a live source is registered, **Live sources** in the settings under the question
+  can be left out; the question is then sent with `live: "exclude"`.
 - **Per request:** `live` on `/search`, `/search/batch`, `/assistant/chat`,
   `search_context` and `ask_knowledge_base` is `include`, `exclude` or `only`
   (only live sources, no index). `@live` / `@nolive` at the front of a question

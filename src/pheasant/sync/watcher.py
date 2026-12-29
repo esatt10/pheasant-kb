@@ -13,6 +13,7 @@ from watchdog.observers import Observer
 
 from pheasant.config.schema import PheasantConfig, SourceConfig
 from pheasant.ingestion.pipeline import _match_any, within_max_depth
+from pheasant.security import workers
 from pheasant.sync.pipeline import runs_automatically
 
 if TYPE_CHECKING:
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 FILESYSTEM_SOURCE_TYPES = frozenset(
     {"repository", "markdown_folder", "document_folder", "single_file"}
 )
+READS = frozenset({"opened", "closed_no_write"})
 
 
 class _SourceEventHandler(FileSystemEventHandler):
@@ -35,7 +37,7 @@ class _SourceEventHandler(FileSystemEventHandler):
         self._target = source.path.resolve() if single_file else None
 
     def on_any_event(self, event: FileSystemEvent) -> None:
-        if event.is_directory:
+        if event.is_directory or event.event_type in READS:
             return
         for raw in (event.src_path, getattr(event, "dest_path", None)):
             if raw and self._matches(os.fsdecode(raw)):
@@ -114,7 +116,7 @@ class WatcherService:
             observer.start()
             self._observers.append(observer)
         self._dispatch_thread = threading.Thread(
-            target=self._dispatch_loop,
+            target=workers.running_as(workers.SYNCS, self._dispatch_loop),
             name="pheasant-watcher-dispatch",
             daemon=True,
         )

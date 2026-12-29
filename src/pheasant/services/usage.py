@@ -10,6 +10,7 @@ from pheasant.security.authorization import require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest, ServiceError
+from pheasant.services.identity_delegation import sign_in_options
 from pheasant.telemetry import spend
 from pheasant.telemetry import usage as metering
 from pheasant.telemetry.surface import LABELS as SURFACE_LABELS
@@ -34,8 +35,7 @@ def is_operator(config: Any) -> bool:
     settings = config.security.entra
     if not settings.delegated_access:
         return "Admin" in identity.roles
-    pinned = settings.role_assignments or {}
-    return identity.tenant_id == settings.tenant_id and pinned.get(identity.subject) == "Admin"
+    return settings.pinned().get((identity.tenant_id, identity.subject)) == "Admin"
 
 
 _prices = spend.prices
@@ -234,6 +234,8 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
     prices = _ledger_prices(context) if show_cost else {}
     home = config.security.entra.tenant_id
     names = {home: "operator", "": "(indexing and shared credentials)"}
+    if config.security.entra.other_providers:
+        names.update({p["tenant_id"]: p["name"] for p in sign_in_options(config.security.entra)})
     for tenant, org in access_grants.snapshot(context.state, kb_id).orgs.items():
         names[tenant] = org.get("display_name") or (org.get("domains") or [tenant])[0]
 

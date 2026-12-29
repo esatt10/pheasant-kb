@@ -30,7 +30,7 @@ def card(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    from pheasant.services import fluid_cut_views
+    from pheasant.services import fluid_cut_views, wiki
 
     kb_id, cut = fluid_cut_views.scope_of(context, knowledge_base)
     wanted = str(entity_id or "").strip()
@@ -100,7 +100,17 @@ def card(
             overlay_count = len(ov_rows)
         except Exception:  # noqa: BLE001 - overlay table absent before first edit
             overlay_count = 0
+    page = None
+    if cut is None:
+        with kb_scope.bound(kb_id):
+            page = wiki.page_about(
+                context,
+                entity_registry.best_label(labels) or "",
+                principal=principal,
+                groups=principal_groups,
+            )
     return {
+        **({"wiki": {"slug": page["slug"], "title": page["title"]}} if page else {}),
         "knowledge_base": kb_id,
         "entity": {
             "id": target,

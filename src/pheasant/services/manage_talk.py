@@ -3,13 +3,29 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from pheasant.assistant import manage_words as words
 from pheasant.assistant.request_reader import Step, steps_of
 from pheasant.registry.kb_names import local_name, qualify
-from pheasant.security.authorization import PermissionDenied, require_permission
-from pheasant.services import ServiceContext, kb_scope, knowledge_bases, manage_more, virtual_kbs
+from pheasant.security.authorization import PermissionDenied
+from pheasant.security.authorization import told as in_words
+from pheasant.services import (
+    ServiceContext,
+    acting,
+    agent_actions,
+    agent_adding,
+    agent_gate,
+    agent_sessions,
+    agent_undo,
+    approvals,
+    deleting,
+    kb_scope,
+    knowledge_bases,
+    manage_more,
+    virtual_kbs,
+)
 from pheasant.services.agent_scope import OutsideKnowledgeBase, Scope
 from pheasant.services.errors import InvalidRequest, ServiceError
 from pheasant.services.manage_hear import (
@@ -23,7 +39,6 @@ from pheasant.services.manage_hear import (
 )
 from pheasant.services.manage_more import Card
 
-WRITE = "sources.manage"
 _FIELDS = {
     words.CREATE: ("name", "days", "visibility", "copy_from", "targets"),
     words.COPY: ("name", "copy_from"),
@@ -38,7 +53,9 @@ _FIELDS = {
     words.ARCHIVE: ("knowledge_base",),
     words.RESTORE: ("knowledge_base",),
     words.REMOVE: ("knowledge_base",),
+    words.DELETE_MANY: deleting.FIELDS,
     words.ADD_SOURCE: ("knowledge_base", "target"),
+    words.ADD_SOURCES: ("knowledge_base", "targets", "from_web"),
     words.COPY_SOURCE: ("knowledge_base", "source"),
     words.MOVE_SOURCE: ("knowledge_base", "source"),
     words.REMOVE_SOURCE: ("source",),
@@ -48,8 +65,10 @@ _FIELDS = {
     words.STOP: ("source",),
     words.SCHEDULE: ("source", "hours"),
 }
-_OPTIONAL = {"days", "visibility", "copy_from", "targets"}
+_OPTIONAL = {"days", "visibility", "copy_from", "targets", "from_web"}
 _NEEDED = {do: [one for one in takes if one not in _OPTIONAL] for do, takes in _FIELDS.items()}
+_NEEDED[words.ADD_SOURCES] = ["knowledge_base", "targets"]
+_NEEDED[words.DELETE_MANY] = ["what"]
 _WHO = {
     "everyone": "Everyone who can use this install",
     "members": "Its members and owner",
@@ -86,6 +105,8 @@ def checked(action: Any) -> dict[str, Any]:
     needed = _NEEDED.get(do, ())
     if missing := [key for key in needed if key not in kept]:
         raise InvalidRequest(f"Say the {' and the '.join(missing).replace('_', ' ')}.")
+    if do == words.ADD_SOURCES:
+        kept["targets"] = agent_adding.targets_of(kept["targets"])
     return {"do": do, **kept}
 
 
@@ -235,12 +256,14 @@ def _kb_card(context: ServiceContext, action: dict[str, Any]) -> Card:
         rows = [("Holds", _held(kb)), ("Now", row["status"].replace("_", " "))]
         return Card(f"Restore {name}", "Restore", rows, state=state)
     if row["status"] == "purge_scheduled":
-        raise InvalidRequest(f"{name} is already being removed, on {row['purge_after']}.")
+        final = deleting.final_card(context, deleting.items_of(context, action))
+        return Card(**final, danger=True)
     impact = knowledge_bases.removal_impact(context, kb_id)
     hours = int(context.config.knowledge_bases.purge_grace_hours)
+    kept = f"{hours // 24} days" if hours >= 48 else f"{hours} hours"
     rows = [
         ("Holds", _held(kb)),
-        ("Deleted for good", f"In {hours} hours. Restore it before then."),
+        ("Deleted for good", f"In {kept}. Restore it before then."),
     ]
     warnings = ["Everything in it stops being searchable now."]
     if impact["has_dependents"]:
@@ -269,6 +292,21 @@ def _add_card(context: ServiceContext, action: dict[str, Any]) -> Card:
     return Card("Add a source", "Add and sync", rows, state=_state(kb))
 
 
+def _add_many_card(context: ServiceContext, action: dict[str, Any]) -> Card:
+    kb_id = str(action["knowledge_base"])
+    knowledge_bases.require_writable(context, kb_id)
+    kb, targets = _named(context, kb_id), action["targets"]
+    items, warnings = agent_adding.card_rows(context, kb_id, targets)
+    count = "1 source" if len(items) == 1 else f"{len(items)} sources"
+    rows = [
+        ("Into", kb["name"]),
+        ("Likely cost", agent_adding.cost_says(context, [one["address"] for one in targets])),
+        ("After", "Read and searchable. You can undo it."),
+    ]
+    state = {"id": kb["id"], "lifecycle": kb["lifecycle"]}
+    return Card(f"Add {count} to {kb['name']}", f"Add {count}", rows, warnings, False, state, items)
+
+
 def _source_card(context: ServiceContext, action: dict[str, Any]) -> Card:
     do, source = action["do"], str(action["source"])
     config, home = _config_of(context, source), _owner_of(context, source)
@@ -293,10 +331,11 @@ def _source_card(context: ServiceContext, action: dict[str, Any]) -> Card:
         verb = "Move" if moves else "Copy"
         return Card(f"{verb} {name}", verb, rows, warnings, state=state)
     if do == words.REMOVE_SOURCE:
-        rows.append(("Holds", f"{held:,} documents"))
+        rows.append(("Holds", f"{held:,} {'document' if held == 1 else 'documents'}"))
+        rows.append(("After", deleting.after(context)))
         warnings = ["Its documents leave search and answers. The original files are not touched."]
         if _uploaded(context, config):
-            warnings = ["These are uploaded files. Removing the source can delete the only copy."]
+            warnings = ["These are uploaded files, and this can be the only copy."]
         return Card(f"Remove {name}", "Remove it", rows, warnings, True, state)
     if do == words.SCHEDULE:
         hours = int(action["hours"])
@@ -334,16 +373,28 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
         return _create_card(context, action)
     if do == words.ADD_SOURCE:
         return _add_card(context, action)
+    if do == words.ADD_SOURCES:
+        return _add_many_card(context, action)
+    if do == words.DELETE_MANY:
+        found = deleting.items_of(context, action)
+        return Card(**deleting.card_of(context, action, found), danger=True)
     if manage_more.takes(do):
         kb_id = str(action["knowledge_base"])
-        knowledge_bases.require_writable(context, kb_id)
+        if not manage_more.whole(do):
+            knowledge_bases.require_writable(context, kb_id)
         return manage_more.card(context, action)
     return _source_card(context, action) if "source" in _FIELDS[do] else _kb_card(context, action)
 
 
-def code_of(action: dict[str, Any], shown: Card, then: list[dict[str, Any]], scope: Scope) -> str:
+def code_of(
+    action: dict[str, Any],
+    shown: Card,
+    then: list[dict[str, Any]],
+    scope: Scope,
+    session: str | None = None,
+) -> str:
     said = json.dumps(
-        [scope.kind, action, shown.title, shown.state, then], sort_keys=True, default=str
+        [scope.kind, action, shown.title, shown.state, then, session], sort_keys=True, default=str
     )
     return hashlib.sha256(said.encode()).hexdigest()[:24]
 
@@ -354,23 +405,39 @@ def part(
     scope: Scope,
     by_agent: bool = False,
     then: Iterable[Step] = (),
+    session: str | None = None,
 ) -> dict[str, Any]:
     action = checked(action)
-    require_permission(WRITE)
+    agent_actions.require(action["do"])
+    deletes = deleting.items_of(context, action) if action["do"] in deleting.DOES else []
     shown = card(context, action)
     later = [as_said(step) for step in then]
-    return {
+    items = shown.items or (deleting.listed(deletes) if len(deletes) > 1 else [])
+    code = code_of(action, shown, later, scope, session)
+    told = {
         "type": "action",
         "action": action,
         "title": shown.title,
         "rows": [{"label": label, "value": str(value)} for label, value in shown.rows],
         "warnings": shown.warnings,
-        "danger": shown.danger,
+        **({"items": items} if items else {}),
+        **({"total": len(deletes)} if len(deletes) > len(items) > 0 else {}),
+        "danger": shown.danger or bool(deletes),
         "confirm": shown.confirm,
-        "code": None if by_agent else code_of(action, shown, later, scope),
+        "level": agent_actions.of(action["do"]).level,
+        "session": session,
+        "code": None if by_agent else code,
         **scope.tag(place_of(context, action) or scope.here),
         **({"then": later, "then_says": [says(step) for step in then]} if later else {}),
     }
+    if session:
+        step = agent_gate.current()
+        place = place_of(context, action) or scope.here
+        told["approval"] = approvals.ask(
+            context, session, told, code, (scope.kind, place), step, deletes
+        )
+        told["link"] = approvals.link(context, told["approval"])
+    return told
 
 
 def place_of(context: ServiceContext, action: dict[str, Any]) -> str | None:
@@ -386,30 +453,101 @@ def run(
     scope: Scope,
     then: Any = None,
     everything: bool = False,
+    session: str | None = None,
+    channel: str = "api",
+    how: str = "pressed",
 ) -> dict[str, Any]:
+    agent_actions.require_named(action)
     action = checked(action)
-    require_permission(WRITE)
+    held = agent_sessions.mine(context, session)
+    agent_sessions.require_latest(held)
     known = {*_FIELDS, *words.READS, *manage_more.offered(), *manage_more.DOCUMENTS}
     steps = steps_of(then, known) if then else ()
     if then and not steps:
         raise InvalidRequest("the steps after this one cannot be read")
     if not scope.wide and _outside(context, action["do"], action, scope):
         raise OutsideKnowledgeBase(scope.name(scope.here or ""))
+    asked = approvals.of_code(context, held["id"], str(code or ""))
+    if asked is not None and asked["action"] != action:
+        raise ActionChanged()
+    deletes = action["do"] in deleting.DOES
+    if deletes and asked is None:
+        raise ActionChanged()
+    if deletes or agent_actions.of(action["do"]).level >= agent_actions.REACH:
+        approvals.require_person(context, asked)
+    press = Press(held["id"], acting.person(None), channel, how)
     with kb_scope.bound(scope.here):
-        shown = card(context, action)
-        if code != code_of(action, shown, [as_said(step) for step in steps], scope):
-            raise ActionChanged()
-        done = act(context, action)
-        more = _follow(context, list(steps), everything, scope) if steps else {}
+        shown = None
+        if not deletes:
+            shown = card(context, action)
+            later = [as_said(step) for step in steps]
+            if code != code_of(action, shown, later, scope, held["id"]):
+                raise ActionChanged()
+        if asked is not None:
+            approvals.begin(context, asked, how)
+        try:
+            done = act(context, action, press, shown, asked)
+        except BaseException:
+            if asked is not None:
+                approvals.reopen(context, asked)
+            raise
+        if asked is not None:
+            approvals.finished(context, asked, done)
+        more = {}
+        if steps and not done.get("left"):
+            more = _follow(context, list(steps), everything, scope, press)
     said = " ".join(one for one in (done["says"], more.get("says")) if one)
     if steps:
         done.pop("undo", None)
     return {"done": True, "action": action, **done, "says": said, "parts": more.get("parts", [])}
 
 
-def act(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Press:
+    session: str
+    who: str
+    channel: str
+    how: str
+    trigger: str = "asked"
+
+
+def act(
+    context: ServiceContext,
+    action: dict[str, Any],
+    press: Press,
+    shown: Card | None = None,
+    asked: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    approval = {"by": press.who, "how": press.how, "channel": press.channel}
+    if asked is not None:
+        approval |= {"id": asked["id"], "shown": asked["shown"].get("title")}
+        if asked["level"] == agent_actions.DELETE:
+            approval["items"] = asked["shown"].get("total") or max(
+                1, len(asked["shown"].get("items") or ())
+            )
+    elif shown is not None:
+        approval["shown"] = shown.title
     do = _DO.get(action["do"])
-    return do(context, action) if do else manage_more.run(context, action)
+    place = place_of(context, action)
+    with agent_gate.action(
+        *(context, press.session, press.who, action),
+        kb_id=place,
+        approval=approval,
+        trigger=press.trigger,
+    ) as step:
+        back = agent_undo.before(context, action)
+        if action["do"] in deleting.DOES and asked is not None:
+            done = deleting.run(context, asked, press.who)
+            back = {"approval": asked["id"]} if done["kept"] else {}
+        elif do:
+            done = do(context, action)
+        else:
+            done = manage_more.run(context, action)
+        step.kb_id = step.kb_id or done.get("open")
+        counts = {key: done[key] for key in ("deleted", "left_out", "left") if key in done}
+        step.result = {"says": done["says"], **done.pop("result", {}), **counts}
+        step.undo = done.pop("take_back", None) or back
+    return {**done, "step": step.id, "can_undo": bool(step.undo)}
 
 
 def as_said(step: Step) -> dict[str, Any]:
@@ -426,7 +564,7 @@ def says(step: Step) -> str:
 
 
 def _follow(
-    context: ServiceContext, steps: list[Step], everything: bool, scope: Scope
+    context: ServiceContext, steps: list[Step], everything: bool, scope: Scope, press: Press
 ) -> dict[str, Any]:
     told: list[str] = []
     while steps:
@@ -444,13 +582,13 @@ def _follow(
                 from pheasant.services.manage_show import show
 
                 return {"says": " ".join(told), "parts": show(context, heard, scope)}
-            shown = part(context, heard.action or {}, scope, then=rest)
+            shown = part(context, heard.action or {}, scope, then=rest, session=press.session)
             if not everything or shown["danger"] or shown["warnings"]:
                 return {"says": " ".join(told), "parts": [shown]}
-            told.append(act(context, checked(heard.action))["says"])
+            told.append(act(context, checked(heard.action), press)["says"])
         except (ServiceError, PermissionDenied) as exc:
             left = f" Not done: {'; '.join(says(one) for one in steps)}."
-            problem = {"type": "text", "text": f"{exc}{left}", "tone": "problem"}
+            problem = {"type": "text", "text": f"{in_words(exc)}{left}", "tone": "problem"}
             return {"says": " ".join(told), "parts": [problem]}
         steps = rest
     return {"says": " ".join(told), "parts": []}
@@ -545,14 +683,9 @@ def _sync(context: ServiceContext, source: str) -> Any:
 
 
 def _drop(context: ServiceContext, source: str) -> None:
-    from pheasant.services import audit
+    from pheasant.services import holding
 
-    remove = getattr(context.indexing, "remove_source", None) if context.indexing else None
-    if remove is None:
-        context.engine.remove_source(source)
-    else:
-        remove(source)
-    audit.record(context.state, "source.removed", "source", source)
+    holding.remove_source(context, source)
 
 
 def _add(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
@@ -570,6 +703,22 @@ def _add(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
     for name in names:
         _sync(context, name)
     return {"says": f"Added {', '.join(local_name(n) for n in names)}. It is being read now."}
+
+
+def _add_many(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
+    done = agent_adding.add(
+        context,
+        str(action["knowledge_base"]),
+        action["targets"],
+        from_web=bool(action.get("from_web")),
+    )
+    added = done["added"]
+    result = {"added": added, "refused": done.get("refused") or {}}
+    return {
+        "says": done["says"],
+        "result": result,
+        **({"take_back": {"added": added}} if added else {}),
+    }
 
 
 def _copy_source(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
@@ -635,6 +784,7 @@ _DO: dict[str, Callable[[ServiceContext, dict[str, Any]], dict[str, Any]]] = {
     words.RESTORE: _restore,
     words.REMOVE: _remove,
     words.ADD_SOURCE: _add,
+    words.ADD_SOURCES: _add_many,
     words.COPY_SOURCE: _copy_source,
     words.MOVE_SOURCE: _copy_source,
     words.REMOVE_SOURCE: _remove_source,

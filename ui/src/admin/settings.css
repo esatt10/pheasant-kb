@@ -1,0 +1,20 @@
+.settings-list { list-style: none; margin: 0; padding: 0; max-width: 58em; font-size: 13px; }
+.settings-list__row { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-end; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--border); }
+.settings-list__row:first-child { border-top: 0; }
+.settings-list__control { flex: 1 1 300px; min-width: 0; max-width: 36em; }
+.settings-list__side { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; min-height: 32px; }
+.settings-list__error { flex: 1 0 100%; margin: 0; }
+.settings-list__many { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.settings-list__shown { display: grid; gap: 4px; margin: 0; overflow-wrap: anywhere; }
+.settings-list__typed { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.settings-list__typed .form-field { flex: 1 1 220px; min-width: 0; }
+.admin-find { flex: 1 1 260px; max-width: 28em; min-width: 0; }
+.admin-top { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: flex-end; justify-content: space-between; }
+.admin-needs { display: flex; flex-wrap: wrap; gap: 8px 18px; list-style: none; margin: 0; padding: 0; }
+.admin-area__says { margin: 0; }
+.admin-tabs--pages { margin-top: 4px; }
+@media (max-width: 860px) {
+  .settings-list__row { flex-direction: column; align-items: stretch; }
+  .settings-list__control { flex: 0 0 auto; max-width: none; }
+}
+.settings-list .small, .admin-area__says { font-size: 12.5px; }

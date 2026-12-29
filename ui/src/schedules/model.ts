@@ -1,6 +1,6 @@
-import type { RunSummary, Task } from "./api";
+import type { RunSummary, StepDid, Task } from "./api";
 
-const TIMING = /\b(every|each|hourly|daily|nightly|weekly|monthly|weekdays?|tomorrow|remind me|on the)\b/i;
+const TIMING = /\b(when|whenever|as soon as|every|each|hourly|daily|nightly|weekly|monthly|weekdays?|tomorrow|remind me|on the)\b/i;
 
 export function mightBeTask(text: string): boolean {
   return !text.trim().startsWith("@") && TIMING.test(text);
@@ -20,6 +20,13 @@ export function day(iso: string, zone?: string): string {
     ...(zone ? { timeZone: zone } : {}),
   });
 }
+
+export const DID: Record<StepDid["state"], string> = {
+  done: "Done:",
+  asked: "Waiting for you:",
+  not_done: "Not done:",
+  unsure: "Not sure:",
+};
 
 const RUNS: Record<RunSummary["state"], string> = {
   waiting: "Waiting to start",

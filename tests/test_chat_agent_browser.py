@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -201,16 +203,21 @@ def test_the_agent_works_across_every_knowledge_base(browser, region, size):  # 
     gone = say("Archive Q3 launch")
     gone.locator(".fixcard__actions .btn").first.click()
     gone.get_by_text("Q3 launch is archived.").wait_for()
-    gone.get_by_role("button", name="Undo").click()
-    back = page.locator('[data-turn="Restore the knowledge base Q3 launch"]')
-    back.locator(".fixcard__actions .btn").first.click()
-    back.get_by_text("Done.", exact=False).or_(
-        back.get_by_text("Q3 launch is", exact=False)
-    ).first.wait_for()
+
+    def lifecycle() -> str:
+        asked = "SELECT status FROM knowledge_base_lifecycle WHERE kb_id='q3-launch'"
+        return region["services"].state.rows(asked)[0]["status"]
+
+    assert lifecycle() == "archived"
+    undo = gone.get_by_role("button", name="Undo")
+    assert undo.count() == 1
+    undo.click()
+    undo.wait_for(state="hidden")
+    assert lifecycle() == "active"
 
     page.reload()
     page.locator('[data-turn="What is the architecture?"] .msg__answer').wait_for()
-    assert page.locator("[data-turn]").count() == turns + 2
+    assert page.locator("[data-turn]").count() == turns + 1
     page.locator('[data-turn="What is the architecture?"] .agent-sources__page').first.click()
     playwright_expect(page).to_have_url(f"{region['url']}/")
     assert page.locator("[data-turn]").count() == 0, "chat has its own conversation"
@@ -219,3 +226,165 @@ def test_the_agent_works_across_every_knowledge_base(browser, region, size):  # 
     page.get_by_role("heading", name="What should I do?").wait_for()
     assert not failures
     page.close()
+
+
+def test_ui_1_ask_follow_stop_approve_and_undo_by_keyboard_on_a_small_phone(
+    browser,  # noqa: F811
+    region,
+    monkeypatch,
+):
+    size, going = (360, 740), threading.Event()
+    answer = assistant.answer
+
+    def slow(*given: Any, **named: Any) -> Any:
+        going.wait(20)
+        return answer(*given, **named)
+
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    page.goto(f"{region['url']}/agent")
+    box = page.get_by_label("Tell the agent")
+    box.focus()
+
+    def say(text: str) -> Any:
+        box.focus()
+        page.keyboard.type(text)
+        page.keyboard.press("Enter")
+        return page.locator(f'[data-turn="{text}"]').last
+
+    def press(where: Any, name: str) -> None:
+        button = where.get_by_role("button", name=name)
+        button.wait_for()
+        for _ in range(60):
+            if button.evaluate("(one) => one === document.activeElement"):
+                break
+            page.keyboard.press("Tab")
+        else:
+            raise AssertionError(f"{name} cannot be reached with the Tab key")
+        page.keyboard.press("Enter")
+
+    monkeypatch.setattr(assistant, "answer", slow)
+    asked = say("What is the architecture?")
+    asked.get_by_role("status").wait_for()
+    press(page, "Stop")
+    asked.get_by_text("Stopped.").wait_for()
+    going.set()
+
+    box.evaluate("(one) => one.blur()")
+    paused = say("Pause syncing architecture-notes")
+    card = paused.locator(".fixcard")
+    card.wait_for()
+    _seen(page, "agent-360-card", size)
+    press(card, card.locator(".btn--primary").inner_text())
+    press(paused, "Undo")
+    paused.get_by_role("button", name="Undo").wait_for(state="hidden")
+
+    say("Remove the source architecture-notes").locator(".fixcard").wait_for()
+    page.goto(f"{region['url']}/agent?view=approvals")
+    page.get_by_role("heading", name="Approvals").wait_for()
+    _seen(page, "agent-360-approvals", size)
+    page.locator("a[href*='approval=']").first.focus()
+    page.keyboard.press("Enter")
+    page.get_by_text("Nothing happens until you press.").wait_for()
+    _seen(page, "agent-360-approval", size)
+    press(page, "Decline")
+    page.get_by_text("Declined").wait_for()
+    page.close()
+
+
+@pytest.mark.parametrize("size", [(360, 740), (1440, 900)])
+def test_ui_3_levels_schedules_approvals_and_spend_are_one_press_away(browser, region, size):  # noqa: F811
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    for link, heading in (
+        ("Abilities", "What the agent may do"),
+        ("Schedules", "Schedule"),
+        ("Approvals", "Approvals"),
+        ("Spend and history", "Sessions"),
+    ):
+        page.goto(f"{region['url']}/agent")
+        page.get_by_role("navigation", name="Your agent").get_by_role("link", name=link).click()
+        page.get_by_role("heading", name=heading).first.wait_for()
+        _seen(page, f"agent-{link.lower().replace(' ', '-')}", size)
+    page.goto(f"{region['url']}/agent?view=levels")
+    page.get_by_label("Find an action").fill("schedule")
+    page.locator(".levels li").first.wait_for()
+    assert page.get_by_text("Level 5").count() < 10
+    page.close()
+
+
+@pytest.mark.parametrize("size", [(360, 740), (1440, 900)])
+def test_set_4_the_settings_fold_and_show_what_was_changed(browser, region, size):  # noqa: F811
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    page.goto(f"{region['url']}/agent")
+    chip = page.locator(".settings-chip").first
+    chip.wait_for()
+    assert not page.locator(".answer-settings--open").count()
+    chip.focus()
+    page.keyboard.press("Enter")
+    panel = page.locator(".answer-settings--open")
+    panel.wait_for()
+    _seen(page, "agent-settings-panel", size)
+    panel.get_by_label("Length").select_option("short")
+    panel.get_by_text("Changed for this session").first.wait_for()
+    page.keyboard.press("Escape")
+    panel.wait_for(state="hidden")
+    playwright_expect(chip).to_contain_text("changed")
+    page.close()
+
+
+SECRET = "status of the Harrow merger"
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_new_person_in_the_same_tab_never_sees_the_last_ones_words(browser, region, size):  # noqa: F811
+    people = {
+        "one": "ana@gmail.example",
+        "again": "ana@gmail.example",
+        "two": "ben@outlook.example",
+    }
+
+    def who(route: Any) -> None:
+        token = str(route.request.headers.get("authorization") or "").removeprefix("Bearer ")
+        if token not in people:
+            return route.fulfill(status=401, json={"detail": "Sign in"})
+        name = people[token]
+        said = {"principal": name, "subject": name, "tenant_id": "t", "person": True}
+        more = {"auth_method": "entra_sso", "roles": ["Admin"], "role": "Admin"}
+        rights = ["knowledge.use", "sources.manage", "artifacts.manage", "settings.manage"]
+        return route.fulfill(json={**said, **more, "permissions": rights})
+
+    with closing(browser.new_page(viewport={"width": size[0], "height": size[1]})) as page:
+        page.route("**/auth/me", who)
+
+        def arrive(token: str) -> None:
+            page.goto("about:blank")
+            page.goto(f"{region['url']}/agent#pheasant_session={token}")
+            page.get_by_role("heading", name="Agent", exact=True).wait_for()
+
+        def saved() -> str:
+            return page.evaluate("() => JSON.stringify([{...sessionStorage}, {...localStorage}])")
+
+        arrive("one")
+        page.get_by_label("Tell the agent").fill(SECRET)
+        page.get_by_label("Tell the agent").press("Enter")
+        page.get_by_text(SECRET).first.wait_for()
+        page.reload()
+        page.get_by_text(SECRET).first.wait_for()
+        arrive("again")
+        page.get_by_text(SECRET).first.wait_for()
+        assert SECRET in saved()
+
+        arrive("two")
+        assert page.get_by_text(SECRET).count() == 0 and SECRET not in saved()
+        page.reload()
+        page.get_by_role("heading", name="Agent", exact=True).wait_for()
+        assert page.get_by_text(SECRET).count() == 0
+
+        page.get_by_label("Tell the agent").fill(SECRET)
+        page.get_by_label("Tell the agent").press("Enter")
+        page.get_by_text(SECRET).first.wait_for()
+        page.locator(".topbar__account-btn").click()
+        page.get_by_role("menuitem", name="API connection").click()
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        page.wait_for_url(f"{region['url']}/")
+        page.get_by_role("navigation").first.wait_for()
+        assert SECRET not in saved() and page.get_by_text(SECRET).count() == 0

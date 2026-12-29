@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from pheasant.security import workers
 from pheasant.security.identity import Identity, bind_identity, current_identity, reset_identity
 from pheasant.services.errors import ServiceError
 from pheasant.services.identity import IdentityService
@@ -72,6 +73,7 @@ def install_guard(
 ) -> None:
     @app.middleware("http")
     async def require_identity(request, call_next):  # type: ignore[no-untyped-def]
+        workers.by_hand(False)
         path = request.url.path
         if (
             path.startswith("/internal/")
@@ -81,6 +83,7 @@ def install_guard(
             or path.startswith(SPEECH_LINKS)
             or is_public_ui_request(request)
         ):
+            request.state.open_door = True
             return await call_next(request)
         started = time.monotonic()
         scheme, _, supplied = (request.headers.get("authorization") or "").partition(" ")
@@ -242,8 +245,9 @@ def build_router(service: IdentityService) -> APIRouter:
     @router.get(
         "/auth/login",
         description=(
-            "Start a sign-in. ``org`` names a connected organization (its tenant\n"
-            "id or domain); without it, and with organizations connected, the\n"
+            "Start a sign-in. ``org`` names a sign-in provider (an ``id`` from\n"
+            "``/auth/config`` ``providers``) or a connected organization (its tenant\n"
+            "id or domain); without it, and with more than one to choose from, the\n"
             "person is asked which."
         ),
     )
@@ -269,10 +273,25 @@ def build_router(service: IdentityService) -> APIRouter:
     def auth_choose_page(request: str) -> HTMLResponse:  # noqa: A002 - mirrors /auth/consent
         if service.choice_request(request) is None:
             return _message_page("This sign-in has expired", "Start signing in again.", 400)
-        body = f"""
+        options = service.providers()
+        held = f'<input type="hidden" name="request" value="{html.escape(request)}">'
+        buttons = ""
+        if len(options) > 1:
+            buttons = (
+                f'<form method="post" action="/auth/choose" class="stack">{held}'
+                + "".join(
+                    f'<button type="submit" name="org" value="{html.escape(one["id"])}" '
+                    f'class="primary">Sign in with {html.escape(one["name"])}</button>'
+                    for one in options
+                )
+                + "</form>"
+            )
+            if not service.admitted_tenants():
+                return _page("Sign in", buttons)
+        body = f"""{buttons}
 <p>Sign in with the organization your account belongs to.</p>
 <form method="post" action="/auth/choose" class="stack">
-  <input type="hidden" name="request" value="{html.escape(request)}">
+  {held}
   <label for="org">Organization domain</label>
   <input id="org" name="org" type="text" inputmode="url" autocomplete="organization"
          placeholder="contoso.com" autofocus>

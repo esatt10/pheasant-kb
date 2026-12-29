@@ -21,8 +21,12 @@ def explain_node(context: ServiceContext, node_id: str) -> dict[str, Any]:
     attrs = context.graph.nodes.get(node_id)
     if attrs is None:
         return {"node_id": node_id, "explanation": "Node is not present in the current graph."}
+    from pheasant.services import wiki
+
     node = dict(attrs)
+    page = wiki.page_about(context, str(node.get("label") or ""))
     return {
+        **({"wiki": page} if page else {}),
         "node_id": node_id,
         "type": node.get("type"),
         "label": node.get("label"),

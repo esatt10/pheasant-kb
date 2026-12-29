@@ -1,22 +1,20 @@
-import { createPortal } from "react-dom";
-import { Button, Checkbox, Select, TextArea, TextInput } from "../components/form";
+import { Button, TextArea } from "../components/form";
 import { trackWrite } from "../state/receipts";
 import { recordUI } from "../telemetry";
 import { sourceLabel } from "../util/sourceLabel";
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { atHome } from "../api/home";
 import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
-import { knowledgeBases } from "../api/knowledgeBases";
 import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
 import { isComposed, savedMessage } from "../sources/composed";
 import type {
-  AnswerDepth,
   AssistantStatus,
   ChatAnswer,
   Citation,
+  ModelRoutingPolicy,
   VisualResponse,
   WorkflowStep,
 } from "../api/types";
@@ -37,6 +35,7 @@ import {
 } from "./KeywordReference";
 import { ArtifactCard } from "../artifacts/ArtifactsPanel";
 import { DraftCard, OpenAsDraft } from "../drafts/open";
+import { Aim } from "../agent/aim";
 import { hear } from "../agent/hear";
 import { changesState, onlyAQuestion } from "../agent/talkModel";
 import { TalkOpening } from "../agent/TalkOpening";
@@ -64,13 +63,15 @@ import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { LoadBar } from "../activity/LoadCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
 import { Listen } from "../speech/Listen";
-import { dayLabel, settingsLabel, today, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
+import { settingsLabel } from "./trustModel";
 import { useCaptureAttach } from "./captureAttach";
-import { useLiveSources } from "../sources/LiveSources";
+import { ModelControl, SessionPanel } from "../session/SessionPanel";
+import { SaveThread } from "../session/SaveThread";
+import { listOf, requestOf, textOf, valueOf, webOf } from "../session/settingsModel";
+import { useSessionSettings } from "../session/useSessionSettings";
 
 export type { ChatTurn } from "../state/session";
 
-const ModelRoutingSettings = lazy(() => import("./ModelRoutingSettings").then((module) => ({ default: module.ModelRoutingSettings })));
 const ReplyParts = lazy(() => import("../agent/ReplyParts").then((module) => ({ default: module.ReplyParts })));
 const CorrectionCard = lazy(() => import("../learning/CorrectionCard").then((module) => ({ default: module.CorrectionCard })));
 const CorrectionSaved = lazy(() => import("../learning/CorrectionCard").then((module) => ({ default: module.CorrectionSaved })));
@@ -83,7 +84,6 @@ interface ChatPanelProps {
   contentError?: string | null;
   onCitationClick: (nodeId: string | undefined) => void;
   onConnectModel: () => void;
-  onWorkflow: () => void;
   onTaxonomy?: () => void;
   compact?: boolean;
 }
@@ -109,17 +109,6 @@ export const STEP_LABELS: Record<string, string> = {
   visual: "Drawing the visual…",
 };
 
-const DEPTHS: { value: AnswerDepth | "auto"; label: string; title: string }[] = [
-  { value: "auto", label: "Auto length", title: "Let each question decide how long its answer is" },
-  { value: "short", label: "Short", title: "A direct answer" },
-  { value: "medium", label: "Medium", title: "An overview in a few sections" },
-  {
-    value: "long",
-    label: "Detailed",
-    title: "Deep research: searches every aspect, then a sectioned write-up (takes minutes)",
-  },
-];
-
 export function ChatPanel({
   status,
   sessionId,
@@ -128,12 +117,19 @@ export function ChatPanel({
   contentError = null,
   onCitationClick,
   onConnectModel,
-  onWorkflow,
   onTaxonomy,
   compact = false,
 }: ChatPanelProps) {
   const { state, dispatch } = useSession();
-  const { turns, draft, sourceFilter, sourceTypeFilter, workflow, answerDepth, pathScope, browser } = state;
+  const agentAim = useMemo(() => ({ scope: "knowledge_base" as const, session: state.conversationId }), [state.conversationId]);
+  const { turns, draft, sourceFilter, sourceTypeFilter, pathScope, browser } = state;
+  const chosen = useSessionSettings(state.conversationId, "ask");
+  const { held } = chosen;
+  const workflow = valueOf(held, "workflow");
+  const answerDepth = valueOf(held, "length");
+  const webMode = webOf(held);
+  const asOf = textOf(held, "as_of");
+  const unionKbs = listOf(held, "knowledge_bases");
   useCaptureAttach();
   const [params, setParams] = useSearchParams();
   useEffect(() => {
@@ -150,37 +146,12 @@ export function ChatPanel({
   const omitted = excludedInScope(state.excluded, pathScope?.source ?? sourceFilter, pathScope);
   const history = historyFor(state);
   const queryClient = useQueryClient();
-  const topicTurns = state.turns.slice(state.contextFrom).filter((turn) => turn.answer);
-  const saveThread = useMutation({
-    mutationFn: () =>
-      atHome((headers) => api.saveArtifact({
-        kind: "thread",
-        conversation_id: state.conversationId,
-        turns: topicTurns.map((turn) => ({
-          question: turn.question,
-          answer: turn.answer,
-          answer_id: turn.answerId,
-          visual: turn.drawn?.visual?.status === "ok" ? turn.drawn.visual : undefined,
-        })),
-      }, headers)),
-    onSuccess: (saved) => {
-      queryClient.invalidateQueries({ queryKey: ["artifacts"] });
-      if (!saved.home) dispatch({ type: "open-artifact", id: saved.id });
-      artifactToast(saved.id, savedMessage("Thread saved", saved.source), saved.home);
-    },
-  });
+  const topicTurns = state.turns.slice(state.contextFrom);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [attached, setAttached] = useState<PendingAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
-  const [unionKbs, setUnionKbs] = useState<string[]>([]);
-  const kbList = useQuery({
-    queryKey: ["knowledge-bases"],
-    queryFn: knowledgeBases.list,
-    staleTime: 30_000,
-    retry: false,
-  });
   useEffect(() => onKnowledgeBaseChanged(() => setAttached([])), []);
   const { transfers } = useBackground();
   const uploading = attaching || transfers.some((t) => t.source === "uploads" && t.knowledgeBase === getActiveKnowledgeBase() && t.status === "uploading");
@@ -222,41 +193,8 @@ export function ChatPanel({
   const turnRefs = useRef(new Map<string, HTMLDivElement>());
   const [progress, setProgress] = useState<WorkflowStep[]>([]);
   const [answerPreview, setAnswerPreview] = useState("");
-  const [useArtifacts, setUseArtifacts] = useState(true);
-  const [useLive, setUseLive] = useState(true);
-  const liveSources = useLiveSources();
-  const hasLive = Boolean(liveSources.data?.enabled && liveSources.data.sources.length);
-  const [webMode, setWebMode] = useState<WebMode>("default");
-  const [asOf, setAsOf] = useState("");
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const settingsAnchor = useRef<HTMLSpanElement>(null);
-  const sheetRef = useRef<HTMLDivElement>(null);
   useKeyboardInset(chatRef, compact);
-  useEffect(() => {
-    if (!optionsOpen || !compact) return;
-    const back = document.activeElement as HTMLElement | null;
-    sheetRef.current?.querySelector<HTMLElement>("button")?.focus();
-    return () => back?.focus();
-  }, [optionsOpen, compact]);
-  useEffect(() => {
-    if (!optionsOpen) return;
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !document.querySelector(".modal")) setOptionsOpen(false);
-    };
-    const onPointer = (event: PointerEvent) => {
-      const target = event.target as Element;
-      if (settingsAnchor.current && !settingsAnchor.current.contains(target) && !target.closest(".modal-scrim")) {
-        setOptionsOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [optionsOpen]);
-  const [decisionModel, setDecisionModel] = useState<string | null>(null);
   const catalog = useQuery({ queryKey: ["models"], queryFn: api.models, staleTime: 60_000 });
   const pickable = catalog.data?.selectable ? catalog.data : undefined;
   const routingPolicy = state.modelRouting ?? pickable?.routing.settings;
@@ -264,7 +202,7 @@ export function ChatPanel({
     routingPolicy.mode !== "custom" || routingPolicy.models.length > 0
   ));
   const settingsText = settingsLabel({
-    depth: answerDepth ?? null,
+    depth: answerDepth,
     sources: (scopedSources ?? (sourceFilter ? [sourceFilter] : [])).map((name) => sourceLabel(name)),
     path: pathScope?.path ?? null,
     web: webMode,
@@ -364,12 +302,14 @@ export function ChatPanel({
         setProgress((prev) => [...prev, step]);
       };
       if (resume) return collectAnswer(answerId, { onStep, onAnswer, signal: controller.signal });
+      const asked = requestOf(held);
       return api.chatStream(
         {
           question,
           answer_id: answerId,
           session_id: sessionId,
           attachments: attachments?.length ? attachments : null,
+          ...asked,
           source_name: scopedSources ? null : (pathScope?.source ?? sourceFilter),
           source_names: unionKbs.length ? null : scopedSources,
           knowledge_bases: unionKbs.length ? [...unionKbs] : null,
@@ -380,17 +320,10 @@ export function ChatPanel({
           current_directory:
             browser.open && browser.source ? (browser.path ? `${browser.source}/${browser.path}` : browser.source) : null,
           source_types: sourceTypeFilter ? [sourceTypeFilter] : null,
-          workflow,
           artifact_policy: null,
           conversation_id: state.conversationId,
-          artifacts: useArtifacts ? null : "exclude",
-          live: hasLive && !useLive ? "exclude" : null,
-          web: webRequest(webMode),
-          as_of: asOf || null,
           history,
-          depth: answerDepth,
           model_routing: state.modelRouting,
-          decision_model: decisionModel,
         },
         onStep,
         controller.signal,
@@ -491,17 +424,7 @@ export function ChatPanel({
 
   const extractive = status ? !status.ready : false;
 
-  const canUnion = (kbList.data?.knowledge_bases.filter((k) => k.lifecycle !== "purged").length ?? 0) > 1;
-  const changed =
-    Boolean(answerDepth || workflow || unionKbs.length || state.modelRouting || decisionModel) ||
-    webMode !== "default" ||
-    asOf !== "" ||
-    !useArtifacts ||
-    (hasLive && !useLive);
-  const leaveSettings = (then: () => void) => {
-    setOptionsOpen(false);
-    then();
-  };
+  const changed = Boolean(held?.changed.length || state.modelRouting);
   const scopeText = pathScope
     ? pathScope.path.split("/").pop()
     : scopedSources
@@ -521,7 +444,7 @@ export function ChatPanel({
               <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
-                onClick={() => setUnionKbs([])}
+                onClick={() => chosen.set({ knowledge_bases: null })}
                 aria-label="Clear KB union"
                 title="Return to active knowledge base"
               >
@@ -631,207 +554,45 @@ export function ChatPanel({
           ) : null}
     </>
   );
-  const modelControl = (
-    <>
-          {extractive ? (
+  const shared = {
+    settings: chosen,
+    routing: state.modelRouting,
+    onRouting: (routing: ModelRoutingPolicy | null) => dispatch({ type: "set-model-routing", routing }),
+    status,
+    onConnectModel,
+  };
+  const panel = (
+    <SessionPanel
+      {...shared}
+      place="ask"
+      open={optionsOpen}
+      onOpen={setOptionsOpen}
+      compact={compact}
+      chip={compact ? null : settingsText}
+      top={
+        <>
+          {compact ? (
+            <div className="answer-settings__row" role="group" aria-label="What is asked">
+              {scopePills}
+              {historyNote}
+            </div>
+          ) : null}
+          {keywords.length > 0 ? (
             <Button variant="plain"
               type="button"
-              className="settings-chip"
-              onClick={onConnectModel}
-              title="No model connected — answers are extracted passages, not synthesis."
+              className={`btn btn--small${reference.open ? " btn--active" : ""}`}
+              aria-pressed={reference.open}
+              onClick={reference.toggle}
+              title="Keyword quick reference (Ctrl+/)"
             >
-              Connect a model
+              @ keywords
             </Button>
-          ) : pickable && pickable.chat.some((model) => model.id !== "configured") ? (
-            <Suspense fallback={null}><ModelRoutingSettings
-              catalog={pickable}
-              value={state.modelRouting}
-              onChange={(routing) => dispatch({ type: "set-model-routing", routing })}
-              decisionModel={decisionModel}
-              onDecisionModel={setDecisionModel}
-            /></Suspense>
           ) : null}
-    </>
-  );
-  const settings = (
-    <div
-      id="composer-options"
-      ref={sheetRef}
-      role="dialog"
-      aria-modal={compact || undefined}
-      aria-label="Answer settings"
-      className={`answer-settings${optionsOpen ? " answer-settings--open" : ""}`}
+        </>
+      }
     >
-            <div className="answer-settings__head">
-              <strong>Answer settings</strong>
-              <Button variant="ghost" size="small"
-                type="button"
-                onClick={() => setOptionsOpen(false)}
-                aria-label="Close answer settings"
-              >
-                Done
-              </Button>
-            </div>
-            {compact ? (
-              <div className="answer-settings__row" role="group" aria-label="What is asked">
-                {scopePills}
-                {historyNote}
-              </div>
-            ) : null}
-            {keywords.length > 0 ? (
-              <Button variant="plain"
-                type="button"
-                className={`btn btn--small${reference.open ? " btn--active" : ""}`}
-                aria-pressed={reference.open}
-                onClick={reference.toggle}
-                title="Keyword quick reference (Ctrl+/)"
-              >
-                @ keywords
-              </Button>
-            ) : null}
-            <Select plain
-              className="composer__depth"
-              value={answerDepth ?? "auto"}
-              title={DEPTHS.find((d) => d.value === (answerDepth ?? "auto"))?.title}
-              onChange={(event) =>
-                dispatch({
-                  type: "set-answer-depth",
-                  depth: event.target.value === "auto" ? null : (event.target.value as AnswerDepth),
-                })
-              }
-              aria-label="Answer length"
-            >
-              {DEPTHS.map((depth) => (
-                <option key={depth.value} value={depth.value} title={depth.title}>
-                  {depth.label}
-                </option>
-              ))}
-            </Select>
-            {topicTurns.length > 0 ? (
-              <Button size="small" data-permission="artifacts.manage"
-                type="button"
-                onClick={() => saveThread.mutate()}
-                disabled={saveThread.isPending}
-                title="Keep this conversation -- every question, answer, source and trace -- as one artifact"
-              >
-                {saveThread.isPending ? "Saving…" : saveThread.isSuccess ? "Thread saved" : "Save thread"}
-              </Button>
-            ) : null}
-            {saveThread.isError ? <span className="error small">{(saveThread.error as Error).message}</span> : null}
-            <label className="composer__memory" title="Let knowledge records, saved reports and composed work inform the answer">
-              <Checkbox
-                checked={useArtifacts}
-                onChange={(event) => setUseArtifacts(event.target.checked)}
-              />
-              use artifacts
-            </label>
-            {hasLive ? (
-              <label className="composer__memory live-toggle" title="Ask the live sources too (start a question with @name to ask one)">
-                <Checkbox checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
-                use live sources
-              </label>
-            ) : null}
-            <label
-              className="composer__memory"
-              title="Search the web when the sources fall short"
-            >
-              web
-              <Select plain className="composer__depth"
-                aria-label="Web research for this answer"
-                value={webChoice(webMode).value}
-                onChange={(event) => setWebMode(event.target.value as WebMode)}
-              >
-                {webMode === "default" ? <option value="default">Region default</option> : null}
-                {WEB_CHOICES.map((choice) => (
-                  <option key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <span className="composer__note">{webHint(webMode)}</span>
-            <label className="composer__memory" title="Answer from what was held on a past date">
-              as of
-              <TextInput
-                type="date"
-                aria-label="Answer as of a past date"
-                value={asOf}
-                max={today()}
-                onChange={(event) => setAsOf(event.target.value)}
-              />
-            </label>
-            {asOf ? (
-              <Button size="small" onClick={() => setAsOf("")} title="Go back to the latest version of everything">
-                Back to latest
-              </Button>
-            ) : null}
-            <span className="composer__note">
-              {asOf
-                ? `Every question is answered as things stood on ${dayLabel(asOf)}, until you go back to latest.`
-                : "Questions are answered from the latest version of everything."}
-            </span>
-            {extractive ? (
-              <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
-            ) : status?.credential_source === "session" ? (
-              <span>
-                Using {status.session?.provider} · key held for this session only
-              </span>
-            ) : status?.credential_source === "environment" ? (
-              <span>Using {status.configured_provider} from the server environment</span>
-            ) : null}
-            <div className="answer-settings__row">
-              {compact && !extractive ? modelControl : null}
-              <Button size="small" onClick={() => leaveSettings(onWorkflow)} title="Choose how questions are answered">
-                Workflow: {workflow ?? "automatic"}
-              </Button>
-              {compact || !extractive ? (
-                <Button size="small" onClick={() => leaveSettings(onConnectModel)} title="Connect an LLM to synthesize answers">
-                  {status?.ready ? "Model key" : "Connect a model"}
-                </Button>
-              ) : null}
-            </div>
-            {canUnion ? (
-              <details className="answer-settings__union" open={unionKbs.length > 0}>
-                <summary>Ask several knowledge bases together{unionKbs.length ? ` (${unionKbs.length})` : ""}</summary>
-                <div role="group" aria-label="Select knowledge bases to union">
-                  {(kbList.data?.knowledge_bases ?? [])
-                    .filter((k) => k.lifecycle !== "purged")
-                    .map((kb) => {
-                      const checked = unionKbs.includes(kb.id);
-                      return (
-                        <label
-                          key={kb.id}
-                          className="small"
-                          style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 0", cursor: "pointer" }}
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onChange={() =>
-                              setUnionKbs((prev) =>
-                                checked ? prev.filter((id) => id !== kb.id) : [...prev, kb.id],
-                              )
-                            }
-                          />
-                          <span>
-                            {kb.kind === "composed" || kb.composition_mode === "reference"
-                              ? "◇ "
-                              : kb.kind === "task"
-                                ? "⏱ "
-                                : ""}
-                            {kb.name}
-                          </span>
-                        </label>
-                      );
-                    })}
-                </div>
-                {unionKbs.length ? (
-                  <div className="answer-settings__row">
-                    <Link to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>Build one from these</Link>
-                  </div>
-                ) : null}
-              </details>
-            ) : null}
-    </div>
+      <SaveThread id={state.conversationId} turns={topicTurns} onSaved={(id) => dispatch({ type: "open-artifact", id })} />
+    </SessionPanel>
   );
 
   return (
@@ -895,6 +656,7 @@ export function ChatPanel({
               else turnRefs.current.delete(turn.id);
             }}
             data-turn={turn.question}
+            data-jump={turn.question}
           >
             <div className="msg msg--user">
               <div className="msg__bubble">{turn.question}</div>
@@ -904,16 +666,19 @@ export function ChatPanel({
                 <div className="banner banner--error" style={{ marginBottom: 0 }}>
                   {turn.error}
                 </div>
+                {turn.id === newest?.id ? (
+                  <Button size="small" disabled={busy} onClick={() => void submit(turn.question)}>Try again</Button>
+                ) : null}
               </div>
             ) : turn.talk ? (
               <div className="msg talk__reply">
-                <Suspense fallback={null}><ReplyParts
+                <Suspense fallback={null}><Aim.Provider value={agentAim}><ReplyParts
                   parts={turn.talk.parts}
                   onShown={turn.id === newest?.id ? () => turnRefs.current.get(turn.id)?.scrollIntoView({ block: "start" }) : undefined}
                   onSay={(text) => void submit(text)}
                   onAsk={(text) => void submit(text, true)}
                   onSettled={(at, parts) => dispatch({ type: "talk-settled", id: turn.id, at, parts })}
-                /></Suspense>
+                /></Aim.Provider></Suspense>
                 {turn.id === newest?.id ? (
                   <p className="talk__instead">
                     <Button variant="ghost" size="small" disabled={busy} onClick={() => void submit(turn.question, true)}>Ask it as a question instead</Button>
@@ -1071,38 +836,10 @@ export function ChatPanel({
             <>
               {scopePills}
               {historyNote}
-              <span className="settings-anchor" ref={settingsAnchor}>
-                <Button variant="plain"
-                  type="button"
-                  className="settings-chip"
-                  aria-expanded={optionsOpen}
-                  aria-controls="composer-options"
-                  aria-haspopup="dialog"
-                  onClick={() => setOptionsOpen((open) => !open)}
-                  title="Answer settings: length, scope, web research, workflow, knowledge bases and more"
-                >
-                  <span className="settings-chip__label">{settingsText}</span>
-                  <span aria-hidden="true">{optionsOpen ? "▴" : "▾"}</span>
-                </Button>
-                {settings}
-              </span>
-              {modelControl}
             </>
           )}
-          {compact && optionsOpen
-            ? createPortal(
-                <>
-                  <Button variant="plain"
-                    type="button"
-                    className="answer-settings__scrim"
-                    aria-label="Close answer settings"
-                    onClick={() => setOptionsOpen(false)}
-                  />
-                  {settings}
-                </>,
-                document.body,
-              )
-            : null}
+          {panel}
+          {compact ? null : <ModelControl {...shared} />}
         </div>
       </div>
     </div>

@@ -43,45 +43,70 @@ SECTIONS: dict[str, Section] = {
                 "exa_monthly_cap_dollars",
                 "exa_over_cap",
             ),
-            "Admin > Web research",
+            "Admin > Answers and models > Web search",
         ),
-        Section("web_search", "Web search providers", WORKSPACE, (), "Admin > Web search"),
+        Section(
+            "web_search",
+            "Web search providers",
+            WORKSPACE,
+            (),
+            "Admin > Answers and models > Web search",
+        ),
         Section(
             "answer_reuse",
             "Answer reuse",
             KNOWLEDGE_BASE,
             ("mode", "ttl_seconds"),
-            "Admin > Answers",
+            "Admin > Answers and models > Kept answers and live sources",
         ),
         Section(
             "live_sources",
             "Live sources",
             KNOWLEDGE_BASE,
             ("enabled", "default"),
-            "Admin > Live sources",
+            "Admin > Answers and models > Kept answers and live sources",
         ),
         Section(
             "artifacts",
             "Artifacts",
             KNOWLEDGE_BASE,
             ("auto_save", "index_on_save"),
-            "Admin > Artifacts",
+            "Admin > Answers and models > Saved reports",
         ),
         Section(
             "content_guard",
             "Sensitive content guard",
             KNOWLEDGE_BASE,
             ("enabled", "actions", "custom_patterns", "disabled"),
-            "Admin > Content guard",
+            "Admin > Knowledge bases > Content guard",
+        ),
+        Section(
+            "wiki",
+            "Living wiki",
+            KNOWLEDGE_BASE,
+            ("enabled", "publishing"),
+            "Admin > Knowledge bases > Wiki",
         ),
         Section("knowledge_gaps_scan", "Knowledge gap scan", KNOWLEDGE_BASE, (), "Quality"),
-        Section("session_policy", "Sessions", POOL, (), "Admin > Access"),
+        Section("session_policy", "Sessions", POOL, (), "Admin > People and access"),
         Section("agents", "Work that runs by itself", POOL, (), "Admin > Agents"),
-        Section("region_controls", "Kill switch and spend", POOL, (), "Admin > Controls"),
-        Section("model_prices", "Model prices", POOL, (), "Admin > Models"),
-        Section("model_defaults", "Default models", WORKSPACE, (), "Admin > Models"),
-        Section("model_routing", "Model routing", WORKSPACE, (), "Admin > Models"),
-        Section("models", "Embedding model", POOL, (), "Admin > Models"),
+        Section("workspace_agent", "Workspace agent", WORKSPACE, (), "Scheduled > Workspace"),
+        Section("agent_session", "Agent and Ask sessions", WORKSPACE, (), "Admin > Agents"),
+        Section(
+            "region_controls",
+            "Kill switch and spend",
+            POOL,
+            (),
+            "Admin > Spending and records > Limits",
+        ),
+        Section("model_prices", "Model prices", POOL, (), "Admin > Answers and models > Models"),
+        Section(
+            "model_defaults", "Default models", WORKSPACE, (), "Admin > Answers and models > Models"
+        ),
+        Section(
+            "model_routing", "Model routing", WORKSPACE, (), "Admin > Answers and models > Models"
+        ),
+        Section("models", "Embedding model", POOL, (), "Admin > Answers and models > Models"),
         Section("sync_schedule", "Default sync cadence", POOL, (), "Syncs"),
     )
 }
@@ -176,6 +201,11 @@ def read(
     return overlay, out_meta
 
 
+def of_workspace(context: ServiceContext, name: str, allowed: Any) -> dict[str, Any]:
+    data, _meta = _row(context, workspace_key(context), name)
+    return {key: value for key, value in data.items() if key in set(allowed)}
+
+
 def split_scope(changes: Any) -> tuple[dict[str, Any], str | None]:
     if not isinstance(changes, dict):
         return changes, None
@@ -215,6 +245,10 @@ def target(
         require_pool(context, spec.label.lower())
         configured = context.config.knowledge_base_id
     kb_id = pooled(context, knowledge_base)
+    if kb_id is not None:
+        from pheasant.services.private_visibility import require_open
+
+        require_open(context, kb_id)
     if scope == KNOWLEDGE_BASE and spec.scope in (WORKSPACE, POOL):
         raise InvalidRequest(
             f"{spec.label} is workspace-wide: one value for every knowledge base "

@@ -235,12 +235,14 @@ class WorkspaceEndpoint:
 def mount_workspace(starlette_app: Any, served: dict[str, Any], config: Any) -> None:
     from starlette.routing import Route
 
+    from pheasant.mcp_server.profiles import ME
+
     root = next(
         route
         for route in starlette_app.router.routes
         if isinstance(route, Route) and route.path == "/"
     )
-    for profile in (None, *served):
+    for profile in (None, *(name for name in served if name != ME)):
         endpoint = WorkspaceEndpoint(root.endpoint, config, profile)
         path = f"/{WORKSPACE}" + (f"/{profile}" if profile else "")
         for spelled in (path, f"{path}/"):

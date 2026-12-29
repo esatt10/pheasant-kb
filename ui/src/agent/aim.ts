@@ -8,12 +8,13 @@ export type AgentScope = "knowledge_base" | "workspace";
 interface Aimed {
   scope: AgentScope;
   knowledgeBase?: string;
+  session?: string;
 }
 
 export const Aim = createContext<Aimed>({ scope: "knowledge_base" });
 
 export function useAim() {
-  const { scope, knowledgeBase } = useContext(Aim);
+  const { scope, knowledgeBase, session } = useContext(Aim);
   const client = useQueryClient();
   const at = useCallback(<T,>(run: () => T): T => inBase(knowledgeBase, run), [knowledgeBase]);
   const open = useCallback(
@@ -24,5 +25,5 @@ export function useAim() {
     },
     [client, knowledgeBase],
   );
-  return useMemo(() => ({ scope, knowledgeBase, at, open }), [scope, knowledgeBase, at, open]);
+  return useMemo(() => ({ scope, knowledgeBase, session, at, open }), [scope, knowledgeBase, session, at, open]);
 }

@@ -151,3 +151,16 @@ def test_hybrid_search_hands_the_list_to_every_arm(region) -> None:
             source_names=SCOPE,
         )["results"]
         assert scoped and _sources(scoped) <= set(SCOPE), mode
+
+
+@pytest.mark.parametrize("mode", ["text", "hybrid"])
+def test_an_answer_searches_only_the_sources_it_is_limited_to(region, mode: str) -> None:
+    from pheasant.assistant.retrieval import PheasantRetriever
+
+    engine = HybridSearch(SearchStore(region.state))
+    common = {"search": engine, "knowledge_base": "scoped", "graph": None}
+    limits = ({"source_names": SCOPE}, {"exclude_sources": ["big"]})
+    for limit in limits:
+        retriever = PheasantRetriever(**common, state=region.state, config=region.config, **limit)
+        found = retriever.search("turbine rotor", mode=mode, limit=2)
+        assert {passage.source_id for passage in found} == set(SCOPE), limit

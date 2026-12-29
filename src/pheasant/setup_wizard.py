@@ -5,70 +5,24 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
-from functools import cache
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from pheasant.assistant.catalog import PROVIDERS, resolve_auto_provider
-from pheasant.config.flagship import default_config, resolve_defaults, using_defaults
+from pheasant.config.flagship import resolve_defaults, using_defaults
 from pheasant.config.schema import PheasantConfig
 from pheasant.mcp_client.vscode import DEFAULT_IMAGE
+from pheasant.setup_questions import (
+    Choice,
+    Question,
+    QuestionKind,
+    Section,
+    schema_default,
+)
 
 PROGRESS_FILENAME = ".pheasant-setup.json"
-
-QuestionKind = str
-QuestionValidator = Callable[[Any], Any]
-
-
-def schema_default(dotted: str) -> Any:
-    cursor: Any = _default_config(resolve_defaults())
-    for part in dotted.split("."):
-        cursor = getattr(cursor, part)
-    if isinstance(cursor, Path):
-        return str(cursor)
-    return cursor
-
-
-@cache
-def _default_config(profile: str) -> PheasantConfig:
-    return default_config(profile)
-
-
-@dataclass
-class Choice:
-    value: str
-    label: str
-    detail: str = ""
-
-
-@dataclass
-class Question:
-    key: str
-    prompt: str
-    help: str = ""
-    kind: QuestionKind = "text"
-    default: Any = None
-    choices: Sequence[Choice] = ()
-    when: Callable[[dict[str, Any]], bool] | None = None
-    advanced: bool = False
-    secret_env_key: str | None = None
-    validate: QuestionValidator | None = None
-
-    def resolved_default(self) -> Any:
-        if self.default is not None or self.kind == "secret":
-            return self.default
-        return schema_default(self.key)
-
-
-@dataclass
-class Section:
-    id: str
-    title: str
-    blurb: str
-    covers: tuple[str, ...]
-    questions: list[Question] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -186,6 +140,36 @@ def build_sections() -> list[Section]:
                     key="upkeep.restart_when_stuck",
                     prompt="Let a frozen service end itself so Docker restarts it?",
                     kind="bool",
+                    advanced=True,
+                ),
+            ],
+        ),
+        Section(
+            id="wiki",
+            title="Living wiki",
+            blurb=(
+                "Pages about the main subjects of each knowledge base, written from its "
+                "documents with citations and kept current as they change. Each knowledge "
+                "base's first build and each month's upkeep have a spending limit."
+            ),
+            covers=("wiki",),
+            questions=[
+                Question(
+                    key="wiki.enabled",
+                    prompt="Write and keep a wiki for each knowledge base?",
+                    kind="bool",
+                    advanced=True,
+                ),
+                Question(
+                    key="wiki.first_build_limit",
+                    prompt="The most the first build of one knowledge base may cost, in dollars",
+                    kind="float",
+                    advanced=True,
+                ),
+                Question(
+                    key="wiki.monthly_limit",
+                    prompt="The most a month of upkeep may cost, in dollars",
+                    kind="float",
                     advanced=True,
                 ),
             ],

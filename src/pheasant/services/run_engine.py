@@ -12,7 +12,7 @@ from pheasant.persistence import change_events, run_store, spend_book, workspace
 from pheasant.persistence.change_events import Cause, caused_by
 from pheasant.persistence.heartbeat import Heartbeat
 from pheasant.persistence.run_store import Claim, Offer
-from pheasant.services import ServiceContext, agent_settings, watch_notices
+from pheasant.services import ServiceContext, acting, agent_settings, watch_notices
 from pheasant.telemetry import run_scope
 from pheasant.telemetry.run_scope import RunScope, WorkStopped
 
@@ -22,6 +22,7 @@ READER = "agents"
 DOCUMENTS = (change_events.ADDED, change_events.CHANGED, change_events.REMOVED)
 WORK_SOURCES = frozenset({"artifacts", "artifact-records"})
 AGAIN = frozenset({"paused"})
+SAVED_IDENTITY: dict[str, Any] = {}
 
 
 @dataclass(frozen=True)
@@ -183,7 +184,7 @@ class Worker:
         scope = RunScope(
             claim.id,
             agent_settings.buckets(context, current, claim.kind, claim.id, claim.principal),
-            lambda state: run_store.verify(state, kb_id, claim, current),
+            self._verifier(claim, kb_id, current),
         )
         beat = Heartbeat(
             context.state,
@@ -199,6 +200,20 @@ class Worker:
         finally:
             beat.stop()
             self._notice_budget(claim, current)
+
+    def _verifier(self, claim: Claim, kb_id: str, current: Any) -> Callable[[Any], None]:
+        access = acting.Access(self.context, claim.principal, self._saved(claim))
+
+        def verify(state: Any) -> None:
+            run_store.verify(state, kb_id, claim, current)
+            if not access.still_here():
+                raise WorkStopped("access_lost", f"{claim.principal} no longer has access here")
+
+        return verify
+
+    def _saved(self, claim: Claim) -> dict[str, Any]:
+        found = SAVED_IDENTITY.get(claim.kind)
+        return found(self.context, claim) if found is not None else {}
 
     def _audit(self, claim: Claim, outcome: str) -> None:
         note(
@@ -220,7 +235,11 @@ class Worker:
         context, state = self.context, self.context.state
         cause = replace(claim.cause or Cause(claim.id), agent=self.agent)
         try:
-            with run_scope.bind(scope), caused_by(cause):
+            with (
+                run_scope.bind(scope),
+                caused_by(cause),
+                acting.for_job(context, claim.principal, self._saved(claim)),
+            ):
                 save = self.handlers[claim.kind](context, Work(claim, scope, self.agent))
                 scope.check()
                 run_store.complete(state, context.config.knowledge_base_id, claim, current, save)

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, request } from "../api/client";
 import { Button, Checkbox, TextInput } from "../components/form";
+import { WikiLink } from "../wiki/WikiLink";
 
 export function EntityCard({
   id,
@@ -36,6 +37,7 @@ export function EntityCard({
             : (card.error as Error).message}
         </p>
       ) : null}
+      {card.data?.wiki ? <WikiLink page={card.data.wiki} /> : null}
       {card.data ? <Body card={card.data} onOpenFile={onOpenFile} /> : null}
       {card.data ? <EntityAuditEditor entityId={id} onUpdated={() => void card.refetch()} /> : null}
     </section>

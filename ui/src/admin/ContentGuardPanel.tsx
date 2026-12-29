@@ -44,11 +44,6 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
   if (policy.isLoading) return <p className="muted small">Loading…</p>;
   if (policy.isError) return <div className="banner banner--error">{(policy.error as Error).message}</div>;
   const data: GuardPolicy = policy.data!;
-  const toggleDetector = (name: string, on: boolean) => {
-    const disabled = on ? data.disabled.filter((d) => d !== name) : [...data.disabled, name];
-    if (!on && !window.confirm(`Stop detecting ${name}? This is recorded in the audit trail.`)) return;
-    change.mutate({ disabled });
-  };
   return (
     <section className="section controls-card" aria-labelledby="guard-title">
       <div className="controls-card__head">
@@ -65,17 +60,6 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
       </p>
       {change.isError ? <div className="banner banner--error">{(change.error as Error).message}</div> : null}
       <fieldset className="controls-card__form" disabled={change.isPending}>
-        <label className="small">
-          <Checkbox
-            checked={data.enabled}
-            onChange={(event) => {
-              if (!event.target.checked && !window.confirm("Turn the content guard off? This is recorded in the audit trail."))
-                return;
-              change.mutate({ enabled: event.target.checked });
-            }}
-          />{" "}
-          Check documents for sensitive content
-        </label>
         <legend className="muted small">What to do with each kind</legend>
         {Object.entries(data.categories).map(([category, info]) => (
           <label key={category} className="small">
@@ -108,28 +92,7 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
           {data.exception.never_allows.join(" or ")}: those stay masked in GTM sources too. Workspace
           wide; changing it is recorded in the audit trail.
         </p>
-        <label className="small">
-          <Checkbox
-            checked={data.exception.enabled}
-            disabled={change.isPending || Boolean(scope?.knowledgeBase)}
-            onChange={(event) => change.mutate({ business_contact_exception: event.target.checked })}
-          />{" "}
-          Keep business contact details in GTM company research
-        </label>
       </div>
-      <details className="small">
-        <summary>Detectors ({data.detectors.filter((d) => d.enabled).length} of {data.detectors.length} on)</summary>
-        {data.detectors.map((detector) => (
-          <label key={detector.name} className="small" style={{ display: "block" }}>
-            <Checkbox
-              checked={detector.enabled}
-              disabled={change.isPending}
-              onChange={(event) => toggleDetector(detector.name, event.target.checked)}
-            />{" "}
-            {detector.name} <span className="muted">({detector.category}, {detector.severity})</span>
-          </label>
-        ))}
-      </details>
     </section>
   );
 }

@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.persistence import commit_fence, link_input, workspace_scope
+from pheasant.security import workers
 from pheasant.sync.partitions import partition_of
 from pheasant.sync.queue import IndexTask
 
@@ -153,7 +154,9 @@ def run(lanes: Any, queue: Any, worker: Any, engine: Any) -> None:
             except Exception:
                 logger.warning("Could not schedule link recovery", exc_info=True)
 
-    thread = threading.Thread(target=poll, name="pheasant-link-recovery", daemon=True)
+    thread = threading.Thread(
+        target=workers.running_as(workers.SYNCS, poll), name="pheasant-link-recovery", daemon=True
+    )
     thread.start()
     try:
         lanes.run()

@@ -235,7 +235,10 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         ),
     )
     def remove_knowledge_base(kb_id: str, acknowledge_dependents: bool = False) -> dict:
-        return kb_service.schedule_purge(services, kb_id, acknowledge_dependents)
+        from pheasant.services import asking_first
+
+        asked = asking_first.base(services, kb_id, "api")
+        return asked or kb_service.schedule_purge(services, kb_id, acknowledge_dependents)
 
     @app.post(
         "/knowledge-bases/{kb_id}/remove-now",
@@ -244,6 +247,9 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         ),
     )
     def remove_knowledge_base_now(kb_id: str, body: RemoveNowBody) -> dict:
+        from pheasant.services import asking_first
+
+        asking_first.person_only(services, "api")
         return kb_service.remove_now(
             services, kb_id, body.confirm, remove_source, body.acknowledge_dependents
         )

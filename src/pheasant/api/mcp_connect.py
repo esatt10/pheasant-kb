@@ -64,6 +64,7 @@ def connection_info(
     config_path: str,
     tools: list[dict[str, Any]],
     knowledge_base: str | None = None,
+    own_tools: bool = False,
 ) -> dict[str, Any]:
     from pheasant.mcp_client.agents import agent_mcp_config, render_agent_mcp_json
 
@@ -85,8 +86,10 @@ def connection_info(
     else:
         local = render_agent_mcp_json(agent_mcp_config("local", config_path=config_path))
         clients = {"claude-code": local, "cursor": local}
+    from pheasant.mcp_server.profiles import ME
     from pheasant.mcp_server.profiles import profiles as mcp_profiles
 
+    served = {name: one for name, one in mcp_profiles().items() if own_tools or name != ME}
     return {
         "enabled": config.server.mcp.enabled,
         "transports": transports,
@@ -98,7 +101,7 @@ def connection_info(
                 "description": profile.description,
                 "stdio_args": ["--profile", profile.name],
             }
-            for profile in mcp_profiles().values()
+            for profile in served.values()
         ],
         "knowledge_base_urls": (
             {
@@ -111,7 +114,7 @@ def connection_info(
                         "this_knowledge_base": f"{base}/k/{knowledge_base}/mcp/{profile}",
                         "workspace": f"{http_url}/workspace/{profile}",
                     }
-                    for profile in mcp_profiles()
+                    for profile in served
                 },
             }
             if http_url and knowledge_base

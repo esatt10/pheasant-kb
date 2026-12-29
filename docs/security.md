@@ -41,6 +41,21 @@ front-door credential. Two more controls sit beside it:
   `server.api.cors_allow_all_origins: true` restores the wildcard for
   deployments that authenticate upstream.
 
+### Nobody has no rights
+
+Where people sign in, a call with no identity bound has no rights at all
+(`NOBODY_ACTING`, 403). It used to pass as an Admin, which a background thread
+could reach. Built-in jobs run under a name whose rights are fixed in code
+(`security/workers.py`: `syncs`, `upkeep`, `watches`, `web-pages`, `warm`, and
+one for each extension's loop); none can hold `security.manage`. A new
+background thread that calls a service needs `workers.running_as(...)`. An
+install without sign-in is open, as before.
+
+Work that runs later runs as its person (`services/acting.py`). Each schedule
+keeps the sign-in that saved it, with a mark of the key it was saved with and
+never the key. Rotating or removing a shared key, or revoking a personal key,
+stops that work, and access is read again before every step of a running job.
+
 ### The startup refusal
 
 Every role **but `all`** refuses to start on a routable bind unless one of two
@@ -187,6 +202,16 @@ matched inside one tenant and bound to the object id that first proves it,
 because a name is something a directory's admin controls and an address can be
 reassigned. An organization-wide default role is Reader or Contributor, never
 Admin. See [Host a region for someone else](how-to/hosted-regions.md).
+
+### One browser, several people
+
+The web app keeps the open conversation, the unsent draft and similar state in
+the browser, tagged with the person who made it. Before it shows any of it, it
+checks who is signed in. A different person, a refused sign-in or a sign-out
+clears it all, on that device; the same person signing in again keeps their
+conversation. Only choices about the device stay, such as the theme. The rules
+are in `ui/src/api/person.ts`, and a new saved key is personal unless it is
+listed there.
 
 ### Offboarding
 

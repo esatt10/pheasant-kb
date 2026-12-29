@@ -49,6 +49,7 @@ export function AccessPanel() {
           roles={data.grantable_roles}
           organizations={organizations}
           homeTenant={data.home_tenant_id}
+          options={data.sign_in_options ?? []}
           isAdmin={data.caller.role === "Admin"}
           onDone={refresh}
         />
@@ -84,12 +85,14 @@ function GrantForm({
   roles,
   organizations,
   homeTenant,
+  options,
   isAdmin,
   onDone,
 }: {
   roles: Role[];
   organizations: AccessOrganization[];
   homeTenant: string;
+  options: { id: string; name: string; tenant_id: string }[];
   isAdmin: boolean;
   onDone: () => void;
 }) {
@@ -105,6 +108,7 @@ function GrantForm({
     },
   });
   if (!roles.length) return null;
+  const several = options.length > 1;
   return (
     <form
       className="admin-form"
@@ -133,15 +137,19 @@ function GrantForm({
           ))}
         </Select>
       </Field>
-      {isAdmin && organizations.length ? (
-        <Field label="Organization">
+      {several || (isAdmin && organizations.length) ? (
+        <Field label={several ? "Signs in with" : "Organization"}>
           <Select
             value={organization}
             onChange={(event) => setOrganization(event.target.value)}
           >
-            <option value="">Mine</option>
-            <option value={homeTenant}>Operator</option>
-            {organizations.map((org) => (
+            <option value="">{several ? "Decide from the address" : "Mine"}</option>
+            {several ? (
+              options.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)
+            ) : (
+              <option value={homeTenant}>Operator</option>
+            )}
+            {(isAdmin ? organizations : []).map((org) => (
               <option key={org.tenant_id} value={org.tenant_id}>
                 {org.name}
               </option>
@@ -412,7 +420,6 @@ function OffboardingSection() {
       </p>
       <DisableForm onDone={refresh} />
       <DisabledTable people={data.people} onChange={refresh} />
-      <SessionForm policy={data.sessions} onDone={refresh} />
     </section>
   );
 }
@@ -491,49 +498,5 @@ function DisabledTable({ people, onChange }: { people: DisabledPerson[]; onChang
         </tbody>
       </table>
     </div>
-  );
-}
-
-function SessionForm({ policy, onDone }: { policy: SessionPolicy; onDone: () => void }) {
-  const [hours, setHours] = useState(String(policy.session_hours));
-  const [idle, setIdle] = useState(String(policy.session_idle_minutes));
-  const save = useMutation({
-    mutationFn: () =>
-      api.setSessionPolicy({
-        session_hours: Number(hours),
-        session_idle_minutes: Number(idle),
-      }),
-    onSuccess: onDone,
-  });
-  return (
-    <form
-      className="admin-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save.mutate();
-      }}
-    >
-      <Field label={<>Session length (hours, at most {policy.ceiling.session_hours})</>}>
-        <NumberInput
-          min={0}
-          max={policy.ceiling.session_hours}
-          value={hours}
-          onChange={(event) => setHours(event.target.value)}
-        />
-      </Field>
-      <Field label="Ends after idle (minutes, 0 for none)">
-        <NumberInput
-          min={0}
-          value={idle}
-          onChange={(event) => setIdle(event.target.value)}
-        />
-      </Field>
-      <Button type="submit" disabled={save.isPending}>
-        Save
-      </Button>
-      {save.isError ? (
-        <div className="banner banner--error">{(save.error as Error).message}</div>
-      ) : null}
-    </form>
   );
 }

@@ -336,7 +336,7 @@ superseding write, and saving it keeps the earlier version and its evidence.
 Proposed records wait under **Proposed** on the same page until someone
 promotes or rejects them.
 
-In chat, the **use artifacts** switch on the composer lets knowledge records,
+In chat, **Saved reports** in the settings under the question lets knowledge records,
 saved reports and composed work inform the answer, and any passage that came
 from a record is chipped with its scope so an answer never silently passes off
 a recorded assertion as a document.

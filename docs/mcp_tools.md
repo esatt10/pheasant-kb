@@ -123,6 +123,9 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `get_source_usage` | How often sources and documents were found, used in answers and opened |
 | `list_unanswered` | Answers marked unanswered; `mark_unanswered` with `undo` takes one back |
 | `talk_to_agent` | Say something to the person's agent in plain words. `scope` is `knowledge_base` or `workspace` (every one the caller can open). Returns typed parts and text; only the person can use an item, resume it or save a task |
+| `admin_settings` | Admin settings: find one by common words, set, lock or reset it, and what needs an Admin. See [Admin settings](how-to/admin-settings.md) |
+| `agent_session` | Your sessions with the agent: list, read, undo a step, settings, locks, export, what waits for your approval and what is held. `id` is a session, or a step for `step` and `undo`. See [Agent sessions](how-to/agent-sessions.md) |
+| `ask_my_agent`, `follow_my_agent`, `stop_my_agent`, `list_my_agent_actions`, `list_my_approvals` | Your own agent. Only at `/mcp/me`, which is off until an Admin sets `own_agent_tools`. See [Agent actions](how-to/agent-actions.md) |
 | `list_prepared`, `pause_agent` | What the always-on agent prepared for the caller, and stopping it. Using an item and resuming are for the person |
 | `create_schedule` | Propose a scheduled task. It runs only after the person saves it |
 | `list_schedules`, `get_schedule_results` | The caller's tasks and their past results |
@@ -211,7 +214,10 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `get_graph_slice` | The induced sub-graph around a node: `nodes`, every link between any two of them, each node's hop distance (`depths`) and `truncated` when `limit` was reached. The same operation as `GET /graph/slice` and the `graph-slices` resource, now callable with bounds and exclusions. |
 | `get_file_summary` | Return a compact summary and provenance for a file. |
 | `get_repo_map` | Return repository structure, important modules, and dependencies. |
-| `explain_node` | Explain a graph node and why it matters. |
+| `explain_node` | Explain a graph node and why it matters. `wiki` holds its page and citations when the wiki has one. |
+| `list_wiki_pages` | The [wiki](how-to/living-wiki.md)'s pages with summaries, and what the wiki is doing. `query` finds one by its words |
+| `read_wiki_page` | One page: sentences with citations and marks, sources, related pages and what changed |
+| `manage_wiki` | Look after the wiki: `held`, `publish`, `turn_down`, `edit`, `undo`, `pin`, `drop`, `keep`, `note`, `estimate`, `build` with a `limit`, `pause`, `resume`, `remove`, `restore`, `export` |
 | `get_sync_status` | Return queue, lock, error, freshness, and connector checkpoint status. |
 | `get_sync_history` | Return runtime registration, sync, promotion, disable, and removal audit events. |
 | `record_evidence` | Record what came of a result this region returned: `cited`, `selected`, `explicit_accept`, `explicit_reject`, `downstream_success`/`failure`, or a `deterministic_validation_pass`/`fail`. The only way *proof* enters the region — retrieval already records what was served, and only the caller knows whether it helped. Being served is not evidence of usefulness and **not** selecting something is not evidence against it, so an agent that reports nothing lowers the evaluation's coverage rather than corrupting its conclusions. See `pheasant://evaluation/taxonomy`. |

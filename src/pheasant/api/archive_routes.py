@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import FastAPI, Query
 from pydantic import BaseModel, Field
 
-from pheasant.services import archive
+from pheasant.services import archive, asking_first
 
 
 class ArchiveDocumentsRequest(BaseModel):
@@ -28,7 +28,9 @@ def register_archive_routes(app: FastAPI, *, services: Any) -> None:
         ),
     )
     def archive_documents(req: ArchiveDocumentsRequest) -> dict:
-        return archive.archive_documents(services, _request(req, "http"))
+        request = _request(req, "http")
+        asked = asking_first.documents(services, request, "api")
+        return asked or archive.archive_documents(services, request)
 
     @app.post(
         "/documents/reinstate",

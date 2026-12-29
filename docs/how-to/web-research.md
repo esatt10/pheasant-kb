@@ -50,11 +50,11 @@ Contributor or an Admin):
 | Chat | `@web off` | `@web on` | (Admin, MCP or HTTP) |
 | MCP | `configure_web_research(mode="off")` | `mode="fallback"` | `mode="always"` |
 | HTTP | `PUT /research/settings {"mode": "off"}` | `{"mode": "fallback"}` | `{"mode": "always"}` |
-| UI | Admin → Web research | | |
+| UI | Admin → Answers and models → Web search | | |
 
 `@web on` keeps `always` if it was already set. `@web status`, MCP `configure_web_research()` with no change and
 `GET /research/settings` say what is in force and whether a search service is connected.
-`keep: false` (Admin → Web research, or the same calls) stops keeping pages
+`keep: false` (Admin → Answers and models → Web search, or the same calls) stops keeping pages
 while still searching.
 
 ## One question at a time
@@ -62,8 +62,8 @@ while still searching.
 A question can override the default, whoever asks it (`knowledge.use`):
 
 - **Chat:** lead with `@web` (search the web for this answer) or `@noweb`
-  (don't). The composer's **web** menu does the same for every question until
-  you change it.
+  (don't). **Web search** in the settings under the question does the same for the rest of
+  the session.
 - **MCP:** `ask_knowledge_base(..., web="always")`; `auto` (the default)
   follows the region, and `fallback`, `off`, `true` and `false` also work.
 - **HTTP:** the same `web` field on `POST /assistant/chat` and its stream.

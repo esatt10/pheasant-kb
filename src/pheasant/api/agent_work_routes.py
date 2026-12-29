@@ -6,7 +6,15 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from pheasant.security.identity import effective_principal
-from pheasant.services import acting, agent_scope, agent_settings, agent_talk, manage_talk, prepared
+from pheasant.services import (
+    acting,
+    agent_scope,
+    agent_session,
+    agent_settings,
+    agent_talk,
+    manage_talk,
+    prepared,
+)
 
 
 class SettingsBody(BaseModel):
@@ -45,6 +53,7 @@ class TalkBody(BaseModel):
     answer: bool = True
     principal: str | None = None
     scope: str | None = None
+    settings: dict[str, Any] | None = None
 
 
 class ActionBody(BaseModel):
@@ -52,6 +61,7 @@ class ActionBody(BaseModel):
     code: str
     then: list[dict[str, Any]] = []
     everything: bool = False
+    conversation_id: str | None = None
     scope: str | None = None
     knowledge_base: str | None = None
 
@@ -62,7 +72,8 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
         description="Say something to the agent. The reply is typed parts plus the same as text; "
         "no text is the opening. answer=false hands a question back instead of answering it. "
         "scope=knowledge_base works only in the request's knowledge base, scope=workspace in "
-        "every one you can open. Unset, it is the one the request names, or all.",
+        "every one you can open. Unset, it is the one the request names, or all. The reply names "
+        "its session: send it back as conversation_id. settings changes that session.",
     )
     def talk_to_agent(body: TalkBody) -> dict:
         return agent_talk.reply(
@@ -78,6 +89,7 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
                 answer=body.answer,
                 principal=body.principal,
                 scope=body.scope,
+                settings=body.settings,
             ),
         )
 
@@ -86,11 +98,22 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
         description="Do what an action card from /agent/talk shows. The code is that card's; "
         "if anything it shows has changed since, nothing is done (409 ACTION_CHANGED). "
         "Send its then back too; everything=true goes on through steps that carry no warning. "
-        "scope is the one the card was made in.",
+        "scope is the one the card was made in, conversation_id the session it was shown in, which "
+        "every change needs. The reply names its step; POST "
+        "/agent/steps/{step_id}/undo takes it back.",
     )
     def run_agent_action(body: ActionBody) -> dict:
         scope = agent_scope.resolve(services, body.scope, body.knowledge_base)
-        return manage_talk.run(services, body.action, body.code, scope, body.then, body.everything)
+        with agent_session.bound(body.conversation_id):
+            return manage_talk.run(
+                services,
+                body.action,
+                body.code,
+                scope,
+                body.then,
+                body.everything,
+                session=body.conversation_id,
+            )
 
     @app.get("/agent/settings", description="The limits for work that runs by itself.")
     def agent_rules() -> dict:

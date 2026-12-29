@@ -13,6 +13,7 @@ import { PermissionProvider, PermissionPage } from "./state/permissions";
 import { ActivityProvider } from "./activity/ActivityProvider";
 import { AppNav } from "./shell/AppNav";
 import { CommandBar } from "./shell/CommandBar";
+import { PageJump } from "./shell/PageJump";
 import { RegionNotice } from "./shell/RegionNotice";
 import { WriteReceipts } from "./components/WriteReceipts";
 import { ToastHost } from "./components/Toast";
@@ -28,6 +29,7 @@ import {
   TuningPage,
   ScheduledPage,
   WatchesPage,
+  WikiPage,
   WorkspacePage,
 } from "./shell/pages";
 import "./shell/shell.css";
@@ -78,6 +80,7 @@ export function App() {
                       )}
                       <Route path="/artifacts" element={<ArtifactsPage />} />
                       <Route path="/watches" element={<WatchesPage />} />
+                      <Route path="/wiki" element={<WikiPage />} />
                       <Route path="/schedules" element={<ScheduledPage />} />
                       <Route path="/evaluation" element={<EvaluationPage />} />
                       <Route path="/gaps" element={<GapsPage />} />
@@ -100,6 +103,7 @@ export function App() {
                   </RouteBoundary>
                 </main>
               </div>
+              <PageJump />
               <CommandBar />
               <ToastHost />
               <SuspendedNotice />

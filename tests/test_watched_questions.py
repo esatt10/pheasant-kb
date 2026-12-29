@@ -350,6 +350,34 @@ def test_two_changes_saved_in_the_opposite_order_to_their_times_both_arrive(cont
     assert seen == {"a": ["later", "earlier"], "b": ["later", "earlier"]}
 
 
+def test_a_reader_looks_back_a_little_each_time_and_at_everything_now_and_then(
+    context, monkeypatch
+) -> None:
+    kb = context.config.knowledge_base_id
+    state = context.state
+    reads: list[str] = []
+    real = state.rows
+
+    def rows(sql, params=()):
+        if "FROM sync_events e LEFT JOIN" in sql:
+            reads.append(params[2])
+        return real(sql, params)
+
+    monkeypatch.setattr(state, "rows", rows)
+    change_feed.pending(state, kb, "bounded")
+    assert change_feed.pending(state, kb, "bounded") == []
+    _event(context, "new", "docs", datetime.now(UTC).isoformat(), indexed_artifacts=1)
+    _event(context, "old-stamp", "docs", "2026-01-02T00:00:00Z", indexed_artifacts=1)
+    found = change_feed.pending(state, kb, "bounded")
+    assert [change.id for change in found] == ["new"]
+    assert reads[0] == "" and reads[1] > "2026-01-02", "only the first read goes over them all"
+    change_feed.acknowledge(state, "bounded", found)
+
+    monkeypatch.setattr(change_feed, "SWEEP_SECONDS", -1.0)
+    assert [c.id for c in change_feed.pending(state, kb, "bounded")] == ["old-stamp"]
+    assert [c.id for c in change_feed.pending(state, kb, "bounded")] == ["old-stamp"]
+
+
 def test_a_position_from_before_carries_over_once(context) -> None:
     kb = context.config.knowledge_base_id
     _event(context, "read", "docs", "2026-12-01T00:00:00+00:00", indexed_artifacts=1)

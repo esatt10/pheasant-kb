@@ -1,14 +1,18 @@
 import { useSyncExternalStore } from "react";
 import { api, collectAnswer, inBase } from "../api/client";
+import { PERSON_CHANGED_EVENT } from "../api/person";
 import type { WorkflowStep } from "../api/types";
 import { newAnswerId } from "../chat/pendingAnswer";
 import { historyFor, type ChatTurn } from "../state/session";
 import { hearReply } from "./hear";
 import { onlyAQuestion, settled, type Part } from "./talkModel";
+import type { RequestFields } from "../session/settingsModel";
 import { KEPT_TURNS, keep, unfinished, type Conversation } from "./workspaceModel";
 
 const KEY = "pheasant.agent.v1";
 const EVERY = ["*"];
+let given: Partial<RequestFields> = {};
+let keyed: string | null = null;
 
 export interface AgentState extends Conversation {
   busy: string | null;
@@ -17,7 +21,7 @@ export interface AgentState extends Conversation {
 }
 
 function fresh(): Conversation {
-  return { id: crypto.randomUUID?.() ?? newAnswerId(), turns: [], draft: "" };
+  return { id: crypto.randomUUID?.() ?? newAnswerId(), turns: [], draft: "", routing: null };
 }
 
 function stored(): Conversation {
@@ -33,16 +37,20 @@ let running: AbortController | null = null;
 const watching = new Set<() => void>();
 
 function set(change: Partial<AgentState>): void {
-  const kept = change.turns || change.draft !== undefined || change.id;
+  const kept = change.turns || change.draft !== undefined || change.id || change.routing !== undefined;
   state = { ...state, ...change };
   if (kept) {
     try {
-      const { id, turns, draft } = state;
-      sessionStorage.setItem(KEY, JSON.stringify({ id, turns: turns.slice(-KEPT_TURNS), draft }));
+      const { id, turns, draft, routing } = state;
+      sessionStorage.setItem(KEY, JSON.stringify({ id, turns: turns.slice(-KEPT_TURNS), draft, routing }));
     } catch {
     }
   }
   watching.forEach((tell) => tell());
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener(PERSON_CHANGED_EVENT, () => set({ ...fresh(), busy: null, steps: [], preview: "" }));
 }
 
 export function useAgent(): AgentState {
@@ -77,6 +85,11 @@ async function run(id: string, work: (signal: AbortSignal) => Promise<Partial<Ch
 
 export const agent = {
   draft: (draft: string) => set({ draft }),
+  route: (routing: Conversation["routing"]) => set({ routing }),
+  carry: (fields: Partial<RequestFields>, session: string | null) => {
+    given = fields;
+    keyed = session;
+  },
   settle: (id: string, at: number, parts: Part[]) => {
     const turn = state.turns.find((one) => one.id === id);
     if (turn?.talk) change(id, { talk: { ...turn.talk, parts: settled(turn.talk.parts, at, parts) } });
@@ -125,8 +138,11 @@ export const agent = {
       const answer = await inBase(knowledgeBase ?? "", () =>
         api.chatStream(
           {
+            ...given,
             question,
-            knowledge_bases: knowledgeBase ? null : EVERY,
+            session_id: keyed,
+            model_routing: state.routing ?? null,
+            knowledge_bases: knowledgeBase ? null : (given.knowledge_bases ?? EVERY),
             composition_v1: true,
             conversation_id: state.id,
             history: historyFor({ turns: before, contextFrom: 0 }),

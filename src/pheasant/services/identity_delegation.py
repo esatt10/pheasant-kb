@@ -17,6 +17,18 @@ def higher_role(first: str | None, second: str | None) -> str | None:
     return max((first, second), key=lambda role: _RANK.get(role or "", 0)) or None
 
 
+def sign_in_options(settings: Any) -> list[dict[str, str]]:
+    found: list[dict[str, str]] = []
+    labels = {one.tenant_id: one.label for one in settings.other_providers}
+    for tenant in settings.home_tenants():
+        name = labels.get(tenant) or entra.provider_name(tenant)
+        slug = "".join(c if c.isalnum() else "-" for c in name.lower()).strip("-") or "provider"
+        taken = {one["id"] for one in found}
+        key = slug if slug not in taken else f"{slug}-{len(found) + 1}"
+        found.append({"id": key, "name": name, "tenant_id": tenant})
+    return found
+
+
 class DelegatedAccess:
     config: Any
     settings: Any
@@ -74,11 +86,18 @@ class DelegatedAccess:
         snapshot = self.grants()
         tenant = identity.tenant_id
         org = snapshot.orgs.get(tenant)
-        if tenant != self.settings.tenant_id and tenant not in self.admitted_tenants():
+        if tenant not in self.settings.home_tenants() and tenant not in self.admitted_tenants():
             return None
         grant = snapshot.user(tenant, identity.subject, identity.principal)
         role = higher_role(grant.get("role") if grant else None, org.get("role") if org else None)
         return higher_role(role, self._fleet_role(identity))
+
+    def providers(self) -> list[dict[str, str]]:
+        return sign_in_options(self.settings)
+
+    def _client_id(self, tenant_id: str) -> str:
+        other = self.settings.other_provider(tenant_id)
+        return other.client_id if other is not None else self.settings.client_id
 
     def admitted_tenants(self) -> set[str]:
         if not self.delegated:
@@ -118,14 +137,15 @@ class DelegatedAccess:
         home = tenant_id == self.settings.tenant_id
         if home and not id_token:
             return self.verifier
-        if not home and tenant_id not in self.admitted_tenants():
+        other = self.settings.other_provider(tenant_id)
+        if not home and other is None and tenant_id not in self.admitted_tenants():
             return None
         with self._lock:
             verifier = self._verifiers.get((tenant_id, id_token))
             if verifier is None:
                 audiences = (
-                    [self.settings.client_id]
-                    if id_token
+                    [self._client_id(tenant_id)]
+                    if id_token or other is not None
                     else [self.settings.client_id, *self.settings.audiences]
                 )
                 verifier = entra.EntraVerifier(tenant_id, audiences)
@@ -136,6 +156,9 @@ class DelegatedAccess:
         named = str(org or "").strip().lower()
         if named in {self.settings.tenant_id.lower(), "home"}:
             return self.settings.tenant_id
+        for one in self.providers():
+            if named in {one["id"], one["tenant_id"].lower()}:
+                return one["tenant_id"]
         for tenant in self.admitted_tenants():
             if tenant.lower() == named:
                 return tenant

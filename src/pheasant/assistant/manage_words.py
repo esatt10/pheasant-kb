@@ -5,16 +5,19 @@ from dataclasses import dataclass, field
 from typing import Any
 
 KBS, KB, USED = "list_knowledge_bases", "describe_knowledge_base", "source_usage"
+SPENT = "agent_cost"
 CREATE, COPY, RENAME = "create", "copy", "rename"
 COMBINE = "combine"
 DESCRIBE, SHOW_TO, OWNER = "set_description", "set_visibility", "set_owner"
 JOIN, LEAVE, KEEP = "add_member", "remove_member", "keep"
 ARCHIVE, RESTORE, REMOVE = "archive", "restore", "remove"
+ADD_SOURCES = "add_sources"
 ADD_SOURCE, COPY_SOURCE, MOVE_SOURCE = "add_source", "copy_source", "move_source"
 REMOVE_SOURCE, SYNC, PAUSE = "remove_source", "sync_source", "pause_source"
 RESUME, STOP, SCHEDULE = "resume_source", "stop_sync", "schedule_source"
 REMOVE_DOCUMENT, RESTORE_DOCUMENT = "remove_documents", "restore_documents"
-READS = frozenset({KBS, KB, USED})
+DELETE_MANY = "delete_many"
+READS = frozenset({KBS, KB, USED, SPENT})
 
 _KB = r"(?:knowledge[ -]?bases?|kbs?)"
 _ENDS_KB = re.compile(rf"\s{_KB}$", re.I)
@@ -55,6 +58,13 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             rf"(?:show|list|see)(?: me)? (?:all )?{_THE}{_KB}(?: i have)?"
             rf"|(?:what|which) {_KB} (?:do i have|are there|can i use)"
             rf"|what are {_THE}{_KB}|{_THE}knowledge bases"
+        ),
+    ),
+    (
+        SPENT,
+        _p(
+            r"(?:show(?: me)? )?(?:what|how much) (?:did|has|does) (?:the |my )?agent(?:'s)? "
+            r"(?:cost|costs|spend|spent)(?: (?:by|per|each|this) (?P<by>day|week|month))?"
         ),
     ),
     (

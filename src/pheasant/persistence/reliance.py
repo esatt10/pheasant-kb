@@ -24,7 +24,8 @@ CREATE INDEX IF NOT EXISTS idx_reliance_user ON reliance(user_id);
 """
 REQUIRED_COLUMNS = {"reliance": "seen_sha"}
 DRAFT, WATCH, ANSWER, FINDING, BRIEF = "draft", "watch", "answer", "finding", "brief"
-SAVED = {"draft": DRAFT, "question": WATCH}
+WIKI = "wiki"
+SAVED = {"draft": DRAFT, "question": WATCH, "wiki": WIKI}
 MARKER = "reliance_filled_v1"
 
 

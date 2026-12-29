@@ -2,21 +2,27 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from pheasant.assistant import agent_words as words
 from pheasant.assistant import correction_words, request_reader
 from pheasant.persistence import run_store
 from pheasant.security.authorization import PermissionDenied, require_permission
+from pheasant.security.authorization import told as in_words
 from pheasant.services import (
     ServiceContext,
     acting,
-    agent_look,
+    agent_gate,
+    agent_scheduling,
     agent_scope,
+    agent_searching,
     agent_settings,
+    agent_web,
     corrections,
+    holding,
     kb_scope,
     manage_hear,
     manage_show,
@@ -24,6 +30,7 @@ from pheasant.services import (
     prepared,
     request_plan,
     schedules,
+    session_settings,
     virtual_kbs,
 )
 from pheasant.services.errors import InvalidRequest, ReadOnlyComposition, ServiceError
@@ -83,6 +90,7 @@ class Say:
     knowledge_base: str | None = None
     principal: str | None = None
     scope: str | None = None
+    settings: Mapping[str, Any] | None = None
 
 
 @dataclass
@@ -91,7 +99,45 @@ class Talk:
     say: Say
     who: str
     scope: agent_scope.Scope
+    session: str | None = None
+    settings: dict[str, Any] = field(default_factory=dict)
+    chosen: dict[str, Any] = field(default_factory=dict)
     parts: list[Part] = field(default_factory=list)
+
+    @property
+    def thinks(self) -> ServiceContext:
+        from pheasant.services import models
+
+        model = self.chosen.get("model")
+        if model in (None, "", session_settings.AUTO):
+            return self.context
+        config = models.effective(self.context).config
+        return replace(self.context, config=models.config_for(config, model))
+
+    @property
+    def effort(self) -> str | None:
+        said = self.settings.get("reasoning")
+        return said if said in ("low", "medium", "high") else None
+
+    def web(self, text: str) -> agent_web.Web:
+        return agent_web.Web(
+            self.context, self.scope, text, self.say.recent, str(self.settings.get("web"))
+        )
+
+    @contextmanager
+    def looking(self, name: str, values: dict[str, Any]) -> Iterator[agent_gate.Step]:
+        here = self.scope.here
+        with agent_gate.step(
+            self.context,
+            str(self.session),
+            self.who,
+            agent_gate.LOOK,
+            name,
+            kb_id=here,
+            inputs=values,
+        ) as step:
+            step.bases = () if here or name == agent_web.LOOKUP else self.scope.bases
+            yield step
 
     def text(self, text: str, tone: str = "plain") -> None:
         self.parts.append({"type": "text", "text": text, "tone": tone})
@@ -417,25 +463,19 @@ HEARD: dict[str, Callable[[Talk], None]] = {
 def _opening(talk: Talk) -> None:
     view = talk.view()
     talk.text(standing(view, talk.context.config.agents.schedules_enabled))
+    if soon := holding.soon_says(talk.context, None if talk.scope.wide else talk.scope.here):
+        talk.text(soon)
+        link = {"type": "link", "label": "Bring it back", "to": "/agent?view=approvals"}
+        talk.parts.append(link)
     if view["ready"]:
         _items(talk, view["ready"])
 
 
-def _where(talk: Talk, text: str) -> bool:
+def where(talk: Talk, text: str) -> bool:
     if not talk.scope.across:
         return True
     talk.parts += agent_scope.which(talk.scope, text)
     return False
-
-
-def _schedule(talk: Talk, text: str) -> None:
-    if not _where(talk, text):
-        return
-    say = talk.say
-    ask = schedules.Ask(text, tz=say.tz, sources=say.sources, principal=say.principal)
-    card = schedules.create(talk.context, ask)["card"]
-    here = talk.scope.tag(talk.scope.here)
-    talk.parts.append({"type": "card", "ask": text, "card": card, **here})
 
 
 def _near(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
@@ -450,7 +490,7 @@ def _near(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
     talk.parts.append({"type": "choices", "options": options})
 
 
-def _manage(
+def manage(
     talk: Talk, heard: manage_hear.Heard, text: str, then: tuple[request_reader.Step, ...] = ()
 ) -> None:
     if heard.outside:
@@ -471,10 +511,44 @@ def _manage(
     if heard.managed.do in manage_talk.words.READS:
         talk.parts += manage_show.show(talk.context, heard, talk.scope)
         return
-    shown = manage_talk.part(talk.context, heard.action or {}, talk.scope, talk.say.by_agent, then)
+    if day := talk.settings.get("as_of"):
+        talk.text(
+            f"This session looks at {day}, so I change nothing. Go back to the latest first.",
+            "problem",
+        )
+        return
+    say = talk.say
+    shown = manage_talk.part(
+        talk.context, heard.action or {}, talk.scope, say.by_agent, then, talk.session
+    )
+    if _at_once(talk, shown):
+        done = manage_talk.run(
+            talk.context,
+            shown["action"],
+            shown["code"],
+            talk.scope,
+            shown.get("then"),
+            session=talk.session,
+            channel=say.channel,
+            how="asked",
+        )
+        kept = ("says", "step", "can_undo", "open")
+        told = {key: done[key] for key in kept if done.get(key)}
+        talk.parts.append({"type": "done", "title": shown["title"], **told})
+        talk.parts += done["parts"]
+        return
     talk.parts.append({**shown, "said": text})
     if talk.say.by_agent:
-        talk.text("A person confirms this in the chat, or you call the matching tool.", "note")
+        where = f": {shown['link']}" if shown.get("link") else " in the chat."
+        talk.text(f"Nothing is changed until a person confirms this{where}", "note")
+
+
+def _at_once(talk: Talk, shown: Part) -> bool:
+    if talk.say.by_agent or shown["danger"] or shown["warnings"] or not shown["code"]:
+        return False
+    if shown["action"].get("from_web") or shown["level"] > 3:
+        return False
+    return talk.settings.get("without_asking") == "changes"
 
 
 def _corrects_in(talk: Talk, pages: tuple[dict[str, Any], ...]) -> list[str]:
@@ -518,18 +592,24 @@ def _question(talk: Talk, text: str) -> None:
 
     say, scope = talk.say, talk.scope
     if not say.answer:
-        talk.parts.append({"type": "question", "question": text, **scope.tag(scope.here)})
+        given = session_settings.request_values(talk.chosen)
+        shown = {"question": text, "session": talk.session, **({"with": given} if given else {})}
+        talk.parts.append({"type": "question", **shown, **scope.tag(scope.here)})
         return
+    given = session_settings.request_values(talk.chosen)
+    given.pop("knowledge_bases", None)
+    sources = given.pop("source_names", None)
     found = answer(
         talk.context,
         AnswerRequest(
             question=text,
-            source_names=list(say.sources) or None,
+            source_names=list(say.sources) or sources,
             principal=say.principal,
-            conversation_id=say.conversation,
+            conversation_id=talk.session,
             channel=say.channel,
             history=list(say.history),
             knowledge_bases=list(scope.bases) if scope.across else None,
+            **given,
         ),
     )
     talk.parts.append({"type": "answer", "answer": found, **scope.tag(scope.here)})
@@ -547,19 +627,27 @@ def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
             scope, text = scope.at(found), named[1]
         elif found is not None and not scope.wide:
             outside = True
-    with kb_scope.bound(scope.here):
-        talk = Talk(context, say, acting.person(say.principal), scope)
+    from pheasant.services.agent_talk_text import as_text
+
+    talk = Talk(context, say, acting.person(say.principal), scope)
+    if text:
+        agent_searching.open_session(talk)
+        scope = talk.scope
+    with kb_scope.bound(scope.here), agent_searching.recorded(talk, text) as step:
         if outside:
             talk.parts += agent_scope.hand_over(scope, text)
             intent = "manage"
         else:
             intent = _reply(talk, text, to_agent)
-    from pheasant.services.agent_talk_text import as_text
+        if step is not None:
+            step.replied = as_text(talk.parts)
+            step.result = {"intent": intent, "shown": [part["type"] for part in talk.parts]}
 
     return {
         "scope": scope.kind,
         "knowledge_base": scope.here,
         "intent": intent,
+        "session": talk.session,
         "parts": talk.parts,
         "text": as_text(talk.parts),
         "suggestions": [{"label": label, "say": said} for label, said in SUGGESTED],
@@ -588,7 +676,7 @@ def _reply(talk: Talk, text: str, to_agent: bool) -> str:
             talk.parts += agent_scope.hand_over(talk.scope, text)
         return "manage"
     except (ServiceError, PermissionDenied) as exc:
-        talk.text(str(exc), "problem")
+        talk.text(in_words(exc), "problem")
         return "manage"
 
 
@@ -613,13 +701,26 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
     if fixed is not None and fixed.sure and _correction(talk, fixed, text):
         return "correction"
     later = talk.context.config.agents.schedules_enabled and schedules.asks(text)
+    searches = not later and agent_web.asks(text)
+    if searches:
+        return _seen(talk, agent_searching.search(talk, text), text)
+    if later and agent_scheduling.own_times(talk, text):
+        return "manage"
     if not later and request_reader.simple(text) and _by_words(talk, text):
         return "manage"
     if not later:
         if not to_agent and _listed(talk, text):
             _question(talk, text)
             return "question"
-        plan = request_plan.read(talk.context, text, talk.say.recent, talk.scope, to_agent)
+        plan = request_plan.read(
+            talk.thinks,
+            text,
+            talk.say.recent,
+            talk.scope,
+            to_agent,
+            effort=talk.effort,
+            web=talk.web(text).offered,
+        )
         unread = plan is None or plan.kind == request_reader.UNREAD
         if unread and _by_words(talk, text):
             return "manage"
@@ -629,7 +730,7 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
             return _planned(talk, plan, text)
         _question(talk, text)
         return "question"
-    _schedule(talk, text)
+    agent_scheduling.schedule(talk, text)
     return "schedule"
 
 
@@ -644,21 +745,18 @@ def _listed(talk: Talk, text: str) -> bool:
 
 
 def _look(talk: Talk, plan: request_reader.Plan, text: str) -> str:
-    say = talk.say
-    seen = agent_look.see(
-        talk.context, text, say.recent, talk.scope, plan.looks, principal=say.principal
-    )
-    if seen.plan is not None:
-        return _planned(talk, seen.plan, text)
-    talk.text(seen.text)
-    return "look"
+    return _seen(talk, agent_searching.look(talk, plan.looks, text), text)
+
+
+def _seen(talk: Talk, found: request_reader.Plan | None, text: str) -> str:
+    return _planned(talk, found, text) if found is not None else "look"
 
 
 def _by_words(talk: Talk, text: str) -> bool:
     managed = manage_hear.hear(talk.context, text, talk.scope)
     if managed is None:
         return False
-    _manage(talk, managed, text)
+    manage(talk, managed, text)
     return True
 
 
@@ -680,7 +778,7 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
                 "Scheduled tasks are switched off in this install. An Admin can switch them on."
             )
             return "schedule"
-        _schedule(talk, text)
+        agent_scheduling.schedule(talk, text)
         return "schedule"
     if plan.kind == request_reader.CORRECT:
         _correction(talk, correction_words.Heard(plan.text), text)
@@ -688,5 +786,5 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
     first, rest = request_plan.begin(talk.context, plan, talk.scope)
     if first is None:
         raise InvalidRequest("I could not tell what to change. Name it and say it again.")
-    _manage(talk, first, text, rest)
+    manage(talk, first, text, rest)
     return "manage"

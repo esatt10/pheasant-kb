@@ -7,6 +7,7 @@ from contextvars import ContextVar, copy_context
 from dataclasses import replace
 from typing import Any
 
+from pheasant.security import workers
 from pheasant.security.identity import (
     Identity,
     bind_identity,
@@ -69,6 +70,21 @@ class PermissionDenied(ValueError):
         }
 
 
+def told(refusal: Exception) -> str:
+    if not isinstance(refusal, PermissionDenied):
+        return str(refusal)
+    role = next((r for r, held in ROLE_PERMISSIONS.items() if refusal.permission in held), "Admin")
+    return f"That needs the {role} role here. An Admin can give it to you."
+
+
+class NobodyActing(PermissionDenied):
+    code = "NOBODY_ACTING"
+
+    def __init__(self, permission: str):
+        super().__init__(permission)
+        self.args = (f"nobody is signed in for this work, so it has no rights: {permission}",)
+
+
 def permissions(identity: Identity | None) -> frozenset[str]:
     if identity is None:
         return frozenset()
@@ -83,7 +99,9 @@ def effective_identity() -> Identity | None:
 
 
 def allowed(permission: str) -> bool:
-    return current_identity() is None or permission in permissions(effective_identity())
+    if current_identity() is None:
+        return workers.may(permission)
+    return permission in permissions(effective_identity())
 
 
 def require_permission(permission: str) -> None:
@@ -95,15 +113,17 @@ def require_permission(permission: str) -> None:
             identity.token_id if identity else "-",
             permission,
         )
-        raise PermissionDenied(permission)
+        raise (NobodyActing if identity is None else PermissionDenied)(permission)
 
 
 @contextmanager
 def granted(permission: str):
     identity = current_identity()
-    if identity is None or allowed(permission):
+    if allowed(permission):
         yield
         return
+    if identity is None:
+        raise NobodyActing(permission)
     held = permissions(effective_identity()) | {permission}
     raised = replace(identity, roles=tuple(ROLE_PERMISSIONS), permissions=tuple(sorted(held)))
     token = bind_identity(raised)

@@ -104,7 +104,7 @@ def region(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]
 @pytest.fixture(scope="module")
 def launched(region: dict[str, Any]) -> dict[str, Any]:
     client, tools = region["client"], region["tools"]
-    response = client.post("/knowledge-bases", json={"name": "Q3 launch", "ttl_days": 14})
+    response = client.post("/knowledge-bases", json={"name": "Q3 launch", "ttl_days": 60})
     assert response.status_code == 200, response.text
     registered = tools.register_source(
         KB,
@@ -451,7 +451,7 @@ def test_the_beat_archives_what_expired_and_removes_what_is_due(region: dict[str
     assert kb_service.describe(services, "brief-sprint")["lifecycle"] == "archived"
 
     kb_service.schedule_purge(services, "brief-sprint")
-    much_later = later + timedelta(days=3)
+    much_later = later + timedelta(days=15)
     second = kb_service.beat(services, remove_source, now=much_later)
     assert second["purged"] == ["brief-sprint"]
     assert removed == ["brief-sprint~notes"]

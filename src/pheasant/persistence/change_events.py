@@ -57,6 +57,9 @@ ADDED, CHANGED, REMOVED = "document.added", "document.changed", "document.remove
 NOTICE, WATCH, GAP = "watch.notice", "watch.changed", "gap.updated"
 CONFLICT, DRAFT, DUE = "conflict.found", "draft.stale", "schedule.due"
 PREPARED = "prepared.ready"
+WIKI = "wiki.page"
+SYNC_FAILED, SYNC_RECOVERED = "sync.failed", "sync.recovered"
+PAYLOAD_KEY, CAUSE_ENV = "caused_by", "PHEASANT_CAUSED_BY"
 DONE, RETRY, SET_ASIDE = "done", "retry", "set_aside"
 UNTRACKED_TYPE = "memory_record"
 RETRY_SECONDS = (60, 300)
@@ -73,6 +76,10 @@ class Cause:
     agent: str = ""
     person: str = ""
     job: str = ""
+    chain: str = ""
+
+    def after(self, name: str) -> str:
+        return " ".join(dict.fromkeys([*self.chain.split(), name]))
 
 
 _CAUSE: ContextVar[Cause | None] = ContextVar("pheasant_change_cause", default=None)
@@ -91,6 +98,34 @@ def current_cause() -> Cause | None:
     return _CAUSE.get()
 
 
+def carried(value: Any) -> Cause | None:
+    known = Cause.__dataclass_fields__
+    if not isinstance(value, dict) or not value.get("root"):
+        return None
+    return Cause(**{name: value[name] for name in known if name in value})
+
+
+def stamp_cause(payload: dict[str, Any]) -> dict[str, Any]:
+    cause = _CAUSE.get()
+    if cause is not None and PAYLOAD_KEY not in payload:
+        payload[PAYLOAD_KEY] = asdict(cause)
+    return payload
+
+
+def child_env() -> dict[str, str]:
+    cause = _CAUSE.get()
+    return {CAUSE_ENV: json.dumps(asdict(cause))} if cause is not None else {}
+
+
+def from_env() -> Cause | None:
+    import os
+
+    try:
+        return carried(json.loads(os.environ.get(CAUSE_ENV) or "null"))
+    except ValueError:
+        return None
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -100,7 +135,7 @@ def new_id() -> str:
 
 
 def _cause_json() -> str:
-    cause = _CAUSE.get()
+    cause = _CAUSE.get() or from_env()
     return "{}" if cause is None else json.dumps(asdict(cause))
 
 
@@ -242,6 +277,16 @@ def append_sync_event(
                 json.dumps(details, default=str, sort_keys=True),
                 json.dumps(error, default=str, sort_keys=True) if error else None,
             ),
+        )
+
+
+def sync_turned(store: Any, source_id: str, failed: bool, reason: str = "") -> None:
+    with store.conn:
+        record(
+            store,
+            SYNC_FAILED if failed else SYNC_RECOVERED,
+            source_id,
+            payload={"source": source_id, **({"reason": reason} if reason else {})},
         )
 
 

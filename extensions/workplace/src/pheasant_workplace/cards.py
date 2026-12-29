@@ -4,6 +4,7 @@ import re
 import urllib.parse
 from typing import Any
 
+from pheasant.services import agent_actions
 from pheasant.services.agent_talk_text import TEXTS
 
 Part = dict[str, Any]
@@ -14,6 +15,8 @@ FIELDS = 10
 CARD_VERSION = "1.5"
 CARD_TYPE = "application/vnd.microsoft.card.adaptive"
 SAY = "pheasant_say"
+APPROVE, DECLINE = "approve", "decline"
+DELETE = agent_actions.DELETE
 _TABLE = re.compile(r"^\s*\|.*\|\s*$\n^\s*\|[\s:|-]+\|\s*$", re.MULTILINE)
 _ROW = re.compile(r"^\s*\|(.*)\|\s*$")
 _RULE = re.compile(r"^[\s:|-]+$")
@@ -37,6 +40,12 @@ def buttons(part: Part, base: str) -> list[dict[str, str]]:
         found.append({"label": "Confirm", "say": f"confirm {part['code']}"})
     elif kind == "choices":
         found += [{"label": o["label"], "say": o["say"]} for o in part["options"][:5]]
+    elif kind == "action" and part.get("approval") and part["level"] < DELETE:
+        found.append({"label": part["confirm"], "say": f"{APPROVE} {part['approval']}"})
+        found.append({"label": "No thanks", "say": f"{DECLINE} {part['approval']}"})
+        found.append({"label": "See it in pheasant", "to": f"/agent?approval={part['approval']}"})
+    elif kind == "action" and part.get("approval"):
+        found.append({"label": "Check it in pheasant", "to": f"/agent?approval={part['approval']}"})
     elif kind in {"action", "correction"}:
         said = urllib.parse.quote(str(part.get("said") or part.get("title") or "")[:1500])
         found.append({"label": "Check it in pheasant", "to": f"/?say={said}"})
@@ -65,7 +74,7 @@ def _slack_button(one: dict[str, str], number: int, first: bool) -> dict[str, An
         made["url"] = one["url"]
     else:
         made["value"] = one["say"]
-        if first and one["say"].startswith(("use ", "confirm ")):
+        if first and one["say"].startswith(("use ", "confirm ", f"{APPROVE} ")):
             made["style"] = "primary"
     return made
 

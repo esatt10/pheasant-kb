@@ -356,7 +356,9 @@ TOOLS: dict[str, str] = {
         "Delete many artifacts at once: by ids, or by owner / session / kind / before.\n"
         "\n"
         "dry_run defaults to true and lists what would go; call again with\n"
-        "dry_run=false to delete. At most 500 per call. A selection naming\n"
+        "dry_run=false, and with that answer's versions as seen: then only the\n"
+        "listed items go, and any that changed since come back in changed. At\n"
+        "most 5,000 ids per call. A selection naming\n"
         "nothing is refused. This removes active content; published versions remain in "
         "history."
     ),

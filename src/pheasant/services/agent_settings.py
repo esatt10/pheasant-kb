@@ -12,6 +12,35 @@ from pheasant.services import ServiceContext, audit
 from pheasant.services.errors import AgentsNotReady, InvalidRequest
 
 FIXED = frozenset({"enabled", "schedules_enabled"})
+ADMIN_ONLY = frozenset(
+    {
+        "approval_hours",
+        "hold_days",
+        "delete_batch",
+        "keys_delete_at_once",
+        "tools_delete_at_once",
+        "session_words_days",
+        "runs_per_person",
+        "own_agent_addresses",
+        "own_agent_tools",
+        "schedules_act",
+        "schedules_per_person",
+        "schedules_per_workspace",
+        "workspace_schedules",
+        "jobs_per_workspace_per_hour",
+        "workspace_daily_limit",
+        "workspace_takeover_days",
+    }
+)
+WIDENS = frozenset({"schedules_act", "workspace_schedules"})
+CEILINGS = frozenset(
+    {
+        "schedules_per_person",
+        "schedules_per_workspace",
+        "jobs_per_workspace_per_hour",
+        "workspace_daily_limit",
+    }
+)
 CHANGEABLE = tuple(item.name for item in fields(AgentsSettings) if item.name not in FIXED)
 MICROS = 1_000_000
 
@@ -49,6 +78,8 @@ def _store(context: ServiceContext, changes: dict[str, Any], actor: str | None) 
 
 def update(context: ServiceContext, changes: dict[str, Any], actor: str | None) -> dict[str, Any]:
     require_permission("settings.manage")
+    if ADMIN_ONLY & set(changes):
+        require_permission("security.manage")
     unknown = sorted(set(changes) - set(CHANGEABLE))
     if not changes or unknown:
         raise InvalidRequest(
@@ -64,6 +95,7 @@ def update(context: ServiceContext, changes: dict[str, Any], actor: str | None) 
         AgentsSettings(**{**asdict(context.config.agents), **saved})
     except (TypeError, ValueError) as exc:
         raise InvalidRequest(str(exc)) from exc
+    _by_hand_to_widen(context, changes)
     _store(context, {"settings": saved}, actor)
     audit.record(
         context.state,
@@ -75,6 +107,24 @@ def update(context: ServiceContext, changes: dict[str, Any], actor: str | None) 
         actor=actor,
     )
     return describe(context)
+
+
+def _by_hand_to_widen(context: ServiceContext, changes: dict[str, Any]) -> None:
+    from pheasant.services import approvals
+    from pheasant.services.errors import PersonNeeded
+
+    held, first = rules(context), context.config.agents
+    raised = [
+        name
+        for name, value in changes.items()
+        if (name in WIDENS and (getattr(first, name) if value is None else value))
+        or (
+            name in CEILINGS
+            and float(getattr(first, name) if value is None else value) > getattr(held, name)
+        )
+    ]
+    if raised and not approvals.by_a_person():
+        raise PersonNeeded(approvals.page(context, "/admin?tab=schedules"))
 
 
 def set_mode(context: ServiceContext, mode: str, actor: str | None) -> dict[str, Any]:
@@ -216,7 +266,7 @@ def trial(
 
 
 def _limit(current: AgentsSettings, kind: str) -> float:
-    return current.scheduled_run_limit if kind == "schedule" else current.item_limit
+    return current.scheduled_run_limit if kind.startswith("schedule") else current.item_limit
 
 
 def buckets(
@@ -236,6 +286,20 @@ def shared_buckets(
     today = datetime.now(UTC).date()
     year, week, _day = today.isocalendar()
     kb_id = _install(context)
+    month = spend_book.Bucket(
+        f"auto-month:{kb_id}:{today.isoformat()[:7]}",
+        "this month's limit for work that runs by itself",
+        round(current.monthly_limit * MICROS),
+    )
+    if principal.startswith("workspace-agent:"):
+        return (
+            spend_book.Bucket(
+                f"person-day:{principal}:{today.isoformat()}",
+                "the Workspace agent's daily limit",
+                round(current.workspace_daily_limit * MICROS),
+            ),
+            month,
+        )
     return (
         spend_book.Bucket(
             f"person-day:{principal}:{today.isoformat()}",
@@ -247,9 +311,5 @@ def shared_buckets(
             "your weekly limit",
             round(current.person_weekly_limit * MICROS),
         ),
-        spend_book.Bucket(
-            f"auto-month:{kb_id}:{today.isoformat()[:7]}",
-            "this month's limit for work that runs by itself",
-            round(current.monthly_limit * MICROS),
-        ),
+        month,
     )

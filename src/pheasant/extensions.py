@@ -131,7 +131,19 @@ class ChatAction:
     fields_said: str
     settle: Callable[[Any, str, Mapping[str, str]], Mapping[str, Any]]
     card: Callable[[Any, str, Mapping[str, Any]], Mapping[str, Any]]
-    run: Callable[[Any, str, Mapping[str, Any]], str]
+    run: Callable[[Any, str, Mapping[str, Any]], str | Mapping[str, Any]]
+    level: int = 4
+    right: str = "sources.manage"
+    undo: str = ""
+    example: str = ""
+    area: str = ""
+    back: Callable[[Any, str, Mapping[str, Any]], Mapping[str, Any] | None] | None = None
+    plain: bool = True
+    covers: tuple[str, ...] = ()
+    whole: bool = False
+    cost: str = ""
+    schedulable: bool = True
+    follow: Callable[[Any, str, Mapping[str, Any]], Mapping[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -175,12 +187,27 @@ class Extension:
     ready_tasks: tuple[ReadyTask, ...] = ()
     corrector: Corrector | None = None
     chat_actions: tuple[ChatAction, ...] = ()
+    person_only: Mapping[str, str] = field(default_factory=dict)
     private_operations: tuple[str, ...] = ()
     private_tables: Mapping[str, str] = field(default_factory=dict)
     hit_annotations: Callable[[Any, list[dict[str, Any]]], None] | None = None
     search_arms: Mapping[str, Callable[[Any, str, int], list[dict[str, Any]]]] = field(
         default_factory=dict
     )
+
+
+def changes_of(extension: Extension) -> set[str]:
+    routes = {f"{verb} {path}" for verb, path in extension.http_permissions if verb != "GET"}
+    return routes | (set(extension.mcp_permissions) - set(extension.mcp_reads))
+
+
+def undeclared_changes(extension: Extension) -> list[str]:
+    covered = {one for action in extension.chat_actions for one in action.covers}
+    known = changes_of(extension)
+    stale = sorted((covered | set(extension.person_only)) - known)
+    return sorted(known - covered - set(extension.person_only)) + [
+        f"{one} (not one of its routes or tools)" for one in stale
+    ]
 
 
 @cache
@@ -225,6 +252,11 @@ def installed_extensions() -> tuple[Extension, ...]:
         if any(not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", skill.name) for skill in extension.skills):
             raise RuntimeError(f"Invalid skill name declared by extension {extension.id}")
         _unique((skill.name for skill in extension.skills), f"skill of {extension.id}")
+        if undeclared := undeclared_changes(extension):
+            raise RuntimeError(
+                f"{extension.id} changes something the agent has no action for: {undeclared}. "
+                "Add a chat action that covers it, or a person_only reason."
+            )
         found.append(extension)
     _unique((extension.id for extension in found), "ID")
     _unique((source.type for extension in found for source in extension.sources), "source type")
@@ -352,6 +384,24 @@ def extension_sources() -> dict[str, SourceContribution]:
     if collision:
         raise RuntimeError(f"Extensions cannot replace built-in sources: {sorted(collision)}")
     return sources
+
+
+def wiki_subjects(state: Any, kb_id: str) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for extension in installed_extensions():
+        hook = getattr(extension, "entity_seeds", None)
+        if hook is None:
+            continue
+        try:
+            seeds = list(hook(state, kb_id) or ())
+        except Exception:
+            _LOG.warning("extension %s named no subjects", extension.id, exc_info=True)
+            continue
+        for seed in seeds:
+            for name in (seed.get("label"), *(seed.get("names") or ())):
+                if name:
+                    found[str(name)] = str(seed.get("id") or "")
+    return found
 
 
 def page_renderer() -> Callable[[str], tuple[str, str, str]] | None:

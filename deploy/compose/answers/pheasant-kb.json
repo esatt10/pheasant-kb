@@ -49,6 +49,7 @@
   "upkeep.enabled": true,
   "upkeep.hold_days": 14,
   "upkeep.restart_when_stuck": true,
+  "wiki.enabled": true,
   "search.default_mode": "hybrid",
   "search.max_results_default": 100,
   "search.embeddings.enabled": true,

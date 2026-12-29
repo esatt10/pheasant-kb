@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import change_events
+
 logger = logging.getLogger(__name__)
 
 SCOPE = "source:{name}:failures"
@@ -126,6 +128,8 @@ def note(state: Any, source: Any, name: str, error: str) -> dict[str, Any]:
     now = datetime.now(UTC)
     reason = reason_of(error)
     held = record_of(state, name) or {}
+    if not held:
+        change_events.sync_turned(state, name, True, reason)
     identity, same = _identity(source), _same(error)
     count = int(held.get("count") or 0)
     if held.get("identity") != identity or held.get("same") != same:
@@ -155,6 +159,7 @@ def clear(state: Any, name: str) -> None:
     scope = SCOPE.format(name=name)
     if state.get_fingerprint(scope) is not None:
         state.clear_fingerprint(scope)
+        change_events.sync_turned(state, name, False)
 
 
 def records(state: Any) -> dict[str, dict[str, Any]]:

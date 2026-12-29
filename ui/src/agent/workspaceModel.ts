@@ -1,4 +1,4 @@
-import type { ChatAnswer, Citation } from "../api/types";
+import type { ChatAnswer, Citation, ModelRoutingPolicy } from "../api/types";
 import type { ChatTurn } from "../state/session";
 import type { Part } from "./talkModel";
 
@@ -8,6 +8,7 @@ export interface Conversation {
   id: string;
   turns: ChatTurn[];
   draft: string;
+  routing?: ModelRoutingPolicy | null;
 }
 
 export function baseOf(source: string | null | undefined, configured: string): string {
@@ -47,7 +48,7 @@ export function keep(held: unknown): Conversation | null {
   const found = held as Partial<Conversation> | null;
   if (!found || typeof found.id !== "string" || !Array.isArray(found.turns)) return null;
   const turns = found.turns.filter((turn) => turn && typeof turn.id === "string" && typeof turn.question === "string");
-  return { id: found.id, turns: turns.slice(-KEPT_TURNS), draft: typeof found.draft === "string" ? found.draft : "" };
+  return { id: found.id, turns: turns.slice(-KEPT_TURNS), draft: typeof found.draft === "string" ? found.draft : "", routing: found.routing ?? null };
 }
 
 export function tagged(part: Part, made: Part[]): Part[] {
@@ -56,7 +57,7 @@ export function tagged(part: Part, made: Part[]): Part[] {
   return made.map((one) => ({ knowledge_base, knowledge_base_name, ...one }));
 }
 
-const LABELLED = new Set(["item", "task", "card", "result", "finding", "action", "correction", "corrected"]);
+const LABELLED = new Set(["item", "task", "card", "result", "finding", "action", "correction", "corrected", "done"]);
 
 export function whereOf(part: Part): string | null {
   return LABELLED.has(part.type) ? (part.knowledge_base_name ?? null) : null;

@@ -9,6 +9,7 @@ import { colorForNode } from "./graphStyles";
 import { EntityCard, EntityChips } from "./EntityCard";
 import { PilotEntityDetail } from "./PilotEntityDetail";
 import { Button } from "../components/form";
+import { WikiLink } from "../wiki/WikiLink";
 
 const ENTITY_TYPES = new Set(["entity", "canonical_entity"]);
 
@@ -172,6 +173,7 @@ export function NodeInspector({
           {explainQuery.data?.explanation && (
             <p className="explanation">{explainQuery.data.explanation}</p>
           )}
+          {explainQuery.data?.wiki ? <WikiLink page={explainQuery.data.wiki} /> : null}
         </div>
       )}
 
