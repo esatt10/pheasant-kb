@@ -26,6 +26,11 @@ def location_for(config: Any) -> Path | str:
     return base / "spaces" / space if isinstance(base, Path) else f"{base}/spaces/{space}"
 
 
+def pictures_location(config: Any) -> Path | str:
+    base = _base_location(config)
+    return base / "pictures" if isinstance(base, Path) else f"{base}/pictures"
+
+
 def _base_location(config: Any) -> Path | str:
     settings = config.search.vector_store
     kb_id = config.knowledge_base_id

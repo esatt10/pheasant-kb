@@ -51,6 +51,9 @@ SOURCE_SCOPED: dict[str, tuple[str, bool]] = {
     "answer_web_pages": ("source_id", True),
     "wiki_pages": ("source_id", True),
     "wiki_work": ("source_id", True),
+    "media_jobs": ("source_id", True),
+    "media_sources": ("source_id", True),
+    "chunk_places": ("source_id", True),
 }
 WRITER_SCOPED: dict[str, bool] = {"connections": True, "idp_groups": True}
 KEY_SCOPED: dict[str, str] = {"region_settings": "kb_id"}

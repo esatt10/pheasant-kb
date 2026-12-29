@@ -206,6 +206,10 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
         builder = IndexBuilder(app_obj.state.engine.state)
         builder.start()
         background.append(builder)
+    if policy.indexes_locally:
+        from pheasant.services import media_reading
+
+        background.append(media_reading.start(app_obj.state, cfg))
     if not policy.is_default:
         print(f"role: {policy.name}")
     try:
