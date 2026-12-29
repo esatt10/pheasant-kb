@@ -185,6 +185,12 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         "then send its ``versions`` back as ``seen``: only those, unchanged, are deleted.",
     )
     def delete_artifacts(body: SelectionBody) -> dict:
+        from pheasant.services import asking_first
+
+        if not body.dry_run and asking_first.needed(services, "api"):
+            chosen = artifact_lifecycle.select(services, body.selection())
+            ids = [str(one["id"]) for one in chosen]
+            return asking_first.saved(services, services.knowledge_base(), ids, "api") or {}
         return artifact_lifecycle.delete_many(
             services, body.selection(), principal=body.principal, dry_run=body.dry_run
         )

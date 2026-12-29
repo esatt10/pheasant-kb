@@ -165,6 +165,17 @@ def bring_back(context: ServiceContext, hold_id: str) -> dict[str, Any]:
     return shown(held) | {"state": store.BACK}
 
 
+def with_its_file(context: ServiceContext, file_item: str) -> None:
+    held = store.of_item(context.state, file_item)
+    if held is None or not store.release(context.state, held["id"], store.BACK):
+        return
+    try:
+        _BACK[held["kind"]](context, held)
+    except BaseException:
+        store.retake(context.state, held["id"])
+        raise
+
+
 def shown(held: dict[str, Any]) -> dict[str, Any]:
     names = ("id", "kind", "label", "kb_id", "held_at", "until", "state", "approval_id")
     return {name: held[name] for name in names}

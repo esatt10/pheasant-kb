@@ -278,3 +278,66 @@ def test_id_1_an_approval_opens_from_inside_and_outside_a_knowledge_base(notes, 
         _call(notes, "GET", f"/approvals/{asked}", "dana", status=404)
         held["at"] = home
         _call(notes, "POST", f"/approvals/{asked}", "dana", {"approve": False})
+
+
+def test_a_script_asks_first_once_an_admin_says_so(notes):
+    _fill(notes, 2)
+    rule = "agents.keys_delete_at_once"
+    workers.by_hand(False)
+    workers.require_names(True)
+    _call(notes, "PUT", "/admin/settings", "op", {"name": rule, "value": False})
+    headers = {**notes["token"], "X-Pheasant-Knowledge-Base": "temp"}
+    client = notes["client"]
+    try:
+        body = {"documents": ["note-000.md"], "source_name": "temp~scratch"}
+        asked = client.post("/documents/archive", json=body, headers=headers).json()
+        assert asked["status"] == "waiting_for_approval" and len(_held(notes)) == 2
+        saved = client.post(
+            "/artifacts", json={"title": "Kept", "markdown": "Some words."}, headers=headers
+        )
+        assert saved.status_code == 200, saved.text
+        mine = saved.json()["id"]
+        many = {"ids": [mine], "dry_run": False}
+        asked = client.post("/artifacts/delete", json=many, headers=headers).json()
+        assert asked["status"] == "waiting_for_approval", asked
+        assert client.get(f"/artifacts/{mine}", headers=headers).status_code == 200
+        gone = client.post(
+            "/knowledge-bases/temp/remove-now", json={"confirm": "temp"}, headers=headers
+        )
+        assert gone.status_code == 403 and gone.json()["code"] == "PERSON_NEEDED"
+    finally:
+        _call(notes, "PUT", "/admin/settings", "op", {"name": rule, "value": None})
+        workers.by_hand(True)
+
+
+def test_health_brings_back_the_document_with_its_file(notes, monkeypatch):
+    from pheasant.services import upkeep
+    from pheasant.upkeep import items
+
+    _fill(notes, 2)
+    _press(notes, _delete_all(notes, documents=["note-000.md"]))
+    before = _call(notes, "GET", "/held", "dana")["held"]
+    held = before[0]
+    state, path = notes["state"], notes["folder"] / "note-000.md"
+    with workspace_scope.system(), workspace_scope.pool():
+        item = items.set_aside(
+            state,
+            root=notes["folder"],
+            path=path,
+            label="note-000.md",
+            kb_id="temp",
+            until=held["until"],
+            actor="dana",
+        )
+    store.with_file(state, held["id"], item)
+    assert not path.exists()
+
+    def answered(context: Any, action: str, data: dict[str, Any]) -> dict[str, Any]:
+        with workspace_scope.system(), workspace_scope.pool():
+            return {"state": items.restore(context.state, data["id"], "op")["state"]}
+
+    monkeypatch.setattr(upkeep, "_ask", answered)
+    _call(notes, "POST", f"/region/upkeep/holds/{item}/restore", "op", {})
+    assert path.exists() and len(_call(notes, "GET", "/held", "dana")["held"]) == len(before) - 1
+    _sync(notes)
+    assert "note-000.md" in _held(notes)

@@ -463,6 +463,10 @@ def restore(context: ServiceContext, item_id: str) -> dict[str, Any]:
         raise NewerCopyInPlace(item["label"])
     if done.get("error") == "AlreadyRemovedError":
         raise HeldItemGone(item["label"])
+    if item["rule"] == items.DELETED:
+        from pheasant.services import holding
+
+        holding.with_its_file(context, item_id)
     return {"id": item_id, "label": item["label"], **done}
 
 

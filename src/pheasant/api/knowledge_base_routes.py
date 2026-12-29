@@ -247,6 +247,9 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         ),
     )
     def remove_knowledge_base_now(kb_id: str, body: RemoveNowBody) -> dict:
+        from pheasant.services import asking_first
+
+        asking_first.person_only(services, "api")
         return kb_service.remove_now(
             services, kb_id, body.confirm, remove_source, body.acknowledge_dependents
         )

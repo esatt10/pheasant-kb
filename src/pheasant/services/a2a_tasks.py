@@ -572,7 +572,7 @@ def _rows(context: ServiceContext, run: Run, spent: Any, started: float) -> None
     if pending is not None and (ask := pending(found)):
         _move(context, run, p.INPUT_REQUIRED, ask)
         return
-    if "text" in found:
+    if pending is not None and "text" in found:
         artifact = {
             "artifactId": f"reply-{run.task['id']}",
             "name": "reply",

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
 
 from pheasant.assistant import decisions
 from pheasant.assistant import request_reader as reader
+from pheasant.security import workers
 from pheasant.services import request_plan, virtual_kbs
 from tests.test_composed_kb_reads import Region
 from tests.test_composed_kb_reads import region as fresh_region
@@ -23,6 +23,7 @@ def shared_region(_module_database, tmp_path_factory):
 
 @pytest.fixture
 def region(shared_region: Region) -> Region:
+    workers.require_names(True)
     if shared_region.state.rows("SELECT to_regclass('fluid_heads') AS t")[0]["t"]:
         shared_region.state.execute("DELETE FROM fluid_heads")
         shared_region.state.execute("DELETE FROM fluid_operations")
@@ -72,6 +73,7 @@ def _sources(region: Region) -> list[Any]:
 
 
 def test_it_removes_a_virtual_knowledge_base_and_leaves_what_it_reads(region, model):
+    workers.require_names(False)
     assert region.compose("shared", "launch-dev").status_code == 200
     before = _sources(region)
     [card] = _say(region, model, "Remove the launch-dev knowledge base")
@@ -79,9 +81,16 @@ def test_it_removes_a_virtual_knowledge_base_and_leaves_what_it_reads(region, mo
     rows = {row["label"]: row["value"] for row in card["rows"]}
     assert "engineering" in rows["Reads"] and "delivery" in rows["Stays as it is"]
     done = _do(region, card)
-    assert "launch-dev is removed" in done["says"] and "undo" not in done
+    assert done["deleted"] == 1 and "undo" not in done
     assert _virtual(region) == [] and _sources(region) == before
     _do(region, card, 404)
+
+
+def test_a_shared_key_cannot_confirm_a_removal(region, model):
+    assert region.compose("shared", "launch-dev").status_code == 200
+    [card] = _say(region, model, "Remove the launch-dev knowledge base")
+    assert _do(region, card, 403)["code"] == "PERSON_NEEDED"
+    assert _virtual(region) == ["launch-dev"]
 
 
 @pytest.mark.parametrize("said", ["Remove the launch-development kb", "Delete launch dev kn kb"])
@@ -134,12 +143,14 @@ def test_what_cannot_be_done_to_one_is_said(region, model):
 
 
 def test_one_that_another_is_built_from_is_kept(region, model):
+    workers.require_names(False)
     assert region.compose("shared", "launch-dev").status_code == 200
     step = _step(do="combine", name="Wider", bases=["launch-dev", "archive"])
     [card] = _say(region, model, "make a kb of launch-dev and archive", step)
     _do(region, card)
     [card] = _say(region, model, "Remove the launch-dev kb")
-    assert "built from it" in json.dumps(_do(region, card, 422))
+    done = _do(region, card)
+    assert done["deleted"] == 0 and "built from it" in done["says"]
     assert _virtual(region) == ["launch-dev", "wider"]
 
 

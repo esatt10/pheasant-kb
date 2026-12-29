@@ -201,16 +201,21 @@ def test_the_agent_works_across_every_knowledge_base(browser, region, size):  # 
     gone = say("Archive Q3 launch")
     gone.locator(".fixcard__actions .btn").first.click()
     gone.get_by_text("Q3 launch is archived.").wait_for()
-    gone.get_by_role("button", name="Undo").click()
-    back = page.locator('[data-turn="Restore the knowledge base Q3 launch"]')
-    back.locator(".fixcard__actions .btn").first.click()
-    back.get_by_text("Done.", exact=False).or_(
-        back.get_by_text("Q3 launch is", exact=False)
-    ).first.wait_for()
+
+    def lifecycle() -> str:
+        asked = "SELECT status FROM knowledge_base_lifecycle WHERE kb_id='q3-launch'"
+        return region["services"].state.rows(asked)[0]["status"]
+
+    assert lifecycle() == "archived"
+    undo = gone.get_by_role("button", name="Undo")
+    assert undo.count() == 1
+    undo.click()
+    undo.wait_for(state="hidden")
+    assert lifecycle() == "active"
 
     page.reload()
     page.locator('[data-turn="What is the architecture?"] .msg__answer').wait_for()
-    assert page.locator("[data-turn]").count() == turns + 2
+    assert page.locator("[data-turn]").count() == turns + 1
     page.locator('[data-turn="What is the architecture?"] .agent-sources__page').first.click()
     playwright_expect(page).to_have_url(f"{region['url']}/")
     assert page.locator("[data-turn]").count() == 0, "chat has its own conversation"

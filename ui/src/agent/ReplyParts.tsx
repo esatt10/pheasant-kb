@@ -104,7 +104,7 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
             ...(done.step ? [{ type: "done" as const, title: part.title, says: done.says, step: done.step, can_undo: done.can_undo }] : []),
             ...(done.open ? [{ type: "open_kb" as const, id: done.open }] : []),
             ...(done.parts ?? []),
-            ...(done.undo ? [{ type: "choices" as const, options: [{ label: "Undo", say: done.undo }] }] : []),
+            ...(done.undo && !(done.step && done.can_undo) ? [{ type: "choices" as const, options: [{ label: "Undo", say: done.undo }] }] : []),
           )}
         />
       );

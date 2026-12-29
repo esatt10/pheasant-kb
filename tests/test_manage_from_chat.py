@@ -158,7 +158,9 @@ def test_a_knowledge_base_is_made_renamed_archived_restored_and_removed_from_cha
     assert card["danger"] and "14 days" in str(card["rows"])
     done = _confirm(region, card)
     assert _kbs(region)["q3-launch"]["lifecycle"] == "purge_scheduled"
-    _do(region, done["undo"])
+    assert done["can_undo"]
+    undone = region["client"].post(f"/agent/steps/{done['step']}/undo")
+    assert undone.status_code == 200, undone.text
     assert _kbs(region)["q3-launch"]["lifecycle"] == "active"
 
 

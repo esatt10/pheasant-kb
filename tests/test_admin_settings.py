@@ -73,7 +73,7 @@ def test_adm_2_search_finds_every_setting_by_its_name_and_by_common_words(region
         "pii": "content_guard.enabled",
         "logout": "session_policy.session_hours",
         "cron": "agents.schedules_per_person",
-        "llm": "model_defaults.chat",
+        "llm": "agent_session.model",
         "cache": "answer_reuse.mode",
     }.items():
         assert wanted in {hit["name"] for hit in _find(region, words)}, words

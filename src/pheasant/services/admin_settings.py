@@ -300,6 +300,8 @@ def everything(context: ServiceContext, query: str = "") -> list[dict[str, Any]]
         if item.section == "session_policy" and not held[item.section].values:
             continue
         shown = _shown(context, item, held[item.section])
+        if item.section == "model_defaults" and not shown["choices"]:
+            continue
         if _matches(words, shown, item.words):
             found.append(shown)
     return found
