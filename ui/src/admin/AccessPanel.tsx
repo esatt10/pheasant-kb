@@ -49,6 +49,7 @@ export function AccessPanel() {
           roles={data.grantable_roles}
           organizations={organizations}
           homeTenant={data.home_tenant_id}
+          options={data.sign_in_options ?? []}
           isAdmin={data.caller.role === "Admin"}
           onDone={refresh}
         />
@@ -84,12 +85,14 @@ function GrantForm({
   roles,
   organizations,
   homeTenant,
+  options,
   isAdmin,
   onDone,
 }: {
   roles: Role[];
   organizations: AccessOrganization[];
   homeTenant: string;
+  options: { id: string; name: string; tenant_id: string }[];
   isAdmin: boolean;
   onDone: () => void;
 }) {
@@ -105,6 +108,7 @@ function GrantForm({
     },
   });
   if (!roles.length) return null;
+  const several = options.length > 1;
   return (
     <form
       className="admin-form"
@@ -133,15 +137,19 @@ function GrantForm({
           ))}
         </Select>
       </Field>
-      {isAdmin && organizations.length ? (
-        <Field label="Organization">
+      {several || (isAdmin && organizations.length) ? (
+        <Field label={several ? "Signs in with" : "Organization"}>
           <Select
             value={organization}
             onChange={(event) => setOrganization(event.target.value)}
           >
-            <option value="">Mine</option>
-            <option value={homeTenant}>Operator</option>
-            {organizations.map((org) => (
+            <option value="">{several ? "Decide from the address" : "Mine"}</option>
+            {several ? (
+              options.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)
+            ) : (
+              <option value={homeTenant}>Operator</option>
+            )}
+            {(isAdmin ? organizations : []).map((org) => (
               <option key={org.tenant_id} value={org.tenant_id}>
                 {org.name}
               </option>

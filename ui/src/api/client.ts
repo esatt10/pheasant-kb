@@ -227,6 +227,13 @@ export interface AuthConfig {
   entra: boolean;
   login_url: string | null;
   provider?: string | null;
+  providers?: SignInOption[];
+}
+
+export interface SignInOption {
+  id: string;
+  name: string;
+  tenant_id: string;
 }
 
 export interface AuthIdentity {

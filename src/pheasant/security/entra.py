@@ -99,6 +99,10 @@ def provider_name(tenant_id: str) -> str:
     return host
 
 
+def asks_which_account(tenant_id: str) -> bool:
+    return provider_name(tenant_id) in {"Google", "Microsoft"}
+
+
 def discovery(issuer: str) -> dict[str, Any]:
     issuer = issuer.strip()
     now = time.monotonic()

@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from pheasant.config.identity import PERSONAL_MICROSOFT_TENANT
 from pheasant.persistence import access_grants
 from pheasant.security.authorization import effective_identity, permissions, require_permission
 from pheasant.security.identity import current_identity
@@ -17,6 +18,7 @@ from pheasant.services.errors import (
     OperatorRequired,
     OrganizationNotConnected,
 )
+from pheasant.services.identity_delegation import sign_in_options
 
 logger = logging.getLogger("pheasant.access")
 
@@ -169,7 +171,7 @@ def reachable_tenants(context: ServiceContext) -> set[str] | None:
         tenant = workspaces.tenant_of(context, mine)
         return {tenant} if tenant and mine != workspace_scope.NONE else set()
     orgs = access_grants.snapshot(context.state, context.config.knowledge_base_id).orgs
-    return {context.config.security.entra.tenant_id} | {
+    return set(context.config.security.entra.home_tenants()) | {
         tenant for tenant, row in orgs.items() if row.get("workspace_id") == mine
     }
 
@@ -190,7 +192,7 @@ def list_access(context: ServiceContext) -> dict[str, Any]:
         if in_reach(reach, str(row["tenant_id"]))
     ]
     orgs = [row for row in rows if row["kind"] == access_grants.ORG]
-    names = {settings.tenant_id: "operator"} | {
+    names = _home_names(settings) | {
         row["tenant_id"]: _organization(row, settings)["name"] for row in orgs
     }
     everyone = caller["role"] == "Admin"
@@ -198,7 +200,7 @@ def list_access(context: ServiceContext) -> dict[str, Any]:
         _person(row, names, caller)
         for row in rows
         if row["kind"] == access_grants.USER
-        and (everyone or row["tenant_id"] == caller["tenant_id"])
+        and (everyone or _together(settings, row["tenant_id"], caller["tenant_id"]))
     ]
     return {
         "knowledge_base": kb_id,
@@ -211,22 +213,60 @@ def list_access(context: ServiceContext) -> dict[str, Any]:
             if everyone or row["tenant_id"] == caller["tenant_id"]
         ],
         "operator_admins": [
-            {"subject": subject, "role": role, "tenant_id": settings.tenant_id}
-            for subject, role in sorted((settings.role_assignments or {}).items())
+            {"subject": subject, "role": role, "tenant_id": tenant}
+            for (tenant, subject), role in sorted(settings.pinned().items())
         ]
         if everyone and reach is None
         else [],
+        "sign_in_options": sign_in_options(settings) if in_reach(reach, settings.tenant_id) else [],
         "home_tenant_id": settings.tenant_id if in_reach(reach, settings.tenant_id) else None,
     }
 
 
-def _tenant(context: ServiceContext, settings: Any, caller: dict[str, Any], named: str | None):
+def _home_names(settings: Any) -> dict[str, str]:
+    if not settings.other_providers:
+        return {settings.tenant_id: "operator"}
+    return {one["tenant_id"]: one["name"] for one in sign_in_options(settings)}
+
+
+def _together(settings: Any, first: str, second: str) -> bool:
+    homes = settings.home_tenants()
+    return first == second or (first in homes and second in homes)
+
+
+def _tenant_of_address(settings: Any, email: str | None) -> str | None:
+    domain = (email or "").rpartition("@")[2]
+    if domain in {"gmail.com", "googlemail.com"}:
+        wanted = "https://accounts.google.com"
+    elif domain in {"outlook.com", "hotmail.com", "live.com", "msn.com"}:
+        wanted = PERSONAL_MICROSOFT_TENANT
+    else:
+        return None
+    return next((one for one in settings.home_tenants() if one.rstrip("/") == wanted), None)
+
+
+def _tenant(
+    context: ServiceContext,
+    settings: Any,
+    caller: dict[str, Any],
+    named: str | None,
+    email: str | None = None,
+):
     orgs = access_grants.snapshot(context.state, context.config.knowledge_base_id)
     tenant = caller["tenant_id"]
+    if not named and settings.other_providers and tenant in settings.home_tenants():
+        tenant = _tenant_of_address(settings, email) or tenant
     if named:
         wanted = str(named).strip().lower()
+        options = sign_in_options(settings)
+        option = next(
+            (o for o in options if wanted in {o["id"], o["tenant_id"].lower()}),
+            None,
+        )
         if wanted in {"operator", "home", settings.tenant_id.lower()}:
             tenant = settings.tenant_id
+        elif option is not None:
+            tenant = option["tenant_id"]
         elif wanted in orgs.domains:
             tenant = orgs.domains[wanted]
         else:
@@ -235,13 +275,13 @@ def _tenant(context: ServiceContext, settings: Any, caller: dict[str, Any], name
                 raise OrganizationNotConnected(str(named))
     from pheasant.persistence import fleet_store
 
-    if tenant != settings.tenant_id and tenant not in (
+    if tenant not in settings.home_tenants() and tenant not in (
         set(orgs.orgs) | fleet_store.admin_tenants(context.config)
     ):
         raise OrganizationNotConnected(tenant)
     if not in_reach(reachable_tenants(context), tenant):
         raise OrganizationNotConnected(str(named or tenant))
-    if caller["role"] != "Admin" and tenant != caller["tenant_id"]:
+    if caller["role"] != "Admin" and not _together(settings, tenant, caller["tenant_id"]):
         raise AccessRoleNotGrantable("a Contributor grants access only in their own organization")
     return tenant
 
@@ -270,7 +310,7 @@ def grant_access(context: ServiceContext, request: GrantRequest) -> dict[str, An
         raise InvalidRequest(f"{request.email!r} is not a sign-in name (name@organization)")
     if subject is not None and not _GUID.match(subject):
         raise InvalidRequest("subject is a Microsoft Entra object id (a GUID)")
-    tenant = _tenant(context, settings, caller, request.organization)
+    tenant = _tenant(context, settings, caller, request.organization, email)
     if caller["person"] and tenant == caller["tenant_id"]:
         if email == caller["principal"] or (subject and subject == caller["subject"]):
             raise AccessRoleNotGrantable("you cannot change your own access; ask another Admin")
@@ -314,7 +354,7 @@ def grant_access(context: ServiceContext, request: GrantRequest) -> dict[str, An
         previous=existing.get("role") if existing else None,
     )
     public = str(settings.public_url or "").rstrip("/")
-    names = {settings.tenant_id: "operator"}
+    names = _home_names(settings)
     return {
         "status": "updated" if existing else "granted",
         "grant": _person(row, names, caller),
@@ -340,14 +380,14 @@ def revoke_access(
     if not grant_id:
         if not email:
             raise InvalidRequest("name the grant by id or by email")
-        tenant = _tenant(context, settings, caller, organization)
+        tenant = _tenant(context, settings, caller, organization, email)
         grant_id = access_grants.grant_id(
             kb_id, access_grants.USER, tenant, str(email).strip().lower()
         )
     row = access_grants.get(context.state, kb_id, grant_id)
     if row is None or row["kind"] != access_grants.USER:
         raise AccessGrantNotFound(str(email or grant_id))
-    if caller["role"] != "Admin" and row["tenant_id"] != caller["tenant_id"]:
+    if caller["role"] != "Admin" and not _together(settings, row["tenant_id"], caller["tenant_id"]):
         raise AccessGrantNotFound(str(email or grant_id))
     if not in_reach(reachable_tenants(context), str(row["tenant_id"])):
         raise AccessGrantNotFound(str(email or grant_id))
@@ -405,7 +445,7 @@ def connect_organization(context: ServiceContext, request: OrganizationRequest) 
             "tenant_id is the organization's Microsoft Entra tenant id (a GUID); "
             "its admin finds it under Entra ID > Overview"
         )
-    if tenant == settings.tenant_id.lower():
+    if tenant in {home.lower() for home in settings.home_tenants()}:
         raise InvalidRequest("that is the operator's own tenant, which is always connected")
     role = (str(request.default_role).strip().title() or None) if request.default_role else None
     if role is not None and role not in ORG_ROLES:

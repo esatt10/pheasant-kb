@@ -2610,6 +2610,11 @@ operator provisions, the users decide.
   request reads no table (`tests/test_delegated_access.py` holds that). A grant
   by sign-in name binds to the object id that first proves it. Token role
   claims are not consulted in this mode.
+- **Several sign-in providers are several homes** (`security.entra.other_providers`,
+  `EntraSettings.home_tenants` / `pinned`; `identity_delegation.sign_in_options`).
+  Compare against `home_tenants()`, never `entra.tenant_id`, for "is this one of
+  ours", and look a pinned role up by (tenant, subject). An address means nothing
+  without its provider. `tests/test_sign_in_providers.py`.
 - **A customer's Entra tenant is connected, not configured.** A row of kind
   `org`; its tokens are verified against *its* keys and issuer
   (`identity_delegation._verifier_for`), a sign-in names it

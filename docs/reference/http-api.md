@@ -750,7 +750,8 @@ With `fleet.enabled`; `404 FLEET_NOT_ENABLED` without. All Admin.
 | POST | `/fleet/requests` | Ask the operator for more slots (`kind: slots`) or more room here (`kind: storage`). Provisions nothing. |
 | PATCH | `/fleet/requests/{id}` | The operator's answer: `approved`, `declined` or `fulfilled` (`403 FLEET_OPERATOR_REQUIRED` otherwise). |
 
-`GET /auth/login?org=<tenant id or domain>` signs in from a connected
+`GET /auth/config` lists `providers` (`id`, `name`); `GET /auth/login?org=<id>`
+signs in with one of them. `GET /auth/login?org=<tenant id or domain>` signs in from a connected
 organization. See [Host a region for someone else](../how-to/hosted-regions.md).
 
 ## MCP
@@ -820,7 +821,7 @@ not there or that you may not read.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/auth/config` | What a client may know before it signs in, with `provider`: the name to show on a sign-in button (null when the person picks an organization). |
-| GET | `/auth/choose` | The page that asks which organization to sign in with (`POST` submits it). |
+| GET | `/auth/choose` | The page that asks which provider or organization to sign in with (`POST` submits it). |
 | GET | `/auth/callback` | Where Microsoft Entra returns a sign-in. |
 | GET | `/auth/consent` | The page that asks whether an MCP client may connect (`POST` decides). |
 | GET | `/auth/keys` | Your personal keys. |

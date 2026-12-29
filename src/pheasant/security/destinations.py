@@ -178,9 +178,12 @@ def _identity(config: Any) -> list[Destination]:
     entra = config.security.entra
     if not getattr(entra, "enabled", False):
         return []
-    tenant = str(entra.tenant_id or "")
-    host = host_of(tenant) if tenant.startswith("https://") else "login.microsoftonline.com"
-    return [Destination("sign-in", host, "security.entra.tenant_id")]
+    found = []
+    for at, tenant in enumerate(entra.home_tenants()):
+        host = host_of(tenant) if tenant.startswith("https://") else "login.microsoftonline.com"
+        setting = "other_providers" if at else "tenant_id"
+        found.append(Destination("sign-in", host, f"security.entra.{setting}"))
+    return found
 
 
 def _services(config: Any) -> list[Destination]:

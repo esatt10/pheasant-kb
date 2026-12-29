@@ -34,6 +34,7 @@ export interface AccessList {
   organizations: AccessOrganization[];
   operator_admins: { subject: string; role: Role; tenant_id: string }[];
   home_tenant_id: string;
+  sign_in_options?: { id: string; name: string; tenant_id: string }[];
 }
 
 export interface SessionPolicy {

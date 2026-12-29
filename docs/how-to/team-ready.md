@@ -49,6 +49,40 @@ keys and issuer. The sign-in button
 names the provider (Google, Okta, Auth0 and others, or the issuer's host).
 Tested against a local stand-in provider, not a real one.
 
+## Several ways to sign in
+
+One region can offer more than one button, such as Google and Microsoft:
+
+```yaml
+security:
+  entra:
+    enabled: true
+    tenant_id: https://accounts.google.com
+    client_id: <Google client id>
+    delegated_access: true
+    other_providers:
+      - tenant_id: consumers            # personal Microsoft accounts (Outlook)
+        client_id: <application id>
+        client_secret_env: PHEASANT_MICROSOFT_CLIENT_SECRET
+        role_assignments:
+          "<object id>": Admin          # an operator admin who signs in this way
+```
+
+Register the Microsoft app for **personal Microsoft accounts only**, with a
+**Web** redirect to `<public_url>/auth/callback`. For a company directory, put
+its tenant id in place of `consumers`.
+
+- Google and Microsoft ask which account to use every time.
+- Access is granted for one provider. In Admin -> People and access, choose what
+  the person signs in with, or leave it to be decided from the address
+  (`gmail.com`, `outlook.com`, `hotmail.com`, `live.com`, `msn.com`). The same
+  address from the other provider is a different person and stays out.
+- Two accounts are two people: each has its own private knowledge bases, keys
+  and history.
+- It needs `delegated_access`, so an account nobody granted cannot sign in.
+- Connected documents shared with "everyone in the organization" stay with the
+  first provider's people.
+
 ## Verified answers
 
 A watched question ([watched questions](watched-questions.md)) can be
