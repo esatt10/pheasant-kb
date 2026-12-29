@@ -80,7 +80,7 @@ def test_mcp_2_my_agent_waits_with_a_link_and_ends_after_the_press(doors):
     _call(doors, "POST", f"/approvals/{told['approval']}", "dana", {"approve": True})
     ended = _tool(doors, "dana", "follow_my_agent", run=told["id"])
     assert ended["state"] == "done" and ended["receipt"]
-    assert f"until a person confirms this at {told['link']}." in told["text"]
+    assert f"until a person confirms this: {told['link']}" in told["text"].splitlines()[-1]
     assert _addresses(doors) == set(doors["search"].urls)
     assert told["id"] in {one["id"] for one in _tool(doors, "dana", "follow_my_agent")["runs"]}
     assert "error" in _tool(doors, "dana", "stop_my_agent", run=told["id"])

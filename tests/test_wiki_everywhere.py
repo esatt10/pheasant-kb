@@ -85,8 +85,9 @@ def test_an_edit_asked_for_in_words_is_shown_done_and_taken_back(desk):
 def test_a_reader_and_a_steward_are_refused_what_is_not_theirs(desk):
     _built(desk)
     said = json.dumps(_do(desk, "wiki.pause"))
-    assert "security.manage" in said and '"code"' not in said
+    assert "That needs the Admin role here." in said and '"code"' not in said
     said = json.dumps(_do(desk, "wiki.publish", who="eve", page=NAME))
+    assert "That needs the Contributor role here." in said
     assert "action" not in {part["type"] for part in json.loads(said)["parts"]}
     assert _index(desk)["wiki"]["state"] != "paused"
 

@@ -539,8 +539,8 @@ def manage(
         return
     talk.parts.append({**shown, "said": text})
     if talk.say.by_agent:
-        where = f" at {shown['link']}" if shown.get("link") else " in the chat"
-        talk.text(f"Nothing is changed until a person confirms this{where}.", "note")
+        where = f": {shown['link']}" if shown.get("link") else " in the chat."
+        talk.text(f"Nothing is changed until a person confirms this{where}", "note")
 
 
 def _at_once(talk: Talk, shown: Part) -> bool:
