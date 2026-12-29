@@ -10,6 +10,7 @@ import {
 } from "../evaluation/primitives";
 import type { EvaluationMetricResult, EvaluationStatus } from "../api/types";
 import { PreviewNotice } from "../components/PreviewNotice";
+import { WikiMeasures } from "../wiki/WikiMeasures";
 
 const TREND_METRICS = [
   "known_positive_reciprocal_rank",
@@ -121,6 +122,7 @@ export function EvaluationPage() {
         <header className="page__header">
           <h1>Retrieval quality</h1>
         </header>
+        <WikiMeasures />
         <PreviewNotice feature="Retrieval quality" />
         <QualityState status={live} onRun={() => start.mutate()} running={start.isPending} />
         <section className="section eval-section">
@@ -154,6 +156,7 @@ export function EvaluationPage() {
           </Button>
         </div>
       </header>
+        <WikiMeasures />
       <PreviewNotice feature="Retrieval quality" />
 
       {!data || live?.state !== "ready" ? (

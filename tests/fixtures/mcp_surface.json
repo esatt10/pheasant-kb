@@ -14152,7 +14152,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Look after the wiki. action: status, held (pages waiting for a steward), publish, turn_down, edit (sentence, text), undo, pin, unpin, drop, keep, note, estimate, build (limit: the most it may cost in dollars), pause, resume, remove or restore (page: slugs, separated by commas), export.",
+    "description": "Look after the wiki. action: status, measures, held (pages waiting for a steward), publish, turn_down, edit (sentence, text), undo, pin, unpin, drop, keep, note, estimate, build (limit: the most it may cost in dollars), pause, resume, remove or restore (page: slugs, separated by commas), export.",
     "inputSchema": {
      "properties": {
       "action": {

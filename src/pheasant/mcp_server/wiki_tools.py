@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from pheasant.services import asking_first, kb_scope, wiki
+from pheasant.services import asking_first, kb_scope, wiki, wiki_measures
 from pheasant.services.errors import InvalidRequest
 
 LISTS = "The pages of a knowledge base's wiki, with summaries. query finds one by its words."
 READS = "One wiki page: sentences with citations and support, sources, and what changed."
 DOES = (
-    "Look after the wiki. action: status, held (pages waiting for a steward), publish, turn_down, "
-    "edit (sentence, text), undo, pin, unpin, drop, keep, note, estimate, build (limit: the most "
-    "it may cost in dollars), pause, resume, remove or restore (page: slugs, separated by "
+    "Look after the wiki. action: status, measures, held (pages waiting for a steward), publish, "
+    "turn_down, edit (sentence, text), undo, pin, unpin, drop, keep, note, estimate, build (limit: "
+    "the most it may cost in dollars), pause, resume, remove or restore (page: slugs, separated by "
     "commas), export."
 )
 
@@ -63,6 +63,8 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
         with inside(knowledge_base):
             if action == "status":
                 return wiki.status(services)
+            if action == "measures":
+                return wiki_measures.measures(services)
             if action == "held":
                 return wiki.held(services, **who)
             if action in ("publish", "turn_down"):

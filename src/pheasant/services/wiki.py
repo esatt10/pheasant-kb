@@ -95,7 +95,7 @@ def status(context: ServiceContext) -> dict[str, Any]:
     counts: dict[str, int] = {}
     for page in tables.pages(context.state, kb_id):
         counts[page["state"]] = counts.get(page["state"], 0) + 1
-    progress = dict(work["progress"])
+    progress = {key: held for key, held in work["progress"].items() if key != "recent"}
     if work["state"] != tables.RUNNING:
         progress.pop("now", None)
     return {

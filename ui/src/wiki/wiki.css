@@ -41,3 +41,5 @@
 @media (max-width: 860px) {
   .wiki--reading .wiki__work, .wiki--reading .wiki__held-link { display: none; }
 }
+.wiki__measures { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: calc(12px * var(--sp)); margin: 0; }
+.wiki__measures dd { margin: 0; }

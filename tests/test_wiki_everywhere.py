@@ -204,3 +204,55 @@ def test_run_2_a_private_wiki_is_its_owners_alone(desk):
     body = {"name": "wiki.enabled", "value": False}
     reply = desk["client"].put("/admin/settings", json=body, headers=desk["inside"])
     assert reply.status_code in (403, 404), reply.text
+
+
+def test_gtm_3_and_ext_1_a_tracked_company_keeps_its_own_page(desk, monkeypatch):
+    from pheasant import extensions
+    from pheasant.services import wiki_plan
+
+    seeds = [{"id": "company:harbor", "label": "Harbor Ledger", "names": ["Harbor"]}]
+    tracker = extensions.Extension(id="gtm", api_version=1, entity_seeds=lambda *_a: seeds)
+    monkeypatch.setattr(extensions, "installed_extensions", lambda: (tracker,))
+    _changed(desk)
+    _tick(desk)
+    assert _index(desk)["pages"] == [] and "page" not in desk["writer"].calls
+    with workspace_scope.system(), workspace_scope.pool(), workers.act_as(workers.SYNCS):
+        with kb_scope.bound_owner(desk["context"].state, KB):
+            found = wiki_plan.subjects(desk["context"], 1, {})
+    assert "Harbor Ledger" not in {one.title for one in found}
+
+
+def test_cost_1_the_first_build_has_its_dollar_once_and_upkeep_has_the_month(desk):
+    from pheasant.telemetry import run_scope
+
+    real, buckets = desk["writer"].complete, []
+
+    def complete(*given: Any, **more: Any) -> str:
+        [bucket] = run_scope.current().buckets
+        buckets.append((bucket.key.split(":")[1], bucket.limit_micros))
+        return real(*given, **more)
+
+    desk["writer"].complete = complete
+    _built(desk)
+    assert set(buckets) == {("first", 1_000_000)}
+    buckets.clear()
+    _switch(desk, False)
+    _tick(desk)
+    _switch(desk, True)
+    _write(desk, "ledger-4.md", "Harbor Ledger keeps twelve years of invoices.")
+    _sync(desk)
+    _changed(desk)
+    _tick(desk)
+    assert buckets and set(buckets) == {("month", 10_000_000)}
+
+
+def test_perf_1_the_measures_say_what_is_backed_how_soon_and_what_it_cost(desk):
+    _built(desk)
+    path = f"/kb/{KB}/wiki/measures"
+    told = _call(desk, "GET", path, "dana")
+    assert told["backed_share"] == 1.0 and told["sentences"] == 4 and told["updates"] == 1
+    assert told["update_seconds_p95"] < 60 and told["monthly_limit"] == 10
+    _call(desk, "GET", path, "eve", None, 403)
+    _call(desk, "GET", path, None, None, 401)
+    given = {"action": "measures", "knowledge_base": KB}
+    assert _mcp(desk, "dana", "manage_wiki", given) == told

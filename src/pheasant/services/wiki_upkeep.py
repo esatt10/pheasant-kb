@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 CONSUMER = "wiki"
 LOOK_AGAIN = 300.0
 FIRST_WAIT, LONGEST_WAIT = timedelta(minutes=15), timedelta(days=1)
+KEPT_RUNS = 50
 LEASE = "__wiki__"
 OFF = "off"
 SAID = {
@@ -230,6 +231,11 @@ def _run(context: ServiceContext, kb_id: str, jobs: Any) -> dict[str, Any]:
     told["finished_at"] = tables.now()
     left = len(missing(context, settings.min_documents, settings.max_pages, held["plan"]))
     told.update(left=left, stopped=stopped, why=SAID.get(stopped, ""))
+    recent = list(held["progress"].get("recent") or [])
+    if held["changed"] and not stopped:
+        asked_at = datetime.fromisoformat(str(held["updated_at"]))
+        recent.append(max(0, round((datetime.now(UTC) - asked_at).total_seconds())))
+    told["recent"] = recent[-KEPT_RUNS:]
     if stopped in (OFF, tables.PAUSED):
         tables.change(state, kb_id, source, progress=told)
     else:

@@ -1,5 +1,5 @@
 import { Button } from "./form";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,7 +15,6 @@ import { ApiTokenDialog } from "./ApiTokenDialog";
 import { HealthBadge } from "./HealthBadge";
 import { LocalAccount } from "./LocalAccount";
 import { KnowledgeBaseSwitcher } from "./KnowledgeBaseSwitcher";
-import { McpDialog } from "./McpDialog";
 import { useTheme } from "../hooks/useTheme";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { rememberRoot } from "../graph/root";
@@ -23,6 +22,7 @@ import { PheasantMark } from "./PheasantMark";
 import { Icon } from "../shell/Icon";
 import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
 
+const McpDialog = lazy(() => import("./McpDialog").then((module) => ({ default: module.McpDialog })));
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function TopBar() {
@@ -167,7 +167,7 @@ export function TopBar() {
         </div>
       </div>
 
-      {showMcp ? <McpDialog onClose={() => setShowMcp(false)} /> : null}
+      {showMcp ? <Suspense fallback={null}><McpDialog onClose={() => setShowMcp(false)} /></Suspense> : null}
       {showApiAuth ? (
         <ApiTokenDialog
           onClose={() => setShowApiAuth(false)}

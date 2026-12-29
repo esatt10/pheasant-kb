@@ -67,6 +67,17 @@ def register_wiki_routes(app: FastAPI, services: Any) -> None:
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )
 
+    @app.get(
+        "/kb/{kb}/wiki/measures",
+        description="How the wiki does: sentences backed, how soon a page is current after a "
+        "sync, and what it cost.",
+    )
+    def measure_wiki(kb: str) -> dict:
+        from pheasant.services import wiki_measures
+
+        with inside(kb):
+            return wiki_measures.measures(services)
+
     @app.get("/kb/{kb}/wiki/held", description="Pages that wait for a steward, with why.")
     def list_held_pages(kb: str, request: Request) -> dict:
         who, groups = _caller(request)

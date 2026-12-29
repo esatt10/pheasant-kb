@@ -3,6 +3,7 @@ import test from "node:test";
 import { load } from "./load.mjs";
 
 const { estimateSays, logSays, markOf, money, roomFor, statusSays } = await load("wiki/wikiModel.ts");
+const { measureRows } = await load("wiki/measures.ts");
 const IDLE = { enabled: true, state: "idle", waiting: false, first_built_at: "2026-12-28", pages: 3, held: 0, progress: {} };
 
 test("the wiki says what it is doing in one sentence", () => {
@@ -33,4 +34,12 @@ test("a sentence that is not fully backed is marked, and a backed one is not", (
 test("the log names the document that caused a rewrite", () => {
   assert.equal(logSays({ did: "rewritten", sources: ["temp~scratch/ledger-2.md"] }), "Rewritten because ledger-2.md changed.");
   assert.equal(logSays({ did: "taken back" }), "The last change was taken back.");
+});
+
+test("the measures say a number and what to aim for", () => {
+  const rows = Object.fromEntries(measureRows({ enabled: true, pages: 12, sentences: 200, backed_share: 0.9661, update_seconds_p95: 45, month_spent: 1.2, monthly_limit: 10 }).map((row) => [row.label, row.value]));
+  assert.equal(rows["Sentences their documents back"], "96.6% of 200");
+  assert.equal(rows["Page current after a sync"], "45 s");
+  assert.equal(rows["This month, whole workspace"], "$1.20 of $10.00");
+  assert.equal(measureRows({ enabled: true })[2].value, "No update yet");
 });

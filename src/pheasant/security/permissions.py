@@ -386,6 +386,7 @@ HTTP_PERMISSIONS = {
     ("GET", "/kb/{kb}/wiki"): "knowledge.use",
     ("GET", "/kb/{kb}/wiki/export"): "knowledge.use",
     ("GET", "/kb/{kb}/wiki/held"): "artifacts.manage",
+    ("GET", "/kb/{kb}/wiki/measures"): "artifacts.manage",
     ("GET", "/kb/{kb}/wiki/{slug}"): "knowledge.use",
     ("PATCH", "/kb/{kb}/wiki/{slug}"): "artifacts.manage",
     ("POST", "/kb/{kb}/wiki/compile"): "artifacts.manage",

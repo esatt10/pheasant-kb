@@ -10,7 +10,6 @@ import { SourceSyncProgress, formatDuration } from "../components/SyncProgress";
 import { OverflowMenu, type OverflowItem } from "../components/OverflowMenu";
 import { useActivity, useSourceSyncReceipt } from "../activity/ActivityProvider";
 import { caption, stateLabel, type ActivityItem } from "../activity/model";
-import { AddSourceWizard } from "../sources/AddSourceWizard";
 import { useUiExtensions, type SourceUi } from "../extensions";
 import { TaxonomyOutline } from "../sources/TaxonomyOutline";
 import { LoadCard } from "../activity/LoadCard";
@@ -29,6 +28,7 @@ import { ComposedFrom } from "../sources/ComposedFrom";
 import { SourceSharing } from "../packs/SourceSharing";
 import { isComposed, isReadOnlySource, readOnlyActions } from "../sources/composed";
 
+const AddSourceWizard = lazy(() => import("../sources/AddSourceWizard").then((module) => ({ default: module.AddSourceWizard })));
 const SourceUse = lazy(() => import("../learning/SourceUse").then((module) => ({ default: module.SourceUse })));
 
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
@@ -385,9 +385,9 @@ export function SourcesPage() {
 
       <TablesPanel />
 
-      {showWizard && <AddSourceWizard onClose={() => setShowWizard(false)} />}
+      {showWizard && <Suspense fallback={null}><AddSourceWizard onClose={() => setShowWizard(false)} /></Suspense>}
       {editingSource && (
-        <AddSourceWizard source={editingSource} onClose={() => setEditingSource(null)} />
+        <Suspense fallback={null}><AddSourceWizard source={editingSource} onClose={() => setEditingSource(null)} /></Suspense>
       )}
       {extensionEditor && <extensionEditor.Editor source={extensionEditor.source} onClose={() => setExtensionEditor(null)} />}
 

@@ -70,6 +70,9 @@ start them. A sync that changes nothing a page cites makes no model call. One sy
 with a thousand changes is one round of work, and the wiki's own writing never
 starts another.
 
+**Quality** shows what it cost, how many of its sentences are backed and how soon a page
+is current after a sync.
+
 The wiki does not use your scheduled tasks, or anybody's.
 
 ## Turning it off
