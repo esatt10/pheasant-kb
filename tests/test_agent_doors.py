@@ -63,6 +63,7 @@ def test_mcp_1_my_agent_has_few_small_tools_and_is_off_until_an_admin_turns_it_o
     assert _rpc(doors, "nobody", "tools/list").status_code == 401
     doors["client"].app.state.services.config.agents.own_agent_tools = False
     assert _rpc(doors, "dana", "tools/list").status_code == 404
+    assert "me" not in {one["name"] for one in _call(doors, "GET", "/mcp/info", "dana")["profiles"]}
     assert _call(doors, "GET", "/agent/address", "dana")["mcp"] is None
 
 
@@ -79,6 +80,7 @@ def test_mcp_2_my_agent_waits_with_a_link_and_ends_after_the_press(doors):
     _call(doors, "POST", f"/approvals/{told['approval']}", "dana", {"approve": True})
     ended = _tool(doors, "dana", "follow_my_agent", run=told["id"])
     assert ended["state"] == "done" and ended["receipt"]
+    assert f"until a person confirms this at {told['link']}." in told["text"]
     assert _addresses(doors) == set(doors["search"].urls)
     assert told["id"] in {one["id"] for one in _tool(doors, "dana", "follow_my_agent")["runs"]}
     assert "error" in _tool(doors, "dana", "stop_my_agent", run=told["id"])

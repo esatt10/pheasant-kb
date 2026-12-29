@@ -6,7 +6,8 @@ from functools import wraps
 from typing import Any
 
 from pheasant.persistence import agent_records as records
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
+from pheasant.services.errors import ServiceError
 
 ANSWER = "answer"
 MOST_DOCUMENTS = 20
@@ -23,6 +24,14 @@ def _session(context: ServiceContext, request: Any) -> dict[str, Any] | None:
     return held if held and held["principal"] in agent_sessions._names(context) else None
 
 
+def _place(context: ServiceContext, request: Any) -> str:
+    named = getattr(request, "knowledge_base", None)
+    try:
+        return context.knowledge_base(named)
+    except ServiceError:
+        return str(named or kb_scope.requested() or context.config.knowledge_base_id)
+
+
 @contextmanager
 def _step(context: ServiceContext, request: Any) -> Iterator[Keep]:
     from pheasant.services import agent_gate, agent_sessions
@@ -37,7 +46,7 @@ def _step(context: ServiceContext, request: Any) -> Iterator[Keep]:
         agent_sessions.person(),
         agent_gate.LOOK,
         ANSWER,
-        kb_id=context.knowledge_base(getattr(request, "knowledge_base", None)),
+        kb_id=_place(context, request),
     ) as step:
 
         def keep(told: dict[str, Any]) -> dict[str, Any]:

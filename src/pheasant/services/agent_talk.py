@@ -11,6 +11,7 @@ from pheasant.assistant import agent_words as words
 from pheasant.assistant import correction_words, request_reader
 from pheasant.persistence import run_store
 from pheasant.security.authorization import PermissionDenied, require_permission
+from pheasant.security.authorization import told as in_words
 from pheasant.services import (
     ServiceContext,
     acting,
@@ -538,7 +539,8 @@ def manage(
         return
     talk.parts.append({**shown, "said": text})
     if talk.say.by_agent:
-        talk.text("A person confirms this in the chat, or you call the matching tool.", "note")
+        where = f" at {shown['link']}" if shown.get("link") else " in the chat"
+        talk.text(f"Nothing is changed until a person confirms this{where}.", "note")
 
 
 def _at_once(talk: Talk, shown: Part) -> bool:
@@ -674,7 +676,7 @@ def _reply(talk: Talk, text: str, to_agent: bool) -> str:
             talk.parts += agent_scope.hand_over(talk.scope, text)
         return "manage"
     except (ServiceError, PermissionDenied) as exc:
-        talk.text(str(exc), "problem")
+        talk.text(in_words(exc), "problem")
         return "manage"
 
 

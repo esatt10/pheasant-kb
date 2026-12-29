@@ -70,6 +70,13 @@ class PermissionDenied(ValueError):
         }
 
 
+def told(refusal: Exception) -> str:
+    if not isinstance(refusal, PermissionDenied):
+        return str(refusal)
+    role = next((r for r, held in ROLE_PERMISSIONS.items() if refusal.permission in held), "Admin")
+    return f"That needs the {role} role here. An Admin can give it to you."
+
+
 class NobodyActing(PermissionDenied):
     code = "NOBODY_ACTING"
 

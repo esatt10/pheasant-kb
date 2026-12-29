@@ -10,6 +10,7 @@ from pheasant.assistant import manage_words as words
 from pheasant.assistant.request_reader import Step, steps_of
 from pheasant.registry.kb_names import local_name, qualify
 from pheasant.security.authorization import PermissionDenied
+from pheasant.security.authorization import told as in_words
 from pheasant.services import (
     ServiceContext,
     acting,
@@ -586,7 +587,7 @@ def _follow(
             told.append(act(context, checked(heard.action), press)["says"])
         except (ServiceError, PermissionDenied) as exc:
             left = f" Not done: {'; '.join(says(one) for one in steps)}."
-            problem = {"type": "text", "text": f"{exc}{left}", "tone": "problem"}
+            problem = {"type": "text", "text": f"{in_words(exc)}{left}", "tone": "problem"}
             return {"says": " ".join(told), "parts": [problem]}
         steps = rest
     return {"says": " ".join(told), "parts": []}

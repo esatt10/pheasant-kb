@@ -1,6 +1,7 @@
 # ruff: noqa: F811
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from tests.test_agent_sessions import (  # noqa: F401
     _adds,
     _call,
     _card,
+    _found,
     _press,
     _say,
     region,
@@ -29,6 +31,7 @@ from tests.test_living_wiki import _built, _page, _write, desk  # noqa: F401
 
 pytestmark = pytest.mark.module_database
 ROOT = Path(__file__).resolve().parents[1]
+ANN = "ann@example.com"
 TEMP = {"scope": "knowledge_base", "knowledge_base": "temp"}
 
 
@@ -217,3 +220,43 @@ def test_a_held_item_is_named_a_day_before_it_is_gone(region, monkeypatch):
     told = _call(region, "POST", "/agent/talk", "dana", said)
     assert "Within a day this is deleted for good: old-notes." in str(told["parts"])
     assert "/agent?view=approvals" in str(told["parts"])
+
+
+def test_web_3_it_does_asks_for_what_is_missing_or_names_the_right_that_stops_it(region):
+    from pheasant.assistant import request_reader
+    from pheasant.services import agent_actions, manage_more
+
+    told = request_reader.system(manage_more.described())
+    missing = [name for name in agent_actions.every() if f"- {name}: " not in told]
+    assert not missing, "the model is never told of these"
+    plan = {"kind": "do", "steps": [{"do": "sources.set_owner", "kb": "temp"}]}
+    asks = _say(region, "Change the owner of a source", plan)["text"]
+    refused = _say(
+        region,
+        "Make ann@example.com an Admin",
+        {"kind": "do", "steps": [{"do": "access.give", "person": ANN, "role": "Admin"}]},
+        who="eve",
+    )["text"]
+    assert asks == "Say the source."
+    assert refused == "That needs the Contributor role here. An Admin can give it to you."
+
+
+def test_api_3_every_answer_that_changed_something_carries_a_receipt_with_an_id(region):
+    done = _press(region, _card(_found(region)))
+    undone = _call(region, "POST", f"/agent/steps/{done['step']}/undo", "dana")
+    for told in (done, undone):
+        receipt = _call(region, "GET", f"/agent/steps/{told['step']}", "dana")
+        assert receipt["id"] == told["step"] and receipt["state"] in ("done", "undone")
+    asked = _say(region, "What is in Temp?", {"kind": "question"}, **TEMP)
+    assert "receipt" not in asked, "a look changed nothing, so it has no receipt"
+
+
+def test_gtm_1_its_routes_and_tools_are_the_ones_it_had(region):
+    gtm = pytest.importorskip("pheasant_gtm")
+    kept = json.loads((ROOT / "tests/fixtures/gtm_surface.json").read_text(encoding="utf-8"))
+    app = region["client"].app
+    paths = app.openapi()["paths"]
+    routes = {f"{m.upper()} {p}" for p, ways in paths.items() for m in ways if "/gtm" in p}
+    surface = json.loads((ROOT / "tests/fixtures/mcp_surface.json").read_text(encoding="utf-8"))
+    assert gtm and set(kept["routes"]) <= routes
+    assert set(kept["tools"]) <= set(surface["all"]["tools"])

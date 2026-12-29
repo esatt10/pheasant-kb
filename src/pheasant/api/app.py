@@ -4567,6 +4567,7 @@ def create_app(
     @app.get("/mcp/info")
     def mcp_info(request: Request) -> dict:
         from pheasant.api.mcp_connect import connection_info, request_origin
+        from pheasant.services import my_agent
 
         return connection_info(
             config,
@@ -4575,6 +4576,7 @@ def create_app(
             config_path=str(app.state.config_path),
             tools=_mcp_tool_summaries(),
             knowledge_base=kb_scope.requested() or config.knowledge_base_id,
+            own_tools=my_agent.tools_on(services),
         )
 
     @app.post("/sources/quick-add")

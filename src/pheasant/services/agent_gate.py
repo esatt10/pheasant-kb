@@ -44,13 +44,14 @@ def current() -> str | None:
 
 
 def private_owner(context: ServiceContext, kb_id: str | None) -> str | None:
-    from pheasant.services import kb_scope, virtual_kbs
+    from pheasant.services import composed_storage, kb_scope, virtual_kbs
 
     if not kb_id:
         return None
     row = kb_scope.lifecycle_row(context.state, kb_id)
     if row is not None:
-        return str(row["owner"] or "") if row.get("visibility") == "private" else None
+        closed = row.get("visibility") == "private" or row.get("kind") == composed_storage.KIND
+        return str(row["owner"] or "") if closed else None
     virtual = virtual_kbs.find(context, kb_id)
     if virtual is None:
         return None
