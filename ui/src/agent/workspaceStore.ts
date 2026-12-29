@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, collectAnswer, inBase } from "../api/client";
+import { PERSON_CHANGED_EVENT } from "../api/person";
 import type { WorkflowStep } from "../api/types";
 import { newAnswerId } from "../chat/pendingAnswer";
 import { historyFor, type ChatTurn } from "../state/session";
@@ -46,6 +47,10 @@ function set(change: Partial<AgentState>): void {
     }
   }
   watching.forEach((tell) => tell());
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener(PERSON_CHANGED_EVENT, () => set({ ...fresh(), busy: null, steps: [], preview: "" }));
 }
 
 export function useAgent(): AgentState {

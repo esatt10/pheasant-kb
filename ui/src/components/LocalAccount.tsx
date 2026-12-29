@@ -1,6 +1,7 @@
 import { Button, TextInput } from "./form";
 import { useEffect, useState } from "react";
 import { apiBase, requestHeaders } from "../api/client";
+import { leave } from "../api/person";
 
 type Config = { enabled: boolean; enrolled: boolean };
 
@@ -32,6 +33,7 @@ export function LocalAccount() {
       const response = await fetch(`${apiBase()}${path}`, { method: "POST", headers: requestHeaders(), body: body ? JSON.stringify(body) : undefined });
       if (!response.ok) throw new Error("Could not complete local sign-in. Check your details and try again.");
       setPassword(""); setBootstrap("");
+      if (path === "/auth/logout") return leave();
       await refresh();
       window.dispatchEvent(new Event("pheasant:local-auth-changed"));
       setOpen(false);

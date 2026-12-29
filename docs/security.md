@@ -203,6 +203,16 @@ because a name is something a directory's admin controls and an address can be
 reassigned. An organization-wide default role is Reader or Contributor, never
 Admin. See [Host a region for someone else](how-to/hosted-regions.md).
 
+### One browser, several people
+
+The web app keeps the open conversation, the unsent draft and similar state in
+the browser, tagged with the person who made it. Before it shows any of it, it
+checks who is signed in. A different person, a refused sign-in or a sign-out
+clears it all, on that device; the same person signing in again keeps their
+conversation. Only choices about the device stay, such as the theme. The rules
+are in `ui/src/api/person.ts`, and a new saved key is personal unless it is
+listed there.
+
 ### Offboarding
 
 Three ways a person loses access, each effective within seconds on every

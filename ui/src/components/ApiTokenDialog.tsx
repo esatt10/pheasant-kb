@@ -8,6 +8,7 @@ import {
   type AuthIdentity,
   type PersonalKey,
 } from "../api/client";
+import { leave } from "../api/person";
 import { CopyLine } from "./CopyLine";
 import { usePermissions } from "../state/permissions";
 
@@ -61,8 +62,7 @@ export function ApiTokenDialog({
       }
     }
     setApiToken("");
-    onSaved();
-    onClose();
+    leave();
   }
 
   function signIn(provider?: string) {

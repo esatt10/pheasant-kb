@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import threading
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -328,3 +329,62 @@ def test_set_4_the_settings_fold_and_show_what_was_changed(browser, region, size
     panel.wait_for(state="hidden")
     playwright_expect(chip).to_contain_text("changed")
     page.close()
+
+
+SECRET = "status of the Harrow merger"
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_new_person_in_the_same_tab_never_sees_the_last_ones_words(browser, region, size):  # noqa: F811
+    people = {
+        "one": "ana@gmail.example",
+        "again": "ana@gmail.example",
+        "two": "ben@outlook.example",
+    }
+
+    def who(route: Any) -> None:
+        token = str(route.request.headers.get("authorization") or "").removeprefix("Bearer ")
+        if token not in people:
+            return route.fulfill(status=401, json={"detail": "Sign in"})
+        name = people[token]
+        said = {"principal": name, "subject": name, "tenant_id": "t", "person": True}
+        more = {"auth_method": "entra_sso", "roles": ["Admin"], "role": "Admin"}
+        rights = ["knowledge.use", "sources.manage", "artifacts.manage", "settings.manage"]
+        return route.fulfill(json={**said, **more, "permissions": rights})
+
+    with closing(browser.new_page(viewport={"width": size[0], "height": size[1]})) as page:
+        page.route("**/auth/me", who)
+
+        def arrive(token: str) -> None:
+            page.goto("about:blank")
+            page.goto(f"{region['url']}/agent#pheasant_session={token}")
+            page.get_by_role("heading", name="Agent", exact=True).wait_for()
+
+        def saved() -> str:
+            return page.evaluate("() => JSON.stringify([{...sessionStorage}, {...localStorage}])")
+
+        arrive("one")
+        page.get_by_label("Tell the agent").fill(SECRET)
+        page.get_by_label("Tell the agent").press("Enter")
+        page.get_by_text(SECRET).first.wait_for()
+        page.reload()
+        page.get_by_text(SECRET).first.wait_for()
+        arrive("again")
+        page.get_by_text(SECRET).first.wait_for()
+        assert SECRET in saved()
+
+        arrive("two")
+        assert page.get_by_text(SECRET).count() == 0 and SECRET not in saved()
+        page.reload()
+        page.get_by_role("heading", name="Agent", exact=True).wait_for()
+        assert page.get_by_text(SECRET).count() == 0
+
+        page.get_by_label("Tell the agent").fill(SECRET)
+        page.get_by_label("Tell the agent").press("Enter")
+        page.get_by_text(SECRET).first.wait_for()
+        page.locator(".topbar__account-btn").click()
+        page.get_by_role("menuitem", name="API connection").click()
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        page.wait_for_url(f"{region['url']}/")
+        page.get_by_role("navigation").first.wait_for()
+        assert SECRET not in saved() and page.get_by_text(SECRET).count() == 0

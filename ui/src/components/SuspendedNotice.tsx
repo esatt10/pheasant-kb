@@ -1,6 +1,7 @@
 import { Button } from "./form";
 import { useEffect, useState } from "react";
 import { api, onAccessSuspended, setApiToken } from "../api/client";
+import { leave } from "../api/person";
 
 export function SuspendedNotice() {
   const [message, setMessage] = useState<string | null>(null);
@@ -23,7 +24,7 @@ export function SuspendedNotice() {
                 .catch(() => undefined)
                 .finally(() => {
                   setApiToken("");
-                  window.location.reload();
+                  leave();
                 });
             }}
           >

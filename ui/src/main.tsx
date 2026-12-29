@@ -4,9 +4,12 @@ import { BrowserRouter } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
 import { bindCacheScope, createSharedCache } from "./api/cache";
+import { askWho, changedWhileOpen, openAs, reloadIfAnotherPerson } from "./api/person";
 import {
   adoptSignInSession,
+  apiBase,
   getActiveKnowledgeBase,
+  getApiToken,
   onApiAuthChanged,
   onApiAuthRequired,
   onKnowledgeBaseChanged,
@@ -14,6 +17,8 @@ import {
 import "./styles.css";
 
 adoptSignInSession();
+const whoIsThis = () => askWho(`${apiBase()}/auth/me`, getApiToken());
+const checkPerson = () => void changedWhileOpen(getApiToken(), whoIsThis);
 
 const queryClient = createSharedCache();
 bindCacheScope(queryClient, {
@@ -30,7 +35,7 @@ bindCacheScope(queryClient, {
   onSignedOut: onApiAuthRequired,
 });
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+const show = () => ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
@@ -39,3 +44,10 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     </QueryClientProvider>
   </React.StrictMode>,
 );
+
+reloadIfAnotherPerson(getApiToken);
+void openAs(getApiToken(), whoIsThis).finally(() => {
+  show();
+  onApiAuthChanged(() => getApiToken() && checkPerson());
+  window.addEventListener("pheasant:local-auth-changed", checkPerson);
+});
