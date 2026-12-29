@@ -351,6 +351,18 @@ See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-
 | POST | `/corrections/{correction_id}/decision` | `{"action": "accept"}` or `"reject"` for one an agent proposed |
 | GET | `/usage/sources` | Times found, used in answers and opened. Every source, or the documents of `source_name`, or one `path` with its log. `days`, `sort` (`cited`, `found`, `opened`, `last_used`, `unused`) |
 | POST | `/agent/actions` | `{"action", "code", "then", "everything", "scope", "knowledge_base"}` from an `action` part of `/agent/talk`: does what the card showed; `parts` holds the next step's card. `409 ACTION_CHANGED` if it changed since |
+| GET | `/agent/actions` | Everything the agent can do: right, level, undo and an example |
+| GET | `/agent/session-settings` | What sessions start with, and what is locked |
+| PUT | `/agent/session-settings` | `{"settings", "locked"}`: workspace defaults and locks (`settings.manage`) |
+| GET | `/agent/sessions` | Your agent sessions; `everyone=true` lists all without words (`security.manage`) |
+| GET | `/agent/sessions/export` | Sessions and steps as `jsonl`, `csv` or `prov` |
+| GET | `/agent/sessions/{session_id}` | One session, step by step |
+| POST | `/agent/sessions/{session_id}/open` | `{"reason"}`: an Admin reads another person's words; that person sees who and why |
+| DELETE | `/agent/sessions/{session_id}/words` | Delete what was said; what was done stays |
+| GET | `/agent/sessions/{session_id}/settings` | A session's settings and where each comes from |
+| PUT | `/agent/sessions/{session_id}/settings` | `{"settings", "place"}`: change them for this session. `403 SETTING_LOCKED` when locked |
+| GET | `/agent/steps/{step_id}` | One step and how it stands now |
+| POST | `/agent/steps/{step_id}/undo` | Take back what one step did. See [Agent sessions](../how-to/agent-sessions.md) |
 
 ## Knowledge gaps
 

@@ -6,6 +6,9 @@ from pheasant.mcp_server.work_descriptions import WORK_TOOLS
 
 
 def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
+    from pheasant.mcp_server import agent_session_tools
+
+    agent_session_tools.register(mcp, tools, anticipated)
     from pheasant.services import (
         acting,
         agent_settings,
@@ -164,6 +167,8 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         tz: str = "UTC",
         knowledge_base: str | None = None,
         scope: str | None = None,
+        session: str | None = None,
+        settings: dict[str, Any] | None = None,
     ) -> dict:
         from pheasant.services import agent_talk
 
@@ -175,6 +180,8 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             by_agent=True,
             knowledge_base=knowledge_base,
             scope=scope,
+            conversation=session,
+            settings=settings,
         )
         return agent_talk.reply(tools.services, said)
 

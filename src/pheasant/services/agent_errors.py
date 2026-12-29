@@ -11,9 +11,17 @@ __all__ = [
     "JobSpaceNotFound",
     "PreparedItemChanged",
     "PreparedItemNotFound",
+    "ReasonNeeded",
+    "RecordUnavailable",
     "ScheduleChanged",
     "ScheduleLimit",
     "ScheduleNotFound",
+    "SessionElsewhere",
+    "SessionNeeded",
+    "SessionNotFound",
+    "SettingLocked",
+    "StepNotFound",
+    "StepSettled",
 ]
 
 
@@ -96,6 +104,73 @@ class ScheduleNotFound(ServiceError):
 
     def __init__(self, schedule_id: str) -> None:
         super().__init__(f"You have no scheduled task {schedule_id}")
+
+
+class SessionNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_SESSION"
+
+    def __init__(self, session: str) -> None:
+        super().__init__(f"You have no agent session {session}")
+
+
+class SessionElsewhere(ServiceError):
+    status = 409
+    code = "SESSION_ELSEWHERE"
+
+    def __init__(self, session: str) -> None:
+        super().__init__(f"{session} belongs to the other chat. Start a new session here.")
+
+
+class SessionNeeded(ServiceError):
+    status = 422
+    code = "SESSION_NEEDED"
+
+    def __init__(self) -> None:
+        super().__init__("Name the session this was shown in; the agent's reply carries it.")
+
+
+class StepNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_STEP"
+
+    def __init__(self, step: str) -> None:
+        super().__init__(f"You have no agent step {step}")
+
+
+class StepSettled(ServiceError):
+    status = 409
+    code = "CANNOT_UNDO"
+
+    def __init__(self, undone: bool) -> None:
+        super().__init__("This was undone already." if undone else "This cannot be undone here.")
+
+
+class RecordUnavailable(ServiceError):
+    status = 503
+    code = "RECORD_UNAVAILABLE"
+    retryable = True
+
+    def __init__(self) -> None:
+        super().__init__("This could not be recorded, so nothing was done. Try again.")
+
+
+class ReasonNeeded(ServiceError):
+    status = 422
+    code = "REASON_NEEDED"
+
+    def __init__(self) -> None:
+        super().__init__("Give a reason of 8 to 400 characters. The person can read it.")
+
+
+class SettingLocked(ServiceError):
+    status = 403
+    code = "SETTING_LOCKED"
+
+    def __init__(self, label: str, value: str) -> None:
+        super().__init__(
+            f"{label} is locked to {value} here. An Admin can change that in Admin > Agents."
+        )
 
 
 class ScheduleLimit(ServiceError):

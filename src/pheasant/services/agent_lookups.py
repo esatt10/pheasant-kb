@@ -13,6 +13,11 @@ from pheasant.services import ServiceContext, agent_scope, manage_hear, virtual_
 from pheasant.services.errors import InvalidRequest, ServiceError
 
 logger = logging.getLogger(__name__)
+WEB = "web"
+WEB_SAYS = (
+    "- web: search the internet for pages, with their exact address and what they say. Fields: "
+    "query (use the words of the person)"
+)
 MOST_BASES = 25
 MOST_GUIDED = 12
 MOST_TOPICS = 8
@@ -279,8 +284,12 @@ LOOKUPS: dict[str, Lookup] = {
 }
 
 
-def described() -> str:
-    lines = []
+def known(web: bool = False) -> frozenset[str]:
+    return frozenset({*LOOKUPS, WEB}) if web else frozenset(LOOKUPS)
+
+
+def described(web: bool = False) -> str:
+    lines = [WEB_SAYS] if web else []
     for name, one in LOOKUPS.items():
         fields = f"{one.fields}, kb" if one.fields else "kb"
         lines.append(f"- {name}: {one.does} Fields: {fields}.")

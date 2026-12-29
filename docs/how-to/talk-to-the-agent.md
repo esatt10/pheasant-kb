@@ -79,7 +79,8 @@ nothing you have is answered with your list, never with another knowledge base t
 
 Settings for work prepared for you are under **Scheduled**, *Work prepared for you*.
 
-Nothing about a conversation is kept in the knowledge base.
+Nothing about a conversation is kept in the knowledge base. What you asked and what was done is in
+your session, which you can read, export and undo from: [Agent sessions](agent-sessions.md).
 
 ## The same reply in each channel
 
@@ -126,8 +127,9 @@ outside the scope is `409 OUTSIDE_KNOWLEDGE_BASE`.
 `previous` (`question`, `answer`, `answer_id`, `documents`) is the last answer, so "that's wrong"
 has something to correct. An `action` part carries an `action`, a `code` and, for several steps,
 `then`; send them back to `POST /agent/actions` to do it. `parts` in the reply is the next card.
-`everything: true` is **Do all**. `409 ACTION_CHANGED` means it changed since: ask again.
+The reply names its `session`: send it as `conversation_id`
+with the action (`422 SESSION_NEEDED` without it). `everything: true` is **Do all**. `409 ACTION_CHANGED` means it changed since: ask again.
 
-One call covers questions and requests, so an integration does not need to tell them apart: a
+`done` parts report a change that was made at once. One call covers questions and requests, so an integration does not need to tell them apart: a
 person's app uses `POST /agent/talk`, an agent uses MCP `talk_to_agent` (it gets cards without a
 code). An extension adds operations through `Extension.chat_actions`.

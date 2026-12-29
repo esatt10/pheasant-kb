@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.persistence import (
+    agent_records,
     answer_slots,
     batches,
     change_events,
@@ -115,6 +116,7 @@ def required_columns() -> dict[str, str | tuple[str, ...]]:
         **feedback_undo.REQUIRED_COLUMNS,
         **prepared.REQUIRED_COLUMNS,
         **schedules.REQUIRED_COLUMNS,
+        **agent_records.REQUIRED_COLUMNS,
         **speech_clips.REQUIRED_COLUMNS,
         **ANSWER_REQUIRED_COLUMNS,
         **GUARD_REQUIRED_COLUMNS,

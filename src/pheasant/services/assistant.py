@@ -115,6 +115,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
 
     require_permission("knowledge.use")
     from pheasant.services import models as model_catalog
+    from pheasant.services import session_settings
 
     context = model_catalog.effective(context)
     direct_search = _direct_search(context, request)
@@ -167,6 +168,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         attachments.resolve(context, request.attachments, request.knowledge_base)
     if not direct_search:
         web_research.request_mode(request.web)
+        session_settings.hold(context, request)
     if (
         not direct_search
         and request.intent
@@ -180,9 +182,11 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
 def answer(
     context: ServiceContext, request: AnswerRequest, *, credential: Any = None, **given: Any
 ) -> dict[str, Any]:
-    from pheasant.services import models, served, served_answer
+    from pheasant.services import models, served, served_answer, session_settings
 
     started = time.perf_counter()
+    if not _direct_search(context, request):
+        request = session_settings.hold(context, request)
     if served.any_links(context):
         admit(context, request)
     turn, asked = served.begin_answer(context, request)

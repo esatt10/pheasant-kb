@@ -24,6 +24,7 @@ class _Door:
 DOOR = _Door()
 _KNOWN: dict[str, BuiltInWorker] = {}
 _ACTING: ContextVar[BuiltInWorker | None] = ContextVar("pheasant_built_in_worker", default=None)
+_BY_HAND: ContextVar[bool] = ContextVar("pheasant_by_hand", default=False)
 
 
 def declare(name: str, does: str, permissions: Iterable[str]) -> BuiltInWorker:
@@ -48,15 +49,23 @@ def require_names(required: bool) -> None:
     DOOR.names_required = bool(required)
 
 
+def by_hand(on: bool) -> None:
+    _BY_HAND.set(on)
+
+
+def _open() -> bool:
+    return _BY_HAND.get() or not DOOR.names_required
+
+
 def may(permission: str) -> bool:
     worker = _ACTING.get()
     if worker is not None:
         return permission in worker.permissions
-    return not DOOR.names_required
+    return _open()
 
 
 def unattended() -> bool:
-    return _ACTING.get() is not None or not DOOR.names_required
+    return _ACTING.get() is not None or _open()
 
 
 @contextmanager

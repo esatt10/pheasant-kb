@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from pheasant.security import workers
 from pheasant.security.identity import Identity, bind_identity, current_identity, reset_identity
 from pheasant.services.errors import ServiceError
 from pheasant.services.identity import IdentityService
@@ -72,6 +73,7 @@ def install_guard(
 ) -> None:
     @app.middleware("http")
     async def require_identity(request, call_next):  # type: ignore[no-untyped-def]
+        workers.by_hand(False)
         path = request.url.path
         if (
             path.startswith("/internal/")

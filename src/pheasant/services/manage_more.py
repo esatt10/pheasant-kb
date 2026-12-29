@@ -22,6 +22,7 @@ class Card:
     warnings: list[str] = field(default_factory=list)
     danger: bool = False
     state: Any = None
+    items: list[dict[str, Any]] = field(default_factory=list)
 
 
 def offered() -> dict[str, ChatAction]:

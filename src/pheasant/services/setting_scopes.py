@@ -77,6 +77,7 @@ SECTIONS: dict[str, Section] = {
         Section("knowledge_gaps_scan", "Knowledge gap scan", KNOWLEDGE_BASE, (), "Quality"),
         Section("session_policy", "Sessions", POOL, (), "Admin > Access"),
         Section("agents", "Work that runs by itself", POOL, (), "Admin > Agents"),
+        Section("agent_session", "Agent and Ask sessions", WORKSPACE, (), "Admin > Agents"),
         Section("region_controls", "Kill switch and spend", POOL, (), "Admin > Controls"),
         Section("model_prices", "Model prices", POOL, (), "Admin > Models"),
         Section("model_defaults", "Default models", WORKSPACE, (), "Admin > Models"),

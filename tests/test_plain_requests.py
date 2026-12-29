@@ -28,7 +28,7 @@ class Model:
 def region(tmp_path, monkeypatch):
     held = _region(tmp_path)
     held["model"] = Model()
-    monkeypatch.setattr(request_plan, "_model", lambda _context: held["model"])
+    monkeypatch.setattr(request_plan, "_model", lambda *_: held["model"])
     monkeypatch.setattr(request_plan, "_decider", lambda *_: None)
     return held
 
@@ -43,6 +43,7 @@ def _say(region: dict[str, Any], text: str, *replies: Any, **more: Any) -> dict[
 
 def _do(region: dict[str, Any], card: dict[str, Any], everything: bool = False) -> dict[str, Any]:
     body = {key: card.get(key) or [] for key in ("action", "code", "then")}
+    body["conversation_id"] = card["session"]
     reply = region["client"].post("/agent/actions", json={**body, "everything": everything})
     assert reply.status_code == 200, reply.text
     return reply.json()
@@ -97,6 +98,7 @@ def test_changed_later_steps_are_refused(region):
     steps = [MADE, {"do": "keep", "kb": "Q3 launch"}]
     [card] = _say(region, "set up Q3, for good", {"kind": "do", "steps": steps})["parts"]
     body = {"action": card["action"], "code": card["code"], "then": [{"do": "remove", "kb": "x"}]}
+    body["conversation_id"] = card["session"]
     assert region["client"].post("/agent/actions", json=body).status_code == 409
     body["then"] = [{"do": "drop_table"}]
     assert region["client"].post("/agent/actions", json=body).status_code == 422
@@ -129,7 +131,8 @@ def test_questions_cost_no_reading_and_the_agent_key_always_does(region):
     [card] = _say(region, "@agent docs should rest a while", plan)["parts"]
     assert card["title"] == "Pause syncing docs"
     reply = _say(region, "@agent which port does it use?", {"kind": "question"})
-    assert reply["parts"] == [{"type": "question", "question": "which port does it use?"}]
+    said = {"type": "question", "question": "which port does it use?"}
+    assert reply["parts"] == [{**said, "session": reply["session"]}]
 
 
 @pytest.mark.parametrize("reply", [None, "sorry", {"kind": "do", "steps": [{"do": "format_disk"}]}])

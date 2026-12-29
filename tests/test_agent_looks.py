@@ -34,7 +34,7 @@ def shared(tmp_path_factory):
 def region(shared, monkeypatch):
     held = shared
     held["model"] = Model()
-    monkeypatch.setattr(request_plan, "_model", lambda _context: held["model"])
+    monkeypatch.setattr(request_plan, "_model", lambda *_: held["model"])
     monkeypatch.setattr(request_plan, "_decider", lambda *_: None)
     return held
 
@@ -74,7 +74,7 @@ def test_without_a_usable_model_the_results_are_shown_as_they_are(region, replie
 
 
 def test_with_no_model_at_all_it_still_looks(region, monkeypatch):
-    monkeypatch.setattr(request_plan, "_model", lambda _context: None)
+    monkeypatch.setattr(request_plan, "_model", lambda *_: None)
     assert "**Q3 launch**" in _say(region, ASKED)["text"]
 
 

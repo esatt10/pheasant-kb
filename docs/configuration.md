@@ -1299,6 +1299,7 @@ starting value; all but the two switches can be changed while the region runs.
 | `finding_unused_days` | integer | `28` | A shared finding no brief used for this long expires. It stays in the history. |
 | `space_idle_hours` | number | `24` | A job space nobody touched for this long closes. |
 | `claim_minutes` | number | `15` | How long one agent holds a part of a job without extending its claim. |
+| `session_words_days` | number | `90` | How long the words of an agent session are kept (7 to 365). What was done stays. |
 
 ---
 

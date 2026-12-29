@@ -35,6 +35,7 @@ class AgentsSettings(ModelMixin):
     finding_unused_days: int = 28
     space_idle_hours: float = 24.0
     claim_minutes: float = 15.0
+    session_words_days: int = 90
 
     def __post_init__(self) -> None:
         for item in fields(self):
@@ -47,6 +48,9 @@ class AgentsSettings(ModelMixin):
             raise ValueError("agents.retry_seconds cannot hold a negative wait")
         if self.notice_share > 1:
             raise ValueError("agents.notice_share must be between 0 and 1")
+
+        if not 7 <= self.session_words_days <= 365:
+            raise ValueError("agents.session_words_days must be between 7 and 365")
 
     @property
     def tries(self) -> int:

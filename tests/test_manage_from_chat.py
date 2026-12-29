@@ -112,7 +112,8 @@ def _card(region: dict[str, Any], text: str) -> dict[str, Any]:
 
 
 def _confirm(region: dict[str, Any], card: dict[str, Any], status: int = 200) -> dict[str, Any]:
-    body = {"action": card["action"], "code": card["code"]}
+    body = {key: card[key] for key in ("action", "code")}
+    body["conversation_id"] = card["session"]
     reply = region["client"].post("/agent/actions", json=body)
     assert reply.status_code == status, reply.text
     return reply.json()
@@ -219,11 +220,12 @@ def test_what_there_is_and_how_it_is_used_is_told(region):
 
 
 def test_a_press_leaves_the_session_it_came_from_in_the_audit_trail(region):
-    card = _card(region, "create a knowledge base called Traced")
+    said = "create a knowledge base called Traced"
+    [card] = _say(region, said, conversation_id="conv-traced-1")["parts"]
     body = {"action": card["action"], "code": card["code"], "conversation_id": "conv-traced-1"}
     assert region["client"].post("/agent/actions", json=body).status_code == 200
     events = region["client"].get("/audit").json()["events"]
     traced = [one for one in events if one["details"].get("agent_session") == "conv-traced-1"]
     assert traced and any(one["action"].startswith("knowledge_base") for one in traced)
     body["conversation_id"] = "not a session!"
-    assert region["client"].post("/agent/actions", json=body).status_code == 400
+    assert region["client"].post("/agent/actions", json=body).status_code == 422

@@ -3,13 +3,24 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from pheasant.assistant import manage_words as words
 from pheasant.assistant.request_reader import Step, steps_of
 from pheasant.registry.kb_names import local_name, qualify
 from pheasant.security.authorization import PermissionDenied, require_permission
-from pheasant.services import ServiceContext, kb_scope, knowledge_bases, manage_more, virtual_kbs
+from pheasant.services import (
+    ServiceContext,
+    agent_actions,
+    agent_adding,
+    agent_gate,
+    agent_sessions,
+    kb_scope,
+    knowledge_bases,
+    manage_more,
+    virtual_kbs,
+)
 from pheasant.services.agent_scope import OutsideKnowledgeBase, Scope
 from pheasant.services.errors import InvalidRequest, ServiceError
 from pheasant.services.manage_hear import (
@@ -39,6 +50,7 @@ _FIELDS = {
     words.RESTORE: ("knowledge_base",),
     words.REMOVE: ("knowledge_base",),
     words.ADD_SOURCE: ("knowledge_base", "target"),
+    words.ADD_SOURCES: ("knowledge_base", "targets", "from_web"),
     words.COPY_SOURCE: ("knowledge_base", "source"),
     words.MOVE_SOURCE: ("knowledge_base", "source"),
     words.REMOVE_SOURCE: ("source",),
@@ -48,8 +60,9 @@ _FIELDS = {
     words.STOP: ("source",),
     words.SCHEDULE: ("source", "hours"),
 }
-_OPTIONAL = {"days", "visibility", "copy_from", "targets"}
+_OPTIONAL = {"days", "visibility", "copy_from", "targets", "from_web"}
 _NEEDED = {do: [one for one in takes if one not in _OPTIONAL] for do, takes in _FIELDS.items()}
+_NEEDED[words.ADD_SOURCES] = ["knowledge_base", "targets"]
 _WHO = {
     "everyone": "Everyone who can use this install",
     "members": "Its members and owner",
@@ -86,6 +99,8 @@ def checked(action: Any) -> dict[str, Any]:
     needed = _NEEDED.get(do, ())
     if missing := [key for key in needed if key not in kept]:
         raise InvalidRequest(f"Say the {' and the '.join(missing).replace('_', ' ')}.")
+    if do == words.ADD_SOURCES:
+        kept["targets"] = agent_adding.targets_of(kept["targets"])
     return {"do": do, **kept}
 
 
@@ -269,6 +284,21 @@ def _add_card(context: ServiceContext, action: dict[str, Any]) -> Card:
     return Card("Add a source", "Add and sync", rows, state=_state(kb))
 
 
+def _add_many_card(context: ServiceContext, action: dict[str, Any]) -> Card:
+    kb_id = str(action["knowledge_base"])
+    knowledge_bases.require_writable(context, kb_id)
+    kb, targets = _named(context, kb_id), action["targets"]
+    items, warnings = agent_adding.card_rows(context, kb_id, targets)
+    count = "1 source" if len(items) == 1 else f"{len(items)} sources"
+    rows = [
+        ("Into", kb["name"]),
+        ("Likely cost", agent_adding.cost_says(context, [one["address"] for one in targets])),
+        ("After", "Read and searchable. You can undo it."),
+    ]
+    state = {"id": kb["id"], "lifecycle": kb["lifecycle"]}
+    return Card(f"Add {count} to {kb['name']}", f"Add {count}", rows, warnings, False, state, items)
+
+
 def _source_card(context: ServiceContext, action: dict[str, Any]) -> Card:
     do, source = action["do"], str(action["source"])
     config, home = _config_of(context, source), _owner_of(context, source)
@@ -334,6 +364,8 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
         return _create_card(context, action)
     if do == words.ADD_SOURCE:
         return _add_card(context, action)
+    if do == words.ADD_SOURCES:
+        return _add_many_card(context, action)
     if manage_more.takes(do):
         kb_id = str(action["knowledge_base"])
         knowledge_bases.require_writable(context, kb_id)
@@ -341,9 +373,15 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
     return _source_card(context, action) if "source" in _FIELDS[do] else _kb_card(context, action)
 
 
-def code_of(action: dict[str, Any], shown: Card, then: list[dict[str, Any]], scope: Scope) -> str:
+def code_of(
+    action: dict[str, Any],
+    shown: Card,
+    then: list[dict[str, Any]],
+    scope: Scope,
+    session: str | None = None,
+) -> str:
     said = json.dumps(
-        [scope.kind, action, shown.title, shown.state, then], sort_keys=True, default=str
+        [scope.kind, action, shown.title, shown.state, then, session], sort_keys=True, default=str
     )
     return hashlib.sha256(said.encode()).hexdigest()[:24]
 
@@ -354,6 +392,7 @@ def part(
     scope: Scope,
     by_agent: bool = False,
     then: Iterable[Step] = (),
+    session: str | None = None,
 ) -> dict[str, Any]:
     action = checked(action)
     require_permission(WRITE)
@@ -365,9 +404,12 @@ def part(
         "title": shown.title,
         "rows": [{"label": label, "value": str(value)} for label, value in shown.rows],
         "warnings": shown.warnings,
+        **({"items": shown.items} if shown.items else {}),
         "danger": shown.danger,
         "confirm": shown.confirm,
-        "code": None if by_agent else code_of(action, shown, later, scope),
+        "level": agent_actions.of(action["do"]).level,
+        "session": session,
+        "code": None if by_agent else code_of(action, shown, later, scope, session),
         **scope.tag(place_of(context, action) or scope.here),
         **({"then": later, "then_says": [says(step) for step in then]} if later else {}),
     }
@@ -386,9 +428,14 @@ def run(
     scope: Scope,
     then: Any = None,
     everything: bool = False,
+    session: str | None = None,
+    channel: str = "api",
+    how: str = "pressed",
 ) -> dict[str, Any]:
     action = checked(action)
     require_permission(WRITE)
+    held = agent_sessions.mine(context, session)
+    agent_sessions.require_latest(held)
     known = {*_FIELDS, *words.READS, *manage_more.offered(), *manage_more.DOCUMENTS}
     steps = steps_of(then, known) if then else ()
     if then and not steps:
@@ -397,19 +444,41 @@ def run(
         raise OutsideKnowledgeBase(scope.name(scope.here or ""))
     with kb_scope.bound(scope.here):
         shown = card(context, action)
-        if code != code_of(action, shown, [as_said(step) for step in steps], scope):
+        if code != code_of(action, shown, [as_said(step) for step in steps], scope, held["id"]):
             raise ActionChanged()
-        done = act(context, action)
-        more = _follow(context, list(steps), everything, scope) if steps else {}
+        press = Press(held["id"], str(held["principal"]), channel, how)
+        done = act(context, action, press, shown)
+        more = _follow(context, list(steps), everything, scope, press) if steps else {}
     said = " ".join(one for one in (done["says"], more.get("says")) if one)
     if steps:
         done.pop("undo", None)
     return {"done": True, "action": action, **done, "says": said, "parts": more.get("parts", [])}
 
 
-def act(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Press:
+    session: str
+    who: str
+    channel: str
+    how: str
+
+
+def act(
+    context: ServiceContext, action: dict[str, Any], press: Press, shown: Card | None = None
+) -> dict[str, Any]:
+    approval = {"by": press.who, "how": press.how, "channel": press.channel}
+    if shown is not None:
+        approval["shown"] = shown.title
     do = _DO.get(action["do"])
-    return do(context, action) if do else manage_more.run(context, action)
+    place = place_of(context, action)
+    with agent_gate.action(
+        context, press.session, press.who, action, kb_id=place, approval=approval
+    ) as step:
+        done = do(context, action) if do else manage_more.run(context, action)
+        step.kb_id = step.kb_id or done.get("open")
+        step.result = {"says": done["says"], **done.pop("result", {})}
+        step.undo = done.pop("take_back", {})
+    return {**done, "step": step.id, "can_undo": bool(step.undo)}
 
 
 def as_said(step: Step) -> dict[str, Any]:
@@ -426,7 +495,7 @@ def says(step: Step) -> str:
 
 
 def _follow(
-    context: ServiceContext, steps: list[Step], everything: bool, scope: Scope
+    context: ServiceContext, steps: list[Step], everything: bool, scope: Scope, press: Press
 ) -> dict[str, Any]:
     told: list[str] = []
     while steps:
@@ -444,10 +513,10 @@ def _follow(
                 from pheasant.services.manage_show import show
 
                 return {"says": " ".join(told), "parts": show(context, heard, scope)}
-            shown = part(context, heard.action or {}, scope, then=rest)
+            shown = part(context, heard.action or {}, scope, then=rest, session=press.session)
             if not everything or shown["danger"] or shown["warnings"]:
                 return {"says": " ".join(told), "parts": [shown]}
-            told.append(act(context, checked(heard.action))["says"])
+            told.append(act(context, checked(heard.action), press)["says"])
         except (ServiceError, PermissionDenied) as exc:
             left = f" Not done: {'; '.join(says(one) for one in steps)}."
             problem = {"type": "text", "text": f"{exc}{left}", "tone": "problem"}
@@ -572,6 +641,22 @@ def _add(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
     return {"says": f"Added {', '.join(local_name(n) for n in names)}. It is being read now."}
 
 
+def _add_many(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
+    done = agent_adding.add(
+        context,
+        str(action["knowledge_base"]),
+        action["targets"],
+        from_web=bool(action.get("from_web")),
+    )
+    added = done["added"]
+    result = {"added": added, "refused": done.get("refused") or {}}
+    return {
+        "says": done["says"],
+        "result": result,
+        **({"take_back": {"added": added}} if added else {}),
+    }
+
+
 def _copy_source(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
     source, target = str(action["source"]), str(action["knowledge_base"])
     row = context.state.get_source(source)
@@ -635,6 +720,7 @@ _DO: dict[str, Callable[[ServiceContext, dict[str, Any]], dict[str, Any]]] = {
     words.RESTORE: _restore,
     words.REMOVE: _remove,
     words.ADD_SOURCE: _add,
+    words.ADD_SOURCES: _add_many,
     words.COPY_SOURCE: _copy_source,
     words.MOVE_SOURCE: _copy_source,
     words.REMOVE_SOURCE: _remove_source,

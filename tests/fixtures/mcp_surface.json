@@ -4918,6 +4918,78 @@
     },
     "name": "agent_searches"
    },
+   "agent_session": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Your sessions with your agent. action: list (everyone: other people's too, without words), read, settings, set_settings, forget_words or open (an Admin gives a reason, which the person sees) with id a session; step or undo with id a step; actions; defaults or set_defaults (settings, locked); export (format jsonl, csv, prov).",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "list",
+       "type": "string"
+      },
+      "everyone": {
+       "default": false,
+       "type": "boolean"
+      },
+      "format": {
+       "default": "jsonl",
+       "type": "string"
+      },
+      "id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "locked": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "reason": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "settings": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "agent_session"
+   },
    "agents": {
     "annotations": {
      "readOnlyHint": false
@@ -19142,7 +19214,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Say something to the person's agent in plain words: a question, what is ready, their tasks or results, or a new task with its timing. Returns typed parts and the same as text. Only the person can use an item, resume the agent or save a task. With knowledge_base (or scope=knowledge_base) it works only there; otherwise in every one you can open, or start the text with In <name>: to pick one.",
+    "description": "Say something to the person's agent in plain words: a question, what is ready, their tasks or results, or a new task with its timing. Returns typed parts and the same as text. Only the person can use an item, resume the agent or save a task. With knowledge_base (or scope=knowledge_base) it works only there; otherwise in every one you can open, or start the text with In <name>: to pick one. The reply names its session; send it back to go on. settings changes that session, such as {\"web\": \"on\"}.",
     "inputSchema": {
      "properties": {
       "history": {
@@ -19175,6 +19247,29 @@
        "anyOf": [
         {
          "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "settings": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
         },
         {
          "type": "null"

@@ -187,6 +187,11 @@ def _settle(context: ServiceContext, managed: words.Managed, scope: Scope) -> He
         return _hear_usage(context, managed, scope)
     if managed.do == words.CREATE and not values.get("name"):
         return Heard(managed, problem="What should it be called? For example:", options=(NAME_ONE,))
+    if managed.do == words.CREATE and values.get("targets"):
+        values["targets"] = [
+            str(one.get("address") or "") if isinstance(one, dict) else one
+            for one in values["targets"]
+        ]
     if managed.do == words.COMBINE:
         return _hear_combine(context, managed, values, scope)
     for said, key in (("kb", "knowledge_base"), ("copy_from", "copy_from"), ("origin", "origin")):
@@ -241,7 +246,7 @@ def _typed(said: dict[str, Any]) -> dict[str, Any]:
             if not 0 < kept[key] <= 10_000:
                 raise InvalidRequest(f"Say a number of {key} above 0.")
         elif isinstance(value, (list, tuple)):
-            kept[key] = [str(one) for one in value]
+            kept[key] = [one if isinstance(one, dict) else str(one) for one in value]
         else:
             kept[key] = str(value)
     for key in ("targets", "bases"):

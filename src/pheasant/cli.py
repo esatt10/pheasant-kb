@@ -500,11 +500,8 @@ class _QueueDrainer:
         import threading
 
         self._stop = threading.Event()
-        self._thread = threading.Thread(
-            target=workers.running_as(workers.SYNCS, self._run),
-            name="pheasant-drainer",
-            daemon=True,
-        )
+        run = workers.running_as(workers.SYNCS, self._run)
+        self._thread = threading.Thread(target=run, name="pheasant-drainer", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:

@@ -245,7 +245,10 @@ def switcher(context: ServiceContext, request: Any):
 
 def mode_for(context: ServiceContext, request: Any) -> tuple[str, str]:
     from pheasant.assistant import keywords as first_words
+    from pheasant.services import session_settings
 
+    if session_settings.web_is_off(context):
+        return "off", "lock"
     settings = getattr(context.config, "assistant", None)
     if getattr(settings, "keywords", True) is not False:
         directives = first_words.read(getattr(request, "question", "") or "")

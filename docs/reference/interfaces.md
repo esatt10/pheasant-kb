@@ -68,6 +68,7 @@ Legend: — means "not offered on this surface"; use one of the others.
 |---|---|---|---|---|
 | Ask or manage every knowledge base in plain words | — | `POST /agent/talk` (`scope: workspace`), `POST /agent/actions` | **Agent** | `talk_to_agent` |
 | The same, kept to one knowledge base | — | `POST /agent/talk` (`scope: knowledge_base`) | **Ask** | `talk_to_agent` on `/k/<kb>/mcp` |
+| What the agent did, its settings and undo | — | `GET /agent/sessions`, `/agent/steps/{step_id}`, `/agent/session-settings` | **Agent** | `agent_session` |
 | Correct an answer, and undo it | — | `POST /corrections`, `POST /corrections/{id}/undo` | Under an answer; Knowledge gaps → Corrections | `correct_answer`, `list_corrections` |
 | Mark an answer "not answered", and take it back | — | `POST /interactions/{id}/feedback`, `POST /feedback/undo` | Under an answer; Knowledge gaps | `mark_unanswered` |
 | How often sources are found, used and opened | — | `GET /usage/sources` | Sources, a file's details | `get_source_usage` |

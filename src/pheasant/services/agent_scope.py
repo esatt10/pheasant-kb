@@ -108,6 +108,13 @@ def resolve(
     return scope.at(bases[0]) if len(bases) == 1 else scope
 
 
+def within(scope: Scope, bases: Iterable[str]) -> Scope:
+    chosen = {name: scope.names[name] for name in bases if name in scope.names}
+    if not scope.across or not chosen:
+        return scope
+    return replace(scope, names=chosen, here=next(iter(chosen)) if len(chosen) == 1 else None)
+
+
 def said_where(text: str) -> tuple[str, str] | None:
     found = _IN.match(text)
     return (found["name"].strip(), found["rest"].strip()) if found else None

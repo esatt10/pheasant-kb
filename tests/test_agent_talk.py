@@ -128,7 +128,8 @@ def test_a_question_is_answered_with_the_ordinary_answer(region, monkeypatch):  
     assert (asked[0].history, asked[0].conversation_id) == (history, "c1")
 
     handed = _say(region, "When does it restart?", answer=False)
-    assert handed["parts"] == [{"type": "question", "question": "When does it restart?"}]
+    said = {"type": "question", "question": "When does it restart?"}
+    assert handed["parts"] == [{**said, "session": handed["session"]}]
     assert len(asked) == 1
 
 
@@ -197,7 +198,7 @@ def test_every_kind_of_part_has_a_text_form():
     assert "May: 4" not in as_text([{"type": "answer", "answer": drawn}])
     assert set(TEXTS) == {
         *("text facts item log task card result finding answer question choices link".split()),
-        *("action", "correction"),
+        *("action", "correction", "done"),
     }
 
 
@@ -205,4 +206,6 @@ def test_both_surfaces_give_the_same_reply(region):  # noqa: F811
     agent_settings.pause_person(region.context, ME, True)
     for said in ("", "status", "limits", "my tasks"):
         here = agent_talk.reply(region.context, agent_talk.Say(said, by_agent=True))
-        assert _say(region, said) == here
+        there = _say(region, said)
+        assert bool(there.pop("session")) == bool(here.pop("session")) == bool(said)
+        assert there == here

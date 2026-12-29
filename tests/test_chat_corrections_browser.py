@@ -162,7 +162,7 @@ def test_one_message_is_done_in_steps_and_stops_before_a_removal(
         {"kind": "do", "steps": plan},
         {"kind": "ask", "ask": "Which one?", "options": ["Archive Q3 launch"]},
     ]
-    monkeypatch.setattr(request_plan, "_model", lambda _context: model)
+    monkeypatch.setattr(request_plan, "_model", lambda *_: model)
     monkeypatch.setattr(request_plan, "_decider", lambda *_: Judge(0.9))
     page = browser.new_page(viewport={"width": size[0], "height": size[1]})
     page.set_default_timeout(15_000)

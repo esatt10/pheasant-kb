@@ -32,7 +32,7 @@ def region(shared_region: Region) -> Region:
 @pytest.fixture(autouse=True)
 def model(monkeypatch) -> Model:
     held = Model()
-    monkeypatch.setattr(request_plan, "_model", lambda _context: held)
+    monkeypatch.setattr(request_plan, "_model", lambda *_: held)
     monkeypatch.setattr(request_plan, "_decider", lambda *_: None)
     return held
 
@@ -47,6 +47,7 @@ def _say(region: Region, model: Model, text: str, *replies: Any) -> list[dict[st
 
 def _do(region: Region, card: dict[str, Any], status: int = 200) -> dict[str, Any]:
     body = {key: card.get(key) for key in ("action", "code")}
+    body["conversation_id"] = card["session"]
     reply = region.as_("shared").post(
         "/agent/actions",
         headers=region.headers("shared"),

@@ -3,6 +3,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -45,6 +46,19 @@ from pheasant.services.errors import ScheduleLimit
 
 KEY = "PHEASANT_TEST_SHARED_KEY"
 ANA = Identity("ana@example.com", ENTRA_SSO, subject="ana", roles=("Admin",))
+
+
+@pytest.fixture(autouse=True)
+def as_in_production():
+    workers.by_hand(False)
+    yield
+    workers.by_hand(True)
+
+
+def test_only_tests_act_by_hand() -> None:
+    root = Path(workers.__file__).parents[1]
+    used = [p.name for p in root.rglob("*.py") if "by_hand(True" in p.read_text(encoding="utf-8")]
+    assert used == []
 
 
 @pytest.fixture()

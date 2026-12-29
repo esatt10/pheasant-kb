@@ -235,6 +235,15 @@ TABLES: dict[str, Kept] = {
     **_rows(PERSON, "agents", "one row for each trigger, until it is removed", "run_triggers"),
     **_rows(PERSON, "agents", "until its owner deletes it", "schedules"),
     **_rows(
+        PERSON,
+        "agents",
+        "as long as the audit log; it says what an agent did, for whom and why",
+        "agent_sessions",
+        "agent_steps",
+        "agent_session_opens",
+    ),
+    **_rows(WORKING, "agents", "90 days, or until the person deletes it", "agent_words"),
+    **_rows(
         WORKING,
         "agents",
         "30 days after the work ends; an approved send stays 90 days",

@@ -297,6 +297,27 @@ DETECTORS: tuple[Detector, ...] = (
 )
 
 
+def without_secrets(text: str) -> str:
+    kept = text or ""
+    for detector in DETECTORS:
+        if detector.category != "secrets":
+            continue
+        held = kept.lower() if detector.fold else kept
+        if detector.gate and not any(gate in held for gate in detector.gate):
+            continue
+
+        def masked(match: re.Match[str], one: Detector = detector) -> str:
+            value = match.group(one.group)
+            if not value or (one.check is not None and not one.check(value)):
+                return match.group(0)
+            start, end = match.span(one.group)
+            whole, at = match.group(0), match.start()
+            return f"{whole[: start - at]}[masked:{one.name}]{whole[end - at :]}"
+
+        kept = detector.pattern.sub(masked, kept)
+    return kept
+
+
 @dataclass(frozen=True)
 class Policy:
     enabled: bool = True
