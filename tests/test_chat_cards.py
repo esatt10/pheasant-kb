@@ -234,3 +234,53 @@ def test_a_teams_button_arrives_as_its_words():
     }
     assert teams.incoming(activity)["text"] == "Show my tasks"
     assert teams.incoming({**activity, "text": "hello", "value": None})["text"] == "hello"
+
+
+def _buttons(sent: dict[str, Any]) -> dict[str, str]:
+    return {
+        one["text"]["text"]: one.get("value") or one.get("url", "")
+        for block in json.loads(sent.get("blocks") or "[]")
+        if block["type"] == "actions"
+        for one in block["elements"]
+    }
+
+
+def test_a_change_is_pressed_in_chat_by_its_person_and_a_delete_only_in_pheasant(
+    region,  # noqa: F811
+    slack_api,  # noqa: F811
+    inline,  # noqa: F811
+):
+    config, tools = region
+    _link(tools.services)
+
+    async def says(client: Any, text: str, number: int) -> dict[str, str]:
+        body, headers = _signed(_event(text, event_id=f"P{number}", im=True, channel="D1"))
+        await client.post("/workplace/slack/events", content=body, headers=headers)
+        return _buttons([data for name, data in slack_api if name == "chat.postMessage"][-1])
+
+    async def steps(client: Any) -> list[dict[str, str]]:
+        made = await says(client, "Create a knowledge base called Made in chat", 1)
+        for _ in range(2):
+            body, headers = _click(made["Create"])
+            await client.post("/workplace/slack/actions", content=body, headers=headers)
+        gone = await says(client, "Remove the knowledge base Made in chat", 2)
+        return [made, gone]
+
+    made, gone = _drive(config, steps)
+    assert made["No thanks"].startswith("decline ap-")
+    bases = tools.services.state.rows("SELECT kb_id FROM knowledge_base_lifecycle")
+    assert "made-in-chat" in {str(row["kb_id"]) for row in bases}
+    assert not [value for value in gone.values() if value.startswith("approve")], gone
+    waiting = tools.services.state.rows(
+        "SELECT id, level FROM agent_approvals WHERE state='waiting'"
+    )
+    assert [int(row["level"]) for row in waiting] == [5]
+
+    async def typed(client: Any) -> None:
+        await says(client, f"approve {waiting[0]['id']}", 3)
+
+    _drive(config, typed)
+    left = tools.services.state.rows(
+        "SELECT state FROM agent_approvals WHERE id=?", (waiting[0]["id"],)
+    )
+    assert left[0]["state"] == "waiting" and "signed-in" in _posted(slack_api)[-1]

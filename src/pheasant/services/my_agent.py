@@ -8,7 +8,7 @@ from pheasant.a2a import protocol as p
 from pheasant.persistence import agent_runs as store
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, acting, agent_settings, approvals, audit
-from pheasant.services.errors import OwnAddressOff, PersonNeeded
+from pheasant.services.errors import OwnAddressOff, OwnToolsOff, PersonNeeded
 
 PREFIX = "me-"
 ADDRESS = re.compile(r"me-[0-9a-f]{24}")
@@ -33,6 +33,15 @@ def _offered(context: ServiceContext) -> bool:
     return bool(agent_settings.rules(context).own_agent_addresses)
 
 
+def tools_on(context: ServiceContext) -> bool:
+    return bool(agent_settings.rules(context).own_agent_tools)
+
+
+def require_tools(context: ServiceContext) -> None:
+    if not tools_on(context):
+        raise OwnToolsOff()
+
+
 def address(context: ServiceContext) -> dict[str, Any]:
     require_permission("knowledge.use")
     held = store.address_of(context.state, acting.person(None))
@@ -42,7 +51,7 @@ def address(context: ServiceContext) -> dict[str, Any]:
         "offered": _offered(context),
         "address": f"/a2a/{held['address']}" if on and held else None,
         "card": f"/a2a/{held['address']}/.well-known/agent-card.json" if on and held else None,
-        "mcp": "/mcp/me" if agent_settings.rules(context).own_agent_tools else None,
+        "mcp": "/mcp/me" if tools_on(context) else None,
     }
 
 

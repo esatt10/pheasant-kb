@@ -88,7 +88,7 @@ mapping for their `[n]` comments ("This turn's files cite its own numbering:
   diagram drawn by pheasant's viewer. **Download**, **.zip**, **Export HTML**
   and **Markdown** save it. **Live** / **Archived** switch the list.
 - **Search**: artifacts are part of every search and answer unless you leave
-  them out. The composer's **use artifacts** box, `artifacts: "exclude"` on
+  them out. **Saved reports** in the settings under the question, `artifacts: "exclude"` on
   `POST /search`, `/assistant/chat`, `search_context` or `ask_knowledge_base`,
   leaves them out; `"only"` searches nothing else.
 - **Taxonomy view**: **Browse all** (or **Folder** on an open artifact) opens

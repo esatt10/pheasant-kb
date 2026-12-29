@@ -43,11 +43,13 @@ _HINT = re.compile(
     r"|take|track|turn|undo|updat\w*|wrong)\b",
     re.I,
 )
+_FIRST = re.compile(r"^\W*(?:please\s+)?([a-z]+)", re.I)
 _SEVERAL = re.compile(r"[,;\n]| and | then | but |\. ", re.I)
 WANTS_CHANGE = (
     "Is the person asking this app to do something itself: create, change, clean up, share, sync, "
-    "schedule, remove or restore its own knowledge bases, sources, documents, pages, companies or "
-    "access, tell how its sources are used, or fix a fact it has wrong? Say no when they want "
+    "schedule, remove or restore its own knowledge bases, sources, documents, pages, companies, "
+    "access, settings, saved reports, watches or records, export, check or measure one of them, "
+    "tell how its sources are used, or fix a fact it has wrong? Say no when they want "
     "information, an explanation, a summary or a new text, including how to do something in "
     "another tool."
 )
@@ -59,6 +61,7 @@ OPERATIONS: dict[str, tuple[str, str]] = {
         "Say how much sources or documents are used.",
         "sort (most, least or never), what (sources or documents), source",
     ),
+    words.SPENT: ("Say what the agent cost.", "by (day, week or month)"),
     words.CREATE: (
         "Make a new knowledge base. Put addresses it should start with in targets.",
         "name, days (only if it should end by itself), visibility, targets (list of addresses)",
@@ -194,13 +197,15 @@ def likely(text: str, before: str, decider: Any) -> float:
     return weigh(text, before, decider).change
 
 
-def weigh(text: str, before: str, decider: Any) -> Weighed:
+def weigh(text: str, before: str, decider: Any, starts: frozenset[str] = frozenset()) -> Weighed:
     if not text.strip() or len(text) > LONGEST:
         return Weighed()
     asking = bool(_ASKING.match(text.strip()))
     owned = LIKELY if not asking and _OWN_THINGS.search(text) else 0.0
+    begins = _FIRST.match(text)
+    known = _HINT.search(text) or (begins and begins.group(1).lower() in starts)
     by_words = Weighed(
-        LIKELY if not asking and _HINT.search(text) else 0.0,
+        LIKELY if not asking and known else 0.0,
         LOOKS if look_reader.about_here(text) else 0.0,
     )
     if decider is None:

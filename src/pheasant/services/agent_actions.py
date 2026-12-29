@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +41,7 @@ _KNOWN: dict[str, tuple[str, int, str, str]] = {
     words.KBS: (BASES, LOOK, "", "Show my knowledge bases"),
     words.KB: (BASES, LOOK, "", "What is in Q3 launch?"),
     words.USED: (SOURCES, LOOK, "", "Most used sources"),
+    words.SPENT: ("Agent", LOOK, "", "What did the agent cost this week?"),
     words.CREATE: (BASES, CHANGE, "Archive it", "Create a knowledge base called Q3 launch"),
     words.COMBINE: (BASES, CHANGE, "Remove it", "Combine Q3 launch and Handbook into Launch all"),
     words.COPY: (BASES, REACH, "Archive it", "Copy Q3 launch and call it Q4 launch"),
@@ -125,7 +127,26 @@ def require(name: str) -> Action:
     return known
 
 
-def listing() -> dict[str, Any]:
+def require_named(action: Any) -> None:
+    name = action.get("do") if isinstance(action, dict) else None
+    if isinstance(name, str) and name in every():
+        require(name)
+
+
+def by_area() -> dict[str, Any]:
+    require_permission("knowledge.use")
+    areas: dict[str, list[str]] = {}
+    for one in every().values():
+        areas.setdefault(one.area, []).append(one.name)
+    return {"areas": areas, "more": "Name an area or a word in about to see its actions."}
+
+
+def _about(one: Action, words: list[str]) -> bool:
+    text = f"{one.name} {one.area} {one.does} {one.example}".lower()
+    return all(re.search(rf"(?<![a-z]){re.escape(word)}", text) for word in words)
+
+
+def listing(about: str = "") -> dict[str, Any]:
     require_permission("knowledge.use")
     company = workspace_scope.is_company_caller()
     return {
@@ -144,5 +165,6 @@ def listing() -> dict[str, Any]:
                 "can_be_scheduled": one.schedulable and one.level != LOOK,
             }
             for one in every().values()
+            if _about(one, about.lower().split())
         ],
     }

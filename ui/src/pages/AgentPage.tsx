@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { inBase, request } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
 import { AgentAnswer } from "../agent/AgentAnswer";
@@ -11,6 +11,7 @@ import { settled, type Part, type Reply } from "../agent/talkModel";
 import { agent, useAgent } from "../agent/workspaceStore";
 import { AgentSession } from "../agent/AgentSession";
 import { ApprovalsView, ApprovalView, WaitingLink } from "../session/ApprovalsView";
+import { LevelsView } from "../session/LevelsView";
 import { SessionsView } from "../session/SessionsView";
 import { STEP_LABELS } from "../chat/ChatPanel";
 import { Button } from "../components/form";
@@ -18,6 +19,12 @@ import { localZone } from "../schedules/model";
 import "../agent/agent.css";
 
 const TRY = ["Show my knowledge bases", "What's ready?", "Show my tasks", "Most used sources", "What can you do?"];
+
+const REACHES = [
+  ["/agent?view=levels", "Abilities"],
+  ["/schedules", "Schedules"],
+  ["/agent?view=sessions", "Spend and history"],
+] as const;
 
 export function AgentPage() {
   const [params, setParams] = useSearchParams();
@@ -44,6 +51,7 @@ export function AgentPage() {
   if (approval) return <ApprovalView key={approval} id={approval} />;
   if (params.get("view") === "approvals") return <ApprovalsView />;
   if (params.get("view") === "sessions") return <SessionsView />;
+  if (params.get("view") === "levels") return <LevelsView />;
   if (params.get("view") === "settings") return <Navigate to="/schedules?view=agent" replace />;
   const say = (text: string) => agent.say(text);
   const last = steps[steps.length - 1];
@@ -55,9 +63,12 @@ export function AgentPage() {
             <h1>Agent</h1>
             <p className="muted small">Works in all {count > 1 ? `${count} ` : ""}knowledge bases you can open</p>
           </div>
-          <WaitingLink />
           {turns.length ? <Button size="small" onClick={agent.clear}>New conversation</Button> : null}
         </header>
+        <nav className="agentpage__links" aria-label="Your agent">
+          {REACHES.map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
+          <WaitingLink />
+        </nav>
         <div className="chat__scroll">
           {turns.length ? null : <Opening onSay={say} />}
           {turns.map((turn) => (

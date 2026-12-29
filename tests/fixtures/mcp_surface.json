@@ -4960,7 +4960,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Your agent sessions. action: list (everyone: others' too, without words), read, settings, set_settings, forget_words, open (an Admin, with a reason) with id a session; step, undo with id a step; actions; defaults, set_defaults (settings, locked); export (jsonl, csv, prov); approvals, approval (id), held, bring_back (id); workspace_agent (an Admin).",
+    "description": "Your agent sessions. action: list (everyone: others' too), costs (format: day, week, month), read, settings, set_settings, forget_words, open (reason) with id a session; step, undo with id a step; actions; defaults, set_defaults (settings, locked); export (jsonl, csv, prov); approvals, approval (id), held, bring_back (id); workspace_agent.",
     "inputSchema": {
      "properties": {
       "action": {
@@ -23400,6 +23400,147 @@
    }
   }
  },
+ "me": {
+  "tools": {
+   "ask_my_agent": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Ask your pheasant agent a question, or tell it what to do, in plain words. It works with your rights in every knowledge base you can open. Waits up to wait seconds (55 at most) and returns the run: its state, text, receipt and session. Send session back to go on. State waiting means a person must press the approval at link; give them that link. settings changes this session, such as {\"web\": \"on\"}.",
+    "inputSchema": {
+     "properties": {
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "settings": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "type": "string"
+      },
+      "tz": {
+       "default": "UTC",
+       "type": "string"
+      },
+      "wait": {
+       "default": 30,
+       "type": "number"
+      }
+     },
+     "required": [
+      "text"
+     ],
+     "type": "object"
+    },
+    "name": "ask_my_agent"
+   },
+   "follow_my_agent": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "One run by its id, waiting up to wait seconds for it to end. Without an id, your runs.",
+    "inputSchema": {
+     "properties": {
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "wait": {
+       "default": 30,
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "name": "follow_my_agent"
+   },
+   "list_my_agent_actions": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "What the agent can do: each action with its level, right, undo, cost and an example to say. Without about, their names by area.",
+    "inputSchema": {
+     "properties": {
+      "about": {
+       "default": "",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_my_agent_actions"
+   },
+   "list_my_approvals": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "What waits for your approval, each with its link, or one by its id with every item. Only you, signed in, can approve.",
+    "inputSchema": {
+     "properties": {
+      "id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_my_approvals"
+   },
+   "stop_my_agent": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Stop a run before its next step. What is done stays done. resume goes on with a stopped or failed one.",
+    "inputSchema": {
+     "properties": {
+      "resume": {
+       "default": false,
+       "type": "boolean"
+      },
+      "run": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "run"
+     ],
+     "type": "object"
+    },
+    "name": "stop_my_agent"
+   }
+  }
+ },
  "prompts": [
   {
    "arguments": [
@@ -23501,6 +23642,12 @@
    "mimeType": "application/json",
    "name": "topics_resource",
    "uri": "ai-history://topics"
+  },
+  {
+   "description": "Give a new Pheasant feature an agent action. Use when changing Pheasant's own code in a way that adds or changes a route, an MCP tool, an extension or a setting that alters something, or when tests/test_agent_parity.py fails.",
+   "mimeType": "text/markdown",
+   "name": "pheasant/pheasant-add-action",
+   "uri": "skill://pheasant/pheasant-add-action/SKILL.md"
   },
   {
    "description": "Offload building a new artifact (a configuration, script, module or set of files) to a Pheasant region, which assembles it from the parts its sources document and checks it against them before returning. Use when an agent connected to Pheasant over MCP (or HTTP) has to produce something no single document contains, made of many components spread across many documents \u2014 an infrastructure configuration of a dozen or more resources, a pipeline across several tools \u2014 or is asked to \"compose\", \"build\", \"scaffold\" or \"write the configuration for\" something from a knowledge base.",

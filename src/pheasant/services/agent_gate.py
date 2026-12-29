@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -9,6 +10,7 @@ from typing import Any
 
 from pheasant import cancel_scope
 from pheasant.persistence import agent_records as records
+from pheasant.persistence import agent_runs
 from pheasant.security.authorization import require_permission
 from pheasant.security.content_guard import without_secrets
 from pheasant.security.identity import current_identity
@@ -29,6 +31,8 @@ class Step:
     used: dict[str, Any] = field(default_factory=dict)
     replied: str = ""
     inner: int = 0
+    told: dict[str, Any] = field(default_factory=dict)
+    started_ns: int = field(default_factory=time.time_ns)
 
 
 _STEP: ContextVar[Step | None] = ContextVar("pheasant_agent_step", default=None)
@@ -97,8 +101,21 @@ def step(
         logger.warning("an agent step could not be recorded, so it is not done", exc_info=True)
         raise RecordUnavailable() from exc
     outer, held = _STEP.get(), Step(step_id, kb_id)
+    held.told = {
+        "session": session,
+        "step": step_id,
+        "kind": kind,
+        "action": action,
+        "level": level,
+        "right": needs,
+        "trigger": trigger,
+        "approval": (approval or {}).get("id"),
+    }
     token = _STEP.set(held)
-    with agent_session.bound(session), tally() as spent:
+    named = held.told["approval"]
+    run = agent_runs.of_approval(context.state, named) if named else None
+    doing = agent_session.doing(step_id, named, run)
+    with agent_session.bound(session), doing, tally() as spent:
         try:
             yield held
         except BaseException as exc:
@@ -153,8 +170,26 @@ def action(
         yield held
 
 
-def _finish(context: ServiceContext, held: Step, how: str, spent: Any, **more: Any) -> None:
+def _span(held: Step, how: str, cost: int) -> None:
+    from pheasant.telemetry import agent_spans
+
     try:
+        agent_spans.ended(
+            held.started_ns,
+            how == records.FAILED,
+            **held.told,
+            state=how,
+            knowledge_base=held.kb_id,
+            cost=cost / 1_000_000,
+        )
+    except Exception:
+        logger.warning("agent step %s could not be traced", held.id, exc_info=True)
+
+
+def _finish(context: ServiceContext, held: Step, how: str, spent: Any, **more: Any) -> None:
+    cost = max(0, int(spent.micros) - held.inner)
+    try:
+        owner = _private(context, (held.kb_id, *held.bases))
         records.finish(
             context.state,
             held.id,
@@ -163,10 +198,13 @@ def _finish(context: ServiceContext, held: Step, how: str, spent: Any, **more: A
             undo=held.undo if how == records.DONE else None,
             used=safe(held.used),
             replied=without_secrets(held.replied),
-            cost_micros=max(0, int(spent.micros) - held.inner),
+            cost_micros=cost,
             kb_id=held.kb_id,
-            private_owner=_private(context, (held.kb_id, *held.bases)),
+            private_owner=owner,
             **more,
         )
     except Exception:
         logger.warning("how agent step %s ended could not be recorded", held.id, exc_info=True)
+        return
+    if owner is None:
+        _span(held, how, cost)

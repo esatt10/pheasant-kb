@@ -29,6 +29,7 @@ export interface SessionStep {
   inputs?: Record<string, unknown> | null;
   used?: Record<string, unknown>[] | null;
   result?: Record<string, unknown> | null;
+  run?: { id: string; state: string; cost?: number; link?: string } | null;
   added?: AddedItem[];
   settled?: boolean;
 }
@@ -101,4 +102,35 @@ export function addedSays(added: readonly AddedItem[]): string {
     [count("removed"), "taken out"],
   ] as const;
   return parts.filter(([n]) => n > 0).map(([n, said]) => `${n} ${said}`).join(", ");
+}
+
+export interface AgentCosts {
+  by: string;
+  days: number;
+  rows: { starts: string; person: string; sessions: number; changes: number; cost: number }[];
+  cost: number;
+  cut_short: boolean;
+  leaves_out: string | null;
+}
+
+export interface AgentAction {
+  name: string;
+  does: string;
+  area: string;
+  level: number;
+  right: string;
+  allowed: boolean;
+  undo: string | null;
+  example: string | null;
+  cost: string | null;
+}
+
+export function actionsByArea(actions: AgentAction[], about: string): [string, AgentAction[]][] {
+  const words = about.toLowerCase().split(/\s+/).filter(Boolean);
+  const areas = new Map<string, AgentAction[]>();
+  for (const one of actions) {
+    const said = ` ${one.does} ${one.area} ${one.example ?? ""}`.toLowerCase();
+    if (words.every((word) => said.includes(` ${word}`))) areas.set(one.area, [...(areas.get(one.area) ?? []), one]);
+  }
+  return [...areas].sort(([one], [other]) => one.localeCompare(other));
 }

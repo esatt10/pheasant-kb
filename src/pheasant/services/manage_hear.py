@@ -210,7 +210,7 @@ def _settle(context: ServiceContext, managed: words.Managed, scope: Scope) -> He
     values = _typed(managed.values)
     if managed.do == words.DELETE_MANY:
         return _hear_many(context, managed, values, scope)
-    if managed.do == words.KBS:
+    if managed.do in (words.KBS, words.SPENT):
         return Heard(managed)
     if managed.do == words.USED:
         return _hear_usage(context, managed, scope)

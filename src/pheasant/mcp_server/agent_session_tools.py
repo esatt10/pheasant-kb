@@ -14,11 +14,11 @@ from pheasant.services import (
 from pheasant.services.errors import InvalidRequest
 
 DOES = (
-    "Your agent sessions. action: list (everyone: others' too, without words), "
-    "read, settings, set_settings, forget_words, open (an Admin, with a reason) "
+    "Your agent sessions. action: list (everyone: others' too), "
+    "costs (format: day, week, month), read, settings, set_settings, forget_words, open (reason) "
     "with id a session; step, undo with id a step; actions; defaults, set_defaults (settings, "
     "locked); export (jsonl, csv, prov); approvals, approval (id), held, bring_back (id); "
-    "workspace_agent (an Admin)."
+    "workspace_agent."
 )
 
 
@@ -43,6 +43,9 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         if action == "list":
             return agent_sessions.listing(services, everyone)
+        if action == "costs":
+            by = "day" if format == "jsonl" else format
+            return agent_sessions.costs(services, by, everyone=everyone)
         if action == "read":
             return agent_sessions.read(services, named())
         if action == "open":

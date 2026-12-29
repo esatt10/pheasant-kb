@@ -21,6 +21,7 @@ from pheasant.services import (
     agent_settings,
     agent_web,
     corrections,
+    holding,
     kb_scope,
     manage_hear,
     manage_show,
@@ -461,6 +462,10 @@ HEARD: dict[str, Callable[[Talk], None]] = {
 def _opening(talk: Talk) -> None:
     view = talk.view()
     talk.text(standing(view, talk.context.config.agents.schedules_enabled))
+    if soon := holding.soon_says(talk.context, None if talk.scope.wide else talk.scope.here):
+        talk.text(soon)
+        link = {"type": "link", "label": "Bring it back", "to": "/agent?view=approvals"}
+        talk.parts.append(link)
     if view["ready"]:
         _items(talk, view["ready"])
 

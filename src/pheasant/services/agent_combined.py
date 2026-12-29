@@ -248,7 +248,7 @@ ACTIONS = (
         level=5,
         right=USE,
         undo="No undo: combine them again",
-        example="Remove the combined knowledge base launch-all",
+        example="Remove the combined launch-all",
         covers=("DELETE /builder/models/{model_id}",),
         whole=True,
     ),

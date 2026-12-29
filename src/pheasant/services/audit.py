@@ -50,9 +50,8 @@ def record(
     from pheasant.persistence import audit_rows
     from pheasant.telemetry.usage import current_channel
 
-    session = agent_session.current()
-    if session is not None:
-        details = {**(details or {}), "agent_session": session}
+    if by := agent_session.provenance():
+        details = {**(details or {}), **by}
     identity = current_identity()
     who = actor or (identity.principal if identity is not None else None) or "local"
     return audit_rows.append(

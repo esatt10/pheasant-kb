@@ -94,7 +94,8 @@ its own way.
 | Prepared item | Before and after, edit in place | Before and after, buttons | Before and after, buttons | To read only |
 | New task | Card you can change and save | Link to the card | Link to the card | To read only |
 | Finding | Confirm, edit, reject, flag | **Confirm** button, reject by its code | **Confirm** button, reject by its code | To read only |
-| Change to a knowledge base or source | Card you confirm | Link to the card | Link to the card | To read only |
+| Change to a knowledge base or source | Card you confirm | Buttons, in a direct message | Buttons, in a direct message | To read only |
+| Delete | Card you confirm | Link to the page that names every item | Link to the page that names every item | Link to that page |
 | Correction | Card you change and save | Not offered | Not offered | `correct_answer` proposes one |
 | Status, limits | Tiles | Fields | Fact list | `parts` and `text` |
 
@@ -133,4 +134,4 @@ with the action (`422 SESSION_NEEDED` without it). `everything: true` is **Do al
 `done` parts report a change that was made at once. One call covers questions and requests, so an integration does not need to tell them apart: a
 person's app uses `POST /agent/talk`, an agent uses MCP `talk_to_agent` (it gets cards without a
 code). An extension adds operations through `Extension.chat_actions`, each with its level, the right it
-needs, how it is undone and an example.
+needs, how it is undone and an example. All of them are listed under [Agent actions](agent-actions.md).

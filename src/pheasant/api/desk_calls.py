@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -32,7 +33,7 @@ def _body(model: Any, values: Mapping[str, Any]) -> Any:
 
 
 def fill_desk(desk: Desk, app: FastAPI) -> None:
-    from pheasant.api import app as bodies
+    bodies = sys.modules["pheasant.api.app"]
 
     held = _endpoints(app)
     desk.jobs = app.state.jobs

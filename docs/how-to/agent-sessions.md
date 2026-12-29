@@ -69,12 +69,31 @@ masked before anything is stored.
 | One session | `GET /agent/sessions/{session_id}` | `read` |
 | Another person's words | `POST /agent/sessions/{session_id}/open` with `reason` | `open` |
 | Delete the words | `DELETE /agent/sessions/{session_id}/words` | `forget_words` |
+| What it cost, by person and day, week or month | `GET /agent/costs?by=day` | `costs` |
 | Export | `GET /agent/sessions/export?format=jsonl` (or `csv`, `prov`) | `export` |
 | One step now | `GET /agent/steps/{step_id}` | `step` |
 | Undo a step | `POST /agent/steps/{step_id}/undo` | `undo` |
 | Session settings | `GET`, `PUT /agent/sessions/{session_id}/settings` | `settings`, `set_settings` |
 | Workspace defaults and locks | `GET`, `PUT /agent/session-settings` | `defaults`, `set_defaults` |
 | What the agent can do | `GET /agent/actions` | `actions` |
+
+## In the audit log
+
+A change the agent makes writes the same audit entry as when you make it yourself: the actor is you.
+Its details also name the agent, the session, the step (`agent_step`), the approval
+(`agent_approval`) and the run (`agent_run`) when there was one.
+
+A step that started company research shows that run's own id and state, read from GTM each time.
+Its cost is shown to an operator only, as on the GTM pages.
+
+## In your telemetry
+
+With OpenTelemetry connected, each finished step is a span, `pheasant.agent.step`, with the common
+names for AI agents: `gen_ai.operation.name` (`invoke_agent` for what was asked, `execute_tool` for
+a look or an action), `gen_ai.tool.name`, `gen_ai.conversation.id` (the session) and
+`gen_ai.tool.call.id` (the step). Level, right, approval, how it ended and cost are
+`pheasant.agent.*` and `pheasant.cost_usd`. A span never holds the person or the words. A step that
+touched a private knowledge base is not sent at all.
 
 `prov` is W3C PROV-JSON: each step is an activity, done by the agent on behalf of the person.
 

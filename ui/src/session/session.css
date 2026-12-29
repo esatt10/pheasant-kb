@@ -37,3 +37,22 @@
 .held__row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
 .held__row > span { min-width: 0; overflow-wrap: anywhere; }
 a.sessions__row { text-decoration: none; }
+
+.sessions__costs > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.sessions__cost {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 0;
+}
+.levels__key { margin: 0 0 12px; padding-left: 20px; }
+.levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.levels p { margin: 0; overflow-wrap: anywhere; }
+.sessions__costs > summary { display: list-item; cursor: pointer; min-height: 24px; }

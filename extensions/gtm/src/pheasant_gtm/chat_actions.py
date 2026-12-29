@@ -8,6 +8,7 @@ from pheasant.registry.kb_names import local_name
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
 from pheasant_gtm import catalog_service, corrections
+from pheasant_gtm.followed import follow, of_company
 from pheasant_gtm.more_actions import AREA, COST, MORE, PAID
 
 
@@ -44,10 +45,11 @@ def _refresh_card(context: ServiceContext, kb_id: str, action: Mapping[str, Any]
     }
 
 
-def _refresh(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> str:
+def _refresh(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> dict[str, Any]:
     source, company = local_name(str(action["source"])), str(action["company"])
     catalog_service.refresh(context, source, company, kb_id)
-    return f"{company} is being researched again. Its values you corrected stay."
+    says = f"{company} is being researched again. Its values you corrected stay."
+    return of_company(source, company, says)
 
 
 def _remove_card(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> dict[str, Any]:
@@ -96,7 +98,7 @@ def _add_card(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) ->
     }
 
 
-def _add(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> str:
+def _add(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> dict[str, Any]:
     from pheasant_gtm.catalog import Request
     from pheasant_gtm.collection_service import CollectionRequest, company_folder, register
 
@@ -108,7 +110,8 @@ def _add(context: ServiceContext, kb_id: str, action: Mapping[str, Any]) -> str:
     except ValueError as error:
         raise InvalidRequest(f"That company cannot be researched: {error}") from error
     register(context, request, kb_id)
-    return f"{action.get('company') or action['website']} is being researched."
+    says = f"{action.get('company') or action['website']} is being researched."
+    return of_company(str(action["source"]), str(request.company_id), says)
 
 
 ACTIONS = (
@@ -125,6 +128,7 @@ ACTIONS = (
         area=AREA,
         covers=("POST /gtm/collections", "register_gtm_collection"),
         cost=COST,
+        follow=follow,
     ),
     ChatAction(
         "refresh_company",
@@ -142,6 +146,7 @@ ACTIONS = (
             "sync_gtm_company",
         ),
         cost=COST,
+        follow=follow,
     ),
     ChatAction(
         "remove_company",

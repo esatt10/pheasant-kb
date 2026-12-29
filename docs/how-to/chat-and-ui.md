@@ -101,10 +101,11 @@ claim that no model is connected.
 
 Under the composer:
 
-- **use memory** (off by default) lets remembered assertions from agent memory
-  inform the answer.
-- **use artifacts** (on) lets what people have saved -- composed files,
-  reports, threads -- be evidence too. Untick it for an answer from the
+- The settings chip opens the answer settings: length, model, reasoning, web, live
+  sources and saved reports. A change lasts for this session. See
+  [Agent sessions](agent-sessions.md#settings-for-one-session).
+- **Saved reports** (on) lets what people have saved -- composed files,
+  reports, threads -- be evidence too. Leave them out for an answer from the
   sources alone.
 - **Save thread** keeps the conversation since the last **New topic** as one
   artifact: every question, answer, source and trace, with its evidence

@@ -131,7 +131,7 @@ class ChatAction:
     fields_said: str
     settle: Callable[[Any, str, Mapping[str, str]], Mapping[str, Any]]
     card: Callable[[Any, str, Mapping[str, Any]], Mapping[str, Any]]
-    run: Callable[[Any, str, Mapping[str, Any]], str]
+    run: Callable[[Any, str, Mapping[str, Any]], str | Mapping[str, Any]]
     level: int = 4
     right: str = "sources.manage"
     undo: str = ""
@@ -143,6 +143,7 @@ class ChatAction:
     whole: bool = False
     cost: str = ""
     schedulable: bool = True
+    follow: Callable[[Any, str, Mapping[str, Any]], Mapping[str, Any]] | None = None
 
 
 @dataclass(frozen=True)

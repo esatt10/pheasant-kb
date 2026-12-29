@@ -149,7 +149,8 @@ def _held_grant(context: Any, _kb: str, value: Any) -> dict[str, Any]:
 def _revoke(context: Any, _kb: str, action: Values) -> str:
     from pheasant.services import access
 
-    access.revoke_access(context, grant_id=action["id"])
+    held = action.get("id") or _held_grant(context, _kb, action["person"])["_settled"]["id"]
+    access.revoke_access(context, grant_id=held)
     return f"{action['person']} has no access here any more."
 
 
@@ -163,7 +164,7 @@ def _grant_back(context: Any, kb_id: str, action: Values) -> Values:
     if held is not None:
         role = str(held["role"]).lower()
         return back("access.give", "person", role=role)(context, kb_id, action)
-    return {}
+    return back("access.take", "person")(context, kb_id, action)
 
 
 def _organization(on: bool) -> Callable[[Any, str, Values], str]:
@@ -322,7 +323,7 @@ ACTIONS = (
         level=4,
         right=SETTINGS,
         undo="Set the old values",
-        example="In the configuration, set search max_results to 20",
+        example="Set max_results to 20 in the search part of the configuration",
         covers=("PATCH /config/section/{section}", "PUT /config"),
         warn="A wrong value here can stop the app from starting.",
         whole=True,
@@ -348,7 +349,7 @@ ACTIONS = (
     ),
     act(
         "settings.answers",
-        "Change how answers search: planned queries, passages read, rounds.",
+        "Change how answers search: passages read, results for each search, rounds.",
         "Change how answers search",
         "Change it",
         on_desk("answering", "Answers search that way now.", "values"),
@@ -357,7 +358,7 @@ ACTIONS = (
         level=4,
         right=SETTINGS,
         undo="Set the old values",
-        example="Let answers plan 5 searches",
+        example="Let answers read 20 passages",
         covers=("PUT /assistant/retrieval",),
         whole=True,
     ),
@@ -404,7 +405,7 @@ ACTIONS = (
         _clear_reuse,
         area=SETTING,
         level=3,
-        right=SETTINGS,
+        right=ADMIN,
         undo="No undo: they fill again as people ask",
         example="Clear the kept answers",
         covers=("DELETE /assistant/reuse",),

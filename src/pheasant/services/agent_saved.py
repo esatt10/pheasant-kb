@@ -68,7 +68,8 @@ def _put_away(on: bool) -> Callable[[Any, str, Values], str]:
         chosen = life.Selection(ids=list(action["ids"]))
         (life.archive if on else life.restore)(context, chosen)
         count = len(action["ids"])
-        return f"{count} saved {'is' if count == 1 else 'are'} {'put away' if on else 'back'}."
+        said = "1 report is" if count == 1 else f"{count} reports are"
+        return f"{said} {'put away' if on else 'back'}."
 
     return run
 
@@ -493,7 +494,7 @@ ACTIONS = (
         level=4,
         right=SOURCES,
         undo="Take the mark back",
-        example="I checked the return policy answer, vouch for it for 30 days",
+        example="Vouch for the return policy answer for 30 days",
         covers=(
             "POST /watches/{watch_id}/verify",
             "DELETE /watches/{watch_id}/verify",
@@ -627,7 +628,7 @@ ACTIONS = (
         level=3,
         right=USE,
         undo="Confirm it again",
-        example="The finding about the retry limit is out of date",
+        example="Flag the finding about the retry limit as out of date",
         covers=("POST /artifacts/findings/{finding_id}/flag", "flag_finding"),
     ),
     act(
@@ -671,7 +672,7 @@ ACTIONS = (
         level=4,
         right=ARTIFACTS,
         undo="No undo: a document taken out can be brought back",
-        example="On the refund period, prefer the handbook",
+        example="Prefer the handbook on the refund period",
         covers=("POST /conflicts/{conflict_id}/resolve", "conflicts"),
         schedulable=False,
     ),

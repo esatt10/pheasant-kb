@@ -138,7 +138,7 @@ def test_without_extensions_the_agent_url_is_the_core_list(monkeypatch):
     tools = listed(mcp, profiles.AGENT)
     assert {tool.name for tool in tools} == set(profiles.AGENT_CORE_TOOLS)
     assert sum(size(tool) for tool in tools) <= AGENT_CORE_CEILING
-    assert list(mcp.pheasant_profiles) == [profiles.AGENT, profiles.WORK]
+    assert list(mcp.pheasant_profiles) == [profiles.AGENT, profiles.ME, profiles.WORK]
     assert not extension_tools & {tool.name for tool in listed(mcp)}
 
 

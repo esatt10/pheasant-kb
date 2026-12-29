@@ -125,5 +125,5 @@ export function ApprovalsView() {
 export function WaitingLink() {
   const waiting = useQuery({ queryKey: ["approvals"], queryFn: () => request<{ approvals: Approval[] }>("/approvals"), retry: false, staleTime: 30_000 });
   const count = waiting.data?.approvals.length ?? 0;
-  return <Link className="btn btn--small" to="/agent?view=approvals">Approvals{count ? ` (${count})` : ""}</Link>;
+  return <Link to="/agent?view=approvals">Approvals{count ? ` (${count})` : ""}</Link>;
 }

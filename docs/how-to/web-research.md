@@ -62,8 +62,8 @@ while still searching.
 A question can override the default, whoever asks it (`knowledge.use`):
 
 - **Chat:** lead with `@web` (search the web for this answer) or `@noweb`
-  (don't). The composer's **web** menu does the same for every question until
-  you change it.
+  (don't). **Web search** in the settings under the question does the same for the rest of
+  the session.
 - **MCP:** `ask_knowledge_base(..., web="always")`; `auto` (the default)
   follows the region, and `fallback`, `off`, `true` and `false` also work.
 - **HTTP:** the same `web` field on `POST /assistant/chat` and its stream.

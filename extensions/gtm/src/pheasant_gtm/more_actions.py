@@ -21,6 +21,7 @@ from pheasant.services.agent_act import (
 from pheasant.services.errors import InvalidRequest
 from pheasant_gtm import briefing, catalog, catalog_service, collection_service, corrections
 from pheasant_gtm import run_service as gtm
+from pheasant_gtm.followed import follow, of_run
 
 AREA = "Companies"
 PAID = "Research reads public web pages and uses paid models."
@@ -72,7 +73,7 @@ def _sync(context: Any, kb_id: str, action: Values) -> str:
     return f"{local_name(str(action['source']))} is being read again."
 
 
-def _start(context: Any, _kb: str, action: Values) -> str:
+def _start(context: Any, _kb: str, action: Values) -> dict[str, Any]:
     given = {key: action[key] for key in ("company", "website") if action.get(key)}
     if not given:
         raise InvalidRequest("Say the company’s name or website.")
@@ -83,7 +84,8 @@ def _start(context: Any, _kb: str, action: Values) -> str:
     except ValueError as error:
         raise InvalidRequest(f"That company cannot be researched: {error}") from error
     told = gtm.operation(context, None, gtm.start, request, config=context.config)
-    return f"Research run {told['run_id']} has started. Follow it on the GTM page."
+    says = f"Research run {told['run_id']} has started. Follow it on the GTM page."
+    return of_run(told["run_id"], says)
 
 
 def _step(context: Any, _kb: str, action: Values) -> str:
@@ -231,6 +233,7 @@ MORE = (
         undo="Pause the run",
         example="Run research on Acme without adding it",
         covers=("POST /gtm/runs", "start_gtm_run"),
+        follow=follow,
         cost=COST,
         warn=PAID,
     ),

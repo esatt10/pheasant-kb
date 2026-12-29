@@ -10,9 +10,17 @@ from pheasant.security.identity import (
     ENTRA_SSO,
     ENTRA_TOKEN,
     LOCAL_SESSION,
+    WORKPLACE_LINK,
     current_identity,
 )
-from pheasant.services import ServiceContext, acting, agent_scope, agent_settings, deleting
+from pheasant.services import (
+    ServiceContext,
+    acting,
+    agent_actions,
+    agent_scope,
+    agent_settings,
+    deleting,
+)
 from pheasant.services.errors import ApprovalNotFound, ApprovalSettled, PersonNeeded
 
 SIGNED_IN = frozenset({ENTRA_SSO, ENTRA_TOKEN, LOCAL_SESSION})
@@ -31,6 +39,14 @@ def by_a_person() -> bool:
     if identity.method in SIGNED_IN:
         return True
     return identity.method == API_TOKEN and not workers.DOOR.names_required
+
+
+def may_press(held: dict[str, Any] | None) -> bool:
+    if by_a_person():
+        return True
+    identity = current_identity()
+    linked = identity is not None and identity.method == WORKPLACE_LINK
+    return linked and held is not None and int(held["level"]) < agent_actions.DELETE
 
 
 def link(context: ServiceContext, approval: str) -> str:
@@ -109,7 +125,7 @@ def _shown(context: ServiceContext, held: dict[str, Any]) -> dict[str, Any]:
         "action": held["action"],
         "result": held["result"] or None,
         "link": link(context, held["id"]),
-        "can_press": held["state"] in WAITING and by_a_person(),
+        "can_press": held["state"] in WAITING and may_press(held),
     }
 
 
@@ -149,7 +165,7 @@ def decide(
 
     require_permission("knowledge.use")
     held = _mine(context, approval)
-    if not by_a_person():
+    if not may_press(held):
         raise PersonNeeded(link(context, approval))
     if held["state"] not in WAITING:
         raise ApprovalSettled(held["state"])
@@ -174,7 +190,7 @@ def decide(
 
 
 def require_person(context: ServiceContext, held: dict[str, Any] | None) -> None:
-    if not by_a_person():
+    if not may_press(held):
         raise PersonNeeded(link(context, held["id"]) if held else "")
 
 

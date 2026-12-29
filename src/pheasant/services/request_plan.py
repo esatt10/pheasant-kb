@@ -109,7 +109,7 @@ def read(
         if sure:
             weighed = reader.Weighed(1.0)
         else:
-            weighed = reader.weigh(text, before, _decider(context, llm))
+            weighed = reader.weigh(text, before, _decider(context, llm), manage_more.openers())
         if weighed.change < reader.LIKELY and weighed.look < reader.LOOKS:
             return reader.Plan(reader.QUESTION)
         lookups = (agent_lookups.described(web), agent_lookups.known(web))

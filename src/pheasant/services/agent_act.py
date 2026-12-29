@@ -173,7 +173,8 @@ def _carder(
 
     def card(context: Any, kb_id: str, action: Values) -> dict[str, Any]:
         told = dict(look(context, kb_id, action)) if look is not None else {}
-        said = {name: shown(action.get(name, "")) for name in named} | dict(told.get("names") or {})
+        said = {name: shown(value) for name, value in action.items()}
+        said = {**dict.fromkeys(named, ""), **said, **dict(told.get("names") or {})}
         rows = [
             (label, str(said[name]))
             for name, label in named.items()
@@ -205,7 +206,7 @@ def act(
     does: str,
     title: str,
     confirm: str,
-    run: Callable[[Any, str, Values], str],
+    run: Callable[[Any, str, Values], str | Values],
     *takes: Take,
     area: str,
     level: int,
@@ -220,6 +221,7 @@ def act(
     schedulable: bool = True,
     look: Callable[[Any, str, Values], Values] | None = None,
     returns: Callable[[Any, str, Values], Values | None] | None = None,
+    follow: Callable[[Any, str, Values], Values] | None = None,
 ) -> ChatAction:
     return ChatAction(
         name,
@@ -240,6 +242,7 @@ def act(
         whole=whole,
         cost=cost,
         schedulable=schedulable,
+        follow=follow,
     )
 
 

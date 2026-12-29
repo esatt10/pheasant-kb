@@ -260,7 +260,7 @@ are A2A's.
 `memory` switch for saved artifacts (the `artifacts` source): `"include"`
 (default), `"exclude"` or `"only"`; `true`/`false` mean include/exclude. An
 unknown value, or `only` beside a scope naming another source, is a 422
-`INVALID_REQUEST`. The web UI's **use artifacts** checkbox sends `exclude`.
+`INVALID_REQUEST`. The web UI's **Saved reports** setting sends `exclude` when they are left out.
 
 ### The `memory` argument
 
@@ -371,6 +371,7 @@ See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-
 | GET | `/held` | What you deleted that can still be brought back |
 | POST | `/held/{hold_id}/restore` | Bring one back |
 | GET | `/agent/sessions` | Your agent sessions; `everyone=true` lists all without words (`security.manage`) |
+| GET | `/agent/costs` | What the agent cost, by person and `by=day\|week\|month`, over `days` (30). `everyone=true` covers others (`security.manage`), never their private knowledge bases |
 | GET | `/agent/sessions/export` | Sessions and steps as `jsonl`, `csv` or `prov` |
 | GET | `/agent/sessions/{session_id}` | One session, step by step |
 | POST | `/agent/sessions/{session_id}/open` | `{"reason"}`: an Admin reads another person's words; that person sees who and why |

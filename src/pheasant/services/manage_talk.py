@@ -329,7 +329,7 @@ def _source_card(context: ServiceContext, action: dict[str, Any]) -> Card:
         verb = "Move" if moves else "Copy"
         return Card(f"{verb} {name}", verb, rows, warnings, state=state)
     if do == words.REMOVE_SOURCE:
-        rows.append(("Holds", f"{held:,} documents"))
+        rows.append(("Holds", f"{held:,} {'document' if held == 1 else 'documents'}"))
         rows.append(("After", deleting.after(context)))
         warnings = ["Its documents leave search and answers. The original files are not touched."]
         if _uploaded(context, config):
@@ -455,8 +455,8 @@ def run(
     channel: str = "api",
     how: str = "pressed",
 ) -> dict[str, Any]:
+    agent_actions.require_named(action)
     action = checked(action)
-    agent_actions.require(action["do"])
     held = agent_sessions.mine(context, session)
     agent_sessions.require_latest(held)
     known = {*_FIELDS, *words.READS, *manage_more.offered(), *manage_more.DOCUMENTS}

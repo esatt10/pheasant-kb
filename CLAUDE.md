@@ -295,7 +295,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 472 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 476 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -514,6 +514,17 @@ sync, and its job reads `succeeded` before anything is indexed.
     `tests/test_workflow_coverage.py` fail if they return), and keep
     `pg_textsearch`. This rule governs third-party dependencies, not
     Pheasant's own licensing.
+15. **A feature is an agent action first.** Whatever changes something is an
+    `act(...)` in `services/agent_*.py` (or an extension's `chat_actions`)
+    whose `covers` names its routes and tools, with its right, level, undo,
+    cost and one example ask; or it has a written reason in
+    `services/agent_parity.py` why it stays with the person. A delete shows
+    exact items and holds them. A setting is an `Item` in
+    `services/setting_catalog.py`. Every action has a row in
+    `tests/test_agent_actions.py`, which says its example, presses the card
+    and reads the record. An extension with an undeclared change stops the
+    start. The ten rules are in `docs/how-to/agent-actions.md`, the steps in
+    `.agents/skills/pheasant-add-action/`.
 
 ---
 
@@ -2325,6 +2336,48 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   carry a version-bound code. A new part type needs an entry in `TEXTS`, a case in
   `ReplyParts.tsx`, and a look in `cards.py`. `tests/test_agent_talk.py`,
   `tests/test_chat_cards.py`.
+- **What the agent does is one list, one gate and one record** (`services/agent_actions.py`,
+  `agent_gate.py`, `agent_sessions.py`; `/agent/actions`, `/agent/sessions*`, `/agent/steps*`,
+  `/agent/costs`, MCP `agent_session`; `docs/how-to/agent-sessions.md`). `agent_gate.step` writes
+  the record *before* anything happens and refuses when it cannot (`RECORD_UNAVAILABLE`). A step
+  holds who, right, level, approval, result, undo and cost; its words are apart, kept 90 days,
+  and an Admin reads them only with a reason the person sees, never for a private knowledge
+  base. Audit rows written inside a step name the agent, session, step, approval and run
+  (`agent_session.provenance`). A finished step is one `pheasant.agent.step` span with the GenAI
+  names of `telemetry/agent_spans.py`, never with the person or the words, and none for private
+  work. An answer asked with a session's `conversation_id` is a step of it
+  (`services/agent_answers.py`). Nobody bound means nobody's rights: background work runs under a
+  name in `security/workers.py` with rights fixed in code. `tests/test_agent_sessions.py`,
+  `tests/test_agent_contract.py`.
+- **A session has settings, a workspace has defaults, an Admin has locks**
+  (`services/session_settings.py`; `ui/src/session/`). Order: workspace, knowledge base, session;
+  a lock beats all of them on every door (`SETTING_LOCKED`). Ask and Agent share the panel and
+  never a session.
+- **A card is an approval, and a delete is held** (`services/approvals.py`, `deleting.py`,
+  `holding.py`; `/approvals*`, `/held*`; `docs/how-to/agent-approvals.md`). A card works once, for
+  its own person, for 24 hours. A delete fixes its items and their versions when shown, drops what
+  changed since, and holds the rest for 14 days. A key, an agent and a chat app may never press a
+  delete; a linked Slack or Teams account may press levels below it, in a direct message.
+- **The agent from outside** (`services/agent_runs.py`, `my_agent.py`, `api/approval_routes.py`,
+  `mcp_server/my_agent_tools.py`). `POST /agent/runs`, `/mcp/me` (five tools, off until
+  `agents.own_agent_tools`) and a private A2A address (off until `own_agent_addresses`) all call
+  `agent_talk.reply` as an agent, so none can press a card: they return its link.
+  `tests/test_agent_doors.py` puts one ask through all of them and compares steps and refusals.
+- **Schedules act, for a person or for the workspace** (`schedule_events.py`,
+  `services/schedule_steps.py`, `schedule_wakes.py`, `workspace_agent.py`;
+  `docs/how-to/scheduled-tasks.md`). Steps are fixed when saved and replay with no planning model.
+  An event schedule wakes from `change_events` and joins changes for two minutes; a cause deeper
+  than two is ignored, so none loops. 15 a person and 30 a workspace are counted under a lock on
+  save, resume, approve and change of owner. The Workspace agent has only the actions and
+  knowledge bases an Admin ticked, nothing private, and pauses when nobody answers for it.
+  Everything here is off until an Admin turns it on.
+- **Each knowledge base keeps a wiki of itself** (`services/wiki*.py`,
+  `assistant/wiki_writer.py`, `config/wiki.py`, `persistence/wiki_tables.py`; `/kb/{kb}/wiki*`,
+  MCP `list_wiki_pages` / `read_wiki_page` / `manage_wiki`, `@wiki`; `docs/how-to/living-wiki.md`).
+  Pages are saved artifacts of kind `wiki`, written by the drafts engine from cited passages only
+  and re-read by its own worker from the change feed. The first build spends at most $1 and each
+  month $10 per knowledge base; it counts towards no schedule limit. A company GTM tracks keeps
+  GTM's page and gets no second one. `tests/test_living_wiki.py`, `tests/test_wiki_everywhere.py`.
 - **The chat's agent stays in the open knowledge base; the Agent tab covers all of them**
   (`services/agent_scope.py`, `services/manage_hear.py`; `scope` on `/agent/talk`,
   `/agent/actions`, MCP `talk_to_agent`; `ui/src/pages/AgentPage.tsx`,

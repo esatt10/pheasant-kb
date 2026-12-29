@@ -1,5 +1,5 @@
 import { request } from "../api/client";
-import type { SessionRecord, SessionStep, SessionSummary } from "./recordsModel";
+import type { AgentAction, AgentCosts, SessionRecord, SessionStep, SessionSummary } from "./recordsModel";
 
 const one = (id: string) => `/agent/sessions/${encodeURIComponent(id)}`;
 
@@ -8,6 +8,8 @@ export const sessionsApi = {
     request<{ sessions: SessionSummary[]; next: string | null }>(
       `/agent/sessions?everyone=${everyone}${before ? `&before=${encodeURIComponent(before)}` : ""}`,
     ),
+  costs: (by: string, everyone: boolean) => request<AgentCosts>(`/agent/costs?by=${by}&everyone=${everyone}`),
+  actions: () => request<{ levels: { level: number; says: string }[]; actions: AgentAction[] }>("/agent/actions"),
   read: (id: string) => request<SessionRecord>(one(id)),
   open: (id: string, reason: string) =>
     request<SessionRecord>(`${one(id)}/open`, { method: "POST", body: JSON.stringify({ reason }) }),

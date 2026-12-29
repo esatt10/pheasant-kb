@@ -13,6 +13,7 @@ from pheasant.connections import environment as connection_environment
 from pheasant.extensions import annotate_hits
 from pheasant.services import (
     ServiceContext,
+    agent_answers,
     attachments,
     document_uses,
     kb_scope,
@@ -179,6 +180,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         )
 
 
+@agent_answers.recorded
 def answer(
     context: ServiceContext, request: AnswerRequest, *, credential: Any = None, **given: Any
 ) -> dict[str, Any]:

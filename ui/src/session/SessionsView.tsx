@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, Checkbox, Field, TextInput, serviceErrorMessage } from "../components/form";
+import { Button, Checkbox, Field, Select, TextInput, serviceErrorMessage } from "../components/form";
 import { saveDownload } from "../api/client";
 import { usePermissions } from "../state/permissions";
 import { Added, UndoStep } from "./StepDone";
@@ -46,6 +46,7 @@ function List({ onOpen }: { onOpen: (id: string) => void }) {
         <Button size="small" onClick={() => void saveDownload(sessionsApi.exportPath("csv", everyone), "agent-sessions.csv")}>Export CSV</Button>
         <Button size="small" onClick={() => void saveDownload(sessionsApi.exportPath("jsonl", everyone), "agent-sessions.jsonl")}>Export JSON lines</Button>
       </div>
+      <Costs everyone={everyone} />
       {list.isError ? <p className="error" role="alert">{serviceErrorMessage(list.error)}</p> : null}
       {list.isSuccess && !rows.length ? <p className="muted">No sessions yet. Everything you ask the agent shows up here.</p> : null}
       <ul className="sessions__list">
@@ -62,6 +63,47 @@ function List({ onOpen }: { onOpen: (id: string) => void }) {
       </ul>
       {list.hasNextPage ? <Button size="small" pending={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>Show more</Button> : null}
     </>
+  );
+}
+
+function Costs({ everyone }: { everyone: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [by, setBy] = useState("day");
+  const costs = useQuery({
+    queryKey: ["agent-costs", by, everyone],
+    queryFn: () => sessionsApi.costs(by, everyone),
+    enabled: open,
+  });
+  const told = costs.data;
+  return (
+    <details className="sessions__costs" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>What it cost</summary>
+      <Field label="For each">
+        <Select value={by} onChange={(event) => setBy(event.target.value)}>
+          <option value="day">Day</option>
+          <option value="week">Week</option>
+          <option value="month">Month</option>
+        </Select>
+      </Field>
+      {costs.isError ? <p className="error" role="alert">{serviceErrorMessage(costs.error)}</p> : null}
+      {told ? (
+        <>
+          <p className="muted small">
+            Last {told.days} days: {costSays(told.cost)}. {told.leaves_out}
+          </p>
+          <ul className="sessions__list">
+            {told.rows.map((row) => (
+              <li key={`${row.starts} ${row.person}`} className="sessions__cost">
+                <span>{by === "day" ? row.starts : `${by === "week" ? "Week" : "Month"} from ${row.starts}`}{everyone ? ` · ${row.person}` : ""}</span>
+                <span className="muted small">
+                  {row.changes} {row.changes === 1 ? "change" : "changes"} · {costSays(row.cost)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </details>
   );
 }
 
@@ -126,6 +168,7 @@ function Step({ step, own }: { step: SessionStep; own: boolean }) {
       {step.said ? <blockquote>{step.said}</blockquote> : null}
       {says ? <p>{says}</p> : null}
       {step.error ? <p className="error small">{step.error}</p> : null}
+      {step.run ? <p className="small">Run {step.run.id}: {step.run.state.replaceAll("_", " ")}{step.run.cost ? `, $${step.run.cost.toFixed(2)}` : ""} {step.run.link ? <Link to={step.run.link}>Open it</Link> : null}</p> : null}
       {live.data ? <Added step={live.data} /> : null}
       <p className="muted small">
         {[step.knowledge_base && `in ${step.knowledge_base}`, step.right && `needed ${step.right}`, step.level ? `level ${step.level}` : null, approved, costSays(step.cost)].filter(Boolean).join(" · ")}

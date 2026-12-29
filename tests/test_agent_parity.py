@@ -1,17 +1,26 @@
 from __future__ import annotations
 
+import copy
+import gc
 import inspect
+import pickle
+import re
+import time
+import weakref
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from pheasant import extensions
+from pheasant.assistant import request_reader
+from pheasant.config.schema import PheasantConfig
 from pheasant.extensions import Extension, changes_of, installed_extensions
 from pheasant.mcp_server.tool_marks import CHANGES, REMOVES
 from pheasant.security.permissions import HTTP_PERMISSIONS
 from pheasant.security.tool_permissions import TOOL_PERMISSIONS
-from pheasant.services import agent_actions, agent_parity
+from pheasant.services import agent_actions, agent_parity, desk, manage_more
 from pheasant.services.agent_built_in import offered
 
 ADVICE = (
@@ -133,3 +142,116 @@ def test_ext_1_what_the_first_extensions_declare():
     assert {"forget_history", "remove_page", "clear_agent_searches"} <= names["capture"]
     assert {"unlink", "settings", "messages"} <= names["workplace"]
     assert agent_actions.of("gtm.remove_company").level == agent_actions.DELETE
+
+
+ROOT = Path(__file__).resolve().parents[1]
+HOLE = "{}"
+
+
+def _until(text: str, at: int, end: str) -> int:
+    closes = {"(": ")", "{": "}", "[": "]"}
+    while at < len(text) and text[at] != end:
+        if text[at] in "\"'`":
+            at = _string(text, at)[1]
+        elif text[at] in closes:
+            at = _until(text, at + 1, closes[text[at]]) + 1
+        else:
+            at += 1
+    return at
+
+
+def _string(text: str, at: int) -> tuple[str, int]:
+    quote, at, out = text[at], at + 1, ""
+    while at < len(text) and text[at] != quote:
+        if quote == "`" and text.startswith("${", at):
+            at = _until(text, at + 2, "}") + 1
+            out += HOLE
+        elif text[at] == "\\":
+            at += 2
+        else:
+            out += text[at]
+            at += 1
+    return out, at + 1
+
+
+def _app_calls(text: str) -> list[tuple[str, str]]:
+    found = []
+    for call in re.finditer(r"\brequest(?:<[^;=]*?>)?\(\s*(?=[\"\'`])", text):
+        path, after = _string(text, call.end())
+        given = text[after : _until(text, after, ")")]
+        verb = re.search(r"\"(POST|PUT|PATCH|DELETE)\"", given)
+        found.append((verb.group(1) if verb else "", path.partition("?")[0]))
+    return found
+
+
+def _same(path: str, route: str) -> bool:
+    asked, held = path.strip("/").split("/"), route.strip("/").split("/")
+    if asked[-1].endswith(HOLE) and asked[-1] != HOLE:
+        asked[-1] = asked[-1].removesuffix(HOLE)
+    if held[-1].endswith(":path}") and len(asked) > len(held):
+        asked = asked[: len(held)]
+    return len(asked) == len(held) and all(
+        one == other or other.startswith("{") or one == HOLE
+        for one, other in zip(asked, held, strict=True)
+    )
+
+
+def test_the_web_app_can_do_nothing_the_agent_does_not_know_about():
+    files = [*ROOT.glob("ui/src/**/*.ts*"), *ROOT.glob("extensions/*/ui/**/*.ts*")]
+    calls = [
+        (file.name, verb, path)
+        for file in files
+        if "node_modules" not in file.parts
+        for verb, path in _app_calls(file.read_text(encoding="utf-8"))
+        if path.startswith("/")
+    ]
+    assert len(calls) > 200
+    routes = set(HTTP_PERMISSIONS)
+    for one in installed_extensions():
+        routes |= set(one.http_permissions)
+    routes |= {tuple(one.split(" ", 1)) for one in agent_parity.AT_SIGN_IN}
+    routes |= {("GET", path) for path in ("/auth/config", "/auth/me", "/auth/keys")}
+    known = set(agent_parity.covered(_covers())) | set(_kept()) | set(agent_parity.AT_SIGN_IN)
+    unknown = []
+    for file, verb, path in calls:
+        reached = [r for r in routes if _same(path, r[1]) and (not verb or r[0] == verb)]
+        private = verb and not any(f"{v} {route}" in known for v, route in reached)
+        if not reached or private:
+            unknown.append((file, verb or "any", path))
+    assert not unknown, ADVICE
+
+
+def test_a_private_ability_in_the_web_app_would_be_found():
+    text = 'request<A<B>>(`/new/${encodeURIComponent(f("}"))}/go`, { method: "POST" })'
+    assert _app_calls(text) == [("POST", "/new/{}/go")]
+    assert _same("/new/{}/go", "/new/{name}/go") and not _same("/new/{}/go", "/new/{name}")
+
+
+def test_perf_1_finding_an_action_and_checking_its_right_are_quick():
+    words = [action.example for action in agent_actions.every().values()]
+    openers = manage_more.openers()
+    started = time.perf_counter()
+    for said in words:
+        request_reader.weigh(said, "", None, openers)
+    assert (time.perf_counter() - started) / len(words) < 0.1
+    slowest = 0.0
+    for name in agent_actions.every():
+        started = time.perf_counter()
+        agent_actions.require(name)
+        slowest = max(slowest, time.perf_counter() - started)
+    assert slowest < 0.05
+
+
+def _used_and_dropped() -> Any:
+    config = PheasantConfig()
+    desk.of(config).calls["tune"] = lambda: {"config": config}
+    assert desk.of(config) is desk.of(copy.copy(config)) is desk.of(copy.deepcopy(config))
+    assert desk.of(pickle.loads(pickle.dumps(config))).calls == {}  # noqa: S301
+    assert "_pheasant_desk" not in str(config.model_dump(mode="json"))
+    return weakref.ref(config)
+
+
+def test_an_app_that_is_gone_is_not_held_by_its_desk():
+    gone = _used_and_dropped()
+    gc.collect()
+    assert gone() is None

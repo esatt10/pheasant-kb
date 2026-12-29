@@ -20,6 +20,7 @@ from pheasant.services import (
 )
 from pheasant.web.reader import Page, PageReader
 from pheasant.web.search import SearchHit
+from tests.test_interactions import otel_spans  # noqa: F401
 from tests.test_plain_requests import Model
 from tests.test_private_visibility import KB, SECRET
 from tests.test_private_visibility import region as fresh_region
@@ -463,3 +464,94 @@ def test_a_step_records_what_it_cost_and_counts_a_nested_step_once(region):
         steps = agent_records.steps(region["state"], "cost-1")
         assert {one["kind"]: one["cost_micros"] for one in steps} == {"ask": 105, "look": 40}
         assert agent_records.spent(region["state"], "cost-1") == 145
+
+
+def test_what_the_agent_cost_is_told_by_person_and_period_without_private_work(region):
+    with workspace_scope.system(), workers.act_as(workers.SYNCS):
+        for who, micros, owner in (
+            ("dana@example.com", 1_000_000, None),
+            ("dana@example.com", 7_000_000, "dana@example.com"),
+            ("eve@example.com", 2_000_000, None),
+        ):
+            held = f"costs-{micros}"
+            agent_records.open_session(region["state"], held, who, "agent", "api")
+            for month in ("2026-01-05", "2026-01-06", "2026-02-02"):
+                values = {"session_id": held, "principal": who, "kind": "action", "action": "x"}
+                step = agent_records.begin(region["state"], {**values, "private_owner": owner})
+                agent_records.finish(region["state"], step, "done", cost_micros=micros)
+                region["state"].execute(
+                    "UPDATE agent_steps SET started_at=? WHERE id=?", (f"{month}T10:00:00Z", step)
+                )
+
+    def told(who: str, by: str, everyone: bool = False) -> dict[str, float]:
+        path = f"/agent/costs?by={by}&days=366&everyone={str(everyone).lower()}"
+        rows = _call(region, "GET", path, who)["rows"]
+        return {f"{r['starts']} {r['person'][:4]}": r["cost"] for r in rows if r["cost"] >= 1}
+
+    assert told("eve", "month") == {"2026-02-01 eve@": 2.0, "2026-01-01 eve@": 4.0}
+    assert told("eve", "week") == {"2026-02-02 eve@": 2.0, "2026-01-05 eve@": 4.0}
+    assert told("dana", "day")["2026-01-05 dana"] == 8.0
+    assert told("op", "month", True) == {
+        **{"2026-02-01 eve@": 2.0, "2026-02-01 dana": 1.0},
+        **{"2026-01-01 eve@": 4.0, "2026-01-01 dana": 2.0},
+    }
+    _call(region, "GET", "/agent/costs?everyone=true", "eve", status=403)
+    _call(region, "GET", "/agent/costs", "nobody", status=401)
+    _call(region, "GET", "/agent/costs?by=year", "eve", status=422)
+    reply = _say(region, "What did the agent cost by month", who="eve")
+    [facts] = [part for part in reply["parts"] if part["type"] == "facts"]
+    assert "cost you" in facts["title"]
+
+
+def test_each_step_is_a_span_with_the_common_names_and_private_work_is_not_one(region, otel_spans):  # noqa: F811
+    reply = _found(region)
+    _press(region, _card(reply))
+    private = {"text": "Show my knowledge bases", "scope": "knowledge_base", "answer": False}
+    region["client"].post(
+        "/agent/talk", json=private, headers={**region["dana"], "X-Pheasant-Knowledge-Base": KB}
+    )
+    _say(region, "Show my tasks", scope="knowledge_base", knowledge_base="temp")
+    told = [
+        dict(one.attributes)
+        for one in otel_spans.get_finished_spans()
+        if one.name == "pheasant.agent.step"
+    ]
+    assert {one["gen_ai.operation.name"] for one in told} == {"invoke_agent", "execute_tool"}
+    added = next(one for one in told if one["gen_ai.tool.name"] == "add_sources")
+    assert added["gen_ai.conversation.id"] == reply["session"]
+    assert added["pheasant.agent.state"] == "done" and added["pheasant.agent.approval"]
+    assert KB not in str(told) and "dana" not in str(told)
+
+
+def test_a_streamed_answer_is_a_step_of_its_session_and_of_no_one_elses(region, monkeypatch):
+    from pheasant.services import assistant
+
+    real = assistant._answer_own
+
+    def answered(*given: Any, **named: Any) -> dict[str, Any]:
+        cited = [{"index": 1, "source_id": "temp~notes", "relative_path": "ci.md"}]
+        return {**real(*given, **named), "answer": "Two guides [1].", "citations": cited}
+
+    monkeypatch.setattr(assistant, "_answer_own", answered)
+    session = _found(region)["session"]
+    asked = {"question": "What is in Temp?", "conversation_id": session}
+    here = {"X-Pheasant-Knowledge-Base": "temp"}
+
+    def ask(path: str, who: str) -> None:
+        told = region["client"].post(path, json=asked, headers={**region[who], **here})
+        assert told.status_code == 200 and "Two guides" in told.text, told.text
+
+    def answers() -> list[dict[str, Any]]:
+        steps = _call(region, "GET", f"/agent/sessions/{session}", "dana")["steps"]
+        return [one for one in steps if one["action"] == "answer"]
+
+    for path in ("/assistant/chat", "/assistant/chat/stream"):
+        ask(path, "dana")
+    held = answers()
+    assert [one["state"] for one in held] == ["done", "done"]
+    assert {(one["replied"], one["knowledge_base"]) for one in held} == {
+        ("Two guides [1].", "temp")
+    }
+    assert held[0]["used"] == {"documents": ["temp~notes/ci.md"]}
+    ask("/assistant/chat", "eve")
+    assert len(answers()) == 2

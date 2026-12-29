@@ -55,7 +55,8 @@ def test_each_extension_url_serves_its_tools_and_the_core_minimum(monkeypatch):
 def test_the_full_url_is_unchanged_by_profiles(monkeypatch):
     mcp = build(monkeypatch)
     every = {tool.name for tool in mcp._tool_manager.list_tools()}
-    assert {tool.name for tool in listed(mcp)} == every
+    assert {tool.name for tool in listed(mcp)} == every - set(profiles.MY_TOOLS)
+    assert set(profiles.MY_TOOLS) <= every
 
 
 def test_a_stdio_server_can_pin_a_profile(monkeypatch):
@@ -118,7 +119,13 @@ def test_an_extension_may_only_join_core_profiles_with_its_own_tools(monkeypatch
         )
     accepted = _discover(
         monkeypatch,
-        Extension("example", 1, mcp_permissions=own, mcp_profiles={"agent": ("example_tool",)}),
+        Extension(
+            "example",
+            1,
+            mcp_permissions=own,
+            mcp_profiles={"agent": ("example_tool",)},
+            person_only={"example_tool": "It only shows an example."},
+        ),
     )
     assert accepted[0].mcp_profiles == {"agent": ("example_tool",)}
 
@@ -327,7 +334,7 @@ def test_mcp_info_lists_the_profile_urls(region):
     assert by_name[profiles.AGENT]["url"].endswith("/mcp/agent")
     assert by_name[profiles.AGENT]["tools"] == len(profiles.AGENT_CORE_TOOLS) + len(nominated())
     assert by_name[profiles.AGENT]["stdio_args"] == ["--profile", "agent"]
-    assert set(by_name) == {profiles.AGENT, profiles.WORK} | {
+    assert set(by_name) == {profiles.AGENT, profiles.WORK, profiles.ME} | {
         e.id for e in extensions.installed_extensions() if e.register_mcp
     }
     assert info["streamable_http_url"].endswith("/mcp"), "the full URL is still the one advertised"

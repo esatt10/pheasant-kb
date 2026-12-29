@@ -217,7 +217,12 @@ def finish(state: Any, step_id: str, how: str, **found: Any) -> None:
         )
         if replied := str(found.get("replied") or ""):
             state.conn.execute(
-                "UPDATE agent_words SET replied=? WHERE step_id=?", (replied, step_id)
+                "INSERT INTO agent_words(step_id, session_id, replied, created_at) "
+                "SELECT s.id, s.session_id, ?, s.started_at FROM agent_steps s "
+                "JOIN agent_sessions h ON h.id=s.session_id WHERE s.id=? "
+                "AND (h.words_deleted_at IS NULL OR h.words_deleted_at<s.started_at) "
+                "ON CONFLICT(step_id) DO UPDATE SET replied=excluded.replied",
+                (replied, step_id),
             )
 
 
@@ -291,6 +296,26 @@ def sessions(
             (viewer, *params, limit),
         )
     return [_decode(row) for row in rows]
+
+
+def costs(
+    state: Any, *, principal: str | None, viewer: str, by: str, since: str, limit: int
+) -> list[dict[str, Any]]:
+    clauses, params = ["(workspace_id=? OR ?)", "started_at>=?"], [*_reach(), since]
+    if principal is not None:
+        clauses.append("principal=?")
+        params.append(principal)
+    with workspace_scope.pool():
+        rows = state.rows(
+            "SELECT substr(date_trunc(?, started_at::timestamptz AT TIME ZONE 'UTC')::text, 1, 10) "
+            "AS starts, principal, COUNT(DISTINCT session_id) AS sessions, "
+            "COUNT(*) FILTER (WHERE kind='action') AS actions, "
+            "COALESCE(SUM(cost_micros),0)::bigint AS cost_micros FROM agent_steps "
+            f"WHERE {' AND '.join(clauses)} AND (private_owner IS NULL OR private_owner=?) "
+            "GROUP BY 1, 2 ORDER BY 1 DESC, cost_micros DESC, principal LIMIT ?",
+            (by, *params, viewer, limit),
+        )
+    return [dict(row) for row in rows]
 
 
 def spent(state: Any, session_id: str) -> int:

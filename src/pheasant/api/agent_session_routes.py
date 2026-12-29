@@ -60,6 +60,15 @@ def register_agent_session_routes(app: FastAPI, services: Any) -> None:
         return agent_sessions.listing(services, everyone, before, limit)
 
     @app.get(
+        "/agent/costs",
+        description="What the agent cost, by person and by day, week or month (UTC). "
+        "everyone=true covers other people too (security.manage), without private "
+        "knowledge bases.",
+    )
+    def agent_costs(by: str = "day", days: int = 30, everyone: bool = False) -> dict:
+        return agent_sessions.costs(services, by, days, everyone)
+
+    @app.get(
         "/agent/sessions/export",
         description="The same sessions and steps as a file: jsonl, csv or prov (W3C PROV).",
     )

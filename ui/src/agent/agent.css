@@ -42,6 +42,9 @@
 .agentpage__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% - 48px); max-width: var(--chat-column); margin-inline: auto; padding: 14px 0 8px; }
 .agentpage__head :is(h1, p) { margin: 0; }
 .agentpage__head h1 { font-size: 20px; }
+.agentpage__head .btn { flex-shrink: 0; white-space: nowrap; }
+.agentpage__links { display: flex; gap: 4px 14px; width: calc(100% - 48px); max-width: var(--chat-column); margin-inline: auto; overflow-x: auto; font-size: 13px; }
+.agentpage__links a { display: inline-flex; align-items: center; min-height: 28px; white-space: nowrap; }
 .chat.agentpage > .chat__scroll { padding-top: 12px; scroll-padding-top: 12px; }
 .agentpage__open { display: grid; gap: 12px; align-content: start; padding-top: 8vh; }
 .agentpage__open :is(h2, p) { margin: 0; }
@@ -54,7 +57,7 @@
 .agent-sources__page:hover:enabled { border-color: var(--accent); }
 .agent-sources__n { color: var(--text-soft); font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) {
-  .agent-sources__page, .agentpage__head .btn { min-height: 44px; }
+  .agent-sources__page, .agentpage__head .btn, .agentpage__links a { min-height: 44px; }
 }
 @media (max-width: 860px), (pointer: coarse) {
   .agentpage .chat__composer { padding: 8px calc(12px + env(safe-area-inset-right, 0px)) 8px calc(12px + env(safe-area-inset-left, 0px)); }

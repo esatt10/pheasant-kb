@@ -274,13 +274,18 @@ def test_sch_2_every_way_to_hold_a_place_counts_the_same(region: Any) -> None:
     _client, context = region
     agent_settings._store(context, {"settings": {"schedules_per_person": 2}}, "ana")
     with As(ANA):
-        first, _second = _save(context, 1), _save(context, 2)
-        with pytest.raises(ScheduleLimit, match="You use 2 of 2. Delete or merge one first."):
-            _save(context, 3)
+        first = _save(context, 1)
         ask = schedules.Ask(task="watch it", rule={"every": "day", "at": [7, 0]}, agent="helper")
         shown = schedules.create(context, ask)
         proposed = schedules.create(context, replace(ask, confirm=shown["card"]["confirm"]))
         waiting = proposed["schedule"]
+        _save(context, 2)
+        with pytest.raises(ScheduleLimit, match="You use 2 of 2. Delete or merge one first."):
+            _save(context, 3)
+        other = replace(ask, task="another")
+        card = schedules.create(context, other)["card"]
+        with pytest.raises(ScheduleLimit):
+            schedules.create(context, replace(other, confirm=card["confirm"]))
         with pytest.raises(ScheduleLimit):
             schedules.update(context, waiting["id"], waiting["version"], action="approve")
         schedules.update(context, first, 1, action="pause")

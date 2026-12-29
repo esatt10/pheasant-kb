@@ -12,6 +12,7 @@ __all__ = [
     "ApprovalSettled",
     "HoldNotFound",
     "OwnAddressOff",
+    "OwnToolsOff",
     "PersonNeeded",
     "RunLimit",
     "RunNotFound",
@@ -323,6 +324,17 @@ class OwnAddressOff(ServiceError):
     def __init__(self) -> None:
         super().__init__(
             "Agent addresses for people are off here. An Admin can switch them on in Admin."
+        )
+
+
+class OwnToolsOff(ServiceError):
+    status = 409
+    code = "OWN_TOOLS_OFF"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Your agent over MCP is off here. An Admin can switch it on in Admin, "
+            "Agents and schedules."
         )
 
 

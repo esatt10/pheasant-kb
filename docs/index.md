@@ -49,6 +49,7 @@ stack as its reference.
 | Correct a wrong answer, or undo "unanswered" | [Corrections](how-to/corrections.md) |
 | See how often sources are used | [Source usage](how-to/source-usage.md) |
 | Have an agent prepare work for you | [Always-on agent](how-to/always-on-agent.md) |
+| See what the agent can do, and add to it | [Agent actions](how-to/agent-actions.md) |
 | Have something done later or again | [Scheduled tasks](how-to/scheduled-tasks.md) |
 | Hear an answer or a draft read aloud | [Listen](how-to/listen.md) |
 | Let agents share what they learn | [Agents share knowledge](how-to/agents-share-knowledge.md) |

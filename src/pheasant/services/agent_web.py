@@ -18,15 +18,21 @@ PAGES = 8
 SEARCHES = 3
 EXCERPT = 700
 FEW = 3
-_WEB = r"(?:the\s+)?(?:inter ?net|web|online|google|bing)"
+_GOOGLE = r"google(?!\s+(?:docs?|drive|sheets?|slides|workspace|account|sign))"
+_WEB = rf"(?:the\s+)?(?:inter ?net|web|online|{_GOOGLE}|bing)"
 _ASKS = re.compile(
     rf"\b(?:search|look|find|check|browse|research|scan|hunt|go|get|gather|discover)\b"
-    rf"[^.?!\n]{{0,80}}\b{_WEB}\b|\b(?:google|web[ -]?search)\b(?=\s+\w)|"
+    rf"[^.?!\n]{{0,80}}\b{_WEB}\b|\b(?:{_GOOGLE}|web[ -]?search)\b(?=\s+\w)|"
     rf"\b(?:on|from|over)\s+{_WEB}\b[^.?!\n]{{0,80}}\b(?:find|add|register|collect)\b",
     re.I,
 )
 _ABOUT_SEARCH = re.compile(
     r"^\s*(?:how|why|what|when|where|who|which|does|do|did|is|are|can|could|should)\b", re.I
+)
+_SETS_SEARCH = re.compile(
+    r"^\s*(?:please\s+)?(?:allow|disable|enable|lock|set|switch|turn|unlock)\b"
+    r"[^.?!\n]{0,24}\bweb[ -]?search\b",
+    re.I,
 )
 _ADDS = re.compile(
     r"\b(?:add|register|save|put|index|import|collect|store|include|load)\b"
@@ -48,7 +54,8 @@ ALLOWED_AFTER = frozenset({words.ADD_SOURCE, words.ADD_SOURCES, words.CREATE})
 
 
 def asks(text: str) -> bool:
-    return bool(_ASKS.search(text)) and not _ABOUT_SEARCH.search(text)
+    about = _ABOUT_SEARCH.search(text) or _SETS_SEARCH.search(text)
+    return bool(_ASKS.search(text)) and not about
 
 
 def adds(text: str) -> bool:

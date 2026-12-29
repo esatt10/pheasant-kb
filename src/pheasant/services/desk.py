@@ -1,19 +1,24 @@
 from __future__ import annotations
 
-import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from pheasant.services.errors import InvalidRequest
 
-_HELD: dict[int, Desk] = {}
+_KEPT = "_pheasant_desk"
 
 
 @dataclass
 class Desk:
     jobs: Any = None
     calls: dict[str, Callable[..., Mapping[str, Any]]] = field(default_factory=dict)
+
+    def __deepcopy__(self, _memo: Any) -> Desk:
+        return self
+
+    def __reduce__(self) -> tuple[type[Desk], tuple[()]]:
+        return Desk, ()
 
     def do(self, call: str, *given: Any, **named: Any) -> Mapping[str, Any]:
         if (run := self.calls.get(call)) is None:
@@ -28,8 +33,4 @@ class Desk:
 
 
 def of(config: Any) -> Desk:
-    key = id(config)
-    if key not in _HELD:
-        _HELD[key] = Desk()
-        weakref.finalize(config, _HELD.pop, key, None)
-    return _HELD[key]
+    return vars(config).setdefault(_KEPT, Desk())

@@ -197,6 +197,16 @@ def leaving_soon(context: ServiceContext) -> list[dict[str, Any]]:
     return store.holds(context.state, principal=acting.person(None), until=soon)
 
 
+def soon_says(context: ServiceContext, kb_id: str | None) -> str:
+    named = [
+        str(one["label"]) for one in leaving_soon(context) if kb_id in (None, one.get("kb_id"))
+    ]
+    if not named:
+        return ""
+    more = f" and {len(named) - 3} more" if len(named) > 3 else ""
+    return f"Within a day this is deleted for good: {', '.join(named[:3])}{more}."
+
+
 def finish(context: ServiceContext) -> int:
     from pheasant.services import artifacts
 

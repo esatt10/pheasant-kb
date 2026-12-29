@@ -4,11 +4,20 @@ import csv
 import io
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.persistence import agent_records as records
 from pheasant.security.authorization import allowed, require_permission
-from pheasant.services import ServiceContext, acting, agent_adding, agent_gate, agent_session, audit
+from pheasant.services import (
+    ServiceContext,
+    acting,
+    agent_adding,
+    agent_gate,
+    agent_session,
+    audit,
+    manage_more,
+)
 from pheasant.services.errors import (
     InvalidRequest,
     NotPermitted,
@@ -22,6 +31,9 @@ from pheasant.services.errors import (
 
 ASK, AGENT = "ask", "agent"
 PAGE = 100
+PERIODS = ("day", "week", "month")
+COST_ROWS = 1_000
+PRIVATE_LEFT_OUT = "Work in other people's private knowledge bases is not counted here."
 TITLE = 90
 REASON = (8, 400)
 
@@ -141,6 +153,42 @@ def listing(
     }
 
 
+def costs(
+    context: ServiceContext, by: str = "day", days: int = 30, everyone: bool = False
+) -> dict[str, Any]:
+    require_permission("security.manage" if everyone else "knowledge.use")
+    if by not in PERIODS:
+        raise InvalidRequest("by must be day, week or month")
+    who, days = person(), min(max(int(days), 1), 366)
+    since = (datetime.now(UTC) - timedelta(days=days - 1)).date().isoformat()
+    rows = records.costs(
+        context.state,
+        principal=None if everyone else who,
+        viewer=who,
+        by=by,
+        since=since,
+        limit=COST_ROWS,
+    )
+    return {
+        "by": by,
+        "days": days,
+        "everyone": everyone,
+        "rows": [
+            {
+                "starts": row["starts"],
+                "person": row["principal"],
+                "sessions": int(row["sessions"]),
+                "changes": int(row["actions"]),
+                "cost": _dollars(row["cost_micros"]),
+            }
+            for row in rows
+        ],
+        "cost": _dollars(sum(int(row["cost_micros"]) for row in rows)),
+        "cut_short": len(rows) == COST_ROWS,
+        "leaves_out": PRIVATE_LEFT_OUT if everyone else None,
+    }
+
+
 def _shown(step: dict[str, Any], words: dict[str, str] | None) -> dict[str, Any]:
     return {
         "id": step["id"],
@@ -204,6 +252,11 @@ def read(context: ServiceContext, session: str, reason: str | None = None) -> di
         )
         words = records.words(context.state, session)
     closed = words is None
+    shown = [_shown(one, None if closed else words.get(one["id"], {})) for one in steps]
+    if own:
+        for one, held_step in zip(shown, steps, strict=True):
+            if run := manage_more.followed(context, held_step):
+                one["run"] = run
     return {
         "id": session,
         "own": own,
@@ -213,7 +266,7 @@ def read(context: ServiceContext, session: str, reason: str | None = None) -> di
         "title": held["title"] if own or (not closed and _open_title(steps)) else None,
         "started_at": held["created_at"],
         "words": "hidden" if closed else "deleted" if held["words_deleted_at"] else "shown",
-        "steps": [_shown(one, None if closed else words.get(one["id"], {})) for one in steps],
+        "steps": shown,
         "opened_by": records.opens(context.state, session) if own else [],
     }
 
@@ -244,6 +297,8 @@ def step_of(context: ServiceContext, step_id: str) -> dict[str, Any]:
         raise StepNotFound(step_id)
     told = _shown(held, records.words(context.state, held["session_id"]).get(step_id, {}))
     told["session"] = held["session_id"]
+    if run := manage_more.followed(context, held):
+        told["run"] = run
     if added := held["result"].get("added"):
         told["added"] = agent_adding.progress(context, added)
         states = {one["state"] for one in told["added"]}

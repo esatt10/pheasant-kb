@@ -33,10 +33,29 @@ def _held(context: Any, kb_id: str, value: Any) -> dict[str, Any]:
 
 
 def _save(context: Any, kb_id: str, action: Values) -> str:
-    service.add_page(
-        context, action["address"], note=action.get("note") or "", knowledge_base=kb_id
+    from pheasant.services import address_check, session_settings, web_research
+    from pheasant.web.reader import PageReader, PageRefused
+
+    address = str(action["address"])
+    if session_settings.web_is_off(context):
+        raise InvalidRequest("Reading the web is locked off here, so nothing was sent.")
+    address_check._public([address])
+    try:
+        page = PageReader.from_settings(web_research.current(context, kb_id)).read(address)
+    except PageRefused as error:
+        raise InvalidRequest(f"{address} {error}.") from error
+    service.capture(
+        context,
+        service.CaptureRequest(
+            url=page.url,
+            title=page.title,
+            text=page.text,
+            note=action.get("note") or "",
+            origin="added",
+            knowledge_base=kb_id,
+        ),
     )
-    return f"{action['address']} is saved."
+    return f"{page.title or page.url} is saved."
 
 
 def _private(context: Any, _kb: str, action: Values) -> str:

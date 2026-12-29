@@ -377,7 +377,7 @@ ACTIONS = (
         level=3,
         right=STEWARD,
         undo="Keep the subject",
-        example="The wiki doesn't need a page on lunch menus",
+        example="Drop the wiki page on lunch menus",
         back=_back("wiki.pin", "subject"),
     ),
     _action(

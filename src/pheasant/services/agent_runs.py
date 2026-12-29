@@ -16,6 +16,7 @@ from pheasant.services import (
     ServiceContext,
     acting,
     agent_gate,
+    agent_session,
     agent_sessions,
     agent_settings,
     agent_talk,
@@ -99,7 +100,8 @@ def _work(context: ServiceContext, run: str, who: str, kept: dict[str, Any]) -> 
     )
     beat.start()
     try:
-        with acting.as_person(context, who, kept), cancel_scope.bound(stop):
+        person = acting.as_person(context, who, kept)
+        with person, cancel_scope.bound(stop), agent_session.within(run):
             held = store.get(context.state, run, who) or {}
             found = _say(context, held)
         asked = next((one for one in found["parts"] if one.get("approval")), None)

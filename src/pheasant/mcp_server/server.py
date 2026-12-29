@@ -9,7 +9,7 @@ from typing import Any
 from pheasant.config.schema import PheasantConfig
 from pheasant.extensions import installed_extensions, with_search_filters
 from pheasant.graph.exporter import node_link
-from pheasant.mcp_server import subscriptions
+from pheasant.mcp_server import my_agent_tools, subscriptions
 from pheasant.mcp_server.access_tools import register_access_tools
 from pheasant.mcp_server.agent_tools import register_agent_tools
 from pheasant.mcp_server.answer_tools import register_answer_tools
@@ -655,6 +655,7 @@ def create_mcp_server(
     register_watch_tools(mcp, tools, anticipated)
     register_team_tools(mcp, tools, anticipated)
     register_work_tools(mcp, tools, anticipated)
+    my_agent_tools.register(mcp, tools, anticipated)
     register_learning_tools(mcp, tools, anticipated)
     subscriptions.register_resources(mcp, tools, anticipated_resource)
     register_source_url_tools(mcp, tools, anticipated)
@@ -914,7 +915,7 @@ def streamable_http_app(config: PheasantConfig, vector: Any = None) -> Any:
         from pheasant.mcp_server.kb_endpoints import mount_workspace
         from pheasant.mcp_server.profiles import mount_profiles
 
-        mount_profiles(app, mcp.pheasant_profiles)
+        mount_profiles(app, mcp.pheasant_profiles, mcp.pheasant_own_tools)
         mount_workspace(app, mcp.pheasant_profiles, config)
         return app
     except Exception:  # pragma: no cover - depends on the installed mcp version

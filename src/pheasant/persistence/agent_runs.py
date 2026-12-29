@@ -86,6 +86,12 @@ def get(state: Any, run: str, principal: str) -> dict[str, Any] | None:
     return held
 
 
+def of_approval(state: Any, approval: str) -> str | None:
+    with workspace_scope.pool():
+        rows = state.rows("SELECT id FROM agent_runs WHERE approval_id=? LIMIT 1", (approval,))
+    return str(rows[0]["id"]) if rows else None
+
+
 def listed(state: Any, principal: str, limit: int) -> list[dict[str, Any]]:
     with workspace_scope.pool():
         rows = state.rows(

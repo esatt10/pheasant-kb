@@ -527,7 +527,7 @@ file must be trusted input.
 |---|---|---|---|
 | MCP | `record_artifact` | `list_artifact_records`, `search_context(artifact_policy=…)`, `describe_retrieval` | `consolidate_artifacts`, `synthesize_artifacts`, `list_/promote_/reject_artifact_candidate` |
 | HTTP | `POST /artifacts/records` | `GET /artifacts/records`, `GET /artifacts/records/{id}`, `POST /search` | `POST /artifacts/consolidate`, `POST /artifacts/synthesize`, `/artifacts/candidates…` |
-| UI | **Artifacts** page → Records | citation chips, the **use artifacts** chat toggle | **Artifacts** page → Proposed |
+| UI | **Artifacts** page → Records | citation chips, the **Saved reports** answer setting | **Artifacts** page → Proposed |
 
 The MCP tool surface is public API: additive evolution only, deprecate before
 remove.

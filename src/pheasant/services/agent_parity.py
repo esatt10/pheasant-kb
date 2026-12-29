@@ -142,6 +142,8 @@ STAYS: dict[str, tuple[str, ...]] = {
         "assess_evidence",
         "agent_session",
         "talk_to_agent",
+        "ask_my_agent",
+        "stop_my_agent",
         "read_aloud",
         "compose_artifact",
         "correct_answer",
@@ -240,9 +242,16 @@ STAYS: dict[str, tuple[str, ...]] = {
 
 
 FINER = "The route lets everyone in and its operation asks for more, so the action asks first."
+AT_SIGN_IN = {
+    "POST /auth/logout": "Signing in and out happens in the browser, before any agent can act.",
+    "POST /auth/keys": "A key is shown once, to the person it belongs to.",
+    "DELETE /auth/keys/{key_id}": "A person ends their own keys, signed in.",
+}
+
 STRICTER = {
     "conflicts.decide": FINER,
     "health.tidy": FINER,
+    "settings.clear_kept_answers": FINER,
     "packs.version": FINER,
     "delete_many": "It deletes documents and saved work in one go, so it needs the right to both.",
     "settings.change": "One right covers the list; each setting then asks for its own.",
