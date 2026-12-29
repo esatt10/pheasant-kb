@@ -13,10 +13,10 @@ from pheasant.services import (
 from pheasant.services.errors import InvalidRequest
 
 DOES = (
-    "Your sessions with your agent. action: list (everyone: other people's too, without words), "
-    "read, settings, set_settings, forget_words, open (an Admin gives a reason the person sees) "
+    "Your agent sessions. action: list (everyone: others' too, without words), "
+    "read, settings, set_settings, forget_words, open (an Admin, with a reason) "
     "with id a session; step, undo with id a step; actions; defaults, set_defaults (settings, "
-    "locked); export (format jsonl, csv, prov); approvals, approval (id), held, bring_back (id)."
+    "locked); export (jsonl, csv, prov); approvals, approval (id), held, bring_back (id)."
 )
 
 

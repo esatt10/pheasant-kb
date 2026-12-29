@@ -33,3 +33,7 @@
 .session-only { display: grid; gap: 6px; margin: 6px 0 0; }
 .session-only dt { font-weight: 600; }
 .session-only dd { margin: 0; }
+.approval__items { max-height: 50vh; overflow-y: auto; list-style: none; }
+.held__row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
+.held__row > span { min-width: 0; overflow-wrap: anywhere; }
+a.sessions__row { text-decoration: none; }

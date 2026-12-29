@@ -10,6 +10,7 @@ import { Aim } from "../agent/aim";
 import { settled, type Part, type Reply } from "../agent/talkModel";
 import { agent, useAgent } from "../agent/workspaceStore";
 import { AgentSession } from "../agent/AgentSession";
+import { ApprovalsView, ApprovalView, WaitingLink } from "../session/ApprovalsView";
 import { SessionsView } from "../session/SessionsView";
 import { STEP_LABELS } from "../chat/ChatPanel";
 import { Button } from "../components/form";
@@ -39,6 +40,9 @@ export function AgentPage() {
     if (newest) show(newest.id);
   }, [newest?.id, Boolean(newest?.answer || newest?.talk || newest?.error)]);
 
+  const approval = params.get("approval");
+  if (approval) return <ApprovalView key={approval} id={approval} />;
+  if (params.get("view") === "approvals") return <ApprovalsView />;
   if (params.get("view") === "sessions") return <SessionsView />;
   if (params.get("view") === "settings") return <Navigate to="/schedules?view=agent" replace />;
   const say = (text: string) => agent.say(text);
@@ -51,6 +55,7 @@ export function AgentPage() {
             <h1>Agent</h1>
             <p className="muted small">Works in all {count > 1 ? `${count} ` : ""}knowledge bases you can open</p>
           </div>
+          <WaitingLink />
           {turns.length ? <Button size="small" onClick={agent.clear}>New conversation</Button> : null}
         </header>
         <div className="chat__scroll">
