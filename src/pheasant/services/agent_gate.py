@@ -16,7 +16,6 @@ from pheasant.services.errors import RecordUnavailable, ServiceError
 
 logger = logging.getLogger(__name__)
 ASK, LOOK, ACTION, UNDO, SETTING = "ask", "look", "action", "undo", "setting"
-_STEP: ContextVar[str | None] = ContextVar("pheasant_agent_step", default=None)
 
 
 @dataclass
@@ -28,10 +27,15 @@ class Step:
     undo: dict[str, Any] = field(default_factory=dict)
     used: dict[str, Any] = field(default_factory=dict)
     replied: str = ""
+    inner: int = 0
+
+
+_STEP: ContextVar[Step | None] = ContextVar("pheasant_agent_step", default=None)
 
 
 def current() -> str | None:
-    return _STEP.get()
+    held = _STEP.get()
+    return held.id if held is not None else None
 
 
 def private_owner(context: ServiceContext, kb_id: str | None) -> str | None:
@@ -90,7 +94,8 @@ def step(
     except Exception as exc:
         logger.warning("an agent step could not be recorded, so it is not done", exc_info=True)
         raise RecordUnavailable() from exc
-    held, token = Step(step_id, kb_id), _STEP.set(step_id)
+    outer, held = _STEP.get(), Step(step_id, kb_id)
+    token = _STEP.set(held)
     with agent_session.bound(session), tally() as spent:
         try:
             yield held
@@ -108,6 +113,8 @@ def step(
             _finish(context, held, records.DONE, spent)
         finally:
             _STEP.reset(token)
+            if outer is not None:
+                outer.inner += int(spent.micros)
 
 
 def _private(context: ServiceContext, bases: Iterable[str | None]) -> str | None:
@@ -154,7 +161,7 @@ def _finish(context: ServiceContext, held: Step, how: str, spent: Any, **more: A
             undo=held.undo if how == records.DONE else None,
             used=safe(held.used),
             replied=without_secrets(held.replied),
-            cost_micros=getattr(spent, "cost_micros", 0),
+            cost_micros=max(0, int(spent.micros) - held.inner),
             kb_id=held.kb_id,
             private_owner=_private(context, (held.kb_id, *held.bases)),
             **more,

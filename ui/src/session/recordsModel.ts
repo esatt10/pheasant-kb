@@ -63,7 +63,8 @@ const KINDS: Record<string, string> = { ask: "You asked", look: "Looked up", act
 const STATES: Record<string, string> = {
   done: "Done",
   failed: "Did not work",
-  running: "Not finished",
+  started: "Not finished",
+  waiting: "Waiting for you",
   undone: "Undone",
   refused: "Refused",
 };

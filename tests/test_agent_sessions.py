@@ -441,3 +441,25 @@ def test_set_2_a_sessions_own_choice_beats_the_workspace_even_when_it_is_auto(re
     assert (held("own-2", owner).depth, held("own-2", owner).web) == ("long", "off")
     assert held("own-1", "somebody-else").depth == "long"
     _call(region, "PUT", "/agent/session-settings", "op", {"settings": {"length": None}})
+
+
+def test_a_step_records_what_it_cost_and_counts_a_nested_step_once(region):
+    from pheasant.services import agent_gate
+    from pheasant.telemetry.usage import _TALLIES
+
+    context, who = region["tools"].services, "costs@example.com"
+
+    def spend(micros: int) -> None:
+        for tally in _TALLIES.get():
+            tally.add("m", micros, 10, 5)
+
+    with workspace_scope.system(), workers.act_as(workers.SYNCS):
+        agent_records.open_session(region["state"], "cost-1", who, "agent", "api")
+        with agent_gate.step(context, "cost-1", who, agent_gate.ASK, "ask"):
+            spend(100)
+            with agent_gate.step(context, "cost-1", who, agent_gate.LOOK, "web"):
+                spend(40)
+            spend(5)
+        steps = agent_records.steps(region["state"], "cost-1")
+        assert {one["kind"]: one["cost_micros"] for one in steps} == {"ask": 105, "look": 40}
+        assert agent_records.spent(region["state"], "cost-1") == 145
