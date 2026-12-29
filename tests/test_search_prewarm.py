@@ -38,6 +38,34 @@ def test_the_search_tables_and_their_indexes_are_read_into_cache(tmp_path: Path)
         state.close()
 
 
+def test_a_search_table_split_by_workspace_is_read_with_its_bm25_index_first(
+    tmp_path: Path,
+) -> None:
+    state = _state(tmp_path)
+    try:
+        with state.conn:
+            state.conn.execute("CREATE TABLE warm_split (w TEXT, body TEXT) PARTITION BY LIST (w)")
+            state.conn.execute(
+                "CREATE TABLE warm_split_a PARTITION OF warm_split FOR VALUES IN ('a')"
+            )
+            state.conn.execute(
+                "CREATE INDEX warm_split_words ON warm_split USING bm25 (body) "
+                "WITH (text_config='simple')"
+            )
+            state.conn.execute("CREATE INDEX warm_split_w ON warm_split (w)")
+            state.conn.execute(
+                "INSERT INTO warm_split SELECT 'a', 'word' || g FROM generate_series(1, 500) g"
+            )
+        found = [name for name, size in prewarm._targets(state, ("warm_split",)) if size]
+        assert "warm_split_a" in found, "the parts hold the rows, the parent holds none"
+        assert found[0].startswith("warm_split_a_body") and found[1] == "warm_split_a"
+
+        warmed = prewarm.warm_search_relations(state, relations=("warm_split",))
+        assert warmed["failed"] == [] and warmed["buffered_bytes"] == warmed["bytes"] > 0
+    finally:
+        state.close()
+
+
 def test_the_read_is_bounded_and_skips_what_does_not_exist(tmp_path: Path) -> None:
     state = _state(tmp_path)
     try:

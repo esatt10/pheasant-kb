@@ -4867,6 +4867,12 @@ they stay for the lesson, not as a description of the code.
   found), the word count samples `VOCAB_SAMPLE_ROWS`, GTM skips a source whose
   rows have not moved, and `PHEASANT_POSTGRES_SHARED_BUFFERS` is 320 MB. Watch
   `pg_stat_activity` while the search runs, not only its own plan.
+- **A warm-up that quietly does nothing looks like a cold disk.** `prewarm` never
+  ran on a policied region: the app's role may not create `pg_prewarm`, and the
+  refusal was a debug line. It also read only the partitioned parent of
+  `chunks_fts`, which is empty. The owner's migration installs it now
+  (`prewarm.install`), partitions are read with the BM25 index first, and a server
+  without it logs a warning.
 - **A background thread in a serving process sees only shared rows.** Row
   security treats a process as the system until `serve_requests()`; after it, a
   thread that names no scope reads as a request by nobody. The link recovery

@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import workspace_scope
+from pheasant.persistence import prewarm, workspace_scope
 from pheasant.persistence.workspace_scope import APP_ROLE, READ_SETTING, WRITE_SETTING
 
 logger = logging.getLogger(__name__)
@@ -676,6 +676,7 @@ def _row_security(store: Any, enforced: bool) -> None:
     tables = [t for t in policied_tables() if _columns(store, t)] + _partitions(store)
     if enforced:
         _role(store)
+        prewarm.install(store)
         _indexable_text_match(store)
         for table in tables:
             _policy(store, table)
