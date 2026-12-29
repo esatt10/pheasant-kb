@@ -13,6 +13,7 @@ LAYERS: dict[str, int] = {
     "api": 3,
     "mcp_server": 3,
     "cli": 3,
+    "cli_benchmarks": 3,
     "services": 2,
     "upkeep": 1,
     "assistant": 2,
@@ -73,6 +74,7 @@ COMPOSITION_ROOTS = {
     "cli.py",
     "__main__.py",
     "evaluation/benchmark.py",
+    "evaluation/public/region.py",
     "memory/benchmark.py",
     "artifacts/benchmark.py",
 }

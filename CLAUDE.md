@@ -88,7 +88,8 @@ pheasant-kb/
 │   ├── evaluation/            ← the evaluation plane: contracts, snapshots,
 │   │                            proof, cohorts, variants, replay, metrics,
 │   │                            gates, report, candidates, runner, store,
-│   │                            benchmark (the capacity measurement)
+│   │                            benchmark (the capacity measurement), public/
+│   │                            (scores on public sets in throwaway regions)
 │   ├── tuning/                ← the tuning plane: stages (which retrieval
 │   │                            step lost the document), space, refusion,
 │   │                            strategy, executor, gates, bundle, tracking,
@@ -294,7 +295,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 459 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 460 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -347,6 +348,7 @@ pheasant tune lineage                      # every configuration ever served
 pheasant tune explain [term]               # what a measure means, and does not
 pheasant tune status [--watch] | report
 python -m pheasant.evaluation.benchmark    # measure a batch against the capacity model
+pheasant eval bench pr [--out F]           # score this checkout on public sets, no paid model
 pheasant readiness contract                 # what this build supports, and what it does not
 pheasant readiness check [--gate-set core]  # probe the region; exit 0 only on GO
 pheasant egress [--allow HOST] [--json]    # outside addresses this config calls; exit 1 if any
@@ -4819,6 +4821,8 @@ they stay for the lesson, not as a description of the code.
   the log tier, and the two combination designs that were rejected
 - **Evaluation:** `docs/knowledge-effectiveness.md` — the evidence taxonomy,
   the cohort split, the ablation matrix, the gates, and what it refuses to claim
+- **Public benchmarks:** `docs/benchmarks.md` — the free set, how to read it,
+  what would stop a release, and why it only reports
 - **Tuning:** `docs/retrieval-tuning.md` — the stage model, why re-fusion makes
   a parameter search affordable, and the gates that keep a winner from being
   promoted by its own evidence

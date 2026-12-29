@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+from pheasant import cli_benchmarks
 from pheasant.sync.worker import PROGRESS_MARKER as worker_progress_marker
 
 
@@ -1725,6 +1726,7 @@ def main(argv: list[str] | None = None) -> int:
         "eval", help="Build evaluation sets from what this region was really asked."
     )
     eval_sub = eval_p.add_subparsers(dest="eval_command", required=True)
+    cli_benchmarks.add_parser(eval_sub)
     eval_boot_p = eval_sub.add_parser(
         "bootstrap",
         help="Turn the interaction ledger into a de-identified evaluation case set.",
@@ -2369,6 +2371,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(render_report(report))
         return 0 if report["verdict"] == "go" else 1
+    if args.command == "eval" and args.eval_command == "bench":
+        return cli_benchmarks.handle(args)
     if args.command == "eval" and args.eval_command == "taxonomy":
         from pheasant.evaluation.proof import DEFAULT_TAXONOMY
 
