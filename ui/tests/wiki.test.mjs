@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { load } from "./load.mjs";
 
@@ -42,4 +43,11 @@ test("the measures say a number and what to aim for", () => {
   assert.equal(rows["Page current after a sync"], "45 s");
   assert.equal(rows["This month, whole workspace"], "$1.20 of $10.00");
   assert.equal(measureRows({ enabled: true })[2].value, "No update yet");
+});
+
+test("EXT-1: an extension can add a section to a wiki page", () => {
+  const read = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+  assert.match(read("extensions.tsx"), /wikiSections\?: readonly WikiSectionUi\[\]/);
+  assert.match(read("wiki/PageView.tsx"), /one\.wikiSections \?\? \[\]/);
+  assert.match(read("wiki/PageView.tsx"), /one\.applies\?\.\(page\) \?\? true/);
 });

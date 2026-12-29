@@ -323,7 +323,7 @@ def _documents(
             if row is None:
                 continue
             if artifact_scope.is_artifacts_source(source) and not pack_scope.sources_leave(
-                state, path, leaving
+                state, source, path, leaving
             ):
                 unsourced[source] += 1
                 continue
@@ -497,6 +497,7 @@ def build(
     writer = layers.LayerWriter(folder)
     vectors = layers.VectorWriter(folder) if vector is not None and measured else None
     counts: dict[str, int] = defaultdict(int)
+    wiki_pages = 0
     sample: list[tuple[str, list[float]]] = []
     with state.conn:
         state.backend.begin_snapshot()
@@ -504,6 +505,7 @@ def build(
         total = len(scope.documents)
         for document, passages, ids in _documents(context, scope):
             counts[document["source"]] += 1
+            wiki_pages += pack_scope.is_wiki_page(document["source"], document["path"])
             writer.add(document, passages)
             if vectors is not None and ids:
                 stored = vector.store.vectors_for(ids)
@@ -570,6 +572,7 @@ def build(
                 "documents": writer.documents,
                 "passages": writer.chunks,
                 "characters": writer.characters,
+                **({"wiki_pages": wiki_pages} if wiki_pages else {}),
             },
             "layers": [container.layer_entry(path) for path in paths],
             **added,

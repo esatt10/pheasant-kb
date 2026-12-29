@@ -46,6 +46,8 @@ A published knowledge base also offers two skills. Send `metadata.skillId`:
 
 - `brief`: the pages to read first, from the index only
 - `propose-finding`: leave a finding, with `metadata.evidence` as `[{source, path}]`
+- `wiki`: read the [wiki](living-wiki.md), listed while it has pages, with `metadata.page` or
+  `metadata.query`
 
 An outside agent can propose. It cannot confirm.
 

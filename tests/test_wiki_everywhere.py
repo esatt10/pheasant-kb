@@ -199,7 +199,10 @@ def test_run_2_a_private_wiki_is_its_owners_alone(desk):
         reply = desk["client"].get(path, headers=desk[who])
         assert reply.status_code in (403, 404) and "pages" not in reply.json()
         told = _mcp(desk, who, "list_wiki_pages", {"knowledge_base": PRIVATE})
-        assert told.get("error"), told
+        assert told.get("error"), [
+            (c.get("source_id"), c.get("node_id"), c.get("type"), c.get("relative_path"))
+            for c in told["citations"]
+        ]
     desk["inside"] = {**desk["op"], "X-Pheasant-Knowledge-Base": PRIVATE}
     body = {"name": "wiki.enabled", "value": False}
     reply = desk["client"].put("/admin/settings", json=body, headers=desk["inside"])
@@ -256,3 +259,99 @@ def test_perf_1_the_measures_say_what_is_backed_how_soon_and_what_it_cost(desk):
     _call(desk, "GET", path, None, None, 401)
     given = {"action": "measures", "knowledge_base": KB}
     assert _mcp(desk, "dana", "manage_wiki", given) == told
+
+
+@pytest.fixture
+def outside(desk: dict[str, Any]) -> Any:
+    rules = desk["context"].config.agents
+    a2a = desk["client"].app.state.services.config.server.a2a
+    before = (rules.own_agent_addresses, a2a.enabled)
+    rules.own_agent_addresses, a2a.enabled = True, True
+    yield desk
+    _call(desk, "DELETE", f"/agents/publication?knowledge_base={KB}", "op")
+    rules.own_agent_addresses, a2a.enabled = before
+
+
+def _card_skills(desk: dict[str, Any]) -> set[str]:
+    card = _call(desk, "GET", f"/a2a/{KB}/.well-known/agent-card.json", "dana")
+    return {skill["id"] for skill in card["skills"]}
+
+
+def test_ext_1_a_published_agent_lists_and_reads_the_wiki_until_it_is_off(outside):
+    from tests.test_agent_runs_api import _send
+
+    _built(outside)
+    _call(outside, "PUT", f"/agents/publication?knowledge_base={KB}", "op", {})
+    assert "wiki" in _card_skills(outside)
+    listed = _send(outside, f"/a2a/{KB}", "dana", "pages", metadata={"skillId": "wiki"}).json()
+    assert "harbor-ledger" in json.dumps(listed["task"]["artifacts"])
+    page = {"skillId": "wiki", "page": "harbor-ledger"}
+    read = _send(outside, f"/a2a/{KB}", "dana", "read it", metadata=page).json()
+    assert "Lisbon" in json.dumps(read["task"]["artifacts"])
+    assert "ledger-3.md" in json.dumps(read["task"]["artifacts"])
+    assert _send(outside, f"/a2a/{KB}", "nobody", "read it", metadata=page).status_code == 401
+    _switch(outside, False)
+    assert "wiki" not in _card_skills(outside)
+    closed = _send(outside, f"/a2a/{KB}", "dana", "read it", metadata=page).json()
+    assert closed["task"]["status"]["state"] == "TASK_STATE_REJECTED"
+    assert "Lisbon" not in json.dumps(closed)
+
+
+def test_api_2_a_page_is_changed_through_ones_own_agent_over_a2a(outside):
+    from tests.test_agent_runs_api import _send
+
+    _built(outside)
+    page = _page(outside)
+    held = _call(outside, "PUT", "/agent/address", "dana", {"enabled": True})
+    step = {"do": "wiki.pin", "kb": KB, "page": NAME}
+    outside["model"].replies = [{"kind": "do", "steps": [step]}]
+    said = f"@agent pin the {NAME} page"
+    assert _send(outside, held["address"], "eve", said).status_code == 404
+    assert _send(outside, held["address"], "nobody", said).status_code == 401
+    status = _send(outside, held["address"], "dana", said).json()["task"]["status"]
+    assert status["state"] in ("TASK_STATE_INPUT_REQUIRED", "TASK_STATE_COMPLETED"), status
+    assert _page(outside)["revision"] == page["revision"]
+    _call(outside, "PUT", "/agent/address", "dana", {"enabled": False})
+
+
+def test_ui_2_at_wiki_cites_nothing_but_pages(desk):
+    _built(desk)
+    with workspace_scope.system(), workspace_scope.pool(), workers.act_as(workers.SYNCS):
+        desk["tools"].engine.sync_source("temp~artifacts", "incremental")
+    asked = {"question": "@wiki who owns Harbor Ledger?"}
+    told = _call(desk, "POST", f"/k/{KB}/assistant/chat", "dana", asked)
+    paths = {str(c.get("relative_path") or c.get("path")) for c in told["citations"]}
+    assert paths and all(path.startswith("wiki/") for path in paths), paths
+
+
+def test_off_1_an_export_of_the_tables_leaves_out_pages_nobody_is_shown(desk):
+    from pheasant import analytics
+
+    _built(desk)
+
+    def exported() -> list[Any]:
+        with workspace_scope.system(), workspace_scope.pool():
+            columns = [("id", "TEXT"), ("kind", "TEXT")]
+            pages = analytics._stream_table(desk["state"], "saved_artifacts", columns, 1)
+            return [row for page in pages for row in page if row[1] == "wiki"]
+
+    assert len(exported()) == 1
+    _switch(desk, False)
+    _tick(desk)
+    assert exported() == []
+
+
+def test_safe_1_undoing_a_rewrite_brings_back_what_it_cited(desk):
+    from pheasant.services import wiki_store
+
+    source = {"index": 1, "source": "s", "path": "a.md", "status": "current"}
+    unit = {"id": "u1", "text": "Old.", "citations": [1], "origin": "source", "state": "backed"}
+    held = {"blocks": [{"type": "paragraph", "sentences": [unit]}], "id": "s1", "heading": "One"}
+    before = {"title": "T", "sections": [held], "sources": [source], "revision": 1}
+    payload: dict[str, Any] = {}
+    wiki_store.draft_store._remember(payload, before, "rewrite", cited=before["sources"])
+    after = {"title": "T", "sections": [], "sources": [], "revision": 2}
+    assert wiki_store.step_back(after, payload) == "rewrite"
+    assert [one["index"] for one in after["sources"]] == [1] and "cited" not in after
+    [(_section, back)] = list(wiki_store.doc.sentences(after))
+    assert back["text"] == "Old." and back["stale"] is True

@@ -19,6 +19,7 @@ ACL_UNMAPPED = "PACK_ACL_UNMAPPED"
 HELD = "HELD_FOR_REVIEW"
 UNSOURCED = "ORIGIN_NOT_INCLUDED"
 _SAVED = re.compile(r"--([0-9a-f]{16,40})/")
+_WIKI = re.compile(r"^wiki/([^/]+)/")
 _LIMITED = ("private", "owner")
 
 
@@ -320,15 +321,24 @@ def _note_unseen_private(context: ServiceContext, scope: Scope, seen: dict[str, 
         scope.leave_out(PRIVATE, "some documents here are private to their owner")
 
 
-def sources_leave(state: Any, path: str, leaving: Container[tuple[str, str]]) -> bool:
+def _saved_rows(state: Any, source: str, path: str) -> list[Any]:
+    page = _WIKI.search(path)
+    if page:
+        return state.rows(
+            "SELECT a.payload_json FROM saved_artifacts a JOIN wiki_pages w ON w.artifact_id=a.id "
+            "WHERE w.source_id=? AND w.slug=?",
+            (source, page.group(1)),
+        )
+    found = _SAVED.search(path)
+    if not found:
+        return []
+    return state.rows("SELECT payload_json FROM saved_artifacts WHERE id=?", (found.group(1),))
+
+
+def sources_leave(state: Any, source: str, path: str, leaving: Container[tuple[str, str]]) -> bool:
     from pheasant.services import served_evidence
 
-    found = _SAVED.search(path)
-    rows = (
-        state.rows("SELECT payload_json FROM saved_artifacts WHERE id=?", (found.group(1),))
-        if found
-        else []
-    )
+    rows = _saved_rows(state, source, path)
     if not rows:
         return False
     payload = json.loads(rows[0]["payload_json"] or "{}")
@@ -345,4 +355,14 @@ def sources_leave(state: Any, path: str, leaving: Container[tuple[str, str]]) ->
 
 
 def is_saved(path: str) -> bool:
-    return _SAVED.search(path) is not None
+    return _SAVED.search(path) is not None or is_wiki(path)
+
+
+def is_wiki(path: str) -> bool:
+    return _WIKI.search(path) is not None
+
+
+def is_wiki_page(source: str, path: str) -> bool:
+    from pheasant.services.artifact_scope import is_artifacts_source
+
+    return is_artifacts_source(source) and is_wiki(path)

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, request } from "../api/client";
 import type { Watch } from "../api/types";
 import { Button, Field, TextArea, serviceErrorMessage } from "../components/form";
+import { useUiExtensions } from "../extensions";
 import { useSession } from "../state/session";
 import { logSays, markOf, type WikiBlock, type WikiPageData, type WikiSentence, type WikiSource } from "./wikiModel";
 
@@ -25,6 +26,7 @@ export function PageView({
   const client = useQueryClient();
   const navigate = useNavigate();
   const { dispatch } = useSession();
+  const extensions = useUiExtensions();
   const [editing, setEditing] = useState<WikiSentence | null>(null);
   const [fixing, setFixing] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -71,6 +73,7 @@ export function PageView({
     />
   );
   const failed = change.error ?? remove.error;
+  const extra = extensions.flatMap((one) => one.wikiSections ?? []).filter((one) => one.applies?.(page) ?? true);
 
   return (
     <article className="wiki__page" aria-label={page.title}>
@@ -120,6 +123,12 @@ export function PageView({
               onCancel={() => setEditing(null)}
             />
           ) : null}
+        </section>
+      ))}
+      {extra.map(({ id, title, Section }) => (
+        <section key={id} aria-label={title}>
+          <h3>{title}</h3>
+          <Suspense fallback={<p className="muted small">Loading…</p>}><Section page={page} /></Suspense>
         </section>
       ))}
       <section aria-label="Sources">

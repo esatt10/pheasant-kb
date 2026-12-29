@@ -194,7 +194,7 @@ def change(
         if undo:
             base = shown(payload)
             if base is not None:
-                draft_store._remember(payload, base, undo)
+                draft_store._remember(payload, base, undo, cited=base["sources"])
         outcome = apply(document, payload)
         document = payload["draft"]
         document["revision"] = int(document["revision"]) + 1
@@ -208,7 +208,15 @@ def change(
 def step_back(document: dict[str, Any], payload: dict[str, Any]) -> str:
     if not payload.get("undo"):
         raise InvalidRequest("this page has no earlier version")
-    return draft_store.step_back(document, payload)
+    label = draft_store.step_back(document, payload)
+    held = {int(source["index"]) for source in document["sources"]}
+    gone = [s for s in document.pop("cited", []) if int(s["index"]) not in held]
+    document["sources"] += [{**source, "status": "changed"} for source in gone]
+    back = {int(source["index"]) for source in gone}
+    for _section, unit in doc.sentences(document):
+        if back & set(unit["citations"]):
+            unit["stale"] = True
+    return label
 
 
 def note(payload: dict[str, Any], did: str, by: str, **more: Any) -> None:

@@ -112,6 +112,13 @@ def status(context: ServiceContext) -> dict[str, Any]:
     }
 
 
+def has_pages(context: ServiceContext, kb_id: str) -> bool:
+    with kb_scope.bound_owner(context.state, kb_id):
+        return wiki_upkeep.visible(context, kb_id) and bool(
+            tables.pages(context.state, kb_id, tables.PUBLISHED)
+        )
+
+
 def index(
     context: ServiceContext,
     *,

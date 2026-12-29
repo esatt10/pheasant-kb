@@ -392,14 +392,14 @@ def card(
                 version=shown["version"],
                 secured=secured,
             )
-        from pheasant.services.a2a_knowledge import SKILLS
+        from pheasant.services.a2a_knowledge import skills_of
 
         return _card(
             context,
             endpoint=endpoint,
             name=row["name"],
             description=row["description"],
-            skills=[*row["skills"], *SKILLS],
+            skills=[*row["skills"], *skills_of(context, endpoint)],
             base=base,
             version=_version([row]),
             secured=secured,

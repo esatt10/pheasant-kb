@@ -362,7 +362,7 @@ inside a quote, and never quote text the passages do not contain.""",
 }
 
 _LEADING = re.compile(r"^\s*@(?P<name>[a-z][\w-]*)\b[:,]?\s*", re.IGNORECASE)
-_SCOPE_FLAG = re.compile(r"(?<![\w@.])@(?P<name>current|this|dir|directory|cwd)\b[:,]?", re.I)
+_SCOPE_FLAG = re.compile(r"(?<![\w@.])@(?P<name>current|this|dir|directory|cwd|wiki)\b[:,]?", re.I)
 _NAME = r"(?:\"[^\"]*\"|'[^']*'|“[^”]*”|[^\s,\"'“]+)"
 _FILEISH = r"(?:\"[^\"]*\"|'[^']*'|“[^”]*”|[^\s,\"'“]*[./][^\s,\"'“]*)"
 _SCOPE_EXCLUDE = re.compile(

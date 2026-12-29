@@ -312,7 +312,7 @@ def _admitted(context: ServiceContext, reached: Reach, ids: list[str]) -> list[d
         if row["private_owner"] or pack_scope.restricted(row["acl"]):
             continue
         if place[0].endswith("artifacts") and pack_scope.is_saved(place[1]):
-            if not pack_scope.sources_leave(context.state, place[1], reached):
+            if not pack_scope.sources_leave(context.state, *place[:2], reached):
                 continue
         seen.add(row["text_hash"])
         kept.append(row)

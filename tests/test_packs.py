@@ -392,8 +392,11 @@ def test_the_guard_reads_every_document_that_leaves(region: Region) -> None:
     assert token not in held and "deploy.md" not in held
 
 
+@pytest.mark.parametrize("kind", ["report", "wiki"])
 @pytest.mark.parametrize("shared", [True, False])
-def test_a_saved_report_leaves_only_with_what_it_cites(region: Region, shared: bool) -> None:
+def test_a_saved_report_or_wiki_page_leaves_only_with_what_it_cites(
+    region: Region, shared: bool, kind: str
+) -> None:
     kb = region.kb("ceramics")
     docs = region.folder(kb, "docs", FILES)
     region.folder(kb, "secret", {"plan.md": "# Plan\n\nThe walrus moves in May.\n"})
@@ -403,11 +406,16 @@ def test_a_saved_report_leaves_only_with_what_it_cites(region: Region, shared: b
     region.state.execute(
         "INSERT INTO saved_artifacts(id, kb_id, owner, kind, title, payload_json, created_at, "
         "updated_at) VALUES(?,?,?,?,?,?,?,?)",
-        (artifact, kb, "me", "report", "Findings", json.dumps(payload), "2026-01-01", "2026-01-01"),
+        (artifact, kb, "me", kind, "Findings", json.dumps(payload), "2026-01-01", "2026-01-01"),
     )
-    region.folder(
-        kb, "artifacts", {f"findings--{artifact}/README.md": "# Findings\n\nAn otter report.\n"}
+    folder = "wiki/findings" if kind == "wiki" else f"findings--{artifact}"
+    region.state.execute(
+        "INSERT INTO wiki_pages(kb_id, source_id, slug, artifact_id, subject, title, kind, state, "
+        "updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        (kb, f"{kb}~artifacts", "findings", artifact, "findings", "Findings", "topic")
+        + ("published", "2026-01-01"),
     )
+    region.folder(kb, "artifacts", {f"{folder}/README.md": "# Findings\n\nAn otter report.\n"})
     region.call(
         "PUT",
         f"/sources/{kb}~secret/sharing",
@@ -417,6 +425,7 @@ def test_a_saved_report_leaves_only_with_what_it_cites(region: Region, shared: b
     _result, data = region.export(kb)
     held = _everything(data, region.tmp)
     assert ("otter" in held) is shared and "walrus" not in held
+    assert ('"wiki_pages"' in held) is (shared and kind == "wiki")
 
 
 def test_a_workspace_without_a_model_opens_it_as_text(region: Region) -> None:

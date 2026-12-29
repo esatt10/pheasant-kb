@@ -45,6 +45,12 @@ def acting() -> BuiltInWorker | None:
     return _ACTING.get()
 
 
+def thread(name: str, target: Callable[..., Any], title: str) -> Any:
+    from threading import Thread
+
+    return Thread(target=running_as(name, target), name=title, daemon=True)
+
+
 def require_names(required: bool) -> None:
     DOOR.names_required = bool(required)
 

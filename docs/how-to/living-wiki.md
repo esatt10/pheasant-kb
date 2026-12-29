@@ -103,3 +103,17 @@ Deleting pages is an Admin's press on an exact list. They are held for
 `explain_node` returns a name's page with its citations when there is one.
 
 A build without `limit` only says how many pages and what they would cost.
+
+### Over A2A, in packs and in exports
+
+A published knowledge base's A2A card lists a `wiki` skill while it has pages. Send a message with
+`metadata.skillId` set to `wiki`: with `page` you get that page, without it the list of pages,
+narrowed by `query`. Your own agent's private address takes the same sentences as the chat, so
+"pin the Harbor Ledger page" works there too, and a delete still waits for your press.
+
+A [knowledge pack](knowledge-packs.md) carries the published pages whose every cited document is in
+the pack, and its manifest says how many (`counts.wiki_pages`). A page that cites anything left
+behind stays behind. The same rule holds for a [served knowledge base](serve-a-knowledge-base.md):
+a page is only quoted when the grant covers every document it cites.
+
+While the wiki is off, neither a pack nor `pheasant export parquet` holds its pages.
