@@ -75,6 +75,7 @@ export function AgentPage() {
             <div
               key={turn.id}
               data-turn={turn.question}
+              data-jump={turn.question}
               ref={(element) => {
                 if (element) ends.current.set(turn.id, element);
                 else ends.current.delete(turn.id);
@@ -82,7 +83,12 @@ export function AgentPage() {
             >
               <div className="msg msg--user"><div className="msg__bubble">{turn.question}</div></div>
               {turn.error ? (
-                <div className="msg"><div className="banner banner--error" role="alert">{turn.error}</div></div>
+                <div className="msg">
+                  <div className="banner banner--error" role="alert">{turn.error}</div>
+                  {turn.id === newest?.id ? (
+                    <Button size="small" disabled={Boolean(busy)} onClick={() => say(turn.question)}>Try again</Button>
+                  ) : null}
+                </div>
               ) : turn.talk ? (
                 <div className="msg talk__reply">
                   <ReplyParts

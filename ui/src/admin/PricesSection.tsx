@@ -26,11 +26,29 @@ export function PricesSection() {
     },
   });
 
-  if (prices.isLoading || (prices.isError && operatorOnly(prices.error))) return null;
+  if (prices.isLoading) return null;
+  if (prices.isError && operatorOnly(prices.error))
+    return (
+      <section className="section prices-section">
+        <h2 className="section__title">Prices</h2>
+        <p className="muted small">
+          Only the operator can see and set prices: an Admin named in the config file under
+          security.entra.role_assignments. An Admin given access in the app is not one.
+        </p>
+      </section>
+    );
   if (prices.isError)
     return <div className="banner banner--error">{(prices.error as Error).message}</div>;
   const data: ModelPrices = prices.data!;
-  if (!data.models.length) return null;
+  if (!data.models.length)
+    return (
+      <section className="section prices-section">
+        <h2 className="section__title">Prices</h2>
+        <p className="muted small">
+          No models are listed in the config file under models, so there is nothing to price.
+        </p>
+      </section>
+    );
 
   const begin = (id: string, effective: ModelPrice | null) => {
     setEditing(id);

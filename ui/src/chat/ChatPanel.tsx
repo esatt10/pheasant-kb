@@ -656,6 +656,7 @@ export function ChatPanel({
               else turnRefs.current.delete(turn.id);
             }}
             data-turn={turn.question}
+            data-jump={turn.question}
           >
             <div className="msg msg--user">
               <div className="msg__bubble">{turn.question}</div>
@@ -665,6 +666,9 @@ export function ChatPanel({
                 <div className="banner banner--error" style={{ marginBottom: 0 }}>
                   {turn.error}
                 </div>
+                {turn.id === newest?.id ? (
+                  <Button size="small" disabled={busy} onClick={() => void submit(turn.question)}>Try again</Button>
+                ) : null}
               </div>
             ) : turn.talk ? (
               <div className="msg talk__reply">

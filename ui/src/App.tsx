@@ -13,6 +13,7 @@ import { PermissionProvider, PermissionPage } from "./state/permissions";
 import { ActivityProvider } from "./activity/ActivityProvider";
 import { AppNav } from "./shell/AppNav";
 import { CommandBar } from "./shell/CommandBar";
+import { PageJump } from "./shell/PageJump";
 import { RegionNotice } from "./shell/RegionNotice";
 import { WriteReceipts } from "./components/WriteReceipts";
 import { ToastHost } from "./components/Toast";
@@ -102,6 +103,7 @@ export function App() {
                   </RouteBoundary>
                 </main>
               </div>
+              <PageJump />
               <CommandBar />
               <ToastHost />
               <SuspendedNotice />

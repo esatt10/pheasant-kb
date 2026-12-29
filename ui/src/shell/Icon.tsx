@@ -33,6 +33,8 @@ const PATHS: Record<string, string> = {
   fit: "M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4",
   panel: "M3 4h14v12H3zM3 11h14",
   back: "M12 4l-6 6 6 6",
+  up: "M10 16V4M5 9l5-5 5 5",
+  contents: "M3 5h.01M3 10h.01M3 15h.01M7 5h10M7 10h10M7 15h10",
   sliders: "M3 6h8M15 6h2M13 4v4M3 14h2M9 14h8M7 12v4",
   plug: "M7 2v4M13 2v4M5 6h10v3a5 5 0 0 1-10 0zM10 14v4",
   web: "M8 4H4v12h12v-4M11 3h6v6M17 3l-8 8",

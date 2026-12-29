@@ -91,3 +91,75 @@ def test_adm_2_every_old_tab_address_still_opens_its_page(browser: Any, url: str
         chosen = page.locator('.admin-tabs--pages [role="tab"][aria-selected="true"]')
         chosen.wait_for()
         assert chosen.inner_text() == label
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_long_page_is_crossed_without_scrolling_through_it(
+    browser: Any,  # noqa: F811
+    url: str,
+    size: tuple[int, int],
+) -> None:
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    broken: list[str] = []
+    page.on("pageerror", lambda error: broken.append(str(error)))
+    page.goto(f"{url}/admin?tab=config")
+    opener = page.get_by_role("button", name="On this page")
+    opener.wait_for()
+    top = "document.querySelector('#main .page').scrollTop"
+    opener.press("Enter")
+    panel = page.get_by_role("navigation", name="On this page")
+    sections = panel.get_by_role("listitem")
+    assert sections.count() > 1
+    if SHOTS:
+        page.screenshot(path=f"{SHOTS}/jump-{size[0]}.png")
+    box = panel.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= size[0] and box["y"] >= 0
+    name = sections.last.inner_text()
+    sections.last.get_by_role("button").click()
+    page.wait_for_function(f"{top} > 100")
+    assert panel.count() == 0
+    page.wait_for_function("name => document.activeElement.textContent.includes(name)", arg=name)
+    page.get_by_role("button", name="Back to top").click()
+    page.wait_for_function(f"{top} < 5")
+    opener.press("Enter")
+    page.keyboard.press("Escape")
+    assert panel.count() == 0
+    page.goto(f"{url}/watches")
+    page.get_by_role("heading", level=1).wait_for()
+    page.wait_for_timeout(600)
+    assert opener.count() == 0, "a short page has nothing to jump across"
+    assert not broken
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_long_chat_lists_its_questions_clear_of_the_composer(
+    browser: Any,  # noqa: F811
+    url: str,
+    size: tuple[int, int],
+) -> None:
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    away = [r"**/assistant/chat*", r"**/assistant/chat/**", "**/agent/talk"]
+    for address in away:
+        page.route(address, lambda route: route.fulfill(status=502, body="<html>away</html>"))
+    page.goto(url)
+    box = page.get_by_label("Ask a question")
+    asked = [f"{name} question " + "with many words " * 250 for name in ("First", "Second", "Third")]
+    for number, words in enumerate(asked, start=1):
+        box.fill(words)
+        box.press("Enter")
+        page.locator(".banner--error").nth(number - 1).wait_for()
+    said = page.locator(".banner--error").last.inner_text()
+    assert "not answering right now" in said and "502" not in said
+    assert page.get_by_role("button", name="Try again").count() == 1
+    opener = page.get_by_role("button", name="On this page")
+    opener.wait_for()
+    button = opener.bounding_box()
+    chat = page.locator(".chat__scroll").bounding_box()
+    assert button["y"] + button["height"] <= chat["y"] + chat["height"]
+    opener.click()
+    sections = page.get_by_role("navigation", name="On this page").get_by_role("listitem")
+    assert [text.split()[0] for text in sections.all_inner_texts()] == ["First", "Second", "Third"]
+    if SHOTS:
+        page.screenshot(path=f"{SHOTS}/jump-chat-{size[0]}.png")
+    sections.first.get_by_role("button").click()
+    page.wait_for_function("document.querySelector('.chat__scroll').scrollTop < 60")

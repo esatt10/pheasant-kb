@@ -960,6 +960,9 @@ of either empties it, so nothing else resets queries. Every query's request is
 aborted when nobody watches it, except the first load of the lists in
 `FINISH_FIRST_LOAD`. Poll through `pollWhile` / `pollEvery`: they slow with the
 answer's own time and with an idle person. The Graph page has no canvas view.
+`shell/PageJump.tsx` is the one control for crossing a long page: it finds whatever
+scrolls in `#main` by itself, so a page adds nothing (a chat marks its turns with
+`data-jump`). A failed response is worded by `api/failure.ts`, never a bare status.
 
 **Knowledge Builder is one modelling canvas** (`ui/src/builder/`; `model.ts` is
 the pure half: picks per knowledge base where the nearest decision wins, turned
