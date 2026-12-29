@@ -4,9 +4,19 @@ from pheasant.services.errors import ServiceError
 
 __all__ = [
     "AgentsNotReady",
+    "ChangedSince",
     "ClaimLost",
     "FindingChanged",
     "FindingNotFound",
+    "ApprovalNotFound",
+    "ApprovalSettled",
+    "HoldNotFound",
+    "OwnAddressOff",
+    "PersonNeeded",
+    "RunLimit",
+    "RunNotFound",
+    "RunSettled",
+    "StillLeaving",
     "JobClosed",
     "JobSpaceNotFound",
     "PreparedItemChanged",
@@ -185,3 +195,97 @@ class ScheduleLimit(ServiceError):
 class ScheduleChanged(ServiceError):
     status = 409
     code = "SCHEDULE_CHANGED"
+
+
+class ApprovalNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_APPROVAL"
+
+    def __init__(self, approval: str) -> None:
+        super().__init__(f"Nothing with the id {approval} waits for you")
+
+
+class ApprovalSettled(ServiceError):
+    status = 409
+    code = "APPROVAL_SETTLED"
+
+    def __init__(self, state: str) -> None:
+        said = {
+            "done": "This was done already. Nothing is done twice.",
+            "declined": "This was declined, so nothing is done.",
+            "lapsed": "This card is out of date, so nothing was done. Ask again.",
+            "running": "This is being done now.",
+        }
+        super().__init__(said.get(state, "This card cannot be used again."))
+
+
+class PersonNeeded(ServiceError):
+    status = 403
+    code = "PERSON_NEEDED"
+
+    def __init__(self, link: str = "") -> None:
+        where = f" Open {link}" if link else " Open pheasant"
+        super().__init__(
+            f"Only a signed-in person can approve this; a key or another agent cannot.{where} "
+            "and press it there."
+        )
+
+
+class HoldNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_HELD_ITEM"
+
+    def __init__(self, hold_id: str) -> None:
+        super().__init__(f"Nothing you deleted is held under {hold_id}")
+
+
+class StillLeaving(ServiceError):
+    status = 409
+    code = "STILL_LEAVING"
+    retryable = True
+
+    def __init__(self, label: str) -> None:
+        super().__init__(f"{label} is still being taken out. Bring it back in a minute.")
+
+
+class ChangedSince(ServiceError):
+    status = 409
+    code = "CHANGED_SINCE"
+
+    def __init__(self, what: str) -> None:
+        super().__init__(f"{what} was changed again since, so it is left as it is now.")
+
+
+class RunNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_AGENT_RUN"
+
+    def __init__(self, run: str) -> None:
+        super().__init__(f"You have no agent run {run}")
+
+
+class RunSettled(ServiceError):
+    status = 409
+    code = "RUN_SETTLED"
+
+    def __init__(self, state: str) -> None:
+        super().__init__(f"This run is {state}, so that is not possible.")
+
+
+class RunLimit(ServiceError):
+    status = 429
+    code = "RUN_LIMIT"
+    retryable = True
+
+    def __init__(self, most: int) -> None:
+        super().__init__(f"Your agent does {most} things at once. Wait for one or stop one.")
+
+
+class OwnAddressOff(ServiceError):
+    status = 409
+    code = "OWN_ADDRESS_OFF"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Agent addresses for people are off here. An Admin can switch them on in Admin."
+        )

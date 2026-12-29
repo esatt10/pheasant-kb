@@ -10,7 +10,9 @@ from typing import Any
 
 from pheasant.persistence import (
     agent_records,
+    agent_runs,
     answer_slots,
+    approvals,
     batches,
     change_events,
     commit_fence,
@@ -117,6 +119,8 @@ def required_columns() -> dict[str, str | tuple[str, ...]]:
         **prepared.REQUIRED_COLUMNS,
         **schedules.REQUIRED_COLUMNS,
         **agent_records.REQUIRED_COLUMNS,
+        **approvals.REQUIRED_COLUMNS,
+        **agent_runs.REQUIRED_COLUMNS,
         **speech_clips.REQUIRED_COLUMNS,
         **ANSWER_REQUIRED_COLUMNS,
         **GUARD_REQUIRED_COLUMNS,

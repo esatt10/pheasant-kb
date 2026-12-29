@@ -354,6 +354,18 @@ See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-
 | GET | `/agent/actions` | Everything the agent can do: right, level, undo and an example |
 | GET | `/agent/session-settings` | What sessions start with, and what is locked |
 | PUT | `/agent/session-settings` | `{"settings", "locked"}`: workspace defaults and locks (`settings.manage`) |
+| POST | `/agent/runs` | `{"text", "conversation_id", "scope", "knowledge_base", "settings"}`: ask your agent and follow it. See [Approvals](../how-to/agent-approvals.md) |
+| GET | `/agent/runs` | Your last 50 runs |
+| GET | `/agent/runs/{run_id}` | One run; `wait` holds the reply up to 55 s. `waiting` carries the approval's link |
+| POST | `/agent/runs/{run_id}/stop` | Stop it before its next step |
+| POST | `/agent/runs/{run_id}/resume` | Go on after a stop, a failure or a restart |
+| GET | `/agent/address` | Your agent's private A2A address, when it is on |
+| PUT | `/agent/address` | `{"enabled"}`, signed in: a new address each time |
+| GET | `/approvals` | What waits for you; `everything=true` adds what was decided |
+| GET | `/approvals/{approval_id}` | One approval with every item it names, 200 at a time (`after`) |
+| POST | `/approvals/{approval_id}` | `{"approve", "everything"}`, by a signed-in person only (`403 PERSON_NEEDED`) |
+| GET | `/held` | What you deleted that can still be brought back |
+| POST | `/held/{hold_id}/restore` | Bring one back |
 | GET | `/agent/sessions` | Your agent sessions; `everyone=true` lists all without words (`security.manage`) |
 | GET | `/agent/sessions/export` | Sessions and steps as `jsonl`, `csv` or `prov` |
 | GET | `/agent/sessions/{session_id}` | One session, step by step |

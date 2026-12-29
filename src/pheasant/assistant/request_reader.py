@@ -104,6 +104,12 @@ OPERATIONS: dict[str, tuple[str, str]] = {
         "Take documents or pages out of a knowledge base and keep them out.",
         "documents (list of names or paths), source, kb",
     ),
+    words.DELETE_MANY: (
+        "Delete several things at once, picked by what they share. For one named thing use the "
+        "operation for that kind. One card lists everything before anything is deleted.",
+        "what (documents, sources, saved or knowledge_bases), kb, source, names (list), contains "
+        "(a word in the name), folder, ending (such as pdf), unused (true for never used)",
+    ),
     words.RESTORE_DOCUMENT: (
         "Bring back documents that were taken out.",
         "documents (list of names or paths), source, kb",

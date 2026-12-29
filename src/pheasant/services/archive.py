@@ -38,6 +38,8 @@ class ArchiveRequest:
     principal_groups: list[str] | None = None
     actor: str | None = None
     folders: list[str] | None = None
+    artifact_ids: tuple[str, ...] = ()
+    approval: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,14 +57,14 @@ def archive_documents(context: ServiceContext, request: ArchiveRequest) -> dict[
     require_permission("sources.manage")
 
     kb_id = context.knowledge_base(request.knowledge_base)
-    from pheasant.services import knowledge_bases, scope
+    from pheasant.services import holding, knowledge_bases, scope
 
     knowledge_bases.require_writable(context, kb_id, request.source_name)
-    names = _requested(request.documents, request.folders)
+    names = [] if request.artifact_ids else _requested(request.documents, request.folders)
 
     chosen: dict[str, Any] = {
         key: row
-        for key, row in _folder_rows(context, request).items()
+        for key, row in {**_folder_rows(context, request), **_by_id(context, request)}.items()
         if kb_scope.owns(
             context.state, kb_id, str(row["source_id"]), context.config.knowledge_base_id
         )
@@ -97,7 +99,24 @@ def archive_documents(context: ServiceContext, request: ArchiveRequest) -> dict[
             archived_by=request.actor or request.principal,
             acl=_acl_of(context, artifact_id),
         )
-        documents.append(_document(source_name, str(row["relative_path"]), artifact_id, kind))
+        path = str(row["relative_path"])
+        if kind == "removed" or request.approval:
+            holding.keep(
+                context,
+                holding.DOCUMENT,
+                f"{source_name}/{path}",
+                path,
+                kb_id=kb_id,
+                data={
+                    "source": source_name,
+                    "path": path,
+                    "upload": kind == "removed",
+                    "artifact_id": artifact_id,
+                },
+                approval=request.approval,
+                who=request.principal,
+            )
+        documents.append(_document(source_name, path, artifact_id, kind))
         by_source.setdefault(source_name, []).append(str(row["relative_path"]))
     sources = {name: _apply_removal(context, name) for name in sorted(by_source)}
     from pheasant.services import artifacts, watch_notices
@@ -237,6 +256,16 @@ def _indexing(context: ServiceContext) -> Indexing:
 
 MAX_FOLDER_DOCUMENTS = 5000
 MAX_LISTED = 200
+
+
+def _by_id(context: ServiceContext, request: ArchiveRequest) -> dict[str, Any]:
+    if not request.artifact_ids:
+        return {}
+    rows = context.state.rows(
+        "SELECT id, source_id, relative_path, acl FROM artifacts WHERE id = ANY(?)",
+        (list(request.artifact_ids),),
+    )
+    return {str(row["id"]): row for row in _readable(context, list(rows), request)}
 
 
 def _folder_names(raw: list[str] | str | None) -> list[str]:

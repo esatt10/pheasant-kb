@@ -241,8 +241,13 @@ TABLES: dict[str, Kept] = {
         "agent_sessions",
         "agent_steps",
         "agent_session_opens",
+        "agent_approvals",
+        "agent_approval_items",
+        "held_removals",
+        "agent_addresses",
     ),
     **_rows(WORKING, "agents", "90 days, or until the person deletes it", "agent_words"),
+    **_rows(WORKING, "agents", "90 days after it ends", "agent_runs"),
     **_rows(
         WORKING,
         "agents",

@@ -216,6 +216,8 @@ RULES: tuple[Rule, ...] = (
             "/live-sources",
             "/agents",
             "/agent",
+            "/approvals",
+            "/held",
             "/agent-jobs",
             "/briefs",
             "/changes",

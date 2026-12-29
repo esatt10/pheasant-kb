@@ -36,6 +36,14 @@ class AgentsSettings(ModelMixin):
     space_idle_hours: float = 24.0
     claim_minutes: float = 15.0
     session_words_days: int = 90
+    approval_hours: float = 24.0
+    hold_days: float = 14.0
+    delete_batch: int = 500
+    keys_delete_at_once: bool = True
+    tools_delete_at_once: bool = False
+    runs_per_person: int = 4
+    own_agent_addresses: bool = False
+    own_agent_tools: bool = False
 
     def __post_init__(self) -> None:
         for item in fields(self):

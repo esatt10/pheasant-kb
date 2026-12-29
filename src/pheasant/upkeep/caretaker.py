@@ -276,6 +276,8 @@ class Caretaker:
             rule = next((r for r in rules.HOLDS if r.id == item["rule"]), None)
             if rule is not None:
                 waiting.setdefault(str(item["kb_id"] or ""), []).append(("leave", rule, item))
+            elif item["rule"] == items.DELETED and str(item["remove_after"]) <= stamp(env.now):
+                report["removed"] += int(items.remove(self.state, item))
         for rule in rules.HOLDS:
             for item in rules.ripe(env, rule):
                 waiting.setdefault(str(item["kb_id"] or ""), []).append(("hold", rule, item))

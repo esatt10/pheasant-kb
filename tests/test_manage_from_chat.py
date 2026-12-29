@@ -155,7 +155,7 @@ def test_a_knowledge_base_is_made_renamed_archived_restored_and_removed_from_cha
     assert _kbs(region)["q3-launch"]["lifecycle"] == "active"
 
     card = _card(region, "delete the knowledge base Autumn launch")
-    assert card["danger"] and "48 hours" in str(card["rows"])
+    assert card["danger"] and "14 days" in str(card["rows"])
     done = _confirm(region, card)
     assert _kbs(region)["q3-launch"]["lifecycle"] == "purge_scheduled"
     _do(region, done["undo"])

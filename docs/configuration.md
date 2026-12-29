@@ -1300,6 +1300,14 @@ starting value; all but the two switches can be changed while the region runs.
 | `space_idle_hours` | number | `24` | A job space nobody touched for this long closes. |
 | `claim_minutes` | number | `15` | How long one agent holds a part of a job without extending its claim. |
 | `session_words_days` | number | `90` | How long the words of an agent session are kept (7 to 365). What was done stays. |
+| `approval_hours` | number | `24` | How long a card waits to be pressed before it lapses. |
+| `hold_days` | number | `14` | How long something deleted is kept, and can be brought back. |
+| `delete_batch` | integer | `500` | The most items one press deletes. A longer list asks once for each part. |
+| `keys_delete_at_once` | boolean | `true` | Whether a delete sent to the HTTP API with a key happens at once. `false` makes it wait for a signed-in person. |
+| `tools_delete_at_once` | boolean | `false` | The same for MCP delete tools. |
+| `runs_per_person` | integer | `4` | How many followed requests (`POST /agent/runs`) one person has at work at once. |
+| `own_agent_addresses` | boolean | `false` | Whether a person may switch on a private A2A address for their agent. |
+| `own_agent_tools` | boolean | `false` | Whether `/mcp/me` is served. |
 
 ---
 
@@ -1548,7 +1556,7 @@ A running server reads these per call.
 |---|---|---|---|
 | `enabled` | bool | `true` | Whether new pooled knowledge bases can be created. Off keeps existing ones readable. |
 | `default_ttl_days` | integer | `0` | Lifetime of a new knowledge base whose creator names none. `0` lives until archived. |
-| `purge_grace_hours` | integer | `48` | How long a removal waits before the knowledge base's sources are removed; `cancel_purge` restores it before then. |
+| `purge_grace_hours` | integer | `336` | How long a removal waits before the knowledge base's sources are removed; `cancel_purge` restores it before then. |
 | `private_retention_days` | integer | `30` | When a person is disabled, their private knowledge bases are frozen and scheduled for purge this many days later. Only private knowledge bases are affected, and an owner who returns restores them before the purge. See [security](security.md#private-items-under-forced-row-security). |
 | `max_pooled` | integer | `200` | Pooled knowledge bases the region holds at once (archived ones count). |
 | `pooled_limit_gb` | number | `0` | A ceiling on each pooled knowledge base's indexed content, as `storage.knowledge_base_limit_gb` is the region's. At it, that knowledge base's growing syncs are skipped and submissions refused with `507 KNOWLEDGE_BASE_FULL`; the others carry on. `0`: no ceiling of its own. |

@@ -448,13 +448,11 @@ class PheasantTools(
         require_permission("sources.manage")
         self._require_knowledge_base(knowledge_base)
         self._require_source(source_name)
-        if self._remote_graph:
-            raise RuntimeError(
-                "source removal changes the graph and must run on the indexer/control plane"
-            )
-        self.engine.remove_source(source_name)
+        from pheasant.services import holding
+
+        done = holding.remove_source(self.services, source_name)
         self._audit(source_name, "remove_source", actor, transport, client_id, utc_now())
-        return {"status": "removed", "source_name": source_name}
+        return done
 
     def promote_runtime_source_to_config(
         self,

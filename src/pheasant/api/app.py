@@ -1951,10 +1951,16 @@ def create_app(
         return {"status": "disabled", "source_name": source_id}
 
     @app.delete("/sources/{source_id}")
-    def remove_source(source_id: str) -> dict:
+    def delete_source(source_id: str) -> dict:
+        from pheasant.services import asking_first, holding
+
         if not state.get_source(source_id):
             raise HTTPException(status_code=404, detail=f"Unknown source: {source_id}")
         pack_follow.require_editable_source(services, source_id)
+        asked = asking_first.source(services, source_id, "api")
+        return asked or holding.remove_source(services, source_id)
+
+    def remove_source(source_id: str) -> dict:
         queued: list[str] = []
         if not role_policy.is_default and config.sync.queue.enabled:
             state.set_source_enabled(source_id, False, "removal_queued")

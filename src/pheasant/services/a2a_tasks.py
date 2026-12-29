@@ -355,6 +355,8 @@ def _begin(
     if served is not None:
         run.agent = served[0]
         run.asked = run.agent.structured(message)
+        if run.asked is not None and "context" in run.asked:
+            run.asked["session"] = f"a2a-{run.task['contextId']}"[:200]
         refusal = refusal or run.agent.refusal(message)
     elif run.row["endpoint"] != a2a_publish.WORKSPACE:
         run.agent = a2a_knowledge.agent_for(kb_ids, question, message.metadata)
@@ -565,6 +567,19 @@ def _rows(context: ServiceContext, run: Run, spent: Any, started: float) -> None
     except ServiceError as exc:
         failed = exc.retryable or exc.status >= 500
         _move(context, run, p.FAILED if failed else p.REJECTED, str(exc))
+        return
+    pending = getattr(run.agent, "pending", None)
+    if pending is not None and (ask := pending(found)):
+        _move(context, run, p.INPUT_REQUIRED, ask)
+        return
+    if "text" in found:
+        artifact = {
+            "artifactId": f"reply-{run.task['id']}",
+            "name": "reply",
+            "description": "What the agent said, then the same as typed parts",
+            "parts": [p.text_part(str(found["text"])), p.data_part(found, kind="reply")],
+        }
+        _complete(context, run, artifact, spent, started)
         return
     artifact = {
         "artifactId": f"rows-{run.task['id']}",

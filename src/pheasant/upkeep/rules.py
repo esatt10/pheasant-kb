@@ -347,6 +347,16 @@ def tidies(extra: list[Tidy]) -> list[Tidy]:
         ),
         aged(
             registry.AgedRows(
+                "agent_runs",
+                "Finished requests to an agent",
+                "older than agents.session_words_days (90)",
+                "agent_runs",
+                "updated_at < ?",
+                lambda env: (ago(env, days=words_days(env)),),
+            )
+        ),
+        aged(
+            registry.AgedRows(
                 "agent_words",
                 "Words of agent sessions",
                 "older than agents.session_words_days (90); what was done stays",

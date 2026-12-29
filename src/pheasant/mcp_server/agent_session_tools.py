@@ -3,14 +3,20 @@ from __future__ import annotations
 from typing import Any
 
 from pheasant.security.identity import effective_principal
-from pheasant.services import agent_actions, agent_sessions, session_settings
+from pheasant.services import (
+    agent_actions,
+    agent_sessions,
+    approvals,
+    holding,
+    session_settings,
+)
 from pheasant.services.errors import InvalidRequest
 
 DOES = (
     "Your sessions with your agent. action: list (everyone: other people's too, without words), "
-    "read, settings, set_settings, forget_words or open (an Admin gives a reason, which the "
-    "person sees) with id a session; step or undo with id a step; actions; defaults or "
-    "set_defaults (settings, locked); export (format jsonl, csv, prov)."
+    "read, settings, set_settings, forget_words, open (an Admin gives a reason the person sees) "
+    "with id a session; step, undo with id a step; actions; defaults, set_defaults (settings, "
+    "locked); export (format jsonl, csv, prov); approvals, approval (id), held, bring_back (id)."
 )
 
 
@@ -59,6 +65,14 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
         if action == "set_defaults":
             who = effective_principal(None)
             return session_settings.update(services, settings, locked, who)
+        if action == "approvals":
+            return approvals.listing(services, everyone)
+        if action == "approval":
+            return approvals.read(services, named())
+        if action == "held":
+            return holding.listing(services)
+        if action == "bring_back":
+            return holding.bring_back(services, named())
         if action == "export":
             text, kind = agent_sessions.export(services, format, everyone)
             return {"format": format, "content_type": kind, "content": text}

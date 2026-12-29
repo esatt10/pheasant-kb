@@ -6,6 +6,7 @@ from typing import Any
 
 from pheasant.ingestion.landing import owned_upload_directory
 from pheasant.persistence import archive, document_history
+from pheasant.upkeep import deleted
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +161,10 @@ def _delete_uploads(engine: Any, source_name: str, rows: list[dict]) -> None:
             if not target.resolve().is_relative_to(base) or target.is_symlink():
                 continue
             if target.is_file():
-                target.unlink()
+                if not deleted.set_aside(
+                    engine.state, "document", f"{source_name}/{name}", target, base.parent
+                ):
+                    target.unlink()
                 _prune_empty_parents(target.parent, base)
                 logger.info(
                     "source %s: deleted uploaded archive %s, every document in it was removed",
@@ -186,7 +190,10 @@ def _delete_uploads(engine: Any, source_name: str, rows: list[dict]) -> None:
             if not target.resolve().is_relative_to(base) or target.is_symlink():
                 continue
             if target.is_file():
-                target.unlink()
+                if not deleted.set_aside(
+                    engine.state, "document", f"{source_name}/{relative}", target, base.parent
+                ):
+                    target.unlink()
                 _prune_empty_parents(target.parent, base)
             elif any((base / parent).is_file() for parent in Path(relative).parents):
                 continue

@@ -53,6 +53,10 @@ def by_hand(on: bool) -> None:
     _BY_HAND.set(on)
 
 
+def is_by_hand() -> bool:
+    return _BY_HAND.get()
+
+
 def _open() -> bool:
     return _BY_HAND.get() or not DOOR.names_required
 

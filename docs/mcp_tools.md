@@ -123,7 +123,7 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `get_source_usage` | How often sources and documents were found, used in answers and opened |
 | `list_unanswered` | Answers marked unanswered; `mark_unanswered` with `undo` takes one back |
 | `talk_to_agent` | Say something to the person's agent in plain words. `scope` is `knowledge_base` or `workspace` (every one the caller can open). Returns typed parts and text; only the person can use an item, resume it or save a task |
-| `agent_session` | Your sessions with the agent: list, read, undo a step, settings, locks, export. `id` is a session, or a step for `step` and `undo`. See [Agent sessions](how-to/agent-sessions.md) |
+| `agent_session` | Your sessions with the agent: list, read, undo a step, settings, locks, export, what waits for your approval and what is held. `id` is a session, or a step for `step` and `undo`. See [Agent sessions](how-to/agent-sessions.md) |
 | `list_prepared`, `pause_agent` | What the always-on agent prepared for the caller, and stopping it. Using an item and resuming are for the person |
 | `create_schedule` | Propose a scheduled task. It runs only after the person saves it |
 | `list_schedules`, `get_schedule_results` | The caller's tasks and their past results |

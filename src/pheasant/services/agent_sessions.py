@@ -246,7 +246,7 @@ def step_of(context: ServiceContext, step_id: str) -> dict[str, Any]:
 
 
 def undo(context: ServiceContext, step_id: str, channel: str = "api") -> dict[str, Any]:
-    from pheasant.services import kb_scope
+    from pheasant.services import agent_undo, kb_scope
 
     held = records.step(context.state, step_id)
     if held is None or held["principal"] != person():
@@ -272,7 +272,7 @@ def undo(context: ServiceContext, step_id: str, channel: str = "api") -> dict[st
         if not records.claim_undo(context.state, step_id, person(), step.id):
             raise StepSettled(True)
         try:
-            done = agent_adding.take_back(context, str(held["kb_id"]), back["added"])
+            done = agent_undo.take_back(context, held)
         except BaseException:
             records.release_undo(context.state, step_id, step.id)
             raise

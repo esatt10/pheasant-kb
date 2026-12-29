@@ -23,6 +23,7 @@ REMOVING = "removing"
 REMOVED = "removed"
 OPEN = (UNUSED, MOVING, HELD, RESTORING, REMOVING)
 ACTOR = "upkeep"
+DELETED = "deleted_by_a_person"
 
 
 class NewerCopyInPlaceError(ValueError):
@@ -294,3 +295,28 @@ def recover(state: Any) -> int:
             remove(state, item)
         fixed += 1
     return fixed
+
+
+def set_aside(
+    state: Any, *, root: Path, path: Path, label: str, kb_id: str | None, until: str, actor: str
+) -> str | None:
+    root, path = Path(root), Path(path)
+    if not path.exists() or not inside(root, path):
+        return None
+    item_id, moment = uuid.uuid4().hex, stamp()
+    target = root / HOLD_DIR / item_id / path.name
+    files = [one for one in path.rglob("*") if one.is_file()] if path.is_dir() else [path]
+    size = sum(one.stat().st_size for one in files)
+    state.execute(
+        "INSERT INTO upkeep_items(id, rule, kb_id, label, path, held_path, root, bytes, reason, "
+        "state, first_seen_at, checked_at, remove_after, actor) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            *(item_id, DELETED, kb_id, label, str(path), str(target), str(root), size),
+            *("a person deleted it", MOVING, moment, moment, until, actor),
+        ),
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(path, target)
+    _set(state, item_id, MOVING, HELD, held_at=moment)
+    return item_id

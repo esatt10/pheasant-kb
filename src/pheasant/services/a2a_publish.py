@@ -297,8 +297,12 @@ def publication(
 
 def owner_agent(context: ServiceContext, endpoint: str) -> tuple[Any, dict[str, Any]] | None:
     from pheasant.extensions import owner_agent as served
+    from pheasant.services import my_agent
 
-    return served(context, endpoint) if settings(context).enabled else None
+    if not settings(context).enabled:
+        return None
+    mine = my_agent.serves(context, endpoint)
+    return (my_agent.AGENT, mine) if mine is not None else served(context, endpoint)
 
 
 def _signing_key(context: ServiceContext) -> str:

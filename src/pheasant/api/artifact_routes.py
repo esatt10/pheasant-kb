@@ -89,6 +89,7 @@ def _send(rendered: artifact_service.Rendered, *, attachment: bool) -> Response:
 def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
     from pheasant.api.agent_session_routes import register_agent_session_routes
     from pheasant.api.agent_work_routes import register_agent_work_routes
+    from pheasant.api.approval_routes import register_approval_routes
     from pheasant.api.artifact_record_routes import register_record_routes
     from pheasant.api.learning_routes import register_learning_routes
     from pheasant.api.schedule_routes import register_schedule_routes
@@ -99,6 +100,7 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
     register_work_routes(app, services)
     register_agent_work_routes(app, services)
     register_agent_session_routes(app, services)
+    register_approval_routes(app, services)
     register_learning_routes(app, services=services)
     register_schedule_routes(app, services)
     register_speech_routes(app, services)
@@ -211,7 +213,10 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         description="Transport adapter. The operation is `services.artifacts.delete`.",
     )
     def delete_artifact(artifact_id: str, principal: str | None = None) -> dict:
-        return artifact_service.delete(services, artifact_id, principal)
+        from pheasant.services import asking_first
+
+        asked = asking_first.saved(services, services.knowledge_base(), [artifact_id], "api")
+        return asked or artifact_service.delete(services, artifact_id, principal)
 
     @app.get(
         "/artifacts/{artifact_id}/view",

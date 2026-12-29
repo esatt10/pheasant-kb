@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
+from pheasant import cancel_scope
 from pheasant.persistence import agent_records as records
 from pheasant.security.authorization import require_permission
 from pheasant.security.content_guard import without_secrets
@@ -72,6 +73,7 @@ def step(
     from pheasant.telemetry.interactions import current_trace
     from pheasant.telemetry.usage import tally
 
+    cancel_scope.check()
     require_permission(needs)
     trace = current_trace() or (None, None)
     values = {

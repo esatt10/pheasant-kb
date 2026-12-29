@@ -21,20 +21,19 @@ class ArchiveTools:
         folders: list[str] | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
-        from pheasant.services import archive
+        from pheasant.services import archive, asking_first
 
-        return archive.archive_documents(
-            self.services,
-            archive.ArchiveRequest(
-                documents=list(documents or []),
-                folders=folders,
-                knowledge_base=knowledge_base,
-                source_name=source_name,
-                principal=principal,
-                principal_groups=principal_groups,
-                actor=principal or "mcp",
-            ),
+        request = archive.ArchiveRequest(
+            documents=list(documents or []),
+            folders=folders,
+            knowledge_base=knowledge_base,
+            source_name=source_name,
+            principal=principal,
+            principal_groups=principal_groups,
+            actor=principal or "mcp",
         )
+        asked = asking_first.documents(self.services, request)
+        return asked or archive.archive_documents(self.services, request)
 
     def reinstate_documents(  # noqa: PLR0913 - one argument per field
         self,

@@ -16,6 +16,9 @@ from pheasant.services import (
     agent_adding,
     agent_gate,
     agent_sessions,
+    agent_undo,
+    approvals,
+    deleting,
     kb_scope,
     knowledge_bases,
     manage_more,
@@ -49,6 +52,7 @@ _FIELDS = {
     words.ARCHIVE: ("knowledge_base",),
     words.RESTORE: ("knowledge_base",),
     words.REMOVE: ("knowledge_base",),
+    words.DELETE_MANY: deleting.FIELDS,
     words.ADD_SOURCE: ("knowledge_base", "target"),
     words.ADD_SOURCES: ("knowledge_base", "targets", "from_web"),
     words.COPY_SOURCE: ("knowledge_base", "source"),
@@ -63,6 +67,7 @@ _FIELDS = {
 _OPTIONAL = {"days", "visibility", "copy_from", "targets", "from_web"}
 _NEEDED = {do: [one for one in takes if one not in _OPTIONAL] for do, takes in _FIELDS.items()}
 _NEEDED[words.ADD_SOURCES] = ["knowledge_base", "targets"]
+_NEEDED[words.DELETE_MANY] = ["what"]
 _WHO = {
     "everyone": "Everyone who can use this install",
     "members": "Its members and owner",
@@ -253,9 +258,10 @@ def _kb_card(context: ServiceContext, action: dict[str, Any]) -> Card:
         raise InvalidRequest(f"{name} is already being removed, on {row['purge_after']}.")
     impact = knowledge_bases.removal_impact(context, kb_id)
     hours = int(context.config.knowledge_bases.purge_grace_hours)
+    kept = f"{hours // 24} days" if hours >= 48 else f"{hours} hours"
     rows = [
         ("Holds", _held(kb)),
-        ("Deleted for good", f"In {hours} hours. Restore it before then."),
+        ("Deleted for good", f"In {kept}. Restore it before then."),
     ]
     warnings = ["Everything in it stops being searchable now."]
     if impact["has_dependents"]:
@@ -324,9 +330,10 @@ def _source_card(context: ServiceContext, action: dict[str, Any]) -> Card:
         return Card(f"{verb} {name}", verb, rows, warnings, state=state)
     if do == words.REMOVE_SOURCE:
         rows.append(("Holds", f"{held:,} documents"))
+        rows.append(("After", deleting.after(context)))
         warnings = ["Its documents leave search and answers. The original files are not touched."]
         if _uploaded(context, config):
-            warnings = ["These are uploaded files. Removing the source can delete the only copy."]
+            warnings = ["These are uploaded files, and this can be the only copy."]
         return Card(f"Remove {name}", "Remove it", rows, warnings, True, state)
     if do == words.SCHEDULE:
         hours = int(action["hours"])
@@ -366,6 +373,9 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
         return _add_card(context, action)
     if do == words.ADD_SOURCES:
         return _add_many_card(context, action)
+    if do == words.DELETE_MANY:
+        found = deleting.items_of(context, action)
+        return Card(**deleting.card_of(context, action, found), danger=True)
     if manage_more.takes(do):
         kb_id = str(action["knowledge_base"])
         knowledge_bases.require_writable(context, kb_id)
@@ -395,24 +405,36 @@ def part(
     session: str | None = None,
 ) -> dict[str, Any]:
     action = checked(action)
-    require_permission(WRITE)
+    require_permission(agent_actions.of(action["do"]).right)
+    deletes = deleting.items_of(context, action) if action["do"] in deleting.DOES else []
     shown = card(context, action)
     later = [as_said(step) for step in then]
-    return {
+    items = shown.items or (deleting.listed(deletes) if len(deletes) > 1 else [])
+    code = code_of(action, shown, later, scope, session)
+    told = {
         "type": "action",
         "action": action,
         "title": shown.title,
         "rows": [{"label": label, "value": str(value)} for label, value in shown.rows],
         "warnings": shown.warnings,
-        **({"items": shown.items} if shown.items else {}),
-        "danger": shown.danger,
+        **({"items": items} if items else {}),
+        **({"total": len(deletes)} if len(deletes) > len(items) > 0 else {}),
+        "danger": shown.danger or bool(deletes),
         "confirm": shown.confirm,
         "level": agent_actions.of(action["do"]).level,
         "session": session,
-        "code": None if by_agent else code_of(action, shown, later, scope, session),
+        "code": None if by_agent else code,
         **scope.tag(place_of(context, action) or scope.here),
         **({"then": later, "then_says": [says(step) for step in then]} if later else {}),
     }
+    if session:
+        step = agent_gate.current()
+        place = place_of(context, action) or scope.here
+        told["approval"] = approvals.ask(
+            context, session, told, code, (scope.kind, place), step, deletes
+        )
+        told["link"] = approvals.link(context, told["approval"])
+    return told
 
 
 def place_of(context: ServiceContext, action: dict[str, Any]) -> str | None:
@@ -442,13 +464,35 @@ def run(
         raise InvalidRequest("the steps after this one cannot be read")
     if not scope.wide and _outside(context, action["do"], action, scope):
         raise OutsideKnowledgeBase(scope.name(scope.here or ""))
+    asked = approvals.of_code(context, held["id"], str(code or ""))
+    if asked is not None and asked["action"] != action:
+        raise ActionChanged()
+    deletes = action["do"] in deleting.DOES
+    if deletes and asked is None:
+        raise ActionChanged()
+    if deletes or agent_actions.of(action["do"]).level >= agent_actions.REACH:
+        approvals.require_person(context, asked)
+    press = Press(held["id"], str(held["principal"]), channel, how)
     with kb_scope.bound(scope.here):
-        shown = card(context, action)
-        if code != code_of(action, shown, [as_said(step) for step in steps], scope, held["id"]):
-            raise ActionChanged()
-        press = Press(held["id"], str(held["principal"]), channel, how)
-        done = act(context, action, press, shown)
-        more = _follow(context, list(steps), everything, scope, press) if steps else {}
+        shown = None
+        if not deletes:
+            shown = card(context, action)
+            later = [as_said(step) for step in steps]
+            if code != code_of(action, shown, later, scope, held["id"]):
+                raise ActionChanged()
+        if asked is not None:
+            approvals.begin(context, asked, how)
+        try:
+            done = act(context, action, press, shown, asked)
+        except BaseException:
+            if asked is not None:
+                approvals.reopen(context, asked)
+            raise
+        if asked is not None:
+            approvals.finished(context, asked, done)
+        more = {}
+        if steps and not done.get("left"):
+            more = _follow(context, list(steps), everything, scope, press)
     said = " ".join(one for one in (done["says"], more.get("says")) if one)
     if steps:
         done.pop("undo", None)
@@ -464,20 +508,38 @@ class Press:
 
 
 def act(
-    context: ServiceContext, action: dict[str, Any], press: Press, shown: Card | None = None
+    context: ServiceContext,
+    action: dict[str, Any],
+    press: Press,
+    shown: Card | None = None,
+    asked: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     approval = {"by": press.who, "how": press.how, "channel": press.channel}
-    if shown is not None:
+    if asked is not None:
+        approval |= {"id": asked["id"], "shown": asked["shown"].get("title")}
+        if asked["level"] == agent_actions.DELETE:
+            approval["items"] = asked["shown"].get("total") or max(
+                1, len(asked["shown"].get("items") or ())
+            )
+    elif shown is not None:
         approval["shown"] = shown.title
     do = _DO.get(action["do"])
     place = place_of(context, action)
     with agent_gate.action(
         context, press.session, press.who, action, kb_id=place, approval=approval
     ) as step:
-        done = do(context, action) if do else manage_more.run(context, action)
+        back = agent_undo.before(context, action)
+        if action["do"] in deleting.DOES and asked is not None:
+            done = deleting.run(context, asked, press.who)
+            back = {"approval": asked["id"]} if done["deleted"] else {}
+        elif do:
+            done = do(context, action)
+        else:
+            done = manage_more.run(context, action)
         step.kb_id = step.kb_id or done.get("open")
-        step.result = {"says": done["says"], **done.pop("result", {})}
-        step.undo = done.pop("take_back", {})
+        counts = {key: done[key] for key in ("deleted", "left_out", "left") if key in done}
+        step.result = {"says": done["says"], **done.pop("result", {}), **counts}
+        step.undo = done.pop("take_back", None) or back
     return {**done, "step": step.id, "can_undo": bool(step.undo)}
 
 
@@ -614,14 +676,9 @@ def _sync(context: ServiceContext, source: str) -> Any:
 
 
 def _drop(context: ServiceContext, source: str) -> None:
-    from pheasant.services import audit
+    from pheasant.services import holding
 
-    remove = getattr(context.indexing, "remove_source", None) if context.indexing else None
-    if remove is None:
-        context.engine.remove_source(source)
-    else:
-        remove(source)
-    audit.record(context.state, "source.removed", "source", source)
+    holding.remove_source(context, source)
 
 
 def _add(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:

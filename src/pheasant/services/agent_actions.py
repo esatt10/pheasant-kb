@@ -57,13 +57,24 @@ _KNOWN: dict[str, tuple[str, int, str, str]] = {
     ),
     words.COPY_SOURCE: (SOURCES, REACH, "Remove the copy", "Copy handbook to Q3 launch"),
     words.MOVE_SOURCE: (SOURCES, REACH, "Move it back", "Move handbook to Q3 launch"),
-    words.REMOVE_SOURCE: (SOURCES, DELETE, "", "Remove the source handbook"),
+    words.REMOVE_SOURCE: (
+        SOURCES,
+        DELETE,
+        "Bring it back while it is held",
+        "Remove the source handbook",
+    ),
     words.SYNC: (SOURCES, CHANGE, "Stop it", "Sync handbook"),
     words.PAUSE: (SOURCES, CHANGE, "Resume it", "Pause syncing handbook"),
     words.RESUME: (SOURCES, CHANGE, "Pause it", "Resume syncing handbook"),
     words.STOP: (SOURCES, CHANGE, "Sync it", "Stop the sync of handbook"),
     words.SCHEDULE: (SOURCES, CHANGE, "Set the old time", "Sync handbook every 6 hours"),
     words.REMOVE_DOCUMENT: (DOCUMENTS, DELETE, "Bring it back", "Remove old-prices.pdf"),
+    words.DELETE_MANY: (
+        DOCUMENTS,
+        DELETE,
+        "Bring them back while they are held",
+        "Delete every document in Q3 launch that was never used",
+    ),
     words.RESTORE_DOCUMENT: (DOCUMENTS, CHANGE, "Remove it", "Bring back old-prices.pdf"),
 }
 

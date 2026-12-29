@@ -5,8 +5,10 @@ import re
 from pheasant.persistence.a2a_tables import A2A_SCHEMA
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.agent_records import SCHEMA as AGENT_RECORDS_SCHEMA
+from pheasant.persistence.agent_runs import SCHEMA as AGENT_RUNS_SCHEMA
 from pheasant.persistence.answer_slots import SCHEMA as SLOT_SCHEMA
 from pheasant.persistence.answer_tables import ANSWER_SCHEMA
+from pheasant.persistence.approvals import SCHEMA as APPROVALS_SCHEMA
 from pheasant.persistence.change_events import SCHEMA as CHANGE_SCHEMA
 from pheasant.persistence.commit_fence import FENCE_SCHEMA
 from pheasant.persistence.corrections import SCHEMA as CORRECTIONS_SCHEMA
@@ -1165,6 +1167,7 @@ CORE_SCHEMA += TIMINGS_SCHEMA + JOB_SCHEMA + RELIANCE_SCHEMA + PREPARED_SCHEMA +
 CORE_SCHEMA += FENCE_SCHEMA + SPEND_SCHEMA + CHANGE_SCHEMA + SLOT_SCHEMA + RUN_SCHEMA
 CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA + UPKEEP_SCHEMA + EMBEDDING_SPACES_SCHEMA
 CORE_SCHEMA += CORRECTIONS_SCHEMA + USES_SCHEMA + FEEDBACK_UNDO_SCHEMA + AGENT_RECORDS_SCHEMA
+CORE_SCHEMA += APPROVALS_SCHEMA + AGENT_RUNS_SCHEMA
 
 POSTGRES_EXTRAS = """\
 CREATE TABLE IF NOT EXISTS chunks_fts (

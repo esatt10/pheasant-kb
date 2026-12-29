@@ -4922,7 +4922,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Your sessions with your agent. action: list (everyone: other people's too, without words), read, settings, set_settings, forget_words or open (an Admin gives a reason, which the person sees) with id a session; step or undo with id a step; actions; defaults or set_defaults (settings, locked); export (format jsonl, csv, prov).",
+    "description": "Your sessions with your agent. action: list (everyone: other people's too, without words), read, settings, set_settings, forget_words, open (an Admin gives a reason the person sees) with id a session; step, undo with id a step; actions; defaults, set_defaults (settings, locked); export (format jsonl, csv, prov); approvals, approval (id), held, bring_back (id).",
     "inputSchema": {
      "properties": {
       "action": {

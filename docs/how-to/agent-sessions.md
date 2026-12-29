@@ -77,3 +77,5 @@ masked before anything is stored.
 | What the agent can do | `GET /agent/actions` | `actions` |
 
 `prov` is W3C PROV-JSON: each step is an activity, done by the agent on behalf of the person.
+
+Deletes, approvals and what is kept: [Approvals, deletes and undo](agent-approvals.md).
