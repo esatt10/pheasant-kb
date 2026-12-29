@@ -11,8 +11,9 @@ REPLY_TOKENS = 1_600
 ABOUT_HERE = (
     "Does answering need a look at this app itself: what its knowledge bases hold or are about, "
     "their sources, documents or files, syncs, problems, questions nobody could answer, how much "
-    "things are used, watched questions, saved reports, scheduled tasks, or who has access? Say no "
-    "when it asks about a subject that the documents explain, including how to use a product."
+    "things are used, watched questions, saved reports, its wiki, scheduled tasks, or who has "
+    "access? Say no when it asks about a subject that the documents explain, including how to "
+    "use a product."
 )
 _THINGS = (
     r"(?:knowledge[ -]?bases?|kbs?|workspaces?|sources?|documents?|files?|syncs?|reports?"
@@ -21,6 +22,7 @@ _THINGS = (
 _HERE = re.compile(
     rf"\b(?:my|our|your|these|those|all|each|every|any|which|how many|what)\s+"
     rf"(?:of\s+)?(?:(?:the|my|our|your|these|those)\s+)?(?:[\w-]+\s+)?{_THINGS}\b"
+    r"|\b(?:the|our|this) wiki\b|\bwiki pages?\b"
     rf"|\bthis (?:knowledge[ -]?base|kb|workspace)\b"
     r"|\b(?:sync(?:s|ed|ing)?|index(?:ed|ing)|unanswered|unreadable|up to date|last updated)\b",
     re.I,
@@ -47,6 +49,7 @@ _BY_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("usage", rf"\b(?:most|least|never) used {_HELD}\b"),
         ("watches", r"\b(?:my|our) watched questions\b|\bam i watching\b"),
         ("tasks", r"\b(?:my|our) scheduled tasks\b"),
+        ("wiki", r"\b(?:the|our|this) wiki\b|\bwiki pages?\b"),
         ("reports", r"\b(?:my|our) (?:saved )?reports\b"),
         (
             "contents",

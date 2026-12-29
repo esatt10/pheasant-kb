@@ -132,4 +132,5 @@ with the action (`422 SESSION_NEEDED` without it). `everything: true` is **Do al
 
 `done` parts report a change that was made at once. One call covers questions and requests, so an integration does not need to tell them apart: a
 person's app uses `POST /agent/talk`, an agent uses MCP `talk_to_agent` (it gets cards without a
-code). An extension adds operations through `Extension.chat_actions`.
+code). An extension adds operations through `Extension.chat_actions`, each with its level, the right it
+needs, how it is undone and an example.

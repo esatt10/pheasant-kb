@@ -57,6 +57,7 @@ ADDED, CHANGED, REMOVED = "document.added", "document.changed", "document.remove
 NOTICE, WATCH, GAP = "watch.notice", "watch.changed", "gap.updated"
 CONFLICT, DRAFT, DUE = "conflict.found", "draft.stale", "schedule.due"
 PREPARED = "prepared.ready"
+WIKI = "wiki.page"
 DONE, RETRY, SET_ASIDE = "done", "retry", "set_aside"
 UNTRACKED_TYPE = "memory_record"
 RETRY_SECONDS = (60, 300)

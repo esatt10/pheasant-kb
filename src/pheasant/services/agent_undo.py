@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from pheasant.assistant import manage_words as words
-from pheasant.services import ServiceContext, agent_adding, deleting
+from pheasant.services import ServiceContext, agent_adding, deleting, manage_more
 from pheasant.services.errors import ChangedSince, InvalidRequest
 
 _BASE = {
@@ -57,6 +57,9 @@ def before(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
         from pheasant.services import knowledge_bases
 
         return {"virtual": knowledge_bases.slug(str(action["name"]))}
+    if (offered := manage_more.offered().get(do)) is not None and offered.back is not None:
+        back = offered.back(context, str(action["knowledge_base"]), action)
+        return {"action": dict(back)} if back else {}
     return {}
 
 
@@ -108,4 +111,6 @@ def take_back(context: ServiceContext, held: dict[str, Any]) -> dict[str, Any]:
     if "virtual" in back:
         return {"says": f"{virtual_kbs.remove(context, back['virtual'])['name']} is removed again."}
     action = manage_talk.checked(back["action"])
-    return {"says": manage_talk._DO[action["do"]](context, action)["says"]}
+    if (do := manage_talk._DO.get(action["do"])) is None:
+        return {"says": manage_more.run(context, action)["says"]}
+    return {"says": do(context, action)["says"]}

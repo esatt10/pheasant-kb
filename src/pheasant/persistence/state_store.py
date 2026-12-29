@@ -31,6 +31,7 @@ from pheasant.persistence import (
     schedules,
     speech_clips,
     spend_book,
+    wiki_tables,
 )
 from pheasant.persistence.a2a_tables import REQUIRED_COLUMNS as A2A_REQUIRED_COLUMNS
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
@@ -121,6 +122,7 @@ def required_columns() -> dict[str, str | tuple[str, ...]]:
         **agent_records.REQUIRED_COLUMNS,
         **approvals.REQUIRED_COLUMNS,
         **agent_runs.REQUIRED_COLUMNS,
+        **wiki_tables.REQUIRED_COLUMNS,
         **speech_clips.REQUIRED_COLUMNS,
         **ANSWER_REQUIRED_COLUMNS,
         **GUARD_REQUIRED_COLUMNS,

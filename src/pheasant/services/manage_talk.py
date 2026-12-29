@@ -37,7 +37,6 @@ from pheasant.services.manage_hear import (
 )
 from pheasant.services.manage_more import Card
 
-WRITE = "sources.manage"
 _FIELDS = {
     words.CREATE: ("name", "days", "visibility", "copy_from", "targets"),
     words.COPY: ("name", "copy_from"),
@@ -455,7 +454,7 @@ def run(
     how: str = "pressed",
 ) -> dict[str, Any]:
     action = checked(action)
-    require_permission(WRITE)
+    require_permission(agent_actions.of(action["do"]).right)
     held = agent_sessions.mine(context, session)
     agent_sessions.require_latest(held)
     known = {*_FIELDS, *words.READS, *manage_more.offered(), *manage_more.DOCUMENTS}

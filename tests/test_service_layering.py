@@ -66,6 +66,7 @@ LAYERS: dict[str, int] = {
     "sharding": 1,
     "mcp_client": 1,
     "quickstart": 1,
+    "setup_questions": 1,
     "setup_wizard": 1,
 }
 

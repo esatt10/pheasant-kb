@@ -110,6 +110,7 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
         "row_security": True,
     },
     "upkeep": {"restart_when_stuck": True},
+    "wiki": {"enabled": True},
     "search": {
         "max_results_default": 100,
         "embeddings": {

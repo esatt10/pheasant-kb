@@ -7,6 +7,7 @@ from typing import Any
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.services import ServiceContext, setting_catalog
 from pheasant.services.errors import InvalidRequest
+from pheasant.services.private_visibility import require_open
 from pheasant.services.setting_catalog import OPERATOR, Item
 
 SESSION = "agent_session"
@@ -131,6 +132,7 @@ READ: dict[str, Callable[[ServiceContext], Held]] = {
     "answer_reuse": _scoped("answer_reuse", "answer_reuse"),
     "artifacts": _scoped("artifacts", "artifact_settings"),
     "live_sources": _scoped("live_sources", "live_sources"),
+    "wiki": _scoped("wiki", "wiki_settings"),
     "content_guard": _guard,
     "agents": _agents,
     "region_controls": _controls,
@@ -153,6 +155,7 @@ def _write(context: ServiceContext, item: Item, value: Any, actor: str | None) -
         search_providers,
         sync_pipelines,
         web_research,
+        wiki_settings,
     )
 
     change = {item.key: value}
@@ -172,6 +175,7 @@ def _write(context: ServiceContext, item: Item, value: Any, actor: str | None) -
         "answer_reuse": lambda: answer_reuse.update(context, change, actor),
         "artifacts": lambda: artifact_settings.update(context, change, actor),
         "live_sources": lambda: live_sources.update_settings(context, change, actor),
+        "wiki": lambda: wiki_settings.update(context, change, actor),
         "content_guard": lambda: content_guard.update_policy(context, change, actor),
         "agents": lambda: agent_settings.update(context, change, actor),
         "region_controls": lambda: region_controls.update(context, change),
@@ -315,6 +319,7 @@ def _paused(context: ServiceContext) -> bool:
 
 def describe(context: ServiceContext, query: str = "") -> dict[str, Any]:
     require_permission(setting_catalog.SETTINGS_MANAGE)
+    require_open(context, context.knowledge_base())
     return {
         "knowledge_base": context.knowledge_base(),
         "agents_paused": _paused(context),

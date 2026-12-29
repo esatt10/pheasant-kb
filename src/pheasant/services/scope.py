@@ -144,6 +144,14 @@ def resolve_keywords(
             notes.append(
                 "@dir needs a folder or an open document (current_directory or current_document)"
             )
+    elif keyword == "wiki":
+        from pheasant.services import wiki_store, wiki_upkeep
+
+        if wiki_upkeep.visible(context, context.knowledge_base()):
+            source_name, path_prefix = wiki_store.source_of(context), wiki_store.FOLDER
+        else:
+            missing = "@wiki"
+            notes.append("The wiki is off here. An Admin can turn it on.")
     scope = resolve(
         context,
         source_name=source_name,

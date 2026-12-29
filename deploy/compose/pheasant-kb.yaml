@@ -54,6 +54,8 @@ upkeep:
   enabled: true
   hold_days: 14
   restart_when_stuck: true
+wiki:
+  enabled: true
 search:
   default_mode: hybrid
   max_results_default: 100

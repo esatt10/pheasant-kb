@@ -213,7 +213,10 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `get_graph_slice` | The induced sub-graph around a node: `nodes`, every link between any two of them, each node's hop distance (`depths`) and `truncated` when `limit` was reached. The same operation as `GET /graph/slice` and the `graph-slices` resource, now callable with bounds and exclusions. |
 | `get_file_summary` | Return a compact summary and provenance for a file. |
 | `get_repo_map` | Return repository structure, important modules, and dependencies. |
-| `explain_node` | Explain a graph node and why it matters. |
+| `explain_node` | Explain a graph node and why it matters. `wiki` holds its page and citations when the wiki has one. |
+| `list_wiki_pages` | The [wiki](how-to/living-wiki.md)'s pages with summaries, and what the wiki is doing. `query` finds one by its words |
+| `read_wiki_page` | One page: sentences with citations and marks, sources, related pages and what changed |
+| `manage_wiki` | Look after the wiki: `held`, `publish`, `turn_down`, `edit`, `undo`, `pin`, `drop`, `keep`, `note`, `estimate`, `build` with a `limit`, `pause`, `resume`, `remove`, `restore`, `export` |
 | `get_sync_status` | Return queue, lock, error, freshness, and connector checkpoint status. |
 | `get_sync_history` | Return runtime registration, sync, promotion, disable, and removal audit events. |
 | `record_evidence` | Record what came of a result this region returned: `cited`, `selected`, `explicit_accept`, `explicit_reject`, `downstream_success`/`failure`, or a `deterministic_validation_pass`/`fail`. The only way *proof* enters the region — retrieval already records what was served, and only the caller knows whether it helped. Being served is not evidence of usefulness and **not** selecting something is not evidence against it, so an agent that reports nothing lowers the evaluation's coverage rather than corrupting its conclusions. See `pheasant://evaluation/taxonomy`. |

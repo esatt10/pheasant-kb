@@ -757,6 +757,26 @@ organization. See [Host a region for someone else](../how-to/hosted-regions.md).
 |---|---|---|
 | GET | `/mcp/info` | Transports, a ready-to-paste client config, and the tool list an attached agent gets. |
 
+## Wiki
+
+`{kb}` is a knowledge base's name, or `-` for the one the request is in. See
+[The living wiki](../how-to/living-wiki.md).
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/kb/{kb}/wiki` | The pages you may read and what the wiki is doing. `q` finds a page by its words |
+| GET | `/kb/{kb}/wiki/{slug}` | One page: sentences with citations and marks, sources, related pages, version, what changed |
+| PATCH | `/kb/{kb}/wiki/{slug}` | One change as its steward: `sentence` with `text` (empty removes it), `publish`, `undo`, or `plan` (`pin`, `unpin`, `drop`, `keep`, `note`). `revision` refuses a page that moved on |
+| GET | `/kb/{kb}/wiki/held` | Versions waiting for a steward, with the sentences that come and go |
+| POST | `/kb/{kb}/wiki/compile` | `{"subjects", "limit"}`. Without `limit`: how many pages and their cost. With it: writes them, at most for that (Admin) |
+| POST | `/kb/{kb}/wiki/pause` | `{"paused"}`: stop or go on (Admin) |
+| POST | `/kb/{kb}/wiki/remove` | `{"pages"}`: delete pages, held 14 days (Admin). A key gets an approval for a person to press |
+| POST | `/kb/{kb}/wiki/restore` | `{"pages"}`: bring them back |
+| GET | `/kb/{kb}/wiki/export` | The published pages as an OKF bundle (ZIP) |
+
+`409 WIKI_OFF` where the wiki is off, `404 UNKNOWN_WIKI_PAGE` for a page that is
+not there or that you may not read.
+
 ## Graph
 
 | Method | Path | Purpose |

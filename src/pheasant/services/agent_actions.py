@@ -86,7 +86,15 @@ def every() -> dict[str, Action]:
         right = "knowledge.use" if level == LOOK else RIGHT
         found[name] = Action(name, does, area, level, right, undo, example)
     for name, offered in manage_more.offered().items():
-        found[name] = Action(name, offered.does, name.partition(".")[0], REACH)
+        found[name] = Action(
+            name,
+            offered.does,
+            offered.area or name.partition(".")[0],
+            offered.level,
+            offered.right,
+            offered.undo,
+            offered.example,
+        )
     return found
 
 

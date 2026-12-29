@@ -105,6 +105,8 @@ TABLES: dict[str, Kept] = {
         "saved work",
         "drafts, saved answers and reports stay until a person removes them",
         "saved_artifacts",
+        "wiki_pages",
+        "wiki_work",
         "artifact_versions",
         "artifact_publications",
         "artifact_source_migrations",

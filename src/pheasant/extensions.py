@@ -132,6 +132,13 @@ class ChatAction:
     settle: Callable[[Any, str, Mapping[str, str]], Mapping[str, Any]]
     card: Callable[[Any, str, Mapping[str, Any]], Mapping[str, Any]]
     run: Callable[[Any, str, Mapping[str, Any]], str]
+    level: int = 4
+    right: str = "sources.manage"
+    undo: str = ""
+    example: str = ""
+    area: str = ""
+    back: Callable[[Any, str, Mapping[str, Any]], Mapping[str, Any] | None] | None = None
+    plain: bool = True
 
 
 @dataclass(frozen=True)
@@ -352,6 +359,24 @@ def extension_sources() -> dict[str, SourceContribution]:
     if collision:
         raise RuntimeError(f"Extensions cannot replace built-in sources: {sorted(collision)}")
     return sources
+
+
+def wiki_subjects(state: Any, kb_id: str) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for extension in installed_extensions():
+        hook = getattr(extension, "entity_seeds", None)
+        if hook is None:
+            continue
+        try:
+            seeds = list(hook(state, kb_id) or ())
+        except Exception:
+            _LOG.warning("extension %s named no subjects", extension.id, exc_info=True)
+            continue
+        for seed in seeds:
+            for name in (seed.get("label"), *(seed.get("names") or ())):
+                if name:
+                    found[str(name)] = str(seed.get("id") or "")
+    return found
 
 
 def page_renderer() -> Callable[[str], tuple[str, str, str]] | None:

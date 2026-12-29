@@ -84,6 +84,16 @@ def _proposals(context: ServiceContext) -> Found:
     return _need("proposals", says, "/artifacts")
 
 
+def _wiki(context: ServiceContext) -> Found:
+    from pheasant.services import wiki
+
+    told = wiki.status(context)
+    if not told["enabled"] or not told["held"]:
+        return None
+    says = _many(int(told["held"]), "wiki page", "wiki pages") + " to publish or drop"
+    return _need("wiki", says, "/wiki?view=held")
+
+
 def _stewards(context: ServiceContext) -> Found:
     from pheasant.services import stewardship
 
@@ -102,6 +112,7 @@ CHECKS: tuple[tuple[str, Callable[[ServiceContext], Found]], ...] = (
     ("settings.manage", _conflicts),
     ("artifacts.manage", _proposals),
     ("sources.manage", _stewards),
+    ("artifacts.manage", _wiki),
 )
 
 

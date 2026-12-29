@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.services import ServiceContext
@@ -55,6 +56,7 @@ def tasks(
         Task("job_history", "Finished jobs", lambda: job_history.retain(context)),
         Task("knowledge_bases", "Expired knowledge bases", _source_removal(context, remove_source)),
         Task("held_removals", "What people deleted", lambda: holding.finish(context)),
+        Task("wiki_removed", "Deleted wiki pages", lambda: _wiki_pages(context), HOUR),
         Task("packs_opened", "Opened packs", lambda: pack_open.beat(context)),
         Task("packs_published", "Published packs", lambda: pack_publish.beat(context)),
         Task("packs_updates", "Pack updates", lambda: pack_updates.beat(context, jobs)),
@@ -116,6 +118,12 @@ def _findings(context: Any) -> None:
     from pheasant.services import findings
 
     findings.recheck(context, unused_days=context.config.agents.finding_unused_days)
+
+
+def _wiki_pages(context: ServiceContext) -> int:
+    from pheasant.services import wiki
+
+    return wiki.purge(context, datetime.now(UTC).isoformat(timespec="seconds"))
 
 
 def _job_spaces(context: Any) -> None:

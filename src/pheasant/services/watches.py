@@ -108,7 +108,7 @@ def _answer_fields(result: dict[str, Any]) -> dict[str, Any]:
 def _existing_question(
     context: ServiceContext, question: str, sources: list[str], principal: str | None
 ) -> dict[str, Any] | None:
-    from pheasant.services import artifacts
+    from pheasant.services import wiki_watch
 
     wanted = _normalized(question)
     for row in context.state.rows(
@@ -117,7 +117,7 @@ def _existing_question(
         (_kb(context),),
     ):
         try:
-            record = artifacts._load(context, str(row["id"]), principal)
+            record = wiki_watch.loaded(context, str(row["id"]), principal)
         except ArtifactNotFound:
             continue
         payload = record.get("payload") or {}
@@ -212,7 +212,7 @@ def _add_watcher(context: ServiceContext, artifact_id: str, who: str, version: i
 def watch(context: ServiceContext, request: WatchRequest) -> dict[str, Any]:
     require_permission("knowledge.use")
     _require_enabled(context)
-    from pheasant.services import artifacts, fluid_cut, kb_scope
+    from pheasant.services import fluid_cut, kb_scope, wiki_watch
 
     composed = kb_scope.requested()
     if composed and fluid_cut.is_virtual(context, composed):
@@ -222,7 +222,7 @@ def watch(context: ServiceContext, request: WatchRequest) -> dict[str, Any]:
         )
     who = _who(request.principal)
     if request.artifact_id:
-        record = artifacts._load(context, request.artifact_id, request.principal)
+        record = wiki_watch.loaded(context, request.artifact_id, request.principal)
         if record.get("archived_at"):
             raise InvalidRequest("that artifact is archived; restore it before watching it")
         created = False
@@ -308,18 +308,19 @@ def _view(
         "watching_since": row.get("created_at"),
         "archived": bool(record.get("archived_at")),
         **({"latest": summary} if summary is not None else {}),
+        **({"page": payload["slug"]} if record["kind"] == "wiki" else {}),
     }
 
 
 def get_watch(context: ServiceContext, watch_id: str, principal: str | None) -> dict[str, Any]:
     require_permission("knowledge.use")
-    from pheasant.services import artifacts, verification
+    from pheasant.services import verification, wiki_watch
 
     who = _who(principal)
     row = _watch_row(context, watch_id, who)
     if row is None:
         raise ArtifactNotFound(watch_id)
-    record = artifacts._load(context, watch_id, principal)
+    record = wiki_watch.loaded(context, watch_id, principal)
     payload = record.get("payload") or {}
     latest = {
         "answer": payload.get("answer"),
@@ -335,7 +336,7 @@ def list_watches(
     context: ServiceContext, principal: str | None, *, state: str | None = None, limit: int = 200
 ) -> dict[str, Any]:
     require_permission("knowledge.use")
-    from pheasant.services import artifacts, verification, watch_notices
+    from pheasant.services import verification, watch_notices, wiki_watch
 
     if state is not None and state not in STATES:
         raise InvalidRequest(f"state must be one of {', '.join(STATES)}")
@@ -357,7 +358,7 @@ def list_watches(
     watches = []
     for row in rows:
         try:
-            record = artifacts._load(context, str(row["artifact_id"]), principal)
+            record = wiki_watch.loaded(context, str(row["artifact_id"]), principal)
         except ArtifactNotFound:
             continue
         watches.append(_view(record, row, counts.get(str(row["artifact_id"]), 0), None))
@@ -384,7 +385,7 @@ def update_watch(
     context: ServiceContext, watch_id: str, principal: str | None, update: WatchUpdate
 ) -> dict[str, Any]:
     require_permission("knowledge.use")
-    from pheasant.services import artifacts
+    from pheasant.services import wiki_watch
 
     if update.state is not None and update.state not in STATES:
         raise InvalidRequest(f"state must be one of {', '.join(STATES)}")
@@ -392,7 +393,7 @@ def update_watch(
     row = _watch_row(context, watch_id, who)
     if row is None:
         raise ArtifactNotFound(watch_id)
-    record = artifacts._load(context, watch_id, principal)
+    record = wiki_watch.loaded(context, watch_id, principal)
     now = _now()
     if update.state is not None and update.state != row["state"]:
         if update.state == ACTIVE and record.get("archived_at"):
@@ -449,7 +450,7 @@ def unwatch(context: ServiceContext, target: str, principal: str | None) -> dict
 
 def unwatch_words(context: ServiceContext, words: str, principal: str | None) -> dict[str, Any]:
     require_permission("knowledge.use")
-    from pheasant.services import artifacts
+    from pheasant.services import wiki_watch
 
     who = _who(principal)
     wanted = str(words or "").strip()
@@ -465,7 +466,7 @@ def unwatch_words(context: ServiceContext, words: str, principal: str | None) ->
     ):
         artifact_id = str(row["artifact_id"])
         try:
-            record = artifacts._load(context, artifact_id, principal)
+            record = wiki_watch.loaded(context, artifact_id, principal)
         except ArtifactNotFound:
             continue
         payload = record.get("payload") or {}
@@ -479,13 +480,13 @@ def list_changes(
     context: ServiceContext, watch_id: str, principal: str | None, *, limit: int = 20
 ) -> dict[str, Any]:
     require_permission("knowledge.use")
-    from pheasant.services import artifacts
+    from pheasant.services import wiki_watch
 
     who = _who(principal)
     row = _watch_row(context, watch_id, who)
     if row is None:
         raise ArtifactNotFound(watch_id)
-    record = artifacts._load(context, watch_id, principal)
+    record = wiki_watch.loaded(context, watch_id, principal)
     rows = context.state.rows(
         "SELECT id, version, trigger, payload_json, created_at FROM watch_changes "
         "WHERE kb_id=? AND artifact_id=? ORDER BY version DESC LIMIT ?",

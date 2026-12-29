@@ -134,6 +134,14 @@ KEYWORDS: tuple[Keyword, ...] = (
         group="Where to look",
     ),
     Keyword(
+        "wiki",
+        "scope",
+        "wiki",
+        "Only the wiki of this knowledge base: its pages, with the documents they cite.",
+        "@wiki what do we know about Harbor Ledger",
+        group="Where to look",
+    ),
+    Keyword(
         "exclude",
         "scope",
         "exclude",

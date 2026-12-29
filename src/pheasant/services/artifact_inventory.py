@@ -59,6 +59,7 @@ def list_artifacts(
     compiled = artifact_search.pattern(query) if query else None
     fetch = artifact_search.SCAN_LIMIT if compiled else limit
     clauses = ["kb_id=?", "archived_at IS NOT NULL" if archived else "archived_at IS NULL"]
+    clauses.append("kind<>'wiki'")
     kb_id = context.knowledge_base()
     configured = kb_id == context.config.knowledge_base_id
     params: list[Any] = [kb_id]

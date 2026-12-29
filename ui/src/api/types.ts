@@ -58,6 +58,7 @@ export interface NeighborsResponse {
 }
 
 export interface ExplainResponse {
+  wiki?: { slug: string; title: string; summary?: string };
   node_id: string;
   type?: string;
   label?: string;
@@ -2457,6 +2458,7 @@ export interface IngestMonitor {
 }
 
 export interface EntityCard {
+  wiki?: { slug: string; title: string };
   knowledge_base: string;
   entity: {
     id: string;

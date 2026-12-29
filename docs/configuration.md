@@ -63,6 +63,7 @@ standalone is selected:
 | `storage.max_state_size_gb` | `0` | `0` |
 | `storage.row_security` | `true` | `false` |
 | `upkeep.restart_when_stuck` | `true` | `false` |
+| `wiki.enabled` | `true` | `false` |
 | `search.max_results_default` | `100` | `10` |
 | `search.embeddings.enabled` | `true` | `false` |
 | `search.embeddings.dimensions` | `1536` | unset |
@@ -2115,6 +2116,22 @@ compact numbering shared by HTML, Markdown and ZIP exports.
 
 A source's beat pacing is general: `sources[].sync.min_interval_seconds` and
 `sources[].sync.yield_to_content` hold any source to it.
+
+## `wiki` (pages written from the documents)
+
+See [The living wiki](how-to/living-wiki.md). On in pheasant-kb, off in standalone. An
+Admin changes every row while the region runs, for the workspace or one knowledge base.
+
+| Key | Type | Default | Purpose |
+|---|---|---|---|
+| `enabled` | bool | `false` (pheasant-kb `true`) | Write pages and keep them current. |
+| `publishing` | string | `publish` | `publish` shows a rewrite when its documents back every sentence and holds the rest; `ask` holds every rewrite for a steward. |
+| `first_build_limit` | number | `1.0` | The most the first build of one knowledge base may cost, in dollars, once. |
+| `monthly_limit` | number | `10.0` | The most upkeep may cost in a month, for the workspace. |
+| `min_documents` | integer | `3` | How many documents must mention a name before it gets a page. |
+| `max_pages` | integer | `200` | The most pages in one knowledge base. |
+| `new_pages_per_sync` | integer | `10` | New pages one round of upkeep may add. |
+| `interval_seconds` | number | `15` | How often waiting work is looked for. |
 
 ## `assistant` (grounded chat)
 

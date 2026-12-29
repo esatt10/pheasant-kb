@@ -58,6 +58,7 @@ PAGES = tuple(
         ("answers", ANSWERS, "Kept answers and live sources", SETTINGS_MANAGE),
         ("saved", ANSWERS, "Saved reports", SETTINGS_MANAGE),
         ("fleet", BASES, "All knowledge bases", SECURITY),
+        ("wiki", BASES, "Wiki", SECURITY),
         ("guard", BASES, "Content guard", SETTINGS_MANAGE),
         ("usage", SPENDING, "Usage", SECURITY),
         ("limits", SPENDING, "Limits", SECURITY),
@@ -73,6 +74,10 @@ MOVED = {"web-search": "web"}
 
 def _web(key: str, label: str, says: str, kind: str = CHOICE, **more: object) -> Item:
     return Item("web_research", key, "web", label, says, kind, **more)  # type: ignore[arg-type]
+
+
+def _wiki(key: str, label: str, says: str, kind: str = NUMBER, **more: object) -> Item:
+    return Item("wiki", key, "wiki", label, says, kind, who=SECURITY, **more)  # type: ignore[arg-type]
 
 
 def _agents(page: str, key: str, label: str, says: str, **more: object) -> Item:
@@ -343,6 +348,50 @@ ITEMS = (
         "The connection that holds the Exa key.",
         TEXT,
         who=SECURITY,
+    ),
+    _wiki(
+        *("enabled", "Living wiki"),
+        "Whether pheasant writes pages about each knowledge base and keeps them current.",
+        SWITCH,
+        words="wiki pages encyclopedia summaries okf",
+        warns="Turning it on may spend up to the first build limit once for each knowledge base.",
+    ),
+    _wiki(
+        *("publishing", "A changed page"),
+        "publish: goes live when every sentence is supported. ask: always waits for a steward.",
+        CHOICE,
+        choices=("publish", "ask"),
+        words="wiki review steward hold",
+    ),
+    _wiki(
+        *("first_build_limit", "First build may cost"),
+        "The most a knowledge base's first pages may cost, once.",
+        unit="dollars",
+        words="wiki spend budget money",
+    ),
+    _wiki(
+        *("monthly_limit", "Upkeep may cost"),
+        "The most keeping every wiki here current may cost in a month.",
+        unit="dollars",
+        words="wiki spend budget money month",
+    ),
+    _wiki(
+        *("min_documents", "A subject needs"),
+        "How many documents must mention a subject before it gets a page.",
+        unit="documents",
+        words="wiki threshold",
+    ),
+    _wiki(
+        *("max_pages", "Most pages"),
+        "How many pages one knowledge base's wiki may have.",
+        unit="pages",
+        words="wiki size",
+    ),
+    _wiki(
+        *("new_pages_per_sync", "New pages at a time"),
+        "How many new pages one round of upkeep may write.",
+        unit="pages",
+        words="wiki pace",
     ),
     Item(
         *("answer_reuse", "mode", "answers", "Reuse an answer"),

@@ -13673,6 +13673,58 @@
     },
     "name": "list_watches"
    },
+   "list_wiki_pages": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "The pages of a knowledge base's wiki, with summaries. query finds one by its words.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal_groups": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "query": {
+       "default": "",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_wiki_pages"
+   },
    "list_workplace_bindings": {
     "annotations": {
      "readOnlyHint": true
@@ -14095,6 +14147,81 @@
      "type": "object"
     },
     "name": "manage_knowledge_base"
+   },
+   "manage_wiki": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Look after the wiki. action: status, held (pages waiting for a steward), publish, turn_down, edit (sentence, text), undo, pin, unpin, drop, keep, note, estimate, build (limit: the most it may cost in dollars), pause, resume, remove or restore (page: slugs, separated by commas), export.",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "status",
+       "type": "string"
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "limit": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "page": {
+       "default": "",
+       "type": "string"
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal_groups": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sentence": {
+       "default": "",
+       "type": "string"
+      },
+      "text": {
+       "default": "",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "manage_wiki"
    },
    "mark_unanswered": {
     "annotations": {
@@ -15287,6 +15414,60 @@
      "type": "object"
     },
     "name": "read_document"
+   },
+   "read_wiki_page": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "One wiki page: sentences with citations and support, sources, and what changed.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "page": {
+       "type": "string"
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal_groups": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "page"
+     ],
+     "type": "object"
+    },
+    "name": "read_wiki_page"
    },
    "recheck_documents": {
     "annotations": {

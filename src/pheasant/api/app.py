@@ -636,6 +636,7 @@ LIVE_APPLICABLE_SECTIONS: dict[str, bool] = {
     "storage": False,
     "upkeep": False,
     "agents": False,
+    "wiki": False,
     "server": False,
     "pheasant": False,
 }
@@ -1013,12 +1014,15 @@ def create_app(
                     draft_recheck,
                     source_guides,
                     watch_recheck,
+                    wiki_upkeep,
                 )
 
                 feed = watch_recheck.runner(services, watches=config.artifacts.watches_enabled)
                 source_guides.register(feed, services)
                 answer_reuse.register(feed, services)
                 draft_recheck.register(feed, services, app.state.jobs)
+                wiki_upkeep.register(feed, services)
+                wiki_upkeep.start(services, app.state.jobs, watch_stop)
                 watch_thread = threading.Thread(
                     target=workers.running_as(workers.WATCHES, feed.run),
                     args=(watch_stop,),
@@ -4708,6 +4712,7 @@ UI_ROUTES = frozenset(
         "/graph",
         "/artifacts",
         "/watches",
+        "/wiki",
         "/schedules",
         "/evaluation",
         "/tuning",

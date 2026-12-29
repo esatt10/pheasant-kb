@@ -80,6 +80,13 @@ SECTIONS: dict[str, Section] = {
             ("enabled", "actions", "custom_patterns", "disabled"),
             "Admin > Knowledge bases > Content guard",
         ),
+        Section(
+            "wiki",
+            "Living wiki",
+            KNOWLEDGE_BASE,
+            ("enabled", "publishing"),
+            "Admin > Knowledge bases > Wiki",
+        ),
         Section("knowledge_gaps_scan", "Knowledge gap scan", KNOWLEDGE_BASE, (), "Quality"),
         Section("session_policy", "Sessions", POOL, (), "Admin > People and access"),
         Section("agents", "Work that runs by itself", POOL, (), "Admin > Agents"),
@@ -237,6 +244,10 @@ def target(
         require_pool(context, spec.label.lower())
         configured = context.config.knowledge_base_id
     kb_id = pooled(context, knowledge_base)
+    if kb_id is not None:
+        from pheasant.services.private_visibility import require_open
+
+        require_open(context, kb_id)
     if scope == KNOWLEDGE_BASE and spec.scope in (WORKSPACE, POOL):
         raise InvalidRequest(
             f"{spec.label} is workspace-wide: one value for every knowledge base "

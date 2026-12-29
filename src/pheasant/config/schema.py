@@ -54,6 +54,7 @@ from pheasant.config.retired import resolve_source_type
 from pheasant.config.sharing import PackSourceSettings, SourceSharingSettings
 from pheasant.config.upkeep import UpkeepSettings
 from pheasant.config.vector_store import VectorStoreSettings  # noqa: F401 - re-exported
+from pheasant.config.wiki import WikiSettings
 from pheasant.ingestion.content_types import default_include_globs
 
 
@@ -947,6 +948,7 @@ class PheasantConfig(ModelMixin):
     evaluation: EvaluationSettings = field(default_factory=EvaluationSettings)
     upkeep: UpkeepSettings = field(default_factory=UpkeepSettings)
     agents: AgentsSettings = field(default_factory=AgentsSettings)
+    wiki: WikiSettings = field(default_factory=WikiSettings)
     tuning: TuningSettings = field(default_factory=TuningSettings)
     readiness: ReadinessSettings = field(default_factory=ReadinessSettings)
     artifacts: ArtifactsSettings = field(default_factory=ArtifactsSettings)

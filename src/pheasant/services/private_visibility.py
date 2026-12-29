@@ -13,6 +13,7 @@ from pheasant.services.errors import (
     NotPermitted,
     PrivateNeedsRowSecurity,
     SourceNotFound,
+    UnknownKnowledgeBase,
 )
 
 TARGETS = ("knowledge_base", "folder", "document")
@@ -161,6 +162,16 @@ def owns_private_kb(context: ServiceContext, kb_id: str) -> bool:
         return False
     row = kb_scope.lifecycle_row(context.state, kb_id) or {}
     return row.get("visibility") == "private" and str(row.get("owner") or "").lower() == principal
+
+
+def require_open(context: ServiceContext, kb_id: str) -> None:
+    from pheasant.security import workers
+
+    row = kb_scope.lifecycle_row(context.state, kb_id) or {}
+    if row.get("visibility") != "private" or owns_private_kb(context, kb_id):
+        return
+    if current_identity() is not None or not workers.unattended():
+        raise UnknownKnowledgeBase(kb_id)
 
 
 def _now() -> datetime:

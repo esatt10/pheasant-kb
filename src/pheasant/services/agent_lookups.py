@@ -216,6 +216,12 @@ def _tasks(asked: Asked, _kb_id: str, _values: Values) -> dict[str, Any]:
     return {key: found[key] for key in ("available", "schedules")}
 
 
+def _wiki(asked: Asked, _kb_id: str, values: Values) -> dict[str, Any]:
+    from pheasant.services import agent_wiki
+
+    return agent_wiki.look(asked.context, values)
+
+
 def _access(asked: Asked, kb_id: str, _values: Values) -> dict[str, Any]:
     from pheasant.services import kb_access
 
@@ -279,6 +285,12 @@ LOOKUPS: dict[str, Lookup] = {
     "watches": Lookup("Questions the person watches, and what changed.", _watches),
     "reports": Lookup("Saved reports and files made from answers.", _reports, "contains"),
     "tasks": Lookup("The person's scheduled tasks.", _tasks),
+    "wiki": Lookup(
+        "What the wiki of a knowledge base says: its pages, one page with its sentences and "
+        "sources, or the pages waiting for a steward.",
+        _wiki,
+        "page, contains, held (true for the waiting ones)",
+    ),
     "access": Lookup("Who can open a knowledge base, its owner and members.", _access),
     "search": Lookup("Passages inside the documents.", _search, "query, source"),
 }

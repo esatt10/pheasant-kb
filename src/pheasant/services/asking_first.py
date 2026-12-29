@@ -40,11 +40,12 @@ def _session(who: str, channel: str) -> str:
 
 
 def _instead(
-    context: ServiceContext, action: dict[str, Any], channel: str
+    context: ServiceContext, action: dict[str, Any], channel: str, always: bool = False
 ) -> dict[str, Any] | None:
     from pheasant.services import manage_talk
 
-    if not needed(context, channel):
+    by_tool = not (approvals.by_a_person() or workers.is_by_hand())
+    if not (always and by_tool) and not needed(context, channel):
         return None
     who = acting.person(None)
     scope = agent_scope.resolve(context, agent_scope.WORKSPACE)
@@ -75,6 +76,12 @@ def _instead(
         "title": shown["title"],
         "total": told["total"],
     }
+
+
+def action(
+    context: ServiceContext, does: dict[str, Any], channel: str = "mcp"
+) -> dict[str, Any] | None:
+    return _instead(context, does, channel, always=True)
 
 
 def source(context: ServiceContext, name: str, channel: str = "mcp") -> dict[str, Any] | None:

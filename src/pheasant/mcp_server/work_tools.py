@@ -6,10 +6,11 @@ from pheasant.mcp_server.work_descriptions import WORK_TOOLS
 
 
 def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    from pheasant.mcp_server import admin_tools, agent_session_tools
+    from pheasant.mcp_server import admin_tools, agent_session_tools, wiki_tools
 
     agent_session_tools.register(mcp, tools, anticipated)
     admin_tools.register(mcp, tools, anticipated)
+    wiki_tools.register(mcp, tools, anticipated)
     from pheasant.services import (
         acting,
         agent_settings,

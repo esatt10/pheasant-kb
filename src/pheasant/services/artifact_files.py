@@ -87,6 +87,10 @@ def file_names(record: dict[str, Any]) -> list[str]:
 def source_files(record: dict[str, Any]) -> list[tuple[str, str | bytes]]:
     from pheasant.services import draft_exports
 
+    if record.get("kind") == "wiki":
+        from pheasant.services import wiki_bundle
+
+        return [(INDEX_FILE, wiki_bundle.indexed(record))]
     if draft_exports.is_draft(record):
         return draft_exports.source_files(record)
     payload = record.get("payload") or {}

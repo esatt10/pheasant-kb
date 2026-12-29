@@ -1,0 +1,206 @@
+# ruff: noqa: F811
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+pytest.importorskip("cryptography")
+
+from pheasant.persistence import workspace_scope
+from pheasant.security import workers
+from pheasant.services import agent_actions, agent_wiki, kb_scope
+from tests.test_agent_approvals import _mcp, _sync, notes  # noqa: F401
+from tests.test_agent_sessions import (  # noqa: F401
+    _call,
+    _card,
+    _press,
+    _say,
+    region,
+    shared,
+)
+from tests.test_living_wiki import (  # noqa: F401
+    KB,
+    _built,
+    _changed,
+    _index,
+    _page,
+    _switch,
+    _texts,
+    _tick,
+    _write,
+    desk,
+)
+
+pytestmark = pytest.mark.module_database
+NAME = "Harbor Ledger"
+
+
+def _do(desk: dict[str, Any], do: str, who: str = "dana", **values: Any) -> dict[str, Any]:
+    plan = {"kind": "do", "steps": [{"do": do, "kb": KB, **values}]}
+    return _say(desk, f"@agent {do} please", plan, who=who)
+
+
+def _undo(desk: dict[str, Any], done: dict[str, Any], session: str, who: str = "dana") -> Any:
+    path = f"/agent/steps/{done['step']}/undo"
+    return _call(desk, "POST", path, who)
+
+
+def test_the_agent_says_what_the_wiki_holds_and_which_pages_wait(desk):
+    _built(desk)
+    look = {"kind": "look", "look": [{"get": "wiki", "page": NAME, "kb": KB}]}
+    reply = _say(desk, "What does the wiki say about Harbor Ledger?", look, {"answer": "Seen."})
+    assert "Seen." in json.dumps(reply)
+    asked = json.dumps(desk["model"].asked)
+    assert "Lisbon" in asked and "ledger-3.md" in asked
+    with workspace_scope.system(), workspace_scope.pool(), workers.act_as(workers.SYNCS):
+        with kb_scope.bound_owner(desk["context"].state, KB):
+            told = agent_wiki.look(desk["context"], {"contains": "harbor"})
+    assert told["total"] == 1 and told["pages"][0]["title"] == NAME
+
+
+def test_every_wiki_action_says_its_right_level_undo_and_example():
+    known = agent_actions.every()
+    for one in agent_wiki.ACTIONS:
+        told = known[one.name]
+        assert told.area == "Wiki" and told.right in ("artifacts.manage", "security.manage")
+        assert told.example and 3 <= told.level <= 5, one.name
+    assert known["wiki.remove"].level == 5 and known["wiki.build"].level == 4
+
+
+def test_an_edit_asked_for_in_words_is_shown_done_and_taken_back(desk):
+    _built(desk)
+    old, new = "Harbor Ledger keeps ten years of invoices.", "Harbor Ledger can fly."
+    card = _card(_do(desk, "wiki.edit", page=NAME, old=old, new=new))
+    rows = {row["label"]: row["value"] for row in card["rows"]}
+    assert rows == {"Now": old, "New": new} and card["level"] == 3
+    assert old in _texts(_page(desk))
+    done = _press(desk, card)
+    assert "don't fully back" in done["says"] and new in _texts(_page(desk))
+    _undo(desk, done, card["session"])
+    assert old in _texts(_page(desk)) and new not in _texts(_page(desk))
+
+
+def test_a_reader_and_a_steward_are_refused_what_is_not_theirs(desk):
+    _built(desk)
+    said = json.dumps(_do(desk, "wiki.pause"))
+    assert "security.manage" in said and '"code"' not in said
+    said = json.dumps(_do(desk, "wiki.publish", who="eve", page=NAME))
+    assert "action" not in {part["type"] for part in json.loads(said)["parts"]}
+    assert _index(desk)["wiki"]["state"] != "paused"
+
+
+def test_deleting_a_page_waits_for_a_person_and_comes_back(desk):
+    _built(desk)
+    card = _card(_do(desk, "wiki.remove", who="op", pages=[NAME]))
+    assert card["danger"] and card["level"] == 5 and card["approval"]
+    assert [item["address"] for item in card["items"]] == [NAME]
+    key = desk["client"].post("/auth/keys", json={"name": "script", "days": 1}, headers=desk["op"])
+    desk["key"] = {"Authorization": f"Bearer {key.json()['key']}"}
+    workers.require_names(True)
+    workers.by_hand(False)
+    try:
+        assert _press(desk, card, "key", 403)["code"] == "PERSON_NEEDED"
+        gone = {"action": "remove", "page": "harbor-ledger"}
+        told = _mcp(desk, "op", "manage_wiki", {**gone, "knowledge_base": KB})
+        assert told.get("status") == "waiting_for_approval", told
+        assert "/agent" in told["link"]
+        body = {"pages": ["harbor-ledger"]}
+        asked = _call(desk, "POST", f"/kb/{KB}/wiki/remove", "key", body)
+        assert asked["status"] == "waiting_for_approval"
+        assert _index(desk)["pages"]
+    finally:
+        workers.require_names(False)
+        workers.by_hand(True)
+    done = _press(desk, card, "op")
+    assert _index(desk)["pages"] == []
+    _undo(desk, done, card["session"], "op")
+    assert [page["slug"] for page in _index(desk)["pages"]] == ["harbor-ledger"]
+
+
+def test_run_1_pausing_stops_the_writer_and_resuming_catches_up(desk):
+    _built(desk)
+    _call(desk, "POST", f"/kb/{KB}/wiki/pause", "dana", {"paused": True}, 403)
+    _call(desk, "POST", f"/kb/{KB}/wiki/pause", "op", {"paused": True})
+    calls = len(desk["writer"].calls)
+    _write(desk, "ledger-4.md", "Harbor Ledger keeps twelve years of invoices.")
+    _sync(desk)
+    _changed(desk)
+    assert _tick(desk) == 0 and len(desk["writer"].calls) == calls
+    assert _index(desk)["wiki"]["state"] == "paused"
+    _call(desk, "POST", f"/kb/{KB}/wiki/pause", "op", {"paused": False})
+    _tick(desk)
+    assert any("twelve" in text for text in _texts(_page(desk)))
+
+
+def test_ui_2_a_watched_page_tells_its_watcher_when_it_changes(desk):
+    _built(desk)
+    page = _page(desk)
+    headers = {"X-Pheasant-Knowledge-Base": KB}
+    desk["watcher"] = {**desk["dana"], **headers}
+    _call(desk, "POST", f"/artifacts/{page['id']}/watch", "watcher", {})
+    [mine] = _call(desk, "GET", "/watches", "watcher")["watches"]
+    assert mine["page"] == "harbor-ledger" and mine["kind"] == "wiki" and not mine["unread"]
+    _write(desk, "ledger-4.md", "Harbor Ledger keeps twelve years of invoices.")
+    _sync(desk)
+    _built(desk)
+    [mine] = _call(desk, "GET", "/watches", "watcher")["watches"]
+    assert mine["unread"]
+    _switch(desk, False)
+    assert _call(desk, "GET", "/watches", "watcher")["watches"] == []
+    _switch(desk, True)
+    _call(desk, "DELETE", f"/watches/{page['id']}", "watcher")
+
+
+def _found(desk: dict[str, Any], who: str = "dana") -> list[dict[str, Any]]:
+    given = {"query": "Harbor Ledger invoices", "knowledge_base": KB, "max_results": 20}
+    told = _mcp(desk, who, "search_context", given)
+    return [hit for hit in told["results"] if "wiki/" in str(hit.get("relative_path"))]
+
+
+def test_mcp_2_a_wiki_page_in_a_search_says_so_and_goes_when_the_wiki_is_off(desk):
+    _built(desk)
+    with workspace_scope.system(), workspace_scope.pool(), workers.act_as(workers.SYNCS):
+        desk["tools"].engine.sync_source("temp~artifacts", "incremental")
+    hits = _found(desk)
+    assert hits, "the wiki page is not searchable"
+    assert hits[0]["wiki"]["slug"] == "harbor-ledger"
+    assert {one["path"] for one in hits[0]["wiki"]["citations"]} <= {
+        f"ledger-{n}.md" for n in range(1, 5)
+    }
+    _switch(desk, False)
+    assert _found(desk) == []
+
+
+def test_ui_2_at_wiki_answers_from_its_pages_alone_and_says_when_it_is_off(desk):
+    from pheasant.services import scope
+
+    _built(desk)
+    context = desk["context"]
+    with workspace_scope.system(), workspace_scope.pool(), workers.act_as(workers.SYNCS):
+        with kb_scope.bound_owner(context.state, KB):
+            names = "current_document current_directory source_name path_prefix exclude_documents"
+            asked = {"keyword": "wiki", **dict.fromkeys(names.split())}
+            found = scope.resolve_keywords(context, **asked)
+            assert found.source_name == "temp~artifacts" and found.path_prefix == "wiki"
+            _switch(desk, False)
+            told = scope.resolve_keywords(context, **asked)
+    assert told.missing == "@wiki" and "Admin" in " ".join(told.notes)
+
+
+def test_run_2_a_private_wiki_is_its_owners_alone(desk):
+    from tests.test_private_visibility import KB as PRIVATE
+
+    path = f"/kb/{PRIVATE}/wiki"
+    mine = _call(desk, "GET", path, "dana")
+    assert mine["knowledge_base"] == PRIVATE
+    for who in ("op", "eve"):
+        reply = desk["client"].get(path, headers=desk[who])
+        assert reply.status_code in (403, 404) and "pages" not in reply.json()
+        told = _mcp(desk, who, "list_wiki_pages", {"knowledge_base": PRIVATE})
+        assert told.get("error"), told
+    desk["inside"] = {**desk["op"], "X-Pheasant-Knowledge-Base": PRIVATE}
+    body = {"name": "wiki.enabled", "value": False}
+    reply = desk["client"].put("/admin/settings", json=body, headers=desk["inside"])
+    assert reply.status_code in (403, 404), reply.text

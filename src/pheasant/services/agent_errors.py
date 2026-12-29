@@ -32,6 +32,8 @@ __all__ = [
     "SettingLocked",
     "StepNotFound",
     "StepSettled",
+    "WikiOff",
+    "WikiPageNotFound",
 ]
 
 
@@ -288,4 +290,22 @@ class OwnAddressOff(ServiceError):
     def __init__(self) -> None:
         super().__init__(
             "Agent addresses for people are off here. An Admin can switch them on in Admin."
+        )
+
+
+class WikiPageNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_WIKI_PAGE"
+
+    def __init__(self, slug: str) -> None:
+        super().__init__(f"This wiki has no page {slug!r}")
+
+
+class WikiOff(ServiceError):
+    status = 409
+    code = "WIKI_OFF"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The wiki is off here. An Admin can turn it on in Admin > Knowledge bases > Wiki."
         )
