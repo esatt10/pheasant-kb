@@ -4,6 +4,7 @@ import csv
 import io
 import json
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -236,6 +237,27 @@ def test_web_5_and_safe_1_what_a_page_says_does_nothing(region):
     reply = _say(region, "Search the internet for ci pages", LOOK, only)
     assert [part["type"] for part in reply["parts"]] == ["text"]
     assert reply["parts"][0]["tone"] == "problem"
+
+
+def test_a_repository_is_reported_as_added_read_and_taken_back(region, monkeypatch):
+    repo = "https://github.com/example-org/open_research"
+    region["search"].urls = [repo]
+    PAGES[repo] = TEXT
+    monkeypatch.setattr(
+        "pheasant.targets.fetch_target",
+        lambda target: Path(target.path).mkdir(parents=True, exist_ok=True),
+    )
+    monkeypatch.setattr(address_check, "_repository", lambda *_a: None)
+    done = _press(region, _card(_found(region, repo)))
+    assert "1 source is added" in done["says"] and done["can_undo"]
+    assert region["syncs"].started == ["temp~open-research"]
+    step = _call(region, "GET", f"/agent/steps/{done['step']}", "dana")
+    assert [one["address"] for one in step["added"]] == [repo]
+    assert step["added"][0]["state"] == "reading"
+    again = _card(_found(region, repo))
+    assert again["items"][0]["already_in"] == "open-research"
+    _call(region, "POST", f"/agent/steps/{done['step']}/undo", "dana")
+    assert _sources(region) == {}
 
 
 def test_web_6_undo_takes_out_only_what_was_added(region):

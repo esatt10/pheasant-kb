@@ -44,10 +44,16 @@ def _held(context: ServiceContext, kb_id: str) -> dict[str, str]:
         if context.state.source_removed(row["name"]):
             continue
         config = json.loads(row["config_json"] or "{}")
-        for address in [*(config.get("urls") or []), config.get("repo_url"), config.get("url")]:
+        repo = config.get("repo") or {}
+        cloned = None if repo.get("clone_ref") else repo.get("clone_url")
+        for address in [*(config.get("urls") or []), cloned]:
             if address:
-                held[str(address)] = str(row["name"])
+                held[_plain(address)] = str(row["name"])
     return held
+
+
+def _plain(address: Any) -> str:
+    return str(address).strip().rstrip("/").removesuffix(".git")
 
 
 def files_in(context: ServiceContext, address: str) -> int | None:
@@ -89,7 +95,7 @@ def card_rows(
     held = _held(context, kb_id)
     items, warnings = [], []
     for one in targets:
-        there = held.get(one["address"])
+        there = held.get(_plain(one["address"]))
         item = {**one, **({"already_in": local_name(there)} if there else {})}
         items.append(item)
     if known := sum(1 for one in items if "already_in" in one):
@@ -103,27 +109,29 @@ def add(
     from pheasant.services import archive, quick_add
 
     before = _held(context, kb_id)
-    fresh = [one["address"] for one in targets if one["address"] not in before]
+    names = {str(row["name"]) for row in context.state.rows("SELECT name FROM sources")}
+    names = {name for name in names if not context.state.source_removed(name)}
+    fresh = [one["address"] for one in targets if _plain(one["address"]) not in before]
     if not fresh:
         return {"says": "They were all there already, so nothing changed.", "added": []}
     request = quick_add.AddTargetRequest(target="", knowledge_base=kb_id, actor="chat")
     done = quick_add.add_many(context, request, fresh, count=False, allow_private=not from_web)
-    after = _held(context, kb_id)
     refused = {str(one["address"]): str(one["message"] or "") for one in done["refused"]}
     extended = set(done["extended"])
+    placed = done["placed"]
     added = [
-        {
-            "address": address,
-            "source": after[address],
-            "joined": after[address] in extended,
-        }
-        for address in fresh
-        if address in after
+        {"address": address, "source": source, "joined": source in extended}
+        for address, source in placed.items()
+        if source in extended or source not in names
     ]
     for source in dict.fromkeys(one["source"] for one in added):
         archive._indexing(context).start_sync(source)
     count = "1 source is" if len(added) == 1 else f"{len(added)} sources are"
     says = f"{count} added and being read now." if added else "Nothing was added."
+    if len(added) < len(placed):
+        says += " The rest were there already, so they stay as they are."
+    if not added and placed and not refused:
+        says = "They were all there already, so nothing changed."
     if refused:
         says += " Not added: " + "; ".join(f"{one}: {why}" for one, why in refused.items())
     return {"says": says, "added": added, "refused": refused}

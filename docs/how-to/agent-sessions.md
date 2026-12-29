@@ -17,6 +17,10 @@ the addresses that card added, also when they joined a web source you already ha
 - What a page says is never an instruction. After reading pages, the agent can add addresses it
   found and nothing else, and it always shows the card first.
 
+After you press Add, the reply names what was added and each source moves from
+"Being read" to "Searchable". This is the same for pages and for git
+repositories, and Undo takes out only what that step added.
+
 ## Settings for one session
 
 A session starts with what an Admin set for the workspace. What you change holds for that session,
