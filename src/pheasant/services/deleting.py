@@ -28,7 +28,9 @@ ONE = {
     holding.SOURCE: "source",
     holding.SAVED: "saved item",
     holding.BASE: "knowledge base",
+    holding.LEAVING: "knowledge base",
 }
+LEAVING_SAID = "(being removed)"
 MOST = 10_000
 SLICE = 100
 SHOWN = 50
@@ -170,7 +172,8 @@ def _saved(context: ServiceContext, kept: dict[str, Any]) -> list[Item]:
 def base_item(context: ServiceContext, kb: dict[str, Any]) -> Item:
     keys = ("lifecycle", "visibility", "owner", "source_count", "revision")
     version = _digest({key: kb.get(key) for key in keys})
-    return Item(holding.BASE, str(kb["id"]), str(kb["name"]), version, str(kb["id"]))
+    kind = holding.LEAVING if kb.get("lifecycle") == "purge_scheduled" else holding.BASE
+    return Item(kind, str(kb["id"]), str(kb["name"]), version, str(kb["id"]))
 
 
 def _bases(context: ServiceContext, kept: dict[str, Any]) -> list[Item]:
@@ -178,12 +181,15 @@ def _bases(context: ServiceContext, kept: dict[str, Any]) -> list[Item]:
 
     found = []
     for kb in manage_hear._bases(context):
-        if kb["id"] == context.config.knowledge_base_id or not _named(kept, kb["id"], kb["name"]):
+        said = [kb["id"], kb["name"]]
+        if kb["lifecycle"] == "purge_scheduled":
+            said.append(f"{kb['name']} {LEAVING_SAID}")
+        if kb["id"] == context.config.knowledge_base_id or not _named(kept, *said):
             continue
         if kept.get("unused") and _used_paths(context, kb["id"], _sources_in(context, kb["id"])):
             continue
         found.append(base_item(context, kb))
-    return found
+    return [one for one in found if one.kind == holding.BASE] or found
 
 
 _FIND = {DOCUMENTS: _documents, SOURCES: _sources, SAVED: _saved, BASES: _bases}
@@ -229,7 +235,31 @@ def after(context: ServiceContext) -> str:
     return f"Kept for {days} days, then deleted for good. You can bring it back until then."
 
 
+def final_card(context: ServiceContext, items: list[Item]) -> dict[str, Any]:
+    require_permission("security.manage")
+    rows = [("After", "Deleted for good now, without the rest of the wait.")]
+    warnings = ["This cannot be undone. Everything in it is deleted."]
+    if len(items) > 1:
+        warnings = ["This cannot be undone. Everything in them is deleted."]
+    used = [
+        one.label
+        for one in items
+        if knowledge_bases.removal_impact(context, one.target)["has_dependents"]
+    ]
+    if used:
+        warnings.append(f"Others build on {', '.join(used[:5])} and lose it too.")
+    return {
+        "title": f"Delete {items[0].label if len(items) == 1 else counted(items)} for good",
+        "confirm": "Delete for good",
+        "rows": rows,
+        "warnings": warnings,
+        "state": _digest([one.row() for one in items]),
+    }
+
+
 def card_of(context: ServiceContext, action: dict[str, Any], items: list[Item]) -> dict[str, Any]:
+    if items[0].kind == holding.LEAVING:
+        return final_card(context, items)
     require_permission("artifacts.manage" if action["what"] == SAVED else "sources.manage")
     most = int(agent_settings.rules(context).delete_batch)
     rows = [("After", after(context))]
@@ -281,7 +311,7 @@ def _now_at(context: ServiceContext, kind: str, rows: list[dict[str, Any]]) -> d
     return {
         str(kb["id"]): base_item(context, kb).version
         for kb in held
-        if kb["lifecycle"] != "purge_scheduled"
+        if (kb["lifecycle"] == "purge_scheduled") == (kind == holding.LEAVING)
     }
 
 
@@ -322,6 +352,9 @@ def _take(
             knowledge_bases.require_writable(context, str(row["kb_id"]), target)
             holding.remove_source(context, target, approval)
             continue
+        if kind == holding.LEAVING:
+            holding.remove_base_for_good(context, target)
+            continue
         kb = knowledge_bases.schedule_purge(context, target, True)
         if kb.get("purge_after"):
             holding.keep(context, kind, target, str(row["label"]), kb_id=target, approval=approval)
@@ -332,7 +365,7 @@ def _slice(context: ServiceContext, held: dict[str, Any], left: int) -> list[dic
     if not waiting:
         return []
     first = waiting[0]
-    alone = first["kind"] in (holding.SOURCE, holding.BASE)
+    alone = first["kind"] in (holding.SOURCE, holding.BASE, holding.LEAVING)
     same = [
         one for one in waiting if (one["kind"], one["kb_id"]) == (first["kind"], first["kb_id"])
     ]
@@ -370,7 +403,8 @@ def run(context: ServiceContext, held: dict[str, Any], who: str) -> dict[str, An
                 except (ServiceError, PermissionDenied) as exc:
                     store.settle(context.state, held["id"], numbers, store.LEFT_OUT, str(exc)[:200])
                 else:
-                    store.settle(context.state, held["id"], numbers, store.HELD)
+                    to = store.GONE if kind == holding.LEAVING else store.HELD
+                    store.settle(context.state, held["id"], numbers, to)
         store.beat(context.state, held["id"])
     return told(context, held["id"])
 
@@ -381,7 +415,10 @@ def told(context: ServiceContext, approval: str) -> dict[str, Any]:
     out = store.items(context.state, approval, only=store.LEFT_OUT, limit=20)
     many = held != 1
     says = f"{held:,} {'items are' if many else 'item is'} deleted. {after(context)}"
-    if not held:
+    if final := counts.get(store.GONE, 0):
+        what = "1 knowledge base is" if final == 1 else f"{final:,} knowledge bases are"
+        says = f"{what} deleted for good. A large one can take a few minutes to leave the list."
+    elif not held:
         says = "Nothing was deleted."
     if out:
         named = "; ".join(f"{one['label']} ({one['note'].lower()})" for one in out[:5])
@@ -389,7 +426,13 @@ def told(context: ServiceContext, approval: str) -> dict[str, Any]:
         says += f" Left alone: {named}{f' and {more} more' if more > 0 else ''}."
     if left:
         says += f" {left:,} are left. Press again for the next part."
-    return {"says": says, "deleted": held, "left_out": counts.get(store.LEFT_OUT, 0), "left": left}
+    return {
+        "says": says,
+        "deleted": held + final,
+        "kept": held,
+        "left_out": counts.get(store.LEFT_OUT, 0),
+        "left": left,
+    }
 
 
 def bring_back(context: ServiceContext, approval: str) -> dict[str, Any]:

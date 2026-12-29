@@ -31,6 +31,12 @@ bases. Bring it back from the card, the session's step, or the list of what is
 held. AI history, trail and captures are the exception: forgetting them is
 final, and the card says so.
 
+A knowledge base that is already "(being removed)" can be deleted without the
+rest of the wait: ask again, by name or "remove all KBs that are being removed".
+The card says **Delete for good** and that it cannot be undone, and only an Admin
+can press it. If the same ask also matches one still in use, that one gets the
+ordinary card and its 14 days.
+
 ## Follow a request instead of waiting
 
 `POST /agent/runs` starts one and `GET /agent/runs/{id}?wait=30` follows it. Its

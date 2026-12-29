@@ -15,6 +15,7 @@ from pheasant.services.errors import HoldNotFound, StillLeaving
 
 logger = logging.getLogger(__name__)
 DOCUMENT, SOURCE, SAVED, BASE = "document", "source", "saved", "knowledge_base"
+LEAVING = "leaving_knowledge_base"
 SOON_HOURS = 24.0
 
 
@@ -48,6 +49,22 @@ def keep(
     return store.hold(context.state, values, days(context))
 
 
+def _drop_source(context: ServiceContext, source: str) -> Any:
+    remove = getattr(context.indexing, "remove_source", None) if context.indexing else None
+    return remove(source) if remove is not None else context.engine.remove_source(source)
+
+
+def remove_base_for_good(context: ServiceContext, kb_id: str) -> dict[str, Any]:
+    from pheasant.services import knowledge_bases
+
+    done = knowledge_bases.remove_now(
+        context, kb_id, kb_id, lambda name: _drop_source(context, name), True
+    )
+    for held in store.holds(context.state, kind=BASE, target=kb_id):
+        store.release(context.state, held["id"], store.GONE)
+    return done
+
+
 def remove_source(context: ServiceContext, source: str, approval: str | None = None) -> dict:
     from pheasant.services import audit
 
@@ -65,8 +82,7 @@ def remove_source(context: ServiceContext, source: str, approval: str | None = N
             data={"config": config},
             approval=approval,
         )
-    remove = getattr(context.indexing, "remove_source", None) if context.indexing else None
-    done = remove(source) if remove is not None else context.engine.remove_source(source)
+    done = _drop_source(context, source)
     audit.record(context.state, "source.removed", "source", source, knowledge_base=home)
     return done if isinstance(done, dict) else {"status": "removed", "source_name": source}
 

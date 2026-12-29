@@ -256,7 +256,8 @@ def _kb_card(context: ServiceContext, action: dict[str, Any]) -> Card:
         rows = [("Holds", _held(kb)), ("Now", row["status"].replace("_", " "))]
         return Card(f"Restore {name}", "Restore", rows, state=state)
     if row["status"] == "purge_scheduled":
-        raise InvalidRequest(f"{name} is already being removed, on {row['purge_after']}.")
+        final = deleting.final_card(context, deleting.items_of(context, action))
+        return Card(**final, danger=True)
     impact = knowledge_bases.removal_impact(context, kb_id)
     hours = int(context.config.knowledge_bases.purge_grace_hours)
     kept = f"{hours // 24} days" if hours >= 48 else f"{hours} hours"
@@ -537,7 +538,7 @@ def act(
         back = agent_undo.before(context, action)
         if action["do"] in deleting.DOES and asked is not None:
             done = deleting.run(context, asked, press.who)
-            back = {"approval": asked["id"]} if done["deleted"] else {}
+            back = {"approval": asked["id"]} if done["kept"] else {}
         elif do:
             done = do(context, action)
         else:

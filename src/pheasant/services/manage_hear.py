@@ -81,7 +81,7 @@ def fits(context: ServiceContext, do: str, kb_id: str | None) -> None:
 
 
 def _base(context: ServiceContext, named: str, here: str | None = None) -> dict[str, Any] | None:
-    wanted = _plain(named)
+    wanted = _plain(named).removesuffix(deleting.LEAVING_SAID).strip()
     bases = _bases(context)
     if wanted in _THIS:
         return next((one for one in bases if one["id"] == here), None)

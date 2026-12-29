@@ -341,3 +341,75 @@ def test_health_brings_back_the_document_with_its_file(notes, monkeypatch):
     assert path.exists() and len(_call(notes, "GET", "/held", "dana")["held"]) == len(before) - 1
     _sync(notes)
     assert "note-000.md" in _held(notes)
+
+
+def _leaving(region: dict[str, Any], *names: str) -> None:
+    for name in names:
+        made = {"name": name, "visibility": "everyone"}
+        _call(region, "POST", "/knowledge-bases", "dana", made)
+        card = _card(_say(region, f"@agent remove the knowledge base {name}"))
+        assert "14 days" in " ".join(str(row["value"]) for row in card["rows"])
+        done = _call(region, "POST", f"/approvals/{card['approval']}", "dana", {"approve": True})
+        assert done["deleted"] == 1 and _state(region, name) == "purge_scheduled"
+
+
+def _state(region: dict[str, Any], name: str) -> str:
+    kb_id = name.lower().replace(" ", "-")
+    with workspace_scope.system():
+        [row] = region["state"].rows(
+            "SELECT status FROM knowledge_base_lifecycle WHERE kb_id=?", (kb_id,)
+        )
+    return str(row["status"])
+
+
+def _bases_card(region: dict[str, Any], **picked: Any) -> dict[str, Any]:
+    step = {"do": MANY, "what": "knowledge_bases", **picked}
+    ask = "@agent remove all KBs that are (being removed)"
+    return _card(_say(region, ask, {"kind": "do", "steps": [step]}, who="op"))
+
+
+def test_knowledge_bases_already_being_removed_are_deleted_for_good_when_asked_again(notes):
+    _leaving(notes, "Old one", "Old two")
+    assert _state(notes, "Old one") == _state(notes, "Old two") == "purge_scheduled"
+    card = _bases_card(notes, contains="(being removed)")
+    assert card["title"] == "Delete 2 knowledge bases for good"
+    assert "cannot be undone" in card["warnings"][0]
+    assert not any("14 days" in str(row["value"]) for row in card["rows"])
+    done = _call(notes, "POST", f"/approvals/{card['approval']}", "op", {"approve": True})
+    assert done["deleted"] == 2 and done["left_out"] == 0 and not done["can_undo"]
+    assert "2 knowledge bases are deleted for good" in done["says"]
+    assert _state(notes, "Old one") == _state(notes, "Old two") == "purged"
+    assert _call(notes, "GET", "/held", "dana")["held"] == []
+    shown = json.dumps(_call(notes, "GET", "/knowledge-bases", "dana"))
+    assert "old-one" not in shown and "old-two" not in shown
+
+
+def test_one_already_being_removed_is_deleted_for_good_by_its_shown_name(notes):
+    _leaving(notes, "Old three")
+    ask = "@agent remove the knowledge base Old three (being removed)"
+    assert "needs the Admin role" in _say(notes, ask)["text"]
+    assert _state(notes, "Old three") == "purge_scheduled"
+    card = _card(_say(notes, ask, who="op"))
+    assert card["title"] == "Delete Old three for good"
+    done = _call(notes, "POST", f"/approvals/{card['approval']}", "op", {"approve": True})
+    assert done["deleted"] == 1 and _state(notes, "Old three") == "purged"
+
+
+def test_one_restored_after_the_final_card_is_left_alone(notes):
+    _leaving(notes, "Old four")
+    card = _bases_card(notes, names=["Old four"])
+    _call(notes, "POST", "/knowledge-bases/old-four/restore", "dana")
+    done = _call(notes, "POST", f"/approvals/{card['approval']}", "op", {"approve": True})
+    assert done["deleted"] == 0 and done["left_out"] == 1
+    assert _state(notes, "Old four") == "active"
+
+
+def test_a_mixed_ask_never_skips_the_wait_for_one_still_in_use(notes):
+    _leaving(notes, "Old five")
+    made = {"name": "Old six", "visibility": "everyone"}
+    _call(notes, "POST", "/knowledge-bases", "dana", made)
+    card = _bases_card(notes, names=["Old five", "Old six"])
+    assert card["title"] == "Delete 1 knowledge base"
+    done = _call(notes, "POST", f"/approvals/{card['approval']}", "op", {"approve": True})
+    assert done["deleted"] == 1 and done["can_undo"]
+    assert _state(notes, "Old five") == _state(notes, "Old six") == "purge_scheduled"
