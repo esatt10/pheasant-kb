@@ -24,6 +24,7 @@ SETTLE_SECONDS = 3.0
 YIELD_SECONDS = 15 * 60
 BUSY_RECHECK_SECONDS = 10.0
 RECOVERY_SECONDS = 60.0
+QUIET_SECONDS = 60.0
 
 
 def enabled() -> bool:
@@ -138,6 +139,7 @@ class ResearchService:
         self._busy: tuple[float, bool] | None = None
         self._running_seen: dict[str, tuple[float, bool]] = {}
         self._recover_at = 0.0
+        self._quiet: dict[str, tuple[tuple, float]] = {}
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -208,6 +210,13 @@ class ResearchService:
                 break
             name = source.name
             scheduled = runs_automatically(source)
+            with self._lock:
+                running = tuple(sorted(key for key in self._running if key[0] == name))
+            seen = (gtm_catalog.standing(self.state, name), running, scheduled)
+            quiet, until = self._quiet.get(name, ((), 0.0))
+            if seen == quiet and now < until:
+                continue
+            before = free
             for row in gtm_catalog.due(self.state, name, time.time()):
                 if free <= 0:
                     break
@@ -226,6 +235,8 @@ class ResearchService:
                     break
                 if self._submit(source, row, "republish"):
                     free -= 1
+            if free == before:
+                self._quiet[name] = (seen, now + QUIET_SECONDS)
         with self._lock:
             return bool(self._running or self._ready)
 

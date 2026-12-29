@@ -4858,6 +4858,15 @@ they stay for the lesson, not as a description of the code.
   no promised order. A new workspace's partition would then sometimes lose lz4
   (`workspace_rls._compression`). Name the schema, or use `to_regclass`. It
   passed locally and failed on CI, because the order depends on the plan.
+- **A slow search can be somebody else's scan.** A text search took 9.7 s and
+  its statement takes 20-45 ms once cached. Three background reads kept pushing the index out of
+  Postgres's 128 MB cache: each `change_feed` reader went over all 58k
+  `sync_events` every 15 s, the corpus word count read every passage every ten
+  minutes, and GTM parsed each company's JSON every round. A reader now looks
+  back an hour and over everything every ten minutes (a late stamp is still
+  found), the word count samples `VOCAB_SAMPLE_ROWS`, GTM skips a source whose
+  rows have not moved, and `PHEASANT_POSTGRES_SHARED_BUFFERS` is 320 MB. Watch
+  `pg_stat_activity` while the search runs, not only its own plan.
 - **A background thread in a serving process sees only shared rows.** Row
   security treats a process as the system until `serve_requests()`; after it, a
   thread that names no scope reads as a request by nobody. The link recovery

@@ -33,7 +33,7 @@ services:
     image: ${PHEASANT_POSTGRES_IMAGE:-ghcr.io/esatt10/pheasant-postgres:17.11-pgts1.5.1-r1}
     build: ./deploy/postgres
     restart: unless-stopped
-    command: ["postgres", "-c", "max_connections=${PHEASANT_POSTGRES_MAX_CONNECTIONS:-100}"]
+    command: ["postgres", "-c", "max_connections=${PHEASANT_POSTGRES_MAX_CONNECTIONS:-100}", "-c", "shared_buffers=${PHEASANT_POSTGRES_SHARED_BUFFERS:-320MB}"]
     mem_limit: ${PHEASANT_POSTGRES_MEMORY:-1280m}
     cpus: ${PHEASANT_POSTGRES_CPUS:-2.0}
     environment:

@@ -449,13 +449,26 @@ _VOCAB_NOISE = frozenset(
 
 
 VOCAB_OVERFETCH = 4
+VOCAB_SAMPLE_ROWS = 3000
+
+
+def _vocabulary_sample(state: StateStore) -> str:
+    held = state.rows(
+        "SELECT SUM(GREATEST(reltuples, 0)) AS n FROM pg_class "
+        "WHERE relkind = 'r' AND (oid = 'chunks_fts'::regclass OR oid IN "
+        "(SELECT relid FROM pg_partition_tree('chunks_fts'::regclass)))"
+    )
+    total = float(held[0]["n"] or 0) if held else 0.0
+    if total <= VOCAB_SAMPLE_ROWS:
+        return ""
+    return f" TABLESAMPLE SYSTEM ({100.0 * VOCAB_SAMPLE_ROWS / total:.4f}) REPEATABLE (0)"
 
 
 def corpus_vocabulary(state: StateStore, limit: int = 64) -> list[tuple[str, int]]:
     try:
         rows = state.rows(
             "SELECT word AS term, ndoc AS doc FROM "
-            "ts_stat('SELECT search_vector FROM chunks_fts') "
+            f"ts_stat('SELECT search_vector FROM chunks_fts{_vocabulary_sample(state)}') "
             "WHERE length(word) > 3 AND word !~ '[0-9]' "
             "ORDER BY ndoc DESC, word ASC LIMIT ?",
             (limit * VOCAB_OVERFETCH,),

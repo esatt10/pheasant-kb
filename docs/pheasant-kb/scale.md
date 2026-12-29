@@ -197,6 +197,10 @@ full-text index, so it grows with the corpus and carries every search.
 
 - **Memory and CPU:** raise `PHEASANT_POSTGRES_MEMORY` and `_CPUS` as the
   corpus passes about 100,000 files or when search latency climbs under load.
+- **Cache:** `PHEASANT_POSTGRES_SHARED_BUFFERS` (`320MB`) is how much of the
+  index and the graph stays in memory between searches. Keep it near a quarter
+  of `PHEASANT_POSTGRES_MEMORY`, and raise the two together. A text search that
+  takes 20-50 ms warm and seconds now and then is reading from disk.
 - **Connections:** each pheasant service holds up to `storage.pool_size` (16)
   connections: api, graph, indexer and logger use 64 of the default 100. Add 16
   per extra indexer or api replica, and raise
@@ -241,6 +245,7 @@ PHEASANT_INDEXER_CPUS=1.0
 PHEASANT_WORKERS=2
 PHEASANT_LOGGER_MEMORY=512m
 PHEASANT_POSTGRES_MEMORY=1024m
+PHEASANT_POSTGRES_SHARED_BUFFERS=256MB
 PHEASANT_POSTGRES_CPUS=1.0
 ```
 
@@ -260,6 +265,7 @@ PHEASANT_INDEXER_CPUS=4.0
 PHEASANT_API_MEMORY=6144m
 PHEASANT_API_CPUS=4.0
 PHEASANT_POSTGRES_MEMORY=4096m
+PHEASANT_POSTGRES_SHARED_BUFFERS=1GB
 PHEASANT_POSTGRES_CPUS=4.0
 ```
 

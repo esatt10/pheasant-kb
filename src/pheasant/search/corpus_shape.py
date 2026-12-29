@@ -5,13 +5,16 @@ import threading
 import time
 import weakref
 from collections.abc import Callable
+from contextvars import copy_context
 from typing import Any
 
-from pheasant.persistence import cache_key, time_travel
+from pheasant.persistence import cache_key, time_travel, workspace_scope
 
 logger = logging.getLogger(__name__)
 
 VOCABULARY_SECONDS = 600.0
+
+VOCABULARIES_HELD = 256
 
 COUNT_SECONDS = 60.0
 
@@ -39,22 +42,33 @@ def vocabulary(state: Any, limit: int) -> list[tuple[str, int]]:
 
     if time_travel.bound() is not None:
         return []
-    key = (_database_key(state), int(limit))
+    key = (
+        _database_key(state),
+        workspace_scope.bound(),
+        workspace_scope.request_principal(),
+        int(limit),
+    )
+
+    def read() -> list[tuple[str, int]]:
+        return corpus_vocabulary(state, limit)
+
     with _lock:
         held = _vocabulary.get(key)
-        stale = held is not None and time.monotonic() - held[0] > VOCABULARY_SECONDS
+        stale = held is not None and time.monotonic() - held[0] >= VOCABULARY_SECONDS
         start = stale and key not in _refreshing
         if start:
             _refreshing.add(key)
     if held is None:
-        terms = list(corpus_vocabulary(state, limit))
+        terms = list(read())
         with _lock:
+            if len(_vocabulary) >= VOCABULARIES_HELD:
+                _vocabulary.clear()
             _vocabulary[key] = (time.monotonic(), terms)
         return list(terms)
     if start:
         threading.Thread(
-            target=_refresh,
-            args=(key, lambda: corpus_vocabulary(state, limit)),
+            target=copy_context().run,
+            args=(_refresh, key, read),
             name="pheasant-corpus-vocabulary",
             daemon=True,
         ).start()
