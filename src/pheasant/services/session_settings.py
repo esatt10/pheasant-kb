@@ -134,7 +134,7 @@ def _saved(context: ServiceContext) -> dict[str, Any]:
 
     if getattr(context, "state", None) is None:
         return {}
-    return setting_scopes.read(context, SECTION, {*SETTINGS, LOCKS})[0]
+    return setting_scopes.of_workspace(context, SECTION, {*SETTINGS, LOCKS})
 
 
 def locks(context: ServiceContext) -> dict[str, Any]:
@@ -316,10 +316,14 @@ def _of_its_session(context: ServiceContext, request: Any) -> dict[str, Any]:
 
 def _web(context: ServiceContext, kept: str) -> str | None:
     from pheasant.services import web_research
+    from pheasant.services.errors import ServedQueryOnly
 
     if kept != AUTO:
         return _WEB[kept]
-    return "fallback" if web_research.current(context).mode == OFF else None
+    try:
+        return "fallback" if web_research.current(context).mode == OFF else None
+    except ServedQueryOnly:
+        return None
 
 
 def hold(context: ServiceContext, request: Any) -> Any:

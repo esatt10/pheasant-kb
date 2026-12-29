@@ -6,7 +6,7 @@ import json
 import os
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -219,11 +219,12 @@ def as_person(
 def for_job(
     context: ServiceContext, principal: str, kept: dict[str, Any] | None = None
 ) -> Iterator[bool]:
-    try:
-        identity_of(context, principal, kept)
-    except AccessLost:
-        with workers.act_as(workers.AGENT_JOBS):
-            yield False
-        return
-    with as_person(context, principal, kept):
-        yield True
+    with ExitStack() as held:
+        try:
+            held.enter_context(as_person(context, principal, kept))
+        except AccessLost:
+            held.enter_context(workers.act_as(workers.AGENT_JOBS))
+            still_here = False
+        else:
+            still_here = True
+        yield still_here

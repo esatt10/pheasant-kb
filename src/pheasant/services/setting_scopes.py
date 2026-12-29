@@ -177,6 +177,11 @@ def read(
     return overlay, out_meta
 
 
+def of_workspace(context: ServiceContext, name: str, allowed: Any) -> dict[str, Any]:
+    data, _meta = _row(context, workspace_key(context), name)
+    return {key: value for key, value in data.items() if key in set(allowed)}
+
+
 def split_scope(changes: Any) -> tuple[dict[str, Any], str | None]:
     if not isinstance(changes, dict):
         return changes, None
