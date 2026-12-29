@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "cosqa",
+  "title": "CoSQA, web questions against Python functions",
+  "ability": "Code search",
+  "reader": "cosqa",
+  "metric": "ndcg_at_10",
+  "main_score": true,
+  "files": {
+    "code_idx_map.txt": {
+      "url": "https://raw.githubusercontent.com/Jun-jie-Huang/CoCLR/14ebcacf9e9bc3e7109102632bc63047876f27d2/data/search/code_idx_map.txt",
+      "sha256": "be8a910ca03cb9f1b38a0eba6dc8109eeb8040a40aaba1a467a7b8426d261f3f"
+    },
+    "cosqa-retrieval-test-500.json": {
+      "url": "https://raw.githubusercontent.com/Jun-jie-Huang/CoCLR/14ebcacf9e9bc3e7109102632bc63047876f27d2/data/search/cosqa-retrieval-test-500.json",
+      "sha256": "27d3552b2e7dd86cf9f9a0b3c135e6777d4faafa9c29fb1b9b01ece945974ad6"
+    }
+  },
+  "homepage": "https://github.com/Jun-jie-Huang/CoCLR",
+  "license": {
+    "name": "C-UDA 1.0 (Computational Use of Data Agreement); the CoCLR repository is MIT",
+    "url": "https://github.com/microsoft/Computational-Use-of-Data-Agreement",
+    "commercial_use": true,
+    "note": "Fetched for scoring and never redistributed. Another benchmark that repackages CoSQA lists it as non-commercial, so confirm before publishing scores."
+  },
+  "tuning_questions": {
+    "why": "The 500 dev questions of the same release are for tuning; only the 500 test questions are scored."
+  }
+}

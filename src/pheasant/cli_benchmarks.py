@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+DSN = "PHEASANT_TEST_POSTGRES_DSN"
+SETS = Path("benchmarks/public")
+
+
+def add_parser(commands: Any) -> None:
+    parser: argparse.ArgumentParser = commands.add_parser(
+        "bench",
+        help="Score this checkout on public benchmarks, in throwaway knowledge bases.",
+    )
+    parser.add_argument("set", choices=("pr",), help="pr: the free set, with no paid model.")
+    parser.add_argument(
+        "--dsn",
+        default=os.environ.get(DSN, ""),
+        help=f"A PostgreSQL login that may create databases. Default: ${DSN}",
+    )
+    parser.add_argument("--sets", type=Path, default=SETS, help=f"Set files. Default: {SETS}")
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        default=Path(".benchmark-cache/public"),
+        help="Where downloads and vectors are kept between runs.",
+    )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        help="Saved scores to compare with. Default: baseline.json beside the set files.",
+    )
+    parser.add_argument("--out", type=Path, help="Write the full result here as JSON.")
+    parser.add_argument("--summary", type=Path, help="Append the Markdown summary to this file.")
+    parser.add_argument(
+        "--save-baseline", action="store_true", help="Make this run the saved scores."
+    )
+    parser.add_argument(
+        "--with-questions",
+        action="store_true",
+        help="Put the text of the worst questions in --out. For local use: the sets' terms "
+        "cover scoring, not republishing.",
+    )
+    parser.add_argument(
+        "--enforce", action="store_true", help="Exit 1 when a stop is hit. Off: only report."
+    )
+
+
+def handle(args: argparse.Namespace) -> int:
+    from pheasant.decision import blocking_failures
+    from pheasant.evaluation.public import report
+    from pheasant.evaluation.public.run import run
+    from pheasant.evaluation.public.sets import ChangedDownload, TermsRefused
+    from pheasant.evaluation.public.vectors import MissingExtra
+
+    if not args.dsn:
+        print(f"Set {DSN} or pass --dsn: a PostgreSQL 17 login that may create databases.")
+        return 2
+    if not (args.sets / "vector-model.json").is_file():
+        print(f"No benchmark sets in {args.sets}. Run this from a checkout of the repository.")
+        return 2
+    baseline = args.baseline or args.sets / "baseline.json"
+    earlier = json.loads(baseline.read_text(encoding="utf-8")) if baseline.is_file() else None
+    try:
+        result = run(
+            args.dsn,
+            args.sets,
+            args.cache,
+            earlier=earlier,
+            enforce=args.enforce,
+            with_questions=args.with_questions,
+        )
+    except (MissingExtra, TermsRefused, ChangedDownload) as error:
+        print(error)
+        return 2
+    summary = report.markdown(result)
+    print("\n" + summary)
+    if args.out:
+        _write(args.out, result)
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as handle_:
+            handle_.write(summary)
+    if args.save_baseline:
+        _write(baseline, report.saved(result))
+    return 1 if blocking_failures(result["stops"]) else 0
+
+
+def _write(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
