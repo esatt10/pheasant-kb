@@ -498,6 +498,8 @@ def _answer(
             payload["runtime_timings"] = budget.timings()
             payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
             answer_extras.finish(context, kb_id, probe, payload, cost, retain=not direct_search)
+            payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
+            payload["receipt"]["seconds"] = round(payload["server_processing_ms"] / 1000, 3)
             usage_traces.annotate_answer(request, payload)
             document_uses.answered(
                 context, answer_kb, payload, request.answer_id or payload.get("run_id")

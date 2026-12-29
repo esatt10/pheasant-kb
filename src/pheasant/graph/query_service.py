@@ -249,6 +249,7 @@ class RemoteNodeView:
 
 
 MAX_EDGE_BATCH = 500
+MAX_NODE_BATCH = 500
 
 
 def edges_batch(
@@ -270,6 +271,19 @@ def edges_batch(
                     rows.append([str(source), str(target), kept])
             answer[str(node_id)] = rows
     return answer
+
+
+def nodes_batch(graph: Any, node_ids: list[str]) -> dict[str, dict[str, Any]]:
+    if len(node_ids) > MAX_NODE_BATCH:
+        raise ValueError(f"nodes_batch takes at most {MAX_NODE_BATCH} nodes")
+    wanted = [str(node_id) for node_id in node_ids]
+    prefetch = getattr(graph, "prefetch_nodes", None)
+    with graph.reading():
+        if callable(prefetch):
+            held = prefetch(wanted, materialized=True)
+        else:
+            held = {node_id: graph.nodes.get(node_id) for node_id in wanted}
+        return {str(node_id): dict(attrs) for node_id, attrs in held.items() if attrs is not None}
 
 
 class RemoteGraph:
@@ -394,6 +408,19 @@ class RemoteGraph:
                 raise
             answer.update(result or {})
         return answer
+
+    def remote_nodes(self, node_ids: list[str]) -> dict[str, dict[str, Any]] | None:
+        found: dict[str, dict[str, Any]] = {}
+        for offset in range(0, len(node_ids), MAX_NODE_BATCH):
+            batch = node_ids[offset : offset + MAX_NODE_BATCH]
+            try:
+                result = self.client.query("nodes_batch", node_ids=batch)
+            except GraphQueryError as exc:
+                if "unknown graph operation: nodes_batch" in str(exc):
+                    return None
+                raise
+            found.update(result or {})
+        return found
 
     def remote_slice(self, **parameters: Any) -> dict[str, Any]:
         return dict(self.client.query("slice", **parameters))

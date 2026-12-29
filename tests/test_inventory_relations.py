@@ -285,6 +285,50 @@ def test_the_graph_service_answers_links_by_endpoint_pairs(region: dict[str, Any
     assert "neighbors_many" not in service.operations, "fell back to the per-document scan"
 
 
+def test_names_come_from_the_graph_service_in_one_request_not_one_each(
+    region: dict[str, Any],
+) -> None:
+    from pheasant.graph.query_service import (
+        MAX_NODE_BATCH,
+        GraphQueryError,
+        RemoteGraph,
+        nodes_batch,
+    )
+
+    resident = region["tools"].services.graph
+    ids = [str(node_id) for node_id, _attrs in resident.iter_nodes()][:40]
+    wanted = [*ids, "no-such-node"]
+
+    class Service:
+        timeout = 5.0
+        batches = True
+
+        def __init__(self) -> None:
+            self.operations: list[str] = []
+
+        def query(self, operation: str, **parameters: Any) -> Any:
+            self.operations.append(operation)
+            if operation == "nodes_batch" and self.batches:
+                return nodes_batch(resident, parameters["node_ids"])
+            if operation == "node":
+                attrs = resident.nodes.get(parameters["node_id"])
+                return dict(attrs) if attrs is not None else None
+            raise GraphQueryError(f"unknown graph operation: {operation}")
+
+    def labels(found: dict[str, Any]) -> dict[str, Any]:
+        return {key: dict(value) for key, value in found.items() if value is not None}
+
+    service, older = Service(), Service()
+    older.batches = False
+    expected = labels(inventory_detail._node_attributes(resident, wanted))
+    assert len(ids) > 10 and set(expected) == set(ids)
+    assert labels(inventory_detail._node_attributes(RemoteGraph(service), wanted)) == expected
+    assert service.operations == ["nodes_batch"]
+    assert labels(inventory_detail._node_attributes(RemoteGraph(older), wanted)) == expected
+    with pytest.raises(ValueError, match="at most"):
+        nodes_batch(resident, ["x"] * (MAX_NODE_BATCH + 1))
+
+
 LABELLED = [
     ("tell me about the notes source", "source", {"source_name": "notes"}),
     ("what does the code repo contain", "source", {"source_name": "code"}),

@@ -3780,6 +3780,13 @@ def create_app(
                 )
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif operation == "nodes_batch":
+            from pheasant.graph.query_service import nodes_batch
+
+            try:
+                result = nodes_batch(graph_obj, list(parameters.get("node_ids") or []))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         elif operation == "slice":
             result = graph_slice(
                 graph_obj,

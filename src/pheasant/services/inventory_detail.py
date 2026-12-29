@@ -645,6 +645,9 @@ def _node_attributes(graph: Any, ids: list[str]) -> dict[str, Any]:
         for start in range(0, len(ids), _BLOCK):
             found.update(batch(ids[start : start + _BLOCK], materialized=True))
         return found
+    remote = getattr(graph, "remote_nodes", None)
+    if callable(remote) and (answer := remote(list(ids))) is not None:
+        return answer
     return {node_id: graph.nodes.get(node_id) for node_id in ids}
 
 

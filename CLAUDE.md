@@ -4867,6 +4867,12 @@ they stay for the lesson, not as a description of the code.
   found), the word count samples `VOCAB_SAMPLE_ROWS`, GTM skips a source whose
   rows have not moved, and `PHEASANT_POSTGRES_SHARED_BUFFERS` is 320 MB. Watch
   `pg_stat_activity` while the search runs, not only its own plan.
+- **A graph lookup that is a dict read here is an HTTP request on a fleet.** The
+  company names under an answer read each mention with `graph.nodes.get`: 1,141
+  requests one after another for 16 cited articles, 23 s after the answer was
+  written, and nothing recorded it because the receipt was timed before it.
+  `RemoteGraph.remote_nodes` (`nodes_batch`) takes 500 at a time, and the receipt
+  now covers the whole answer. Only a region with a graph service shows this.
 - **A warm-up that quietly does nothing looks like a cold disk.** `prewarm` never
   ran on a policied region: the app's role may not create `pg_prewarm`, and the
   refusal was a debug line. It also read only the partitioned parent of
