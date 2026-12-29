@@ -43,9 +43,21 @@ def _paused(region: Region) -> bool:
 def _changed(region: Region, kind: str = change_events.ADDED, source: str = SOURCE) -> None:
     with region.context.state.conn:
         change_events.record(region.context.state, kind, f"file:{source}:new.md", source_id=source)
+    _settled(region)
+
+
+def _settled(region: Region) -> None:
+    state = region.context.state
+    until = time.monotonic() + 60
+    while state.rows(
+        "SELECT 1 FROM change_events WHERE txid >= txid_snapshot_xmin(txid_current_snapshot())"
+    ):
+        assert time.monotonic() < until, "another transaction on this server never ended"
+        time.sleep(0.05)
 
 
 def _due_now(region: Region) -> dict[str, int]:
+    _settled(region)
     return schedule_runs.tick(region.context, datetime.now(UTC) + timedelta(seconds=2))
 
 
