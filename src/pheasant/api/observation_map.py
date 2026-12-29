@@ -217,6 +217,8 @@ RULES: tuple[Rule, ...] = (
             "/agents",
             "/agent",
             "/approvals",
+            "/admin/settings",
+            "/admin/needs",
             "/held",
             "/agent-jobs",
             "/briefs",

@@ -4781,6 +4781,44 @@
     },
     "name": "add_source"
    },
+   "admin_settings": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Admin settings. action: find (query: common words), set (name, value; locked holds a session default), reset (name), needs (what waits for an Admin).",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "find",
+       "type": "string"
+      },
+      "locked": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "name": {
+       "default": "",
+       "type": "string"
+      },
+      "query": {
+       "default": "",
+       "type": "string"
+      },
+      "value": {
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "admin_settings"
+   },
    "agent_searches": {
     "annotations": {
      "readOnlyHint": true

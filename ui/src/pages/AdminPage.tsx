@@ -114,7 +114,7 @@ export function AdminPage() {
         {current.id === "answers" ? <AnswersPanel scope={scope} /> : null}
         {current.id === "agents" ? (
           <>
-            {can("settings.manage") ? <SessionDefaults /> : null}
+            {can("security.manage") ? <SessionDefaults /> : null}
             <AgentsPanel key={scopeKb ?? ""} knowledgeBase={scopeKb} onChange={setScopeKb} />
           </>
         ) : null}

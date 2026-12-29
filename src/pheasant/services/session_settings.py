@@ -242,7 +242,7 @@ def update(
 ) -> dict[str, Any]:
     from pheasant.services import audit, setting_scopes
 
-    require_permission("settings.manage")
+    require_permission("security.manage")
     checked = _checked(changes or {}, SETTINGS)
     _usable(context, checked)
     if locked is not None:

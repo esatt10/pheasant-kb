@@ -12,6 +12,19 @@ from pheasant.services import ServiceContext, audit
 from pheasant.services.errors import AgentsNotReady, InvalidRequest
 
 FIXED = frozenset({"enabled", "schedules_enabled"})
+ADMIN_ONLY = frozenset(
+    {
+        "approval_hours",
+        "hold_days",
+        "delete_batch",
+        "keys_delete_at_once",
+        "tools_delete_at_once",
+        "session_words_days",
+        "runs_per_person",
+        "own_agent_addresses",
+        "own_agent_tools",
+    }
+)
 CHANGEABLE = tuple(item.name for item in fields(AgentsSettings) if item.name not in FIXED)
 MICROS = 1_000_000
 
@@ -49,6 +62,8 @@ def _store(context: ServiceContext, changes: dict[str, Any], actor: str | None) 
 
 def update(context: ServiceContext, changes: dict[str, Any], actor: str | None) -> dict[str, Any]:
     require_permission("settings.manage")
+    if ADMIN_ONLY & set(changes):
+        require_permission("security.manage")
     unknown = sorted(set(changes) - set(CHANGEABLE))
     if not changes or unknown:
         raise InvalidRequest(

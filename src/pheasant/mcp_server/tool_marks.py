@@ -44,7 +44,8 @@ CHANGES = frozenset(
     ask_knowledge_base ask_pilot_task ask_table assess_evidence cancel_retrieval_tuning
     claim_work correct_answer flag_finding leave_findings open_job pause_agent review_finding
     create_schedule update_schedule run_schedule read_aloud talk_to_agent agent_session
-    cancel_sync check_draft compose_artifact configure_answer_reuse configure_artifacts
+    admin_settings cancel_sync check_draft compose_artifact configure_answer_reuse
+    configure_artifacts
     configure_model_routing configure_sync_defaults configure_sync_pipeline
     configure_web_research configure_web_search conflicts connect_organization connect_service
     consolidate_artifacts create_draft create_knowledge_base create_pilot_board
