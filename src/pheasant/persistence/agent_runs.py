@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.persistence import workspace_scope
-from pheasant.persistence.agent_records import _dump, _home, new_id, now
+from pheasant.persistence.agent_records import _dump, _home, _reach, new_id, now
 
 SCHEMA = """
 -- One request to a person's agent that is followed instead of waited for.
@@ -75,8 +75,8 @@ def add(state: Any, principal: str, session: str, channel: str, ask: Any, identi
 def get(state: Any, run: str, principal: str) -> dict[str, Any] | None:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT * FROM agent_runs WHERE id=? AND principal=? AND workspace_id=?",
-            (run, principal, _home()),
+            "SELECT * FROM agent_runs WHERE id=? AND principal=? AND (workspace_id=? OR ?)",
+            (run, principal, *_reach()),
         )
     if not rows:
         return None
@@ -89,9 +89,9 @@ def get(state: Any, run: str, principal: str) -> dict[str, Any] | None:
 def listed(state: Any, principal: str, limit: int) -> list[dict[str, Any]]:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT * FROM agent_runs WHERE workspace_id=? AND principal=? "
+            "SELECT * FROM agent_runs WHERE (workspace_id=? OR ?) AND principal=? "
             "ORDER BY created_at DESC, id LIMIT ?",
-            (_home(), principal, limit),
+            (*_reach(), principal, limit),
         )
     return [_decode(row) for row in rows]
 
@@ -99,9 +99,9 @@ def listed(state: Any, principal: str, limit: int) -> list[dict[str, Any]]:
 def open_count(state: Any, principal: str) -> int:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT COUNT(*) AS n FROM agent_runs WHERE principal=? AND workspace_id=? "
+            "SELECT COUNT(*) AS n FROM agent_runs WHERE principal=? AND (workspace_id=? OR ?) "
             "AND state IN ('queued','working') AND updated_at>?",
-            (principal, _home(), _stale()),
+            (principal, *_reach(), _stale()),
         )
     return int(rows[0]["n"])
 

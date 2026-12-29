@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.persistence import workspace_scope
-from pheasant.persistence.agent_records import _dump, _home, new_id, now
+from pheasant.persistence.agent_records import _dump, _home, _reach, new_id, now
 
 SCHEMA = """
 -- One card the agent showed. It works once, for its own person, until it lapses.
@@ -143,8 +143,8 @@ def add(state: Any, values: dict[str, Any], items: Iterable[dict[str, Any]], hou
 def get(state: Any, approval: str, principal: str) -> dict[str, Any] | None:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT * FROM agent_approvals WHERE id=? AND principal=? AND workspace_id=?",
-            (approval, principal, _home()),
+            "SELECT * FROM agent_approvals WHERE id=? AND principal=? AND (workspace_id=? OR ?)",
+            (approval, principal, *_reach()),
         )
     return _decode(rows[0]) if rows else None
 
@@ -162,9 +162,9 @@ def by_code(state: Any, session: str, code: str, principal: str) -> dict[str, An
 def listed(state: Any, principal: str, states: tuple[str, ...], limit: int) -> list[dict[str, Any]]:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT * FROM agent_approvals WHERE workspace_id=? AND principal=? "
+            "SELECT * FROM agent_approvals WHERE (workspace_id=? OR ?) AND principal=? "
             "AND state = ANY(?::text[]) ORDER BY created_at DESC, id LIMIT ?",
-            (_home(), principal, list(states), limit),
+            (*_reach(), principal, list(states), limit),
         )
     return [_decode(row) for row in rows]
 
@@ -286,8 +286,8 @@ def holds(
         where.append("until<=?")
         params.append(until)
     if principal is not None:
-        where.append("workspace_id=?")
-        params.append(_home())
+        where.append("(workspace_id=? OR ?)")
+        params += _reach()
     with workspace_scope.pool():
         rows = state.rows(
             f"SELECT * FROM held_removals WHERE {' AND '.join(where)} ORDER BY until, id LIMIT ?",

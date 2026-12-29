@@ -249,3 +249,32 @@ def test_a_source_comes_back_whole(notes):
     _call(notes, "POST", f"/held/{held['id']}/restore", "dana", {})
     _sync(notes)
     assert len(_held(notes)) == 2
+
+
+def test_id_1_an_approval_opens_from_inside_and_outside_a_knowledge_base(notes, monkeypatch):
+    from pheasant.persistence import workspace_scope
+
+    held = {"at": workspace_scope.OPERATOR}
+    monkeypatch.setattr(workspace_scope, "accountable_workspace", lambda: held["at"])
+    home = workspace_scope.REGION.default_workspace
+    assert home
+
+    def seen(where: str) -> set[str]:
+        held["at"] = where
+        return {one["id"] for one in _call(notes, "GET", "/approvals", "dana")["approvals"]}
+
+    for asked_at in (home, workspace_scope.OPERATOR):
+        _fill(notes, 1)
+        held["at"] = asked_at
+        given = {"knowledge_base": "temp", "documents": ["note-000.md"]}
+        told = _mcp(notes, "dana", "archive_documents", given)
+        assert "approval" in told, (asked_at, told)
+        asked = told["approval"]
+        assert asked in seen(workspace_scope.OPERATOR) and asked in seen(home)
+        assert asked not in seen("another-company")
+        held["at"] = workspace_scope.OPERATOR
+        assert _call(notes, "GET", f"/approvals/{asked}", "dana")["id"] == asked
+        held["at"] = "another-company"
+        _call(notes, "GET", f"/approvals/{asked}", "dana", status=404)
+        held["at"] = home
+        _call(notes, "POST", f"/approvals/{asked}", "dana", {"approve": False})

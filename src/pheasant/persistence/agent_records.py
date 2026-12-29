@@ -97,7 +97,7 @@ def new_id(kind: str) -> str:
 
 def _home() -> str:
     held = workspace_scope.accountable_workspace() or ""
-    return "" if held == workspace_scope.OPERATOR else held
+    return workspace_scope.REGION.default_workspace if held == workspace_scope.OPERATOR else held
 
 
 def _reach() -> tuple[str, bool]:
@@ -134,8 +134,8 @@ def open_session(
             "INSERT INTO agent_sessions(id, workspace_id, principal, place, channel, created_at, "
             "updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at="
             "excluded.updated_at WHERE agent_sessions.principal=excluded.principal "
-            "AND agent_sessions.workspace_id=excluded.workspace_id",
-            (session_id, _home(), principal, place, channel, at, at),
+            "AND (agent_sessions.workspace_id=excluded.workspace_id OR ?)",
+            (session_id, _home(), principal, place, channel, at, at, _reach()[1]),
         )
     held = session(state, session_id)
     return held if held is not None and held["principal"] == principal else None
@@ -144,16 +144,17 @@ def open_session(
 def set_settings(state: Any, session_id: str, settings: dict[str, Any]) -> None:
     with workspace_scope.pool():
         state.execute(
-            "UPDATE agent_sessions SET settings_json=?, updated_at=? WHERE id=? AND workspace_id=?",
-            (_dump(settings), now(), session_id, _home()),
+            "UPDATE agent_sessions SET settings_json=?, updated_at=? WHERE id=? "
+            "AND (workspace_id=? OR ?)",
+            (_dump(settings), now(), session_id, *_reach()),
         )
 
 
 def name_session(state: Any, session_id: str, title: str) -> None:
     with workspace_scope.pool():
         state.execute(
-            "UPDATE agent_sessions SET title=? WHERE id=? AND title='' AND workspace_id=?",
-            (title, session_id, _home()),
+            "UPDATE agent_sessions SET title=? WHERE id=? AND title='' AND (workspace_id=? OR ?)",
+            (title, session_id, *_reach()),
         )
 
 
@@ -224,8 +225,8 @@ def claim_undo(state: Any, step_id: str, principal: str, undo_step: str) -> bool
     with workspace_scope.pool(), state.backend.atomic():
         done = state.conn.execute(
             "UPDATE agent_steps SET undone_by=? WHERE id=? AND principal=? AND state='done' "
-            "AND undone_by IS NULL AND undo_json<>'{}' AND workspace_id=?",
-            (undo_step, step_id, principal, _home()),
+            "AND undone_by IS NULL AND undo_json<>'{}' AND (workspace_id=? OR ?)",
+            (undo_step, step_id, principal, *_reach()),
         )
         return done.rowcount == 1
 
@@ -241,7 +242,8 @@ def release_undo(state: Any, step_id: str, undo_step: str) -> None:
 def step(state: Any, step_id: str) -> dict[str, Any] | None:
     with workspace_scope.pool():
         rows = state.rows(
-            "SELECT * FROM agent_steps WHERE id=? AND workspace_id=?", (step_id, _home())
+            "SELECT * FROM agent_steps WHERE id=? AND (workspace_id=? OR ?)",
+            (step_id, *_reach()),
         )
     return _decode(rows[0]) if rows else None
 
