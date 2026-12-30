@@ -15,6 +15,7 @@ from pheasant.media.reader import Job, Stopped, Tools, describe_trouble, measure
 from pheasant.media.trouble import Later, Unreadable
 from pheasant.persistence import media_tables as tables
 from pheasant.persistence import workspace_scope
+from pheasant.services import media_links
 from pheasant.telemetry.spend import SpendLimitReached
 from pheasant.telemetry.surface import Surface
 from pheasant.telemetry.usage import channel
@@ -250,9 +251,8 @@ class Reading:
         with self._lock:
             for row in rows:
                 self._ready.setdefault(str(row["source_id"]), now)
-        gone = tables.lost_sources(self.state)
-        if gone:
-            library(self.config).forget(gone)
+        media_links.forget_lost(self.config, self.state)
+        media_links.refresh_due(self.config, self.state, self.resync)
 
 
 def start(app_state: Any, config: Any) -> Reading:

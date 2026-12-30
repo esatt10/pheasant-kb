@@ -17,6 +17,7 @@ from pheasant.assistant.providers import (
     note_model_retry,
 )
 from pheasant.config import model_abilities
+from pheasant.media import shown
 from pheasant.request_budget import DeadlineExceeded
 
 REASONING_HEADROOM = 8192
@@ -77,6 +78,7 @@ class LLM:
     reasoning_effort: str | None = None
     deadline_monotonic: float | None = None
     last_failure: str | None = field(default=None, compare=False, repr=False)
+    region: Any = field(default=None, compare=False, repr=False)
 
     @property
     def model_id(self) -> str:
@@ -145,6 +147,9 @@ class LLM:
         kwargs: dict[str, Any] = {"json_mode": True} if json_mode else {}
         if on_delta is not None:
             kwargs["on_delta"] = on_delta
+        sees = model_abilities.sees(self.model_id)
+        if sees and (held := shown.pictures(self.region, prompt)):
+            kwargs["pictures"] = held
         started = time.perf_counter()
         try:
             try:

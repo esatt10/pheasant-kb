@@ -7,7 +7,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -111,6 +111,12 @@ GOOGLE_DRIVE = OAuthSpec(
     client_secret_env="GOOGLE_OAUTH_CLIENT_SECRET",
     register_url="https://console.cloud.google.com/apis/credentials",
     extra={"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"},
+)
+
+YOUTUBE = replace(
+    GOOGLE_DRIVE,
+    service="YouTube",
+    scopes=("https://www.googleapis.com/auth/youtube.force-ssl",),
 )
 
 

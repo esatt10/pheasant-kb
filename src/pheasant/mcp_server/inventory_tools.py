@@ -207,6 +207,9 @@ class InventoryTools:
         principal: str | None = None,
         principal_groups: list[str] | None = None,
         as_of: str | None = None,
+        page: int | None = None,
+        start: float | None = None,
+        end: float | None = None,
     ) -> dict:
         self._require_readable(knowledge_base)
         from pheasant.services import source_browser
@@ -221,6 +224,9 @@ class InventoryTools:
                 principal=principal,
                 principal_groups=principal_groups,
                 as_of=as_of,
+                page=page,
+                start=start,
+                end=end,
             ),
         )
 
@@ -405,9 +411,21 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         principal: str | None = None,
         principal_groups: list[str] | None = None,
         as_of: str | None = None,
+        page: int | None = None,
+        start: float | None = None,
+        end: float | None = None,
     ) -> dict:
         return tools.read_document(
-            knowledge_base, path, source_name, chunk_id, principal, principal_groups, as_of
+            knowledge_base,
+            path,
+            source_name,
+            chunk_id,
+            principal,
+            principal_groups,
+            as_of,
+            page,
+            start,
+            end,
         )
 
     @mcp.tool(description=TOOLS["export_source"])

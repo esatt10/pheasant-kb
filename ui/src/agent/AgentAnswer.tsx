@@ -12,6 +12,7 @@ import { Button } from "../components/form";
 import { Listen } from "../speech/Listen";
 import { useSession } from "../state/session";
 import { useAim } from "./aim";
+import { placeLabel } from "../browser/moments";
 import { citedBases } from "./workspaceModel";
 
 export function AgentAnswer({ answer, onSay }: { answer: ChatAnswer; onSay: (text: string) => void }) {
@@ -57,6 +58,7 @@ export function AgentAnswer({ answer, onSay }: { answer: ChatAnswer; onSay: (tex
                   <li key={citation.index}>
                     <Button variant="plain" className="agent-sources__page" disabled={!openable(citation) && !webLink(citation)} title={citation.snippet.slice(0, 300)} onClick={() => openCitation(citation, base.id)}>
                       <span className="agent-sources__n">{citation.index}</span> {citation.title || citation.relative_path || citation.url}
+                      {placeLabel(citation.place) ? ` (${placeLabel(citation.place)})` : ""}
                     </Button>
                   </li>
                 ))}

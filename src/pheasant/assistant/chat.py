@@ -11,6 +11,7 @@ from pheasant.assistant.providers import PROVIDERS
 from pheasant.graph.okf_index import prompt_note
 from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
 from pheasant.ingestion.content_types import ARTIFACT_TYPES
+from pheasant.media.shown import illustrate
 from pheasant.persistence import time_travel
 
 logger = logging.getLogger(__name__)
@@ -335,7 +336,8 @@ def build_citations(results: list[dict], limit: int) -> list[dict]:
     for result in results:
         if len(citations) >= limit:
             break
-        key = str(result.get("node_id") or result.get("chunk_id") or _title(result))
+        moment = result.get("chunk_id") if result.get("place") else None
+        key = str(moment or result.get("node_id") or result.get("chunk_id") or _title(result))
         if key in seen:
             continue
         seen.add(key)
@@ -375,6 +377,8 @@ def past_web_label(as_of: str) -> str:
 def attachment_origin(item: Any) -> dict:
     if not isinstance(item, dict):
         return {}
+    if item.get("place"):
+        return {"place": item["place"]}
     if item.get("attribution"):
         return {"attribution": item["attribution"]}
     if item.get("origin") == "web":
@@ -603,6 +607,7 @@ def build_prompt(
         said = citation.get("attribution") or {}
         if said:
             header += f" — {said['label']}"
+        header += spot(citation.get("place"))
         lines.append(header + prompt_note(citation.get("okf")))
         document = documents.get(citation["index"])
         if document is not None:
@@ -637,8 +642,28 @@ def build_prompt(
         lines += [AS_OF_RULE.format(instant=instant), ""]
     if math_notation and needs_math(question, citations, documents):
         lines += [MATH_RULE, ""]
+    if any(c.get("place") for c in citations):
+        lines += [PLACE_RULE, ""]
     lines.append(f"Question: {question}")
-    return "\n".join(lines)
+    return illustrate("\n".join(lines), citations)
+
+
+PLACE_RULE = (
+    "Some passages are moments of a recording or parts of a page or picture. Cite the passage "
+    "whose moment, page or picture holds the claim. When what was said and what was shown "
+    "disagree, say so and give both. Speaker numbers are guesses by the speech service. Never "
+    "name or identify a person from their face or voice."
+)
+
+
+def spot(place: dict | None) -> str:
+    if not place:
+        return ""
+    if place.get("time"):
+        told = f" — {place['time']}" if place.get("kind") == "moment" else " — the whole recording"
+        return told + (" — part of a sponsor segment" if place.get("sponsor") else "")
+    word = "slide" if place.get("kind") == "slide" else "page"
+    return f" — {word} {place['page']}" if place.get("page") else " — a picture"
 
 
 NOTHING_FOUND = (

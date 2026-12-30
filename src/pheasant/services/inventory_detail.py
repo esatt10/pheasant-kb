@@ -92,8 +92,11 @@ def source(
     settings = _settings(row)
     synced = last_sync(context.state, source_name)
     health = synced["health"] if synced else None
+    from pheasant.services import media_work
+
     answer = {
         "knowledge_base": kb_id,
+        "media": media_work.of_source(context, source_name),
         "source": {
             "name": source_name,
             "type": row.get("type"),
@@ -237,6 +240,8 @@ def _find(
     )
     lowered = wanted.lower()
     attempts: list[tuple[str, tuple[Any, ...]]] = []
+    if wanted.startswith("file:"):
+        attempts.append((" AND a.id = ?", (wanted,)))
     if source_name:
         attempts.append(
             (" AND a.source_id = ? AND LOWER(a.relative_path) = ?", (source_name, lowered))

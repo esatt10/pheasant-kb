@@ -30,6 +30,7 @@ SIDECARS = {
     kinds.PAGES: (".extract.txt",),
     kinds.SLIDES: (),
 }
+CARD = "card"
 ONLINE_TYPES = frozenset({"web_collection", "media_links"})
 FOLDER_TYPES = frozenset({"document_folder", "single_file", "gdrive", "sharepoint"})
 MOST_SIDECAR_BYTES = 8 << 20
@@ -74,7 +75,8 @@ def guard(engine: Any, source: Any, connector: Any) -> Any:
         str(row["relative_path"]): dict(row)
         for row in engine.state.rows("SELECT * FROM media_jobs WHERE source_id=?", (source.name,))
     }
-    if not settings.on and not jobs:
+    linked = getattr(source.type, "value", str(source.type)) == "media_links"
+    if not settings.on and not jobs and not linked:
         return inner
     return MediaPass(inner, engine, source, connector, settings, kb_id, jobs)
 
@@ -207,6 +209,9 @@ class MediaPass:
         wanted = wanted_kinds(self.settings)
         usual, ours = [], []
         for position, item in enumerate(items, start=1):
+            if (item.metadata or {}).get("card"):
+                ours.append((position, item, CARD, None))
+                continue
             kind = self._kind(item)
             row = self.jobs.get(item.relative_path)
             broken = "archive_error" in (item.metadata or {})
@@ -224,6 +229,9 @@ class MediaPass:
         for position, item, kind, row in ours:
             if idle is not None:
                 idle()
+            if kind == CARD:
+                yield self._card_item(mode, artifacts, position, item)
+                continue
             yield self._own_item(proxy, mode, artifacts, git_metadata, position, item, kind, row)
 
     def _page_item(
@@ -373,6 +381,36 @@ class MediaPass:
             media=self._small(file, kind),
         )
 
+    def _card_item(
+        self, mode: str, artifacts: dict[str, Any], position: int, item: Any
+    ) -> _PreparedItem:
+        previous = artifacts.get(item.relative_path)
+        refused = self.engine._decide_before_read("full", artifacts, position, item)
+        if refused is not None:
+            return refused
+        if mode == "incremental" and previous and previous.get("sha256") == item.sha256:
+            return _PreparedItem(position, item, previous, skipped=True, transfer_skipped=True)
+        artifact_id = f"file:{self.source.name}:{item.relative_path}:branch=none"
+        chunks, places = item.metadata["card"]
+        content = tables.content_id(self.kb_id, item.uri)
+        self.applying[artifact_id] = {"content_id": content, "kind": CARD}
+        self.built[item.relative_path] = places
+        parsed = ParsedArtifact(
+            id=artifact_id,
+            source_id=self.source.name,
+            path=item.uri,
+            relative_path=item.relative_path,
+            type="video_link",
+            mime_type="text/markdown",
+            size_bytes=int(item.size_bytes or 0),
+            sha256=str(item.sha256),
+            mtime=item.mtime or utc_now(),
+            git_branch=None,
+            git_commit=None,
+            chunks=chunks,
+        )
+        return _PreparedItem(position, item, previous, parsed=parsed, fetched=True)
+
     def _small(self, file: Path, kind: str) -> bytes | None:
         from pheasant.ingestion.media import MAX_MEDIA_BYTES
 
@@ -391,21 +429,24 @@ class MediaPass:
         held = {**record, "units": self._marked(record, item)}
         if (item.metadata or {}).get("title"):
             held["title"] = title
-        return records.recording(title, held)
+        chunks, places = records.recording(title, held)
+        address = (item.metadata or {}).get("url")
+        if address:
+            for place in places:
+                seconds = int(place.get("start_ms") or 0) // 1000
+                place["link"] = f"{address}#t={seconds}" if seconds else address
+        return chunks, places
 
     def _marked(self, record: dict[str, Any], item: Any) -> list[dict[str, Any]]:
         row = self.jobs[item.relative_path]
         said = tables.marks(self.state, row["content_id"])
+        asks = "ask_sponsors" in (record.get("notes") or [])
         units = []
         for unit in record["units"]:
-            for mark in said:
-                found = unit.get("sponsor")
-                inside = unit["start_ms"] < mark["end_ms"] and unit["end_ms"] > mark["start_ms"]
-                if inside and mark["verdict"] == "not_an_ad" and found:
-                    unit = {**unit, "sponsor": {**found, "mark": "cleared"}}
-                elif inside and mark["verdict"] == "ad":
-                    unit = {**unit, "sponsor": {**(found or {}), "mark": "sure", "by": "person"}}
-            units.append(unit)
+            found = unit.get("sponsor")
+            if asks and found and found.get("mark") == "sure":
+                unit = {**unit, "sponsor": {**found, "mark": "ask"}}
+            units.append(tables.with_mark(unit, said))
         return units
 
     def screen(self, parsed: Any, artifacts: dict[str, Any]) -> Any:
@@ -449,7 +490,11 @@ class MediaPass:
             if place is None or job is None:
                 continue
             if scanner is not None:
-                place = _masked(place, scanner)
+                clean = _masked(place, scanner)
+                if clean != place:
+                    hidden = {"still", "stills", "slide_still", "regions"}
+                    clean = {name: held for name, held in clean.items() if name not in hidden}
+                place = clean
             chunk_id = (
                 f"chunk:{self.source.name}:{parsed.relative_path}:"
                 f"sha256={chunk.text_hash}:chunk={chunk.index:04d}"
@@ -463,7 +508,7 @@ class MediaPass:
         done = 0
         store = self._store()
         for artifact_id, job in self.applying.items():
-            if artifact_id not in held:
+            if artifact_id not in held or job["kind"] == CARD:
                 continue
             if store is not None:
                 self._vectors(store, artifact_id, job)
@@ -529,6 +574,9 @@ def _masked(value: Any, scanner: Any, key: str = "") -> Any:
 
 
 def after_sync(engine: Any, source_name: str, mode: str, result: Any) -> None:
+    from pheasant.sync import page_video_pass
+
+    page_video_pass.after_sync(engine, source_name)
     gone = tables.forget_gone(engine.state, source_name)
     if gone:
         library(engine.config).forget(gone)

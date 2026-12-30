@@ -221,6 +221,15 @@ def _scribe(settings: Any, sound: Path, length_ms: int, hints: Sequence[str]) ->
     return Heard(rows, SCRIBE, settings.fallback_model, data.get("language_code"), notes, micros)
 
 
+def ready(settings: Any) -> bool:
+    if settings.provider in {"off", ""}:
+        return False
+    if settings.provider == "stub":
+        return True
+    signed = foundry.credential_headers(settings.base_url, secret(settings.api_key_env) or "")
+    return bool(signed) or scribe_connected(settings)
+
+
 def scribe_connected(settings: Any) -> bool:
     return bool(secret(settings.fallback_key_env))
 

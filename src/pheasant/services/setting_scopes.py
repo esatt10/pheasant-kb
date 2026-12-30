@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.config.media import PER_KB
 from pheasant.persistence import workspace_scope
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
@@ -86,6 +87,13 @@ SECTIONS: dict[str, Section] = {
             KNOWLEDGE_BASE,
             ("enabled", "publishing"),
             "Admin > Knowledge bases > Wiki",
+        ),
+        Section(
+            "media",
+            "Pages, pictures and video",
+            KNOWLEDGE_BASE,
+            PER_KB,
+            "Admin > Knowledge bases > Pages, pictures and video",
         ),
         Section("knowledge_gaps_scan", "Knowledge gap scan", KNOWLEDGE_BASE, (), "Quality"),
         Section("session_policy", "Sessions", POOL, (), "Admin > People and access"),

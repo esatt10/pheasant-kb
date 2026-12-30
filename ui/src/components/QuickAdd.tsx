@@ -13,6 +13,7 @@ const EXAMPLES = [
   { label: "A git repo", value: "https://github.com/owner/repo" },
   { label: "A docs site", value: "https://docs.example.com/guide" },
   { label: "A SharePoint site", value: "https://contoso.sharepoint.com/sites/team" },
+  { label: "A video or podcast", value: "https://www.youtube.com/watch?v=…" },
   { label: "Every subfolder", value: "/workspace/clients/*" },
 ];
 

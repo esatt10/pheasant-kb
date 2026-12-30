@@ -376,6 +376,7 @@ export function SourceBrowser({
               highlights={browser.file.highlights}
               awaitIndex={browser.file.awaitIndex}
               asOf={browser.file.asOf}
+              place={browser.file.place}
               onClose={() => dispatch({ type: "close-file" })}
               onOpenPath={(path, anchor) =>
                 dispatch({ type: "open-file", file: { source: browser.file!.source, path, anchor }, within: true })

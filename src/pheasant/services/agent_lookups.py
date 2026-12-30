@@ -222,6 +222,13 @@ def _wiki(asked: Asked, _kb_id: str, values: Values) -> dict[str, Any]:
     return agent_wiki.look(asked.context, values)
 
 
+def _media(asked: Asked, kb_id: str, values: Values) -> dict[str, Any]:
+    from pheasant.services import agent_media
+
+    named = _named_source(asked, kb_id, values)
+    return agent_media.look(asked.context, kb_id, {**values, "source": named})
+
+
 def _access(asked: Asked, kb_id: str, _values: Values) -> dict[str, Any]:
     from pheasant.services import kb_access
 
@@ -290,6 +297,12 @@ LOOKUPS: dict[str, Lookup] = {
         "sources, or the pages waiting for a steward.",
         _wiki,
         "page, contains, held (true for the waiting ones)",
+    ),
+    "media": Lookup(
+        "Pages, pictures, video and sound: what waits to be read and its cost, files that can't "
+        "be read, one recording with its moments and sponsor segments, or videos found in pages.",
+        _media,
+        "document, source, found (true for videos found in web pages)",
     ),
     "access": Lookup("Who can open a knowledge base, its owner and members.", _access),
     "search": Lookup("Passages inside the documents.", _search, "query, source"),

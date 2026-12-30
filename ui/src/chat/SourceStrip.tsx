@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Citation } from "../api/types";
 import type { OpenFile } from "../state/browserNavigation";
+import { placeLabel } from "../browser/moments";
 import { captureLabel, dayLabel } from "./trustModel";
 
 const SOURCE_PREVIEW_COUNT = 3;
@@ -29,6 +30,7 @@ export function citedFile(citation: Citation): OpenFile {
     passage: citation.chunk_id ? null : citation.snippet || null,
     awaitIndex: web && !citation.as_of,
     asOf: citation.as_of ?? null,
+    place: citation.place ?? null,
   };
 }
 
@@ -135,7 +137,8 @@ export function SourceStrip({
                 {citation.version.removed_since ? "since removed" : "since changed"}
               </span>
             ) : null}
-            {section ? <span className="source-chip__section">{section}</span> : null}
+            {placeLabel(citation.place) ? <span className="source-chip__memory">{placeLabel(citation.place)}</span> : null}
+            {section && !placeLabel(citation.place) ? <span className="source-chip__section">{section}</span> : null}
           </Button>
           {citation.attribution?.open?.startsWith("/") ? (
             <Link className="source-chip__visualize source-chip__words" to={citation.attribution.open}>Open the conversation</Link>

@@ -42,6 +42,7 @@ from pheasant.mcp_server.sync_control_tools import SyncControlTools
 from pheasant.mcp_server.team_tools import TeamTools
 from pheasant.mcp_server.watch_tools import WatchTools
 from pheasant.mcp_server.web_research_tools import WebResearchTools
+from pheasant.media import pictures
 from pheasant.persistence.paths import StatePaths
 from pheasant.persistence.state_store import StateStore
 from pheasant.registry.source_registry import SourceRegistry
@@ -133,6 +134,7 @@ class PheasantTools(
         self.searcher = HybridSearch(
             SearchStore(self.state, ranking=resolver_for(config, self.state)),
             vector=vector if vector is not None else self.engine.vector_searcher(),
+            pictures=pictures.searcher(config, self.state),
             node_index=self.engine.node_index,
             wasm_relationship_search=config.search.wasm_relationship_search,
             steering_enabled=config.memory.steering_enabled,

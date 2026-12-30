@@ -12,7 +12,8 @@ TOOLS: dict[str, str] = {
         "dev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\n"
         "OneDrive or SharePoint link (a site, its Site contents, a library, a\n"
         "folder, a list, a page or a sharing link; one source per site, so a\n"
-        "second link into a site joins it), or a glob of folders with ``split``.\n"
+        "second link into a site joins it), a glob of folders with ``split``, or a\n"
+        "video or podcast link (``check_media_link`` first says what is kept).\n"
         "``connection`` names the account to read it with (a private\n"
         "repository's token, a Drive or Microsoft 365 sign-in), from\n"
         "``list_connections``. Detects the type, clones what needs cloning,\n"
@@ -580,7 +581,8 @@ TOOLS: dict[str, str] = {
         'whose type is "image", or create_visual with kind "image". Images a\n'
         "document references (![...](img.png)) are linked to it at index time,\n"
         "so a figure is always something this region holds and may show you.\n"
-        "Raster formats only (png, jpeg, webp, gif)."
+        "Raster formats only (png, jpeg, webp, gif). For a page, slide or video moment,\n"
+        "node_id is the document and still the name in its place's preview address."
     ),
     "get_index_queue": (
         "Outstanding index tasks and whether an indexer has claimed each one.\n"
@@ -1126,7 +1128,8 @@ TOOLS: dict[str, str] = {
         "office documents as their extracted text), how to render it (viewer,\n"
         "language), its section outline with line numbers, and, given a cited\n"
         "passage's chunk_id, the lines that passage spans (focus). as_of reads\n"
-        "it as it was then (dates: list_document_versions)."
+        "it as it was then (dates: list_document_versions). page, or start and end in\n"
+        "seconds, reads one part of a paged file or recording, with its preview."
     ),
     "recheck_documents": (
         'Read pages that did not read again. ``when``: "now" (a sync starts)\n'

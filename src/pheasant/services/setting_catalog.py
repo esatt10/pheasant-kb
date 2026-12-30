@@ -60,6 +60,7 @@ PAGES = tuple(
         ("saved", ANSWERS, "Saved reports", SETTINGS_MANAGE),
         ("fleet", BASES, "All knowledge bases", SECURITY),
         ("wiki", BASES, "Wiki", SECURITY),
+        ("media", BASES, "Pages, pictures and video", SECURITY),
         ("guard", BASES, "Content guard", SETTINGS_MANAGE),
         ("usage", SPENDING, "Usage", SECURITY),
         ("limits", SPENDING, "Limits", SECURITY),
@@ -75,6 +76,10 @@ MOVED = {"web-search": "web"}
 
 def _web(key: str, label: str, says: str, kind: str = CHOICE, **more: object) -> Item:
     return Item("web_research", key, "web", label, says, kind, **more)  # type: ignore[arg-type]
+
+
+def _media(key: str, label: str, says: str, kind: str = CHOICE, **more: object) -> Item:
+    return Item("media", key, "media", label, says, kind, who=SECURITY, **more)  # type: ignore[arg-type]
 
 
 def _wiki(key: str, label: str, says: str, kind: str = NUMBER, **more: object) -> Item:
@@ -411,6 +416,56 @@ ITEMS = (
         "The connection that holds the Exa key.",
         TEXT,
         who=SECURITY,
+    ),
+    _media(
+        *("pages", "Pages and pictures"),
+        "off: only text that is already there. auto: also pages, slides and pictures that need "
+        "looking at. every: a picture of every page too, so charts and drawings are found.",
+        choices=("off", "auto", "every"),
+        words="scan ocr image photo chart slide diagram pdf",
+        warns="Reading costs money the first time. A file that doesn't change costs nothing again.",
+    ),
+    _media(
+        *("recordings", "Video and sound files"),
+        "words: what is said, with times. words_and_picture: what is shown as well.",
+        choices=("off", "words", "words_and_picture"),
+        words="video audio sound speech transcript transcription podcast meeting mp4 mp3",
+        warns="Sound is sent to the speech service. An hour of video costs about 20 cents.",
+    ),
+    _media(
+        *("online_video", "Online video"),
+        "allowed_files: files that may be read are read, and YouTube and Vimeo get a link card. "
+        "google: Google may also read a public YouTube video when a person asks.",
+        choices=("allowed_files", "google"),
+        words="youtube vimeo link google gemini",
+        warns="google sends the video's address to Google, which charges for its length.",
+    ),
+    _media(
+        *("page_videos", "Videos in web pages"),
+        "list: videos found in a page are listed and a person chooses. read_allowed: files that "
+        "may be read are read at once, up to the cost limit.",
+        choices=("list", "read_allowed"),
+        words="embedded video website page crawl",
+    ),
+    _media(
+        *("sponsors", "Sponsor segments"),
+        "What happens to paid messages in online videos and podcasts. skip: left out of answers. "
+        "mark: marked and used. keep: not looked for.",
+        choices=("keep", "mark", "skip"),
+        words="ads adverts advertising sponsor podcast",
+    ),
+    _media(
+        *("speech_service", "Speech service"),
+        "Which service turns sound into words first. scribe needs an ElevenLabs connection.",
+        choices=("mai", "scribe"),
+        words="transcription elevenlabs scribe microsoft mai speech",
+    ),
+    _media(
+        *("ask_above_dollars", "Ask an Admin above"),
+        "Reading a source's files waits for an Admin's yes when it costs more than this.",
+        NUMBER,
+        unit="dollars",
+        words="spend budget limit approve money",
     ),
     _wiki(
         *("enabled", "Living wiki"),

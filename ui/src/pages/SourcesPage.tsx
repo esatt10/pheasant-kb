@@ -21,6 +21,7 @@ import { NeedsBrowser, SourceStatus } from "../components/SourceStatus";
 import { SkeletonRows } from "../components/Skeleton";
 import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
+import { FoundVideos } from "../sources/FoundVideos";
 import { TablesPanel } from "../sources/TablesPanel";
 import { pollEvery, pollWhile } from "../api/polling";
 import { useActiveKnowledgeBase } from "../api/activeKnowledgeBase";
@@ -383,6 +384,7 @@ export function SourcesPage() {
 
       <ExaWebsetLink />
 
+      <FoundVideos />
       <TablesPanel />
 
       {showWizard && <Suspense fallback={null}><AddSourceWizard onClose={() => setShowWizard(false)} /></Suspense>}

@@ -23,7 +23,7 @@ from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
 from pheasant.persistence.job_space import SCHEMA as JOB_SCHEMA
 from pheasant.persistence.live_schema import LIVE_SCHEMA
-from pheasant.persistence.media_tables import SCHEMA as MEDIA_SCHEMA
+from pheasant.persistence.media_link_tables import MEDIA_SCHEMA
 from pheasant.persistence.pack_tables import PACK_SCHEMA
 from pheasant.persistence.prepared import SCHEMA as PREPARED_SCHEMA
 from pheasant.persistence.reliance import SCHEMA as RELIANCE_SCHEMA

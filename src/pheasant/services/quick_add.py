@@ -102,6 +102,12 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
     target_text = (request.target or "").strip()
     if not target_text:
         raise InvalidRequest("name something to add: a path, a URL, or gdrive:")
+    if not request.name and not request.connection and not request.split:
+        from pheasant.services import media_links
+
+        added = media_links.from_target(context, target_text, request)
+        if added is not None:
+            return added
     from pheasant.services import knowledge_bases
     from pheasant.services.kb_scope import qualify
 

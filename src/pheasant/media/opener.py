@@ -202,7 +202,7 @@ def sound(path: str, work: Path, args: dict[str, Any]) -> dict[str, Any]:
             "-ar",
             "16000",
             "-af",
-            "silencedetect=noise=-35dB:d=0.45",
+            "aresample=async=1:first_pts=0,silencedetect=noise=-35dB:d=0.45",
             "-c:a",
             "libopus",
             "-b:a",

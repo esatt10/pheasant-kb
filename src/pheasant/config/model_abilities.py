@@ -42,3 +42,10 @@ def embedding(model: str | None) -> EmbeddingAbilities:
         if name.startswith(prefix):
             return abilities
     return _PLAIN_EMBEDDING
+
+
+_SEEING = ("gpt-6", "gpt-5", "gpt-4o", "gpt-4.1", "claude-")
+
+
+def sees(model: str | None) -> bool:
+    return str(model or "").casefold().startswith(_SEEING)

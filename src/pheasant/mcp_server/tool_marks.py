@@ -29,6 +29,7 @@ READS = frozenset(
     list_document_versions list_documents list_exa_calls list_fleet list_gaps list_jobs
     list_knowledge_bases list_models list_pilot_boards list_pilot_task_history
     list_pipeline_documents list_quality_issues list_sensitive_findings list_snapshots
+    check_media_link search_videos
     list_wiki_pages read_wiki_page follow_my_agent list_my_agent_actions list_my_approvals
     list_sources list_voices list_sync_pipelines list_tables list_tuning_bundles list_tuning_trials
     list_usage_sessions list_verifications list_watch_changes list_watch_notices list_watches
@@ -46,6 +47,7 @@ CHANGES = frozenset(
     claim_work correct_answer flag_finding leave_findings open_job pause_agent review_finding
     create_schedule update_schedule run_schedule read_aloud talk_to_agent agent_session
     ask_my_agent stop_my_agent
+    manage_media
     admin_settings manage_wiki cancel_sync check_draft compose_artifact configure_answer_reuse
     configure_artifacts
     configure_model_routing configure_sync_defaults configure_sync_pipeline

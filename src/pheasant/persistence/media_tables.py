@@ -318,6 +318,28 @@ def mark(state: Any, content: str, start_ms: int, end_ms: int, verdict: str, act
     )
 
 
+def with_mark(unit: dict[str, Any], said: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    for one in said:
+        found = unit.get("sponsor")
+        middle = (unit["start_ms"] + unit["end_ms"]) / 2
+        if not one["start_ms"] <= middle < one["end_ms"]:
+            continue
+        if one["verdict"] == "not_an_ad" and found:
+            unit = {**unit, "sponsor": {**found, "mark": "cleared", "by": "person"}}
+        elif one["verdict"] == "ad":
+            unit = {**unit, "sponsor": {**(found or {}), "mark": "sure", "by": "person"}}
+    return unit
+
+
+def mark_places(state: Any, rows: Sequence[tuple[str, dict[str, Any]]]) -> None:
+    for chunk, sponsor in rows:
+        state.execute(
+            "UPDATE chunk_places SET place_json=CAST(jsonb_set(CAST(place_json AS jsonb), "
+            "'{sponsor}', CAST(? AS jsonb)) AS TEXT) WHERE chunk_id=?",
+            (json.dumps(sponsor, ensure_ascii=False), chunk),
+        )
+
+
 def source_choices(state: Any, source_id: str) -> dict[str, Any]:
     rows = state.rows(
         "SELECT needs_speakers, sponsors FROM media_sources WHERE source_id=?", (source_id,)

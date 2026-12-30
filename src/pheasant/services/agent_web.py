@@ -18,7 +18,7 @@ PAGES = 8
 SEARCHES = 3
 EXCERPT = 700
 FEW = 3
-_GOOGLE = r"google(?!\s+(?:docs?|drive|sheets?|slides|workspace|account|sign))"
+_GOOGLE = r"google(?!\s+(?:docs?|drive|sheets?|slides|workspace|account|sign|read))"
 _WEB = rf"(?:the\s+)?(?:inter ?net|web|online|{_GOOGLE}|bing)"
 _ASKS = re.compile(
     rf"\b(?:search|look|find|check|browse|research|scan|hunt|go|get|gather|discover)\b"

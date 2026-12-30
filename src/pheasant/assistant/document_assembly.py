@@ -5,6 +5,8 @@ import math
 import re
 from typing import Any
 
+from pheasant.search.media_hits import is_recording
+
 logger = logging.getLogger(__name__)
 
 CODE_EXTENSIONS = frozenset(
@@ -346,6 +348,29 @@ CONTENT_DEFAULTS: dict[str, Any] = {
 }
 
 
+def moment_documents(retriever: Any, citations: list[dict]) -> dict[int, Any]:
+    from pheasant.assistant.retrieval import Document
+
+    wanted = {
+        str(c["chunk_id"]): c
+        for c in citations
+        if c.get("chunk_id") and is_recording(c.get("place"))
+    }
+    state = getattr(retriever, "state", None)
+    if not wanted or state is None:
+        return {}
+    rows = state.rows(
+        "SELECT id, text FROM chunks WHERE id = ANY(?::text[])",
+        (list(wanted),),
+    )
+    return {
+        wanted[str(row["id"])]["index"]: Document(
+            node_id=str(wanted[str(row["id"])]["node_id"]), text=str(row["text"])
+        )
+        for row in rows
+    }
+
+
 def hydrate_citations(
     retriever: Any,
     citations: list[dict],
@@ -360,9 +385,10 @@ def hydrate_citations(
     node_ids: list[str] = []
     anchors: dict[str, list[str]] = {}
     first_citation: dict[str, int] = {}
+    moments = moment_documents(retriever, citations)
     for citation in citations:
         node_id = citation.get("node_id")
-        if not node_id:
+        if not node_id or citation["index"] in moments:
             continue
         if node_id not in first_citation:
             first_citation[node_id] = citation["index"]
@@ -371,7 +397,7 @@ def hydrate_citations(
             anchors.setdefault(node_id, []).append(str(citation["chunk_id"]))
 
     if not node_ids:
-        return {}
+        return moments
     allowances: dict[str, int] = {}
     if settings.get("scale_document_chars"):
         base = int(settings["passage_chars"])
@@ -392,8 +418,8 @@ def hydrate_citations(
         )
     except Exception:  # pragma: no cover - degrade to snippets, never fail
         logger.debug("could not hydrate citation content", exc_info=True)
-        return {}
-    return {
+        return moments
+    return moments | {
         first_citation[node_id]: document
         for node_id, document in documents.items()
         if node_id in first_citation

@@ -1,13 +1,17 @@
 import { ARTIFACTS_SOURCE } from "../artifacts/ArtifactsPanel";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { DocumentContent, DocumentViewer } from "../api/types";
 import { CodeView } from "./views/CodeView";
 import { DataTable, SpreadsheetView, StructuredTree, parseDelimited, parseStructured } from "./views/DataViews";
 import { MarkdownView, splitSections } from "./views/MarkdownView";
-import { AudioView, HtmlView, ImageView, PageView, SvgView, ViewerLoading } from "./views/MediaViews";
+import { HtmlView, ImageView, PageView, SvgView, ViewerLoading } from "./views/MediaViews";
 import { PdfView } from "./views/PdfView";
+import { LinkCardView } from "./views/LinkCardView";
+import { RecordingView } from "./views/RecordingView";
+import { StillPages } from "./views/StillView";
+import { media, type MediaPlace } from "../api/media";
 import { NotebookView, parseNotebook } from "./views/NotebookView";
 import { ProseView, SlidesView } from "./views/ProseViews";
 import { fileIcon, formatBytes } from "./fileIcons";
@@ -39,7 +43,7 @@ const RENDERED_LABEL: Partial<Record<DocumentViewer, string>> = {
   document: "Reading",
 };
 
-const NO_PASSAGE_HIGHLIGHT = new Set<string>(["source", "pdf", "html", "page", "svg", "image"]);
+const NO_PASSAGE_HIGHLIGHT = new Set<string>(["source", "pdf", "html", "page", "svg", "image", "recording", "link-card", "stills"]);
 
 const FINDABLE = new Set<string>(["source", "json", "yaml", "table", "spreadsheet", "slides", "document", "pdf-text"]);
 
@@ -60,6 +64,7 @@ export function FileViewer({
   highlights,
   awaitIndex,
   asOf,
+  place,
   onClose,
   onOpenPath,
   onBrowse,
@@ -74,6 +79,7 @@ export function FileViewer({
   highlights?: readonly string[] | null;
   awaitIndex?: boolean;
   asOf?: string | null;
+  place?: MediaPlace | null;
   onClose: () => void;
   onOpenPath: (path: string, anchor?: string) => void;
   onBrowse: (folder: string) => void;
@@ -119,6 +125,7 @@ export function FileViewer({
       anchor={anchor ?? null}
       hint={chunkId ? null : (passage ?? null)}
       captures={highlights ?? null}
+      place={place ?? null}
       onClose={onClose}
       onOpenPath={onOpenPath}
       onBrowse={onBrowse}
@@ -135,6 +142,7 @@ function LoadedViewer({
   anchor,
   hint,
   captures,
+  place,
   onClose,
   onOpenPath,
   onBrowse,
@@ -147,6 +155,7 @@ function LoadedViewer({
   anchor: string | null;
   hint: string | null;
   captures: readonly string[] | null;
+  place: MediaPlace | null;
   onClose: () => void;
   onOpenPath: (path: string, anchor?: string) => void;
   onBrowse: (folder: string) => void;
@@ -156,7 +165,9 @@ function LoadedViewer({
   const { document: doc, viewer } = data;
   const knowledgeBase = useViewerKnowledgeBase();
   const text = data.content ?? "";
-  const mediaOnly = viewer === "image" || viewer === "audio";
+  const linkCard = doc.type === "video_link";
+  const recording = viewer === "video" || viewer === "audio";
+  const mediaOnly = viewer === "image" || recording || linkCard;
   const page = data.page?.available ? data.page : null;
   const renderable = Boolean(page) || Boolean(RENDERED_LABEL[viewer]);
   const renderedLabel = page
@@ -202,7 +213,7 @@ function LoadedViewer({
   }, [viewer, text, data.outline]);
 
   const view =
-    mode === "source" ? "source" : page ? "page" : viewer === "pdf" && !data.raw.available ? "pdf-text" : viewer;
+    mode === "source" ? "source" : linkCard ? "link-card" : recording && !asOf ? "recording" : page ? "page" : viewer === "pdf" && !data.raw.available ? "pdf-text" : viewer;
   const findable = FINDABLE.has(view) || (mode === "source" && Boolean(text));
   const lineFocus =
     focus?.start_line && focus.end_line ? { start: focus.start_line, end: focus.end_line } : null;
@@ -444,6 +455,7 @@ function LoadedViewer({
             jump,
             anchor,
             asOf,
+            place,
             onOpenPath,
             onBrowse,
           })}
@@ -467,6 +479,7 @@ function renderView({
   jump,
   anchor,
   asOf,
+  place,
   onOpenPath,
   onBrowse,
 }: {
@@ -483,6 +496,7 @@ function renderView({
   jump: { item: OutlineItem; nonce: number } | null;
   anchor: string | null;
   asOf: string | null;
+  place: MediaPlace | null;
   onOpenPath: (path: string, anchor?: string) => void;
   onBrowse: (folder: string) => void;
 }) {
@@ -538,7 +552,11 @@ function renderView({
     case "spreadsheet":
       return <SpreadsheetView text={text} find={find} passage={passage} />;
     case "slides":
-      return <SlidesView text={text} find={find} />;
+      return data.media?.read ? (
+        <SeenPages data={data} place={place} below={<SlidesView text={text} find={find} />} />
+      ) : (
+        <SlidesView text={text} find={find} />
+      );
     case "notebook":
       return parseNotebook(text) ? <NotebookView text={text} /> : source();
     case "html":
@@ -554,6 +572,8 @@ function renderView({
           path={doc.path}
           asOf={asOf}
           passage={passage}
+          page={place?.page ?? null}
+          boxes={place?.boxes}
           passageAt={lineFocus ? (lineFocus.start - 1) / Math.max(1, text.split("\n").length - 1) : null}
         />
       );
@@ -576,19 +596,40 @@ function renderView({
         </>
       );
     case "image":
-      return <ImageView documentId={doc.id} name={doc.name} caption={data.content} />;
-    case "audio":
-      return (
-        <AudioView
-          source={doc.source}
-          path={doc.path}
-          asOf={asOf}
-          mimeType={data.raw.mime_type}
-          available={data.raw.available}
-          transcript={data.content}
-        />
+      return data.media?.read ? (
+        <SeenPages data={data} place={place} />
+      ) : (
+        <ImageView documentId={doc.id} name={doc.name} caption={data.content} />
       );
+    case "recording":
+      return (
+        <RecordingView document={doc.id} video={viewerIsVideo(data)} startMs={place?.start_ms ?? null} transcript={data.content} />
+      );
+    case "link-card":
+      return <LinkCardView document={doc.id} startMs={place?.start_ms ?? null} />;
     default:
       return text ? source() : <p className="muted small viewer-pad">This file holds no indexed text.</p>;
   }
+}
+
+function viewerIsVideo(data: DocumentContent): boolean {
+  return data.media?.kind ? data.media.kind === "video" : data.viewer === "video";
+}
+
+function SeenPages({ data, place, below }: { data: DocumentContent; place: MediaPlace | null; below?: ReactNode }) {
+  const knowledgeBase = useViewerKnowledgeBase();
+  const doc = data.document;
+  const record = useQuery({
+    queryKey: ["media-record", doc.id, knowledgeBase ?? ""],
+    queryFn: () => media.record(doc.id, knowledgeBase),
+  });
+  if (record.isLoading) return <ViewerLoading label="Loading the pictures…" />;
+  const units = record.data?.units ?? [];
+  if (!units.some((unit) => unit.still)) return below ?? <ImageView documentId={doc.id} name={doc.name} caption={data.content} />;
+  return (
+    <>
+      <StillPages document={doc.id} units={units} page={place?.page ?? null} boxes={place?.boxes ?? []} caption={data.content} />
+      {below}
+    </>
+  );
 }

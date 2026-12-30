@@ -1,3 +1,4 @@
+import type { MediaPlace, VideoOffer } from "./media";
 import type { AgentQuestion } from "./agents";
 import type { VisibilityToken } from "../activity/receipt";
 
@@ -417,6 +418,7 @@ export interface InventoryListingPage {
 }
 
 export interface Citation {
+  place?: MediaPlace;
   index: number;
   node_id?: string;
   chunk_id?: string;
@@ -1268,6 +1270,7 @@ export interface CheckedAddress {
   name?: string | null;
   type?: string | null;
   files: number | null;
+  media?: VideoOffer;
   estimate: {
     passages: number;
     words_seconds: { low: number; high: number };
@@ -2277,6 +2280,7 @@ export type DocumentViewer =
   | "document"
   | "image"
   | "audio"
+  | "video"
   | "text";
 
 export interface BrowseCrumb {
@@ -2380,6 +2384,7 @@ export interface DocumentContent {
   } | null;
   raw: { available: boolean; mime_type: string | null };
   page?: { url: string; available: boolean } | null;
+  media?: { kind?: string; read?: boolean; play?: string; reading?: { state: string; reason: string | null } };
 }
 
 export type PipelineState = "scheduled" | "paused" | "manual" | "deleted";

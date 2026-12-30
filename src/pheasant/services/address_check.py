@@ -88,6 +88,12 @@ def _check(
     from pheasant.sync.failures import reason_of
     from pheasant.targets import TargetError, resolve_targets
 
+    if not connection:
+        from pheasant.services import media_links
+
+        told = media_links.as_address(context, address, allow_private)
+        if told is not None:
+            return told
     base = Path(context.config.pheasant.workspace_root)
     target: Any = None
     try:

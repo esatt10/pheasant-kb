@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from importlib import import_module
 from importlib.metadata import entry_points
 
 logger = logging.getLogger(__name__)
@@ -9,6 +10,7 @@ ENTRY_POINT_GROUP = "pheasant.connectors"
 
 _programmatic: dict[str, type] = {}
 _entry_point_cache: dict[str, type] | None = None
+FIRST_PARTY = {"media_links": "pheasant.media.link_connector:MediaLinksConnector"}
 
 
 def _is_connector_class(obj: object) -> bool:
@@ -51,11 +53,14 @@ def _load_entry_points() -> dict[str, type]:
 def get_connector_class(type_name: str) -> type | None:
     if type_name in _programmatic:
         return _programmatic[type_name]
+    if type_name in FIRST_PARTY:
+        module, _, name = FIRST_PARTY[type_name].partition(":")
+        return getattr(import_module(module), name)
     return _load_entry_points().get(type_name)
 
 
 def list_connector_types() -> list[str]:
-    return sorted(set(_load_entry_points()) | set(_programmatic))
+    return sorted(set(_load_entry_points()) | set(_programmatic) | set(FIRST_PARTY))
 
 
 def reset_connector_registry() -> None:

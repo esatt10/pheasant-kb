@@ -86,6 +86,7 @@ from pheasant.graph.simple import SimpleMultiDiGraph
 from pheasant.ingestion.landing_service import landing_zone_for_config
 from pheasant.ingestion.pipeline import read_text, utc_now
 from pheasant.jobs import JOBS_CLEAR_PATH, JobClearServiceClient, JobClearServiceError, JobRegistry
+from pheasant.media import pictures
 from pheasant.persistence import job_scope, workspace_scope
 from pheasant.persistence.paths import StatePaths
 from pheasant.persistence.state_store import StateStore
@@ -878,6 +879,7 @@ def create_app(
     search = HybridSearch(
         SearchStore(state, ranking=ranking_resolver),
         vector=engine.vector_searcher(),
+        pictures=pictures.searcher(config, state),
         node_index=engine.node_index,
         wasm_relationship_search=config.search.wasm_relationship_search,
         steering_enabled=config.memory.steering_enabled,

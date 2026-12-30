@@ -275,6 +275,7 @@ ACTIONS = (
             "PUT /assistant/reuse/settings",
             "PUT /guard/policy",
             "PUT /live-sources/settings",
+            "PUT /media/settings",
             "PUT /models/defaults",
             "PUT /region/controls",
             "PUT /research/settings",

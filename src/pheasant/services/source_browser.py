@@ -13,6 +13,7 @@ from pheasant.ingestion.content_types import (
     MEMORY_ARTIFACT_TYPE,
 )
 from pheasant.ingestion.media import is_fetched_page
+from pheasant.media import kinds
 from pheasant.services import ServiceContext, content_guard, kb_scope, raw_bytes
 from pheasant.services import quality as quality_service
 from pheasant.services.errors import DocumentNotFound, InvalidRequest
@@ -45,10 +46,13 @@ VIEWERS: dict[str, str] = {
     ".doc": "document",
     ".rtf": "document",
     ".epub": "document",
-    **{suffix: "image" for suffix in IMAGE_EXTENSIONS},
-    **{suffix: "audio" for suffix in AUDIO_EXTENSIONS},
+    **{suffix: "image" for suffix in kinds.PICTURES | IMAGE_EXTENSIONS},
+    **{suffix: "audio" for suffix in kinds.AUDIOS | AUDIO_EXTENSIONS},
+    **{suffix: "video" for suffix in kinds.VIDEOS - {".ts", ".mts"}},
 }
-EXTRACTED_VIEWERS = frozenset({"pdf", "image", "audio", "spreadsheet", "slides", "document"})
+EXTRACTED_VIEWERS = frozenset(
+    {"pdf", "image", "audio", "video", "spreadsheet", "slides", "document"}
+)
 EXTRA_LANGUAGES: dict[str, str] = {
     ".toml": "toml",
     ".ini": "ini",
@@ -113,6 +117,7 @@ RAW_TYPES: dict[str, str] = {
     ".ogg": "audio/ogg",
     ".m4a": "audio/mp4",
     ".flac": "audio/flac",
+    **{suffix: kinds.MIME[suffix] for suffix in kinds.ADDED},
 }
 
 
@@ -136,6 +141,9 @@ class ReadRequest:
     principal: str | None = None
     principal_groups: list[str] | None = None
     as_of: str | None = None
+    page: int | None = None
+    start: float | None = None
+    end: float | None = None
 
 
 def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
@@ -237,6 +245,9 @@ def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, An
         if fixed := corrections.of_document(context, kb_id, source, path):
             read["corrections"] = fixed
         document_uses.opened(context, kb_id, source, path, str(page["id"]))
+        from pheasant.services import media_view
+
+        media_view.into_reading(context, request, read)
     return read
 
 
@@ -291,7 +302,7 @@ def _read_document(
 def _content(context: ServiceContext, row: Any) -> tuple[str | None, str | None, str, str | None]:
     artifact_id = str(row["id"])
     relative = str(row["relative_path"] or "")
-    viewer, language = classify(relative)
+    viewer, language = ("video", None) if row["type"] == "video" else classify(relative)
     fetched = is_fetched_page(row["path"], relative, row["mime_type"])
     content: str | None = None
     origin: str | None = None
@@ -501,6 +512,20 @@ def _parent(path: str) -> str | None:
     if not path:
         return None
     return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def resolve_document(context: ServiceContext, request: ReadRequest) -> Any:
+    from pheasant.services import fluid_cut_views
+
+    _kb, cut = fluid_cut_views.scope_of(context, request.knowledge_base)
+    row = _resolve(context, request.path, request.source_name, request, cut)
+    fluid_cut_views.require_source(context, _kb, cut, str(row["source_id"]))
+    return row
+
+
+def original_path(row: Any) -> Path | None:
+    found = _original(row)
+    return found.path if found is not None and found.member is None else None
 
 
 def _batches(ids: list[str], size: int = 500) -> list[list[str]]:

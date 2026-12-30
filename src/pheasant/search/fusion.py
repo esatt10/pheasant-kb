@@ -14,6 +14,7 @@ class Candidate:
     node_id: str = ""
     kind: str = ""
     unmeant: bool = False
+    many: int = 1
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class Fused:
     contributors: tuple[str, ...]
     arm: str
     position: int
+    many: int = 1
 
     @property
     def retrieved_by(self) -> str:
@@ -80,6 +82,7 @@ def fuse(
             contributors=tuple(sorted(contributors[key])),
             arm=arm,
             position=position,
+            many=candidate.many,
         )
         for key, (arm, position, candidate) in sorted(
             representative.items(),
@@ -88,14 +91,14 @@ def fuse(
     )
 
     selected: list[Fused] = []
-    seen_nodes: set[str] = set()
+    seen_nodes: dict[str, int] = {}
     for item in ordered:
         if len(selected) >= max_results:
             break
         if item.kind != "relationship" and item.node_id:
-            if item.node_id in seen_nodes:
+            if seen_nodes.get(item.node_id, 0) >= item.many:
                 continue
-            seen_nodes.add(item.node_id)
+            seen_nodes[item.node_id] = seen_nodes.get(item.node_id, 0) + 1
         selected.append(item)
 
     return Fusion(ordered=ordered, selected=tuple(selected))

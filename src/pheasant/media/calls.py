@@ -39,7 +39,8 @@ class DailyLimit(Later):
 def _said(error: urllib.error.HTTPError) -> str:
     try:
         text = error.read(4000).decode("utf-8", "replace")
-        data = json.loads(text)
+        whole = text[text.index("{") : text.rindex("}") + 1]
+        data = json.loads(whole)
         found = data.get("error") or data.get("message") or data.get("detail") or data
         if isinstance(found, dict):
             found = found.get("message") or found.get("code") or json.dumps(found)

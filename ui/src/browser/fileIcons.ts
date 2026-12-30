@@ -15,6 +15,7 @@ const ICONS: Record<DocumentViewer, string> = {
   document: "📄",
   image: "🖼",
   audio: "🎧",
+  video: "▶",
   text: "📃",
 };
 

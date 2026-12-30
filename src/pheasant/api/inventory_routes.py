@@ -348,6 +348,9 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
         principal: str | None = None,
         principal_groups: list[str] | None = Query(default=None),
         as_of: str | None = None,
+        page: int | None = None,
+        start: float | None = None,
+        end: float | None = None,
     ) -> dict:
         return source_browser.read_document(
             services,
@@ -358,6 +361,9 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
                 principal=principal,
                 principal_groups=principal_groups,
                 as_of=as_of,
+                page=page,
+                start=start,
+                end=end,
             ),
         )
 
