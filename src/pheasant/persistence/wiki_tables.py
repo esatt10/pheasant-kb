@@ -47,6 +47,7 @@ REQUIRED_COLUMNS = {"wiki_pages": "revision", "wiki_work": "wait_until"}
 
 PUBLISHED, HELD, SKIPPED = "published", "held", "skipped"
 RETIRED, DROPPED, REMOVED = "retired", "dropped", "removed"
+SET_ASIDE = "set_aside"
 FIRST, ASKED = "first", "asked"
 IDLE, WAITING, RUNNING, PAUSED = "idle", "waiting", "running", "paused"
 HIDDEN = "hidden"

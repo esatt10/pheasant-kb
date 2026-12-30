@@ -1,6 +1,6 @@
 # The living wiki
 
-Each knowledge base can keep a wiki: one page for each of its main subjects,
+Each knowledge base can keep a wiki: one page for each of its 10 most relevant topics,
 written from its documents, with a source behind every sentence. When a
 document changes, the sentences that rest on it are marked at once and
 rewritten soon after.
@@ -9,11 +9,27 @@ Open **More → Wiki** in a knowledge base.
 
 ## What gets a page
 
-- Names that at least three documents mention (`wiki.min_documents`), most
-  connected first
-- Concept types an [OKF bundle](okf-bundles.md) declares
-- Subjects people ask about often
-- Anything a steward pins
+A knowledge base's wiki covers its 10 most relevant topics (`wiki.max_pages`). Names, concept
+types an [OKF bundle](okf-bundles.md) declares and repeated headings are one list, so the ten are
+shared between them. A topic needs at least three documents (`wiki.min_documents`) and ranks
+higher:
+
+- the more documents have it in their own file name or page address
+- the more often people asked about it in the last 90 days
+- the more documents mention it
+
+Mentions alone do not carry a name that every page has in passing, such as a share link's. Labels
+that name no topic, such as "Page 2", a recording's time range or "HTTP", get no page. A topic
+the documents say too little about gives its place to the next one.
+
+Topics change, and the pages follow after a sync. A new topic takes a place once it is a quarter
+more relevant than the last of the ten, so pages do not come and go with every sync. The page it
+replaces is **set aside**: it leaves the wiki, search and exports, nothing of it is deleted, and it
+comes back without being written again if its topic does. A steward finds set-aside pages at the
+end of the Wiki page and can **Pin** one to bring it back at once.
+
+A page a steward pinned or edited is never set aside. Pinned and edited pages count towards the
+ten and come first; only when there are more than ten of them does the wiki hold more.
 
 A company that [company research](../../extensions/gtm/README.md) tracks keeps its GTM
 page. The wiki links to it and does not write a second one.
@@ -60,7 +76,7 @@ Your agent does all of this too: "What does the wiki say about margins?",
 |---|---|
 | `wiki.first_build_limit` | $1 for the first build of each knowledge base, once |
 | `wiki.monthly_limit` | $10 a month of upkeep for the workspace |
-| `wiki.max_pages` | 200 pages |
+| `wiki.max_pages` | 10 pages in each knowledge base |
 | `wiki.new_pages_per_sync` | 10 pages |
 
 Money is set aside before each model call. When a limit is reached nothing more

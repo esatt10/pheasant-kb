@@ -19,12 +19,14 @@
 .wiki__sentence[data-state="stale"] .wiki__mark, .wiki__sentence[data-state="not_backed"] .wiki__mark { color: var(--warn); }
 .wiki__edit { margin-left: 6px; }
 .wiki__source { color: var(--accent-text); text-decoration: underline; overflow-wrap: anywhere; text-align: left; }
-.wiki__log summary { cursor: pointer; min-height: 24px; }
+.wiki__log summary, .wiki__aside summary { cursor: pointer; min-height: 24px; }
+.wiki__aside ul { list-style: none; margin: calc(8px * var(--sp)) 0 0; padding: 0; display: grid; gap: calc(6px * var(--sp)); max-width: 48ch; }
+.wiki__aside li { display: flex; justify-content: space-between; align-items: center; gap: calc(12px * var(--sp)); overflow-wrap: anywhere; }
 .wiki__log > ul { margin-top: calc(8px * var(--sp)); }
 .wiki__old { color: var(--text-soft); }
 .wiki__back { display: none; justify-self: start; }
 @media (pointer: coarse) {
-  .wiki__cite, .wiki__source, .wiki__log summary { min-height: 44px; }
+  .wiki__cite, .wiki__source, .wiki__log summary, .wiki__aside summary { min-height: 44px; }
   .wiki__cite { min-width: 44px; margin-left: 0; }
 }
 @media (max-width: 860px) {

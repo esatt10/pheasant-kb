@@ -18,12 +18,13 @@ from pheasant.services import (
     draft_checks,
     kb_scope,
     wiki_pages,
+    wiki_plan,
     wiki_settings,
 )
 from pheasant.services import wiki_store as store
 from pheasant.services.artifact_scope import is_artifacts_source, source_of
 from pheasant.services.wiki_identity import OWNER, WRITER, writing_for
-from pheasant.services.wiki_plan import missing, sources
+from pheasant.services.wiki_plan import sources
 from pheasant.telemetry import run_scope, spend
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,10 @@ LOOK_AGAIN = 60.0
 FIRST_WAIT, LONGEST_WAIT = timedelta(minutes=15), timedelta(days=1)
 KEPT_RUNS = 50
 LEASE = "__wiki__"
+TRIES = 3
+ASIDE = "Other topics matter more here now."
 OFF = "off"
+CHANGED = ("written", "held", "rewritten", "retired", "returned", "set_aside")
 SAID = {
     "budget": "Its limit is reached. The rest waits.",
     "unpriced": "The model has no stated price, so the wiki does not call it.",
@@ -183,7 +187,7 @@ def _run(context: ServiceContext, kb_id: str, jobs: Any) -> dict[str, Any]:
     settings = wiki_settings.current(context)
     source = source_of(context)
     told: dict[str, Any] = {"written": 0, "held": 0, "rewritten": 0, "skipped": 0, "retired": 0}
-    told["failed"] = 0
+    told.update(failed=0, returned=0, set_aside=0)
     told["started_at"] = tables.now()
     tables.change(state, kb_id, source, state=tables.RUNNING, progress=told)
     job = None
@@ -213,23 +217,28 @@ def _run(context: ServiceContext, kb_id: str, jobs: Any) -> dict[str, Any]:
         limit: tuple[Bucket, ...]
         most = settings.new_pages_per_sync
         if build == tables.FIRST:
-            limit, most = (first_bucket(kb_id, settings.first_build_limit),), settings.max_pages
+            limit = (first_bucket(kb_id, settings.first_build_limit),)
+            most = settings.max_pages * TRIES
         elif build == tables.ASKED:
             asked = held["build_with"]
             key = f"wiki:asked:{kb_id}:{asked.get('id') or 'x'}"
             limit = (Bucket(key, "this build", micros(float(asked.get("limit") or 0))),)
-            most = settings.max_pages
+            most = settings.max_pages * TRIES
         else:
             limit = (month,)
         try:
             with run_scope.bind(_scope(context, kb_id, limit)) as bound:
-                _write_missing(context, kb_id, held, llm, told, step, most)
+                _fill(context, kb_id, held, llm, told, step, most)
                 bound.check()
         except run_scope.WorkStopped as exc:
             stopped = exc.reason
     told.pop("now", None)
     told["finished_at"] = tables.now()
-    left = len(missing(context, settings.min_documents, settings.max_pages, held["plan"]))
+    line = wiki_plan.ranked(context, settings.min_documents, held["plan"])
+    if stopped not in (OFF, tables.PAUSED):
+        extra = wiki_plan.outranked(line, settings.max_pages)
+        told["set_aside"] = _set_aside(context, kb_id, extra)
+    left = len(wiki_plan.missing(line, settings.max_pages))
     told.update(left=left, stopped=stopped, why=SAID.get(stopped, ""))
     recent = list(held["progress"].get("recent") or [])
     if held["changed"] and not stopped:
@@ -247,7 +256,7 @@ def _run(context: ServiceContext, kb_id: str, jobs: Any) -> dict[str, Any]:
             progress=told,
             wait_until=put_off,
         )
-    if any(told[name] for name in ("written", "held", "rewritten", "retired")):
+    if any(told[name] for name in CHANGED):
         audit.record(
             state,
             "wiki.updated",
@@ -310,7 +319,7 @@ def _recheck_all(
         raise stopped
 
 
-def _write_missing(
+def _fill(
     context: ServiceContext,
     kb_id: str,
     held: dict[str, Any],
@@ -319,16 +328,28 @@ def _write_missing(
     step: Any,
     most: int,
 ) -> None:
-    settings = wiki_settings.current(context)
-    plan = held["plan"]
+    if not (held["build"] or held["first_built_at"]):
+        return
+    settings, plan = wiki_settings.current(context), held["plan"]
     asked = set((held["build_with"] or {}).get("subjects") or [])
-    waiting = missing(context, settings.min_documents, settings.max_pages, plan)
-    if asked:
-        waiting = [one for one in waiting if one.slug in asked]
-    found = waiting[:most] if held["build"] or held["first_built_at"] else []
-    for place, subject in enumerate(found):
+    line = wiki_plan.ranked(context, settings.min_documents, plan)
+    room = wiki_plan.room(line, settings.max_pages)
+    waiting = len(wiki_plan.missing(line, settings.max_pages))
+    placed = tried = 0
+    for place in line:
+        if placed >= room or tried >= most:
+            break
+        subject = place.subject
+        if place.standing or (asked and subject.slug not in asked):
+            placed += 1
+            continue
         _still_on(context, kb_id)
-        step(place, len(found), subject.title)
+        if place.page is not None and place.set_aside:
+            told[_return(context, place.page, llm)] += 1
+            placed += 1
+            continue
+        step(tried, max(waiting, tried + 1), subject.title)
+        tried += 1
         note = str((plan.get("notes") or {}).get(subject.slug) or "")
         try:
             did = wiki_pages.write(context, subject, llm, note)
@@ -338,6 +359,41 @@ def _write_missing(
             logger.warning("the page %s of %s was not written", subject.slug, kb_id, exc_info=True)
             did = "failed"
         told["written" if did == tables.PUBLISHED else did] += 1
+        placed += did != tables.SKIPPED
+
+
+def _return(context: ServiceContext, page: dict[str, Any], llm: Any) -> str:
+    try:
+        bring_back(context, page)
+        now = tables.page(context.state, page["kb_id"], page["slug"]) or page
+        wiki_pages.recheck(context, now, set(sources(context)), llm)
+    except run_scope.WorkStopped:
+        raise
+    except Exception:
+        logger.warning("the page %s did not come back", page["slug"], exc_info=True)
+        return "failed"
+    return "returned"
+
+
+def bring_back(context: ServiceContext, page: dict[str, Any]) -> None:
+    record = store.record_of(context, page["artifact_id"])
+    kb_id, slug = context.knowledge_base(), page["slug"]
+    if record is None:
+        tables.set_state(context.state, kb_id, slug, tables.RETIRED)
+        return
+    tables.set_state(context.state, kb_id, slug, record["payload"]["wiki"]["state"])
+    wiki_pages.compare(context, page, set(sources(context)))
+    store.put_back(context, [slug])
+
+
+def _set_aside(context: ServiceContext, kb_id: str, pages: list[dict[str, Any]]) -> int:
+    for page in pages:
+        tables.set_state(context.state, kb_id, page["slug"], tables.SET_ASIDE, ASIDE)
+        audit.record(
+            context.state, "wiki.set_aside", "wiki_page", page["slug"], knowledge_base=kb_id
+        )
+    store.take_down(context, [page["slug"] for page in pages])
+    return len(pages)
 
 
 class Worker:

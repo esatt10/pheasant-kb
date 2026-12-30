@@ -2161,7 +2161,7 @@ Admin changes every row while the region runs, for the workspace or one knowledg
 | `first_build_limit` | number | `1.0` | The most the first build of one knowledge base may cost, in dollars, once. |
 | `monthly_limit` | number | `10.0` | The most upkeep may cost in a month, for the workspace. |
 | `min_documents` | integer | `3` | How many documents must mention a name before it gets a page. |
-| `max_pages` | integer | `200` | The most pages in one knowledge base. |
+| `max_pages` | integer | `10` | How many topics one knowledge base's wiki covers, the most relevant first. Pages past it are set aside, not deleted. |
 | `new_pages_per_sync` | integer | `10` | New pages one round of upkeep may add. |
 | `interval_seconds` | number | `15` | How often waiting work is looked for. |
 

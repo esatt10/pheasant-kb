@@ -2409,7 +2409,9 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   Pages are saved artifacts of kind `wiki`, written by the drafts engine from cited passages only
   and re-read by its own worker from the change feed. The first build spends at most $1 and each
   month $10 per knowledge base; it counts towards no schedule limit. A company GTM tracks keeps
-  GTM's page and gets no second one. `tests/test_living_wiki.py`, `tests/test_wiki_everywhere.py`.
+  GTM's page and gets no second one. A wiki covers the ten most relevant topics (`wiki_plan.ranked`:
+  file names, questions, then mentions); the rest is `set_aside`, never deleted, and a pinned or
+  edited page never is. `tests/test_living_wiki.py`, `tests/test_wiki_everywhere.py`.
 - **The chat's agent stays in the open knowledge base; the Agent tab covers all of them**
   (`services/agent_scope.py`, `services/manage_hear.py`; `scope` on `/agent/talk`,
   `/agent/actions`, MCP `talk_to_agent`; `ui/src/pages/AgentPage.tsx`,

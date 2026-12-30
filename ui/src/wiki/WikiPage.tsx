@@ -6,6 +6,7 @@ import { Button, Field, NumberInput, TextInput, serviceErrorMessage } from "../c
 import { HeldQueue } from "./HeldQueue";
 import { PageView } from "./PageView";
 import {
+  asideSays,
   estimateSays,
   kindSays,
   roomFor,
@@ -34,6 +35,7 @@ export function WikiPage() {
   const refresh = () => client.invalidateQueries({ queryKey: ["wiki"] });
   const download = useMutation({ mutationFn: () => saveDownload("/kb/-/wiki/export", "wiki.zip") });
   const pages = index.data?.pages ?? [];
+  const aside = index.data?.set_aside ?? [];
   const found = useMemo(() => matching(pages, typed), [pages, typed]);
   const wiki = index.data?.wiki;
   const open = (page: string | null) => setParams(page ? { page } : {});
@@ -110,7 +112,33 @@ export function WikiPage() {
           </div>
         </div>
       ) : null}
+      {!held && !slug && aside.length ? <Aside pages={aside} onDone={refresh} /> : null}
     </div>
+  );
+}
+
+function Aside({ pages, onDone }: { pages: { slug: string; title: string }[]; onDone: () => void }) {
+  const pin = useMutation({
+    mutationFn: (slug: string) =>
+      request(`/kb/-/wiki/${slug}`, { method: "PATCH", body: JSON.stringify({ plan: "pin" }) }),
+    onSuccess: onDone,
+  });
+  return (
+    <details className="wiki__aside">
+      <summary>{asideSays(pages.length)}</summary>
+      <p className="muted small">Other topics matter more here now. Pin one to bring its page back and keep it.</p>
+      <ul>
+        {pages.map((page) => (
+          <li key={page.slug}>
+            <span>{page.title}</span>
+            <Button size="small" aria-label={`Pin ${page.title}`} disabled={pin.isPending} onClick={() => pin.mutate(page.slug)}>
+              Pin
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {pin.isError ? <p className="error" role="alert">{serviceErrorMessage(pin.error)}</p> : null}
+    </details>
   );
 }
 
