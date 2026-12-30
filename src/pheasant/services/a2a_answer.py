@@ -13,6 +13,9 @@ MAX_HISTORY = 4
 MAX_TURN_CHARS = 4000
 
 
+_PLACE = ("kind", "time", "start_ms", "end_ms", "boxes", "preview", "play", "link", "sponsor")
+
+
 def plain(question: str) -> str:
     return _COMMAND.sub("", question).strip()
 
@@ -32,7 +35,11 @@ def _locator(citation: dict[str, Any]) -> dict[str, Any]:
         "chunk_id": citation.get("chunk_id"),
         "url": citation.get("url"),
     }
-    return {key: value for key, value in found.items() if value not in (None, "")}
+    place = citation.get("place") or {}
+    found.update({name: place.get(name) for name in _PLACE})
+    if place.get("page"):
+        found["page_start"] = found["page_end"] = place["page"]
+    return {key: value for key, value in found.items() if value not in (None, "", [])}
 
 
 def evidence(context: ServiceContext, answer: dict[str, Any]) -> list[dict[str, Any]]:

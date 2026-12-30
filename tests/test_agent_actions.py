@@ -570,6 +570,53 @@ WIRED: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
         {"pheasant_workplace.service.set_delivery": {}},
     ),
 }
+FILM = {"document": "tour.mp4", "start": "1:02", "end": "1:40"}
+TOLD = {"links": [], "dollars": 0.02, "needs_approval": False}
+NOTED = {"link": {"notes": [{"id": "n1", "at_ms": 62_000, "text": "The price is shown"}]}}
+WAITS = {"needs_approval": True, "waiting": "9 hours of video", "approval_dollars": 2.4}
+MEDIA = {"addresses": ["https://a.example.org/tour.mp4"]}
+WIRED |= {
+    "media.add_links": (
+        "dana",
+        MEDIA,
+        {S + "media_links.add": {"added": [1], "refused": []}, S + "media_links.check": TOLD},
+    ),
+    "media.remove_links": ("dana", MEDIA, {S + "media_links.remove": {"removed": [1]}}),
+    "media.approve": (
+        "op",
+        {"most": 3},
+        {S + "media_work.approve": {}, S + "media_work.status": WAITS},
+    ),
+    "media.retry": ("dana", {"document": "tour.mp4"}, {S + "media_work.retry": {}}),
+    "media.mark_sponsor": ("dana", FILM, {S + "media_work.mark": {}}),
+    "media.unmark_sponsor": ("dana", FILM, {S + "media_work.mark": {}}),
+    "media.source": (
+        "dana",
+        {**SOURCE, "needs_speakers": True},
+        {S + "media_work.choose": {}},
+    ),
+    "media.add_found": (
+        "dana",
+        MEDIA,
+        {S + "media_links.take_found": {"added": [1]}, S + "media_links.check": TOLD},
+    ),
+    "media.dismiss_found": ("dana", MEDIA, {S + "media_links.take_found": {"urls": ["x"]}}),
+    "media.note": (
+        "dana",
+        {"document": "tour.md", "start": "1:02", "text": "The price is shown"},
+        {S + "media_links.note": {}},
+    ),
+    "media.drop_note": (
+        "dana",
+        {"document": "tour.md", "start": "1:02"},
+        {S + "media_links.drop_note": {}, S + "media_view.record": NOTED},
+    ),
+    "media.google_notes": (
+        "dana",
+        {"document": "tour.md"},
+        {S + "media_links.ask_google": {}},
+    ),
+}
 ELSEWHERE = {
     "combined.add": "tests/test_agent_virtual_kbs.py",
     "combined.split": "tests/test_agent_virtual_kbs.py",

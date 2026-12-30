@@ -79,6 +79,11 @@ pheasant-kb/
 ├── src/pheasant/
 │   ├── cli.py                 ← setup/start/serve/worker/sync/scan/queue/
 │   │                            shard/export/eval/tune/readiness/mcp/…
+│   ├── terminal/              ← the `pheasant` command as a client of a running
+│   │                            region: every MCP tool is a command built from
+│   │                            the live tools/list (flags), shortcuts, `upload`
+│   │                            and `api` (commands), stdlib HTTP that guards the
+│   │                            key (wire). A word cli.py does not know goes here.
 │   ├── setup_wizard.py        ← `pheasant setup`, defaults read off the schema
 │   ├── capacity.py            ← the one home for sizing coefficients
 │   ├── request_budget.py      ← monotonic end-to-end deadlines for answers
@@ -295,7 +300,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 477 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 486 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -368,7 +373,8 @@ job: MCP `compose_artifact` + `get_job`) use `.agents/skills/pheasant-compose/SK
 Agents *adding* content (register a source, edit a web collection's pages,
 submit documents) and then relying on it use
 `.agents/skills/pheasant-ingest/SKILL.md`: on a fleet a write only publishes a
-sync, and its job reads `succeeded` before anything is indexed.
+sync, and its job reads `succeeded` before anything is indexed. Agents that
+only have a shell use `.agents/skills/pheasant-terminal/SKILL.md`.
 
 ---
 
@@ -614,6 +620,23 @@ prose. `tests/test_document_math.py`, `tests/test_math_reading.py`.
 **Images and audio** are captioned/transcribed into indexable text that flows
 through the normal path. Both default to a deterministic offline stub, and an
 authored `<file>.caption.txt` / `.transcript.txt` sidecar always wins.
+
+**Pages, pictures and recordings are read outside the sync** (`media/`,
+`sync/media_pass.py`, `services/media_*.py`, `ingestion.media`, off by default;
+`/media/*`, MCP `manage_media` / `check_media_link` / `search_videos`). A sync
+only opens a `media_jobs` row; a background reader measures the file, prices it
+(over `ask_above_dollars` an Admin says yes) and reads it, keeping each paid
+step in `media_parts` keyed by content, so a stop or a rebuild never pays
+twice; the next sync applies the record as ordinary chunks plus `chunk_places`
+(page and boxes, or start and end). FFmpeg and libheif live only in
+`media-worker/` (its own image, no network, one job at a time; bump
+`media-worker/TAG` when `media/opener.py` or its Dockerfile changes), reached
+over a socket. Picture vectors are their own search arm (`picture`). A `place`
+rides every hit and citation. A `sure` sponsor part is left out by
+`search/media_hits.py` in search *and* in whole-document reads
+(`document_assembly.document_descriptors`) unless `include_sponsors` or the
+question asks. YouTube is never downloaded.
+`docs/how-to/pages-pictures-video.md`.
 
 **Structural taxonomy** (`ingestion/taxonomy.py`) is opt-in per source. Six
 rules detect headings across mixed conventions, ordinals are parsed and
@@ -2366,6 +2389,12 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `agents.own_agent_tools`) and a private A2A address (off until `own_agent_addresses`) all call
   `agent_talk.reply` as an agent, so none can press a card: they return its link.
   `tests/test_agent_doors.py` puts one ask through all of them and compares steps and refusals.
+  The A2A address also takes exact commands (`services/agent_commands.py`): the MCP tools run in
+  this process (`mcp_server/in_process.py`, injected as `ServiceContext.commands`) under the
+  caller's own channel, so usage and audit say `a2a`. `waits()` is deny by default: a tool or verb
+  nobody listed waits as a `command.run` card, whatever `tools_delete_at_once` says. A new verb on
+  a tool in `VERBS` waits until it is added there. A published knowledge base never reads them.
+  `tests/test_agent_commands.py`.
 - **Schedules act, for a person or for the workspace** (`schedule_events.py`,
   `services/schedule_steps.py`, `schedule_wakes.py`, `workspace_agent.py`;
   `docs/how-to/scheduled-tasks.md`). Steps are fixed when saved and replay with no planning model.

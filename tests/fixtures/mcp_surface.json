@@ -42,7 +42,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Add a source from one string, the way the web UI's Add box does.\n``targets`` takes several; only the ones listed in ``refused`` are not added.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
+    "description": "Add a source from one string, the way the web UI's Add box does.\n``targets`` takes several; only the ones listed in ``refused`` are not added.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), a glob of folders with ``split``, or a\nvideo or podcast link (``check_media_link`` first says what is kept).\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
     "inputSchema": {
      "properties": {
       "connection": {
@@ -544,6 +544,17 @@
           "type": "object"
          },
          "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "include_sponsors": {
+       "anyOf": [
+        {
+         "type": "boolean"
         },
         {
          "type": "null"
@@ -2972,7 +2983,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions).",
+    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part, with its preview.",
     "inputSchema": {
      "properties": {
       "as_of": {
@@ -2997,8 +3008,30 @@
        ],
        "default": null
       },
+      "end": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "knowledge_base": {
        "type": "string"
+      },
+      "page": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "path": {
        "type": "string"
@@ -3032,6 +3065,17 @@
        "anyOf": [
         {
          "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "start": {
+       "anyOf": [
+        {
+         "type": "number"
         },
         {
          "type": "null"
@@ -3455,7 +3499,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of (a date, or an ISO time) searches the past: documents, records\nand, with Exa, the web as they stood then, never later text. Leave it\nout for the latest. The \"as_of\" block says from when history is\ncomplete; graph and live sources have no past and are left out.",
+    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\nplace says where a hit is (get_image still=).\ninclude_sponsors keeps adverts.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of (a date, or an ISO time) searches the past: documents, records\nand, with Exa, the web as they stood then, never later text. Leave it\nout for the latest. The \"as_of\" block says from when history is\ncomplete; graph and live sources have no past and are left out.",
     "inputSchema": {
      "properties": {
       "artifact_policy": {
@@ -3580,6 +3624,17 @@
       "include_graph_neighbors": {
        "default": true,
        "type": "boolean"
+      },
+      "include_sponsors": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "include_trail": {
        "default": false,
@@ -3926,6 +3981,17 @@
         {
          "type": "integer"
         },
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "include_sponsors": {
+       "anyOf": [
         {
          "type": "boolean"
         },
@@ -4715,7 +4781,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Add a source from one string, the way the web UI's Add box does.\n``targets`` takes several; only the ones listed in ``refused`` are not added.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), or a glob of folders with ``split``.\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
+    "description": "Add a source from one string, the way the web UI's Add box does.\n``targets`` takes several; only the ones listed in ``refused`` are not added.\n\n``target`` is a folder path, a repository URL (github.com, gitlab.com,\ndev.azure.com ...), a web page URL, ``gdrive:`` for a Google Drive, any\nOneDrive or SharePoint link (a site, its Site contents, a library, a\nfolder, a list, a page or a sharing link; one source per site, so a\nsecond link into a site joins it), a glob of folders with ``split``, or a\nvideo or podcast link (``check_media_link`` first says what is kept).\n``connection`` names the account to read it with (a private\nrepository's token, a Drive or Microsoft 365 sign-in), from\n``list_connections``. Detects the type, clones what needs cloning,\nregisters and (with ``sync_now``) starts indexing; follow it with\n``wait_for_sync``.",
     "inputSchema": {
      "properties": {
       "connection": {
@@ -5787,6 +5853,17 @@
        ],
        "default": null
       },
+      "include_sponsors": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "intent": {
        "anyOf": [
         {
@@ -6483,6 +6560,35 @@
      "type": "object"
     },
     "name": "check_draft"
+   },
+   "check_media_link": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "What adding a video, sound or podcast link would do, before adding it: full record (words, moments and pictures), captions, or a link card; its title, length and cost. Pass several with one on each line. add_source adds one.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "urls": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "urls"
+     ],
+     "type": "object"
+    },
+    "name": "check_media_link"
    },
    "claim_work": {
     "annotations": {
@@ -10280,7 +10386,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Return an indexed image as image content, with its caption and path.\n\nnode_id is an image's id \u2014 from an answer's \"figures\", a search hit\nwhose type is \"image\", or create_visual with kind \"image\". Images a\ndocument references (![...](img.png)) are linked to it at index time,\nso a figure is always something this region holds and may show you.\nRaster formats only (png, jpeg, webp, gif).",
+    "description": "Return an indexed image as image content, with its caption and path.\n\nnode_id is an image's id \u2014 from an answer's \"figures\", a search hit\nwhose type is \"image\", or create_visual with kind \"image\". Images a\ndocument references (![...](img.png)) are linked to it at index time,\nso a figure is always something this region holds and may show you.\nRaster formats only (png, jpeg, webp, gif). For a page, slide or video moment,\nnode_id is the document and still the name in its place's preview address.",
     "inputSchema": {
      "properties": {
       "knowledge_base": {
@@ -10307,6 +10413,17 @@
           "type": "string"
          },
          "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "still": {
+       "anyOf": [
+        {
+         "type": "string"
         },
         {
          "type": "null"
@@ -14172,6 +14289,152 @@
     },
     "name": "manage_knowledge_base"
    },
+   "manage_media": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Look after what is read from pages, pictures, video and sound. action: status (what waits, what was read, cost, files that can't be read), approve (most_dollars), retry (document), mark_sponsor or unmark_sponsor (document, start and end in seconds), source (source_name, needs_speakers, sponsors auto, on or off), settings, change_settings (settings), found (videos in web pages), add_found or dismiss_found (urls), note (document, start, text), drop_note (document, note_id), google_notes (document), remove_links (urls).",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "status",
+       "type": "string"
+      },
+      "document": {
+       "default": "",
+       "type": "string"
+      },
+      "end": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "most_dollars": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "needs_speakers": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "note_id": {
+       "default": "",
+       "type": "string"
+      },
+      "principal": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "principal_groups": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "settings": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "source_name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sponsors": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "start": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "text": {
+       "default": "",
+       "type": "string"
+      },
+      "urls": {
+       "default": "",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "manage_media"
+   },
    "manage_wiki": {
     "annotations": {
      "readOnlyHint": false
@@ -15363,7 +15626,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions).",
+    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part, with its preview.",
     "inputSchema": {
      "properties": {
       "as_of": {
@@ -15388,8 +15651,30 @@
        ],
        "default": null
       },
+      "end": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "knowledge_base": {
        "type": "string"
+      },
+      "page": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "path": {
        "type": "string"
@@ -15423,6 +15708,17 @@
        "anyOf": [
         {
          "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "start": {
+       "anyOf": [
+        {
+         "type": "number"
         },
         {
          "type": "null"
@@ -17352,7 +17648,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of (a date, or an ISO time) searches the past: documents, records\nand, with Exa, the web as they stood then, never later text. Leave it\nout for the latest. The \"as_of\" block says from when history is\ncomplete; graph and live sources have no past and are left out.",
+    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\nplace says where a hit is (get_image still=).\ninclude_sponsors keeps adverts.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of (a date, or an ISO time) searches the past: documents, records\nand, with Exa, the web as they stood then, never later text. Leave it\nout for the latest. The \"as_of\" block says from when history is\ncomplete; graph and live sources have no past and are left out.",
     "inputSchema": {
      "properties": {
       "artifact_policy": {
@@ -17477,6 +17773,17 @@
       "include_graph_neighbors": {
        "default": true,
        "type": "boolean"
+      },
+      "include_sponsors": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "include_trail": {
        "default": false,
@@ -17832,6 +18139,17 @@
        ],
        "default": null
       },
+      "include_sponsors": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "knowledge_base": {
        "type": "string"
       },
@@ -18049,6 +18367,39 @@
      "type": "object"
     },
     "name": "search_pilot_task"
+   },
+   "search_videos": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "Find public videos with a connected video search. Results are for this question only.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "max_results": {
+       "default": 8,
+       "type": "integer"
+      },
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "type": "object"
+    },
+    "name": "search_videos"
    },
    "select_embedding_model": {
     "annotations": {
@@ -23674,6 +24025,12 @@
    "uri": "skill://pheasant/pheasant-retrieval/SKILL.md"
   },
   {
+   "description": "Use a running Pheasant from a shell with the pheasant command, with no MCP connection to set up. Use when an agent works in a terminal, a script or CI and needs to search or ask a Pheasant knowledge base, read a page or a moment of a video, add or upload content, or change anything the web app can change, or when the Pheasant MCP server is not connected.",
+   "mimeType": "text/markdown",
+   "name": "pheasant/pheasant-terminal",
+   "uri": "skill://pheasant/pheasant-terminal/SKILL.md"
+  },
+  {
    "description": "Save pages an agent or person read into their knowledge base with capture_page or add_page, and find them again with list_captures.",
    "mimeType": "text/markdown",
    "name": "capture/pheasant-capture",
@@ -23925,6 +24282,17 @@
           "type": "object"
          },
          "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "include_sponsors": {
+       "anyOf": [
+        {
+         "type": "boolean"
         },
         {
          "type": "null"
@@ -24482,7 +24850,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions).",
+    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part, with its preview.",
     "inputSchema": {
      "properties": {
       "as_of": {
@@ -24507,8 +24875,30 @@
        ],
        "default": null
       },
+      "end": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "knowledge_base": {
        "type": "string"
+      },
+      "page": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "path": {
        "type": "string"
@@ -24548,6 +24938,17 @@
         }
        ],
        "default": null
+      },
+      "start": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -24562,7 +24963,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of (a date, or an ISO time) searches the past: documents, records\nand, with Exa, the web as they stood then, never later text. Leave it\nout for the latest. The \"as_of\" block says from when history is\ncomplete; graph and live sources have no past and are left out.",
+    "description": "Search indexed context and return compact results with provenance.\n\nFuses text, vector and graph results without generating an answer.\nFor answers use ask_knowledge_base. Use describe_retrieval for defaults\nand preview_retrieval to compare overrides.\n\nexpand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph\nspec {\"depth\":2,\"max_neighbors\":12,\"edge_types\":[\"imports\",\"calls\"]}.\nUp to 25 hits get a graph with neighbour IDs, labels and connecting\nedges. Structural and ordering edges are skipped unless requested.\ninclude_chunks and include_graph_neighbors are legacy no-ops.\nplace says where a hit is (get_image still=).\ninclude_sponsors keeps adverts.\n\nprincipal/principal_groups apply when ACLs are enforced. session is\na caller-supplied memory key, never an authentication credential.\nsection matches taxonomy breadcrumbs including nested sections.\npath_prefix selects a file or folder within source_name. source_names\nadds to source_name. source_types/exclude_source_types filter by kind\n(see provenance.source_type). exclude_sources, node_types and min_score\nfurther restrict retrieval.\n\nartifact_policy controls how this region's typed records take part: one of\n\"auto\" (default), \"off\", \"only\", \"prefer\", or an object such as\n{\"scopes\": [\"user\"], \"subject\": \"deploy\", \"as_of\": \"2026-01-01T00:00:00Z\"}.\nRecords a later record corrected are excluded by default; pass an\nas_of instant to ask what was believed at that time. Results that came\nfrom a record carry a \"memory\" block naming the record and its scope.\nartifacts does the same for saved artifacts, \"include\" (default),\n\"exclude\" or \"only\" (true/false: include/exclude), and live for live\nsources (a leading @<key> asks one). web also asks the web: true, or\n\"low\"/\"medium\"/\"high\"; the \"web\" block says what was read or why not.\n\nsnapshot_id pins this search to a sealed snapshot: answered from that\nstate or refused with SNAPSHOT_DRIFTED naming the sections that moved,\nso two runs naming one snapshot cannot silently see different corpora.\n\nas_of (a date, or an ISO time) searches the past: documents, records\nand, with Exa, the web as they stood then, never later text. Leave it\nout for the latest. The \"as_of\" block says from when history is\ncomplete; graph and live sources have no past and are left out.",
     "inputSchema": {
      "properties": {
       "artifact_policy": {
@@ -24687,6 +25088,17 @@
       "include_graph_neighbors": {
        "default": true,
        "type": "boolean"
+      },
+      "include_sponsors": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       },
       "include_trail": {
        "default": false,

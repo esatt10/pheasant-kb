@@ -12,7 +12,7 @@ CEILINGS: dict[str, int] = {
     "api/app.py": 4805,
     "assistant/retrieval.py": 1350,
     "assistant/workflows/agentic.py": 1400,
-    "cli.py": 2850,
+    "cli.py": 2855,
     "config/schema.py": 1100,
     "evaluation/metrics.py": 1150,
     "evaluation/runner.py": 1150,

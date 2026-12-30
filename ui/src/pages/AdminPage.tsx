@@ -9,6 +9,7 @@ import { ContentGuardPanel } from "../admin/ContentGuardPanel";
 import { KillSwitchPanel, LimitsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
 import { HealthPanel } from "../admin/health/HealthPanel";
+import { MediaPanel } from "../admin/MediaPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
 import { KnowledgeBaseAccessPanel } from "../admin/KnowledgeBaseAccessPanel";
 import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
@@ -119,6 +120,7 @@ export function AdminPage() {
             {current.id === "answers" ? <AnswersPanel scope={scope} /> : null}
             {current.id === "agents" ? <AgentsPanel key={scopeKb ?? ""} knowledgeBase={scopeKb} onChange={setScopeKb} /> : null}
             {current.id === "guard" ? <ContentGuardPanel scope={scope} /> : null}
+            {current.id === "media" ? <MediaPanel key={scopeKb ?? ""} /> : null}
             {current.id === "config" ? (
               <Suspense fallback={<span className="spinner" />}>
                 <ConfigPage embedded />

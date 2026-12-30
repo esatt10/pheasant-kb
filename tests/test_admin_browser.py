@@ -141,6 +141,8 @@ def test_a_long_chat_lists_its_questions_clear_of_the_composer(
     away = [r"**/assistant/chat*", r"**/assistant/chat/**", "**/agent/talk"]
     for address in away:
         page.route(address, lambda route: route.fulfill(status=502, body="<html>away</html>"))
+    late: list[Any] = []
+    page.route("**/overview*", late.append)
     page.goto(url)
     box = page.get_by_label("Ask a question")
     asked = [
@@ -150,6 +152,13 @@ def test_a_long_chat_lists_its_questions_clear_of_the_composer(
         box.fill(words)
         box.press("Enter")
         page.locator(".banner--error").nth(number - 1).wait_for()
+        if number == 1:
+            assert late
+            page.unroute("**/overview*")
+            for held in late:
+                held.fulfill(json={**held.fetch().json(), "has_content": False})
+            page.wait_for_timeout(1500)
+            assert page.get_by_text("Nothing indexed yet").count() == 0
     said = page.locator(".banner--error").last.inner_text()
     assert "not answering right now" in said and "502" not in said
     assert page.get_by_role("button", name="Try again").count() == 1

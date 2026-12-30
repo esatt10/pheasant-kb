@@ -187,7 +187,7 @@ def test_one_batched_read_regardless_of_how_many_documents(tmp_path) -> None:
     documents = _retriever(store).documents([f"file:demo:d{i}.md" for i in range(6)])
 
     assert len(documents) == 6
-    assert len(seen) == 5, "expected batched auth, metadata, descriptors, symbols, and text reads"
+    assert len(seen) == 6, "expected batched auth, metadata, descriptors, symbols, text and places"
     assert sum("SUBSTR(text" in sql for sql in seen) == 1
 
 

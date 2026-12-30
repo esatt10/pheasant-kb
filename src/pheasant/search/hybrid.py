@@ -19,7 +19,7 @@ from pheasant.artifacts.policy import (
 from pheasant.federation.hits import dedupe
 from pheasant.graph.simple import SimpleMultiDiGraph
 from pheasant.persistence import time_travel
-from pheasant.search import fusion, pack_index
+from pheasant.search import fusion, media_hits, pack_index
 from pheasant.search.criteria import (
     path_scope,
     scope_hits,
@@ -129,8 +129,10 @@ class HybridSearch:
         usage_tracking: bool = False,
         stage_sample_rate: float = 0.0,
         observed: bool = True,
+        pictures: Any = None,
     ):
         self.store = store
+        self.pictures = pictures
         self.graph_arm_seconds = GRAPH_ARM_SECONDS
         self.observed = observed
         self.vector = vector
@@ -320,6 +322,13 @@ class HybridSearch:
 
             jobs["vector"] = search_vectors
 
+        if self.pictures is not None and mode in {"hybrid", "vector"} and past is None:
+            jobs[media_hits.ARM] = lambda: self.pictures.search(
+                query,
+                max_results=fetch_n,
+                source_name=source_name,
+                **_scope_kwargs(source_names, exclude_sources),
+            )
         if live is not None:
             jobs = {**(jobs if live.local else {}), "live": lambda: live.run(query, max_results)}
         if arm_ms is not None:
@@ -360,7 +369,7 @@ class HybridSearch:
                         collected[name] = []
                         failed_arms.append(name)
         text_results = collected.get("text", [])
-        graph_results = collected.get("graph", [])
+        graph_results = collected.get("graph", []) + collected.get(media_hits.ARM, [])
         vector_results = collected.get("vector", [])
         came = {"text": len(text_results), "vector": len(vector_results)}
         live_results, live_report = collected.get("live") or ([], [])
@@ -538,6 +547,15 @@ class HybridSearch:
         for group in (text_results, vector_results, graph_results):
             stamp_source_types(group, source_types)
 
+        text_results, vector_results, graph_results = media_hits.placed(
+            getattr(self.pictures, "config", None),
+            state,
+            query,
+            text_results,
+            vector_results,
+            graph_results,
+        )
+        graph_results, picture_results = media_hits.split(graph_results)
         if stages is not None and not stages["surviving"]:
             stages["surviving"] = dict(stages["candidates"])
         results = _merge_rrf(
@@ -549,7 +567,10 @@ class HybridSearch:
             collect=stages,
             live=dedupe(live_results, text_results + vector_results) if live_results else None,
             unmeant=partial_sources(state) if state is not None else frozenset(),
+            pictures=picture_results,
+            path_prefix=path_prefix,
         )
+        media_hits.finish(state, query, results, picture_results)
         if memory_index:
             annotate_memory(results, memory_index, policy)
             if self.usage_tracking:
@@ -575,6 +596,8 @@ class HybridSearch:
                 "returned": len(results),
             },
         }
+        if media_hits.ARM in jobs:
+            payload["counts"][media_hits.ARM] = len(picture_results)
         if live is not None:
             payload["counts"]["live"], payload["live"] = len(live_results), live_report
         if failed_arms:
@@ -625,7 +648,11 @@ def _arm_ids(
     graph_results: list[dict[str, Any]],
 ) -> dict[str, list[str]]:
     return {
-        arm: [_identity(item) for item in results[:EXPLAIN_MAX_IDS] if _identity(item)]
+        arm: [
+            _identity(item)
+            for item in results[:EXPLAIN_MAX_IDS]
+            if _identity(item) and item.get("arm") != media_hits.ARM
+        ]
         for arm, results in (
             ("text", text_results),
             ("vector", vector_results),
@@ -670,6 +697,8 @@ def _merge_rrf(
     collect: dict[str, Any] | None = None,
     live: list[dict[str, Any]] | None = None,
     unmeant: frozenset[str] = frozenset(),
+    pictures: list[dict[str, Any]] | None = None,
+    path_prefix: str | None = None,
 ) -> list[dict[str, Any]]:
     from pheasant.search.criteria import source_of
 
@@ -682,7 +711,9 @@ def _merge_rrf(
         ("text", text_results),
         ("vector", vector_results),
         ("graph", graph_results),
-    ) + ((("live", live),) if live else ())
+    )
+    arms += ((media_hits.ARM, pictures),) if pictures else ()
+    arms += (("live", live),) if live else ()
     candidates = {
         arm: [
             fusion.Candidate(
@@ -690,6 +721,7 @@ def _merge_rrf(
                 node_id=str(item.get("node_id") or ""),
                 kind=str(item.get("kind") or ""),
                 unmeant=bool(unmeant) and str(source_of(item) or "") in unmeant,
+                many=media_hits.many(item, path_prefix),
             )
             for item in results
         ]

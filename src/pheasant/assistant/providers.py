@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Any
 
 from pheasant import foundry
 from pheasant.assistant.catalog import (
@@ -24,6 +25,7 @@ from pheasant.assistant.catalog import (
     resolve_auto_provider as catalog_resolve_auto_provider,
 )
 from pheasant.config import model_abilities
+from pheasant.media import shown
 from pheasant.telemetry import spend_hold
 from pheasant.telemetry.spans import instrument
 from pheasant.telemetry.usage import METER
@@ -220,7 +222,7 @@ def paid_call(
     return spend_hold.hold(
         kind,
         model,
-        request_bytes=len(json.dumps(payload, ensure_ascii=False).encode("utf-8")),
+        request_bytes=shown.billed_bytes(json.dumps(payload, ensure_ascii=False)),
         output_tokens=output_tokens,
     )
 
@@ -361,6 +363,7 @@ def complete(
     json_mode: bool = False,
     reasoning_effort: str | None = None,
     on_delta: Callable[[str], None] | None = None,
+    pictures: list[tuple[int, str]] | None = None,
 ) -> str:
     spec = PROVIDERS.get(provider)
     if spec is None:
@@ -382,14 +385,15 @@ def complete(
     if provider == "anthropic":
         if reasoning_effort is not None:
             raise ProviderError("reasoning_effort is only supported by OpenAI-wire providers")
-        return _anthropic(base, api_key, model, system, prompt, max_output_tokens, timeout)
+        shown_prompt = shown.anthropic_content(prompt, pictures or [])
+        return _anthropic(base, api_key, model, system, shown_prompt, max_output_tokens, timeout)
     if provider in OPENAI_WIRE:
         return _openai(
             base,
             api_key,
             model,
             system,
-            prompt,
+            shown.openai_content(prompt, pictures or []),
             max_output_tokens,
             timeout,
             json_mode=json_mode,
@@ -405,7 +409,7 @@ def complete(
 
 
 def _anthropic(
-    base: str, key: str, model: str, system: str, prompt: str, max_tokens: int, timeout: float
+    base: str, key: str, model: str, system: str, prompt: Any, max_tokens: int, timeout: float
 ) -> str:
     payload = {
         "model": model,

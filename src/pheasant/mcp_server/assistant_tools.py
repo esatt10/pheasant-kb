@@ -68,6 +68,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         reuse: str | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_sponsors: bool | None = None,
         as_of: str | None = None,
     ) -> dict:
         if not knowledge_bases and not composition_v1:
@@ -112,6 +113,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 as_of=as_of,
                 knowledge_bases=knowledge_bases,
                 composition_v1=composition_v1,
+                include_sponsors=include_sponsors,
             ),
             on_step=on_step,
         )
@@ -172,8 +174,24 @@ class AssistantTools(ComposeTools, ResearchTools):
         node_id: str,
         principal: str | None = None,
         principal_groups: list[str] | None = None,
+        still: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
+        if still:
+            from pheasant.services import media_view
+
+            seen = media_view.still(
+                self.services,
+                media_view.PlaceRequest(
+                    document=node_id,
+                    knowledge_base=knowledge_base,
+                    principal=principal,
+                    principal_groups=principal_groups,
+                ),
+                still,
+            )
+            data = base64.b64encode(seen.pop("path").read_bytes()).decode("ascii")
+            return {**seen, "still": still, "data": data}
         from pheasant.services.media import MediaRequest, get_media
 
         found = get_media(
@@ -254,6 +272,7 @@ def register_assistant_tools(
         reuse: str | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_sponsors: bool | None = None,
         as_of: str | None = None,
         ctx: agent_tools.Context = None,
     ) -> dict:
@@ -292,6 +311,7 @@ def register_assistant_tools(
             reuse=reuse,
             knowledge_bases=knowledge_bases,
             composition_v1=composition_v1,
+            include_sponsors=include_sponsors,
             as_of=as_of,
         )
         return agent_tools.with_questions(
@@ -354,10 +374,15 @@ def register_assistant_tools(
         node_id: str,
         principal: str | None = None,
         principal_groups: list[str] | None = None,
+        still: str | None = None,
     ):
         return image_result(
             tools.get_image(
-                knowledge_base, node_id, principal=principal, principal_groups=principal_groups
+                knowledge_base,
+                node_id,
+                principal=principal,
+                principal_groups=principal_groups,
+                still=still,
             )
         )
 

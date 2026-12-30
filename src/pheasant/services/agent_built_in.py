@@ -5,6 +5,7 @@ from pheasant.services import (
     agent_admin,
     agent_combined,
     agent_health,
+    agent_media,
     agent_outside,
     agent_packs,
     agent_saved,
@@ -16,6 +17,7 @@ BUILT_IN: dict[str, ChatAction] = {
     one.name: one
     for module in (
         agent_wiki,
+        agent_media,
         agent_sources,
         agent_outside,
         agent_saved,

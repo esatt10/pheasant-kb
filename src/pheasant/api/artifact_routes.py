@@ -93,6 +93,7 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
     from pheasant.api.approval_routes import register_approval_routes
     from pheasant.api.artifact_record_routes import register_record_routes
     from pheasant.api.learning_routes import register_learning_routes
+    from pheasant.api.media_routes import register_media_routes
     from pheasant.api.schedule_routes import register_schedule_routes
     from pheasant.api.speech_routes import register_speech_routes
     from pheasant.api.wiki_routes import register_wiki_routes
@@ -104,6 +105,7 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
     register_agent_session_routes(app, services)
     register_approval_routes(app, services)
     register_admin_routes(app, services)
+    register_media_routes(app, services)
     register_wiki_routes(app, services)
     register_learning_routes(app, services=services)
     register_schedule_routes(app, services)

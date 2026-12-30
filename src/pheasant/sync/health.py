@@ -192,6 +192,7 @@ def file_quality(
     read_error: str | None = None,
     script_shell: bool = False,
     sensitive: dict[str, Any] | None = None,
+    not_read: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     flags: list[dict[str, str]] = []
     if read_error is not None:
@@ -214,7 +215,12 @@ def file_quality(
                 "pheasant does not run page scripts, so the shell is what was indexed"
             )
             flags.append(_flag("script_shell", "warning", reason))
-        if chunks == 0:
+        if not_read is not None:
+            state, why = not_read
+            if state == "unreadable":
+                reason = f"it could not be read: {why or 'no reason was recorded'}"
+                flags.append(_flag("unreadable", "error", reason))
+        elif chunks == 0:
             reason = (
                 "no text was extracted from it: a scanned PDF, an image with no caption "
                 "or an empty file reads this way"

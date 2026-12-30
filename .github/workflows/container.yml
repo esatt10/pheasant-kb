@@ -261,6 +261,34 @@ jobs:
           sbom: true
           tags: ${{ steps.postgres.outputs.ref }}:${{ steps.postgres.outputs.tag }}
 
+      # The media worker (media-worker: FFmpeg, libheif and the opener). It is a
+      # separate image because FFmpeg is GPL and because it opens files nobody
+      # vetted. Bump media-worker/TAG with every change to what it holds.
+      - name: Resolve the media worker image tag
+        id: media
+        run: |
+          tag="$(tr -d '[:space:]' < media-worker/TAG)"
+          ref="${REGISTRY}/${GITHUB_REPOSITORY_OWNER}/pheasant-media"
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if docker buildx imagetools inspect "${ref}:${tag}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push the media worker image
+        if: steps.media.outputs.exists != 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: media-worker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.media.outputs.ref }}:${{ steps.media.outputs.tag }}
+
       # `latest` alongside the version tag because the untagged reference in
       # the README and the setup docs — `docker run … ghcr.io/esatt10/pheasant`
       # — resolves to `:latest`, and nothing had ever pushed one, so the

@@ -48,6 +48,12 @@ const SAID: Record<string, Record<string, string>> = {
   "web_research.effort": { low: "Low", medium: "Medium", high: "High" },
   "web_research.exa_type": { lite: "Lite", auto: "Auto", "deep-lite": "Deep, light", deep: "Deep" },
   "web_research.exa_over_cap": { fallback: "Go on with SearXNG", refuse: "Refuse the web" },
+  "media.pages": { off: "Off", auto: "Where text is missing", every: "Every page" },
+  "media.recordings": { off: "Off", words: "Words only", words_and_picture: "Words and picture" },
+  "media.online_video": { allowed_files: "Files that may be read", google: "And Google reads YouTube" },
+  "media.page_videos": { list: "List them, then ask", read_allowed: "Read allowed files" },
+  "media.sponsors": { keep: "Keep", mark: "Mark only", skip: "Leave out of answers" },
+  "media.speech_service": { mai: "Microsoft MAI-Transcribe", scribe: "ElevenLabs Scribe" },
   "answer_reuse.mode": { off: "Never", auto: "When the evidence is the same" },
   "live_sources.default": { include: "Ask them too", exclude: "Leave them out" },
 };

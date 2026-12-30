@@ -231,7 +231,7 @@ class SharePointConnector(SourceConnector):
         if item.metadata.get("kind") == "unreachable":
             return True
         include = list(self.source.include)
-        chosen = include != list(DEFAULT_INCLUDES) and not (
+        chosen = include[: len(DEFAULT_INCLUDES)] != list(DEFAULT_INCLUDES) and not (
             set(pattern.strip("/") for pattern in include) <= BROAD_INCLUDES and include
         )
         if chosen:
@@ -245,6 +245,7 @@ class SharePointConnector(SourceConnector):
             is_text_file(relative)
             or suffix in DOCUMENT_EXTENSIONS | IMAGE_EXTENSIONS | AUDIO_EXTENSIONS
             or suffix == ".html"
+            or self._allows_relative_path(relative)
         )
 
     def _site(self, token: str, host: str, site: str) -> dict[str, Any]:

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.persistence import guard_tables
+from pheasant.persistence import guard_tables, media_tables
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.services.inventory import reader
@@ -117,6 +117,7 @@ def document_quality(context: ServiceContext, row: Any) -> dict[str, Any]:
         read_error=_error(failure),
         script_shell=str(row["path"]) in script_shells(context.state, name),
         sensitive=guard_tables.source_flags(context.state, name).get(str(row["relative_path"])),
+        not_read=media_tables.not_read(context.state, name).get(str(row["relative_path"])),
     )
 
 
@@ -247,6 +248,7 @@ def _snapshot_key(context: ServiceContext, source: dict[str, Any]) -> tuple:
         hashlib.sha256(raw.encode()).hexdigest() if raw else "",
         bool(context.config.security.acl_enforced),
         guard_tables.source_version(state, name),
+        hash(frozenset(media_tables.not_read(state, name).items())),
     )
     return (name, version)
 
@@ -312,6 +314,7 @@ def _build_snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapsho
     failed = dict(failures.items) if failures else {}
     shells = script_shells(context.state, name)
     sensitive = guard_tables.source_flags(context.state, name)
+    not_read = media_tables.not_read(context.state, name)
     by_id: dict[str, dict[str, Any]] = {}
     for row in rows:
         path = str(row["relative_path"])
@@ -322,6 +325,7 @@ def _build_snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapsho
             read_error=_error(failed.get(path)),
             script_shell=str(row["path"]) in shells,
             sensitive=sensitive.get(path),
+            not_read=not_read.get(path),
         )
         by_id[str(row["id"])] = _file(row["id"], name, path, row["last_indexed_at"], quality)
     indexed = _paths(rows)

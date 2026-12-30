@@ -60,6 +60,7 @@ PAGES = tuple(
         ("saved", ANSWERS, "Saved reports", SETTINGS_MANAGE),
         ("fleet", BASES, "All knowledge bases", SECURITY),
         ("wiki", BASES, "Wiki", SECURITY),
+        ("media", BASES, "Pages, pictures and video", SECURITY),
         ("guard", BASES, "Content guard", SETTINGS_MANAGE),
         ("usage", SPENDING, "Usage", SECURITY),
         ("limits", SPENDING, "Limits", SECURITY),
@@ -75,6 +76,10 @@ MOVED = {"web-search": "web"}
 
 def _web(key: str, label: str, says: str, kind: str = CHOICE, **more: object) -> Item:
     return Item("web_research", key, "web", label, says, kind, **more)  # type: ignore[arg-type]
+
+
+def _media(key: str, label: str, says: str, kind: str = CHOICE, **more: object) -> Item:
+    return Item("media", key, "media", label, says, kind, who=SECURITY, **more)  # type: ignore[arg-type]
 
 
 def _wiki(key: str, label: str, says: str, kind: str = NUMBER, **more: object) -> Item:
@@ -411,6 +416,56 @@ ITEMS = (
         "The connection that holds the Exa key.",
         TEXT,
         who=SECURITY,
+    ),
+    _media(
+        *("pages", "Pages and pictures"),
+        "Reads scans, slides and pictures that have no text of their own. Reading every page "
+        "also finds charts and drawings.",
+        choices=("off", "auto", "every"),
+        words="scan ocr image photo chart slide diagram pdf",
+        warns="Reading costs money the first time. A file that doesn't change costs nothing again.",
+    ),
+    _media(
+        *("recordings", "Video and sound files"),
+        "Turns speech into words with times, and can also describe what is on screen.",
+        choices=("off", "words", "words_and_picture"),
+        words="video audio sound speech transcript transcription podcast meeting mp4 mp3",
+        warns="Sound is sent to the speech service. An hour of video costs about 20 cents.",
+    ),
+    _media(
+        *("online_video", "Online video"),
+        "Video files on open web addresses are read. YouTube and Vimeo get a link card, unless "
+        "Google may read a public YouTube video when a person asks.",
+        choices=("allowed_files", "google"),
+        words="youtube vimeo link google gemini",
+        warns="Google gets the video's address and charges for its length.",
+    ),
+    _media(
+        *("page_videos", "Videos in web pages"),
+        "Videos found in a page are listed for a person to choose, or read at once up to the "
+        "cost limit.",
+        choices=("list", "read_allowed"),
+        words="embedded video website page crawl",
+    ),
+    _media(
+        *("sponsors", "Sponsor segments"),
+        "What happens to paid messages in online videos and podcasts: left out of answers, only "
+        "marked, or not looked for.",
+        choices=("keep", "mark", "skip"),
+        words="ads adverts advertising sponsor podcast",
+    ),
+    _media(
+        *("speech_service", "Speech service"),
+        "Which service turns sound into words first. ElevenLabs Scribe needs a connection.",
+        choices=("mai", "scribe"),
+        words="transcription elevenlabs scribe microsoft mai speech",
+    ),
+    _media(
+        *("ask_above_dollars", "Ask an Admin above"),
+        "Reading a source's files waits for an Admin's yes when it costs more than this.",
+        NUMBER,
+        unit="dollars",
+        words="spend budget limit approve money",
     ),
     _wiki(
         *("enabled", "Living wiki"),

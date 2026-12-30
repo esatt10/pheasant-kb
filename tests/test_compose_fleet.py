@@ -30,6 +30,7 @@ def test_compose_manifests_live_under_the_deployment_directory() -> None:
     assert {path.name for path in COMPOSE_CONFIG.glob("docker-compose*.yml")} == {
         "docker-compose.gtm.yml",
         "docker-compose.gtm-render.yml",
+        "docker-compose.media.yml",
         "docker-compose.public.yml",
         "docker-compose.scale.yml",
         "docker-compose.self-hosted.yml",

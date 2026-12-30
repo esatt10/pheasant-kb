@@ -5,6 +5,9 @@ import math
 import re
 from typing import Any
 
+from pheasant.search import media_hits
+from pheasant.search.media_hits import is_recording
+
 logger = logging.getLogger(__name__)
 
 CODE_EXTENSIONS = frozenset(
@@ -337,6 +340,23 @@ def _reassemble_selected(
     return "\n\n".join(parts), len(selected), truncated
 
 
+def document_descriptors(
+    config: Any, state: Any, artifact_ids: list[str], question: str | None
+) -> dict[str, list[Any]]:
+    marks = ",".join("?" * len(artifact_ids))
+    hidden = media_hits.left_out(config, state, artifact_ids, question or "")
+    found: dict[str, list[Any]] = {}
+    for row in state.rows(
+        "SELECT artifact_id, id, chunk_index, heading_path, start_line, end_line, "
+        "LENGTH(text) AS text_length "
+        f"FROM chunks WHERE artifact_id IN ({marks}) ORDER BY artifact_id, chunk_index",
+        tuple(artifact_ids),
+    ):
+        if str(row["id"]) not in hidden:
+            found.setdefault(str(row["artifact_id"]), []).append(row)
+    return found
+
+
 CONTENT_DEFAULTS: dict[str, Any] = {
     "include_full_content": True,
     "passage_chars": 6000,
@@ -344,6 +364,29 @@ CONTENT_DEFAULTS: dict[str, Any] = {
     "large_file_bytes": 40_000,
     "context_budget_chars": 60_000,
 }
+
+
+def moment_documents(retriever: Any, citations: list[dict]) -> dict[int, Any]:
+    from pheasant.assistant.retrieval import Document
+
+    wanted = {
+        str(c["chunk_id"]): c
+        for c in citations
+        if c.get("chunk_id") and is_recording(c.get("place"))
+    }
+    state = getattr(retriever, "state", None)
+    if not wanted or state is None:
+        return {}
+    rows = state.rows(
+        "SELECT id, text FROM chunks WHERE id = ANY(?::text[])",
+        (list(wanted),),
+    )
+    return {
+        wanted[str(row["id"])]["index"]: Document(
+            node_id=str(wanted[str(row["id"])]["node_id"]), text=str(row["text"])
+        )
+        for row in rows
+    }
 
 
 def hydrate_citations(
@@ -360,9 +403,10 @@ def hydrate_citations(
     node_ids: list[str] = []
     anchors: dict[str, list[str]] = {}
     first_citation: dict[str, int] = {}
+    moments = moment_documents(retriever, citations)
     for citation in citations:
         node_id = citation.get("node_id")
-        if not node_id:
+        if not node_id or citation["index"] in moments:
             continue
         if node_id not in first_citation:
             first_citation[node_id] = citation["index"]
@@ -371,7 +415,7 @@ def hydrate_citations(
             anchors.setdefault(node_id, []).append(str(citation["chunk_id"]))
 
     if not node_ids:
-        return {}
+        return moments
     allowances: dict[str, int] = {}
     if settings.get("scale_document_chars"):
         base = int(settings["passage_chars"])
@@ -392,8 +436,8 @@ def hydrate_citations(
         )
     except Exception:  # pragma: no cover - degrade to snippets, never fail
         logger.debug("could not hydrate citation content", exc_info=True)
-        return {}
-    return {
+        return moments
+    return moments | {
         first_citation[node_id]: document
         for node_id, document in documents.items()
         if node_id in first_citation

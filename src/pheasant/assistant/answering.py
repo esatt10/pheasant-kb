@@ -30,7 +30,10 @@ def resolve_llm(config: Any, credential: Any = None, env: dict[str, str] | None 
     selected = resolve_provider(
         config, credential, env if env is not None else connection_environment()
     )
-    return llm_from_selection(selected, settings)
+    llm = llm_from_selection(selected, settings)
+    if llm is not None:
+        llm.region = config
+    return llm
 
 
 def visual_for(

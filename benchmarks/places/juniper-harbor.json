@@ -1,0 +1,170 @@
+{
+ "title": "Juniper Harbor: made-up pages, pictures and recordings in every format",
+ "questions": [
+  {
+   "ability": "page",
+   "document": "scanned-maintenance-log.pdf",
+   "question": "which fuse was replaced on 12 May",
+   "page": 1
+  },
+  {
+   "ability": "page",
+   "document": "scanned-maintenance-log.pdf",
+   "question": "how far did the hoist chain stretch",
+   "page": 2
+  },
+  {
+   "ability": "page",
+   "document": "tidal-station-report.pdf",
+   "question": "bar chart of output by turbine with a tall orange bar",
+   "page": 2
+  },
+  {
+   "ability": "page",
+   "document": "site-plan.pptx",
+   "question": "turning circle for lorries at gate 5",
+   "page": 1
+  },
+  {
+   "ability": "page",
+   "document": "energy-plan.pptx",
+   "question": "bar chart of water use by building"
+  },
+  {
+   "ability": "picture",
+   "document": "water-use-chart.png",
+   "question": "which building uses the most water"
+  },
+  {
+   "ability": "picture",
+   "document": "parking-permit.jpg",
+   "question": "who holds parking permit 5521"
+  },
+  {
+   "ability": "picture",
+   "document": "launch-whiteboard.webp",
+   "question": "photo of a whiteboard with a launch plan"
+  },
+  {
+   "ability": "picture",
+   "document": "valve-status.gif",
+   "question": "is valve V-1 open"
+  },
+  {
+   "ability": "picture",
+   "document": "pipe-receipt.heic",
+   "question": "receipt for copper pipe"
+  },
+  {
+   "ability": "picture",
+   "document": "mooring-form.tiff",
+   "question": "berth number and fee per season on the mooring form",
+   "page": 2
+  },
+  {
+   "ability": "picture",
+   "document": "floor-plan.avif",
+   "question": "which room is the server room"
+  },
+  {
+   "ability": "picture",
+   "document": "label-test.bmp",
+   "question": "best before date on the printed label"
+  },
+  {
+   "ability": "said",
+   "document": "harbor-pump-service.mp4",
+   "question": "how often is the grease on the main bearing changed",
+   "at_seconds": 4
+  },
+  {
+   "ability": "said",
+   "document": "night-shift-handover.mov",
+   "question": "why did boiler two trip",
+   "at_seconds": 4
+  },
+  {
+   "ability": "said",
+   "document": "greenhouse-climate.mkv",
+   "question": "when does misting start in the greenhouse",
+   "at_seconds": 9
+  },
+  {
+   "ability": "said",
+   "document": "robot-arm-calibration.webm",
+   "question": "how do I know the robot arm is calibrated",
+   "at_seconds": 8
+  },
+  {
+   "ability": "said",
+   "document": "tunnel-inspection.ts",
+   "question": "where was water found behind the tunnel lining",
+   "at_seconds": 4
+  },
+  {
+   "ability": "said",
+   "document": "standup-monday.mp3",
+   "question": "why is the invoice export blocked",
+   "at_seconds": 3
+  },
+  {
+   "ability": "said",
+   "document": "voicemail-plumber.m4a",
+   "question": "where does the leak under the kitchen come from",
+   "at_seconds": 4
+  },
+  {
+   "ability": "said",
+   "document": "lab-interview.ogg",
+   "question": "what made the crystals grow faster",
+   "at_seconds": 6
+  },
+  {
+   "ability": "said",
+   "document": "grinder-cleaning.mp4",
+   "question": "how to clean the grinder"
+  },
+  {
+   "ability": "shown",
+   "document": "harbor-pump-service.mp4",
+   "question": "part number of the spare seal kit",
+   "at_seconds": 10
+  },
+  {
+   "ability": "shown",
+   "document": "robot-arm-calibration.webm",
+   "question": "what does error E-31 mean",
+   "at_seconds": 9
+  },
+  {
+   "ability": "shown",
+   "document": "ferry-safety.flv",
+   "question": "which VHF channel is for emergencies",
+   "at_seconds": 8
+  },
+  {
+   "ability": "shown",
+   "document": "museum-tour.mpg",
+   "question": "on which day is the clock museum closed",
+   "at_seconds": 8
+  },
+  {
+   "ability": "shown",
+   "document": "beekeeping-basics.3gp",
+   "question": "what colour is the queen marked",
+   "at_seconds": 2
+  },
+  {
+   "ability": "shown",
+   "document": "sales-kickoff.wmv",
+   "question": "who leads the west region",
+   "at_seconds": 9
+  },
+  {
+   "ability": "shown",
+   "document": "broadcast-master.mxf",
+   "question": "loudness of the evening bulletin in LUFS",
+   "at_seconds": 9
+  }
+ ]
+}

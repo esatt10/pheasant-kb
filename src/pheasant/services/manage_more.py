@@ -9,6 +9,7 @@ from pheasant.registry.kb_names import local_name
 from pheasant.security.authorization import PermissionDenied
 from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.agent_built_in import offered
+from pheasant.services.agent_commands import HELD
 from pheasant.services.errors import InvalidRequest, ServiceError
 
 MOST_DOCUMENTS = 20
@@ -29,6 +30,10 @@ class Card:
 _NOT_OPENERS = frozenset({"i", "if", "in", "my", "on", "the", "yes"})
 
 
+def known(do: str) -> Any:
+    return HELD if do == HELD.name else offered().get(do)
+
+
 def openers() -> frozenset[str]:
     said = (
         one.split(maxsplit=1)[0] for a in offered().values() for one in (a.does, a.example) if one
@@ -43,12 +48,12 @@ def described() -> dict[str, tuple[str, str]]:
 def fields_of(do: str) -> tuple[str, ...] | None:
     if do in DOCUMENTS:
         return ("knowledge_base", "documents")
-    action = offered().get(do)
+    action = known(do)
     return ("knowledge_base", *action.fields) if action else None
 
 
 def whole(do: str) -> bool:
-    action = offered().get(do)
+    action = known(do)
     return action is not None and action.whole
 
 
@@ -67,7 +72,7 @@ def settle(
         found = _taken_out if do == words.RESTORE_DOCUMENT else _held
         documents = [found(context, kb_id, str(name), source) for name in names]
         return {"knowledge_base": kb_id, "documents": list(dict.fromkeys(documents))}
-    action = offered()[do]
+    action = known(do)
     said = {key: str(value) for key, value in values.items()} if action.plain else values
     with kb_scope.bound(kb_id):
         settled = action.settle(context, kb_id, said)
@@ -107,7 +112,7 @@ def card(context: ServiceContext, action: dict[str, Any]) -> Card:
     do, kb_id = str(action["do"]), str(action["knowledge_base"])
     if do not in DOCUMENTS:
         with kb_scope.bound(kb_id):
-            shown = offered()[do].card(context, kb_id, action)
+            shown = known(do).card(context, kb_id, action)
         return Card(
             title=str(shown["title"]),
             confirm=str(shown["confirm"]),
@@ -146,7 +151,7 @@ def run(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
     do, kb_id = str(action["do"]), str(action["knowledge_base"])
     if do not in DOCUMENTS:
         with kb_scope.bound(kb_id):
-            told = offered()[do].run(context, kb_id, action)
+            told = known(do).run(context, kb_id, action)
         if isinstance(told, str):
             return {"says": told}
         return {"says": told["says"], "result": {"run": dict(told["run"])}}

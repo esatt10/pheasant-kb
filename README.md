@@ -243,6 +243,7 @@ an answer and to leave what it learned for the next agent. The UI's **Connect ag
 shows the same snippet and the full tool list.
 
 → [Attach a coding agent](docs/how-to/attach-to-coding-agent.md) ·
+[Use it from a terminal](docs/how-to/terminal.md) ·
 [MCP tools and resources](docs/mcp_tools.md) ·
 [Let agents share what they learn](docs/how-to/agents-share-knowledge.md)
 

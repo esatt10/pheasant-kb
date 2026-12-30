@@ -79,7 +79,7 @@ def resolve_http(
     if path.startswith(INTERNAL_PREFIX) or path.startswith("/api" + INTERNAL_PREFIX):
         surface = Surface.INTERNAL
     elif path == "/mcp" or path.startswith("/mcp/"):
-        surface = Surface.MCP
+        surface = Surface.CLI if claimed is Surface.CLI else Surface.MCP
     elif path == "/a2a" or path.startswith("/a2a/"):
         surface = Surface.A2A
     elif claimed is Surface.UI:

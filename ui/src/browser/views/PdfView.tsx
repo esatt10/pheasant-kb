@@ -4,6 +4,8 @@ import { api } from "../../api/client";
 import { useViewerKnowledgeBase } from "../viewerScope";
 import { matchPassage, normalizeForMatch, usePassageHighlight } from "../passage";
 import { ViewerLoading, useObjectUrl } from "./MediaViews";
+import type { MediaBox } from "../../api/media";
+import { Boxes } from "./Boxes";
 import type { PDFDocumentProxy } from "./pdfjs";
 import { Button } from "../../components/form";
 
@@ -17,12 +19,16 @@ export function PdfView({
   asOf,
   passage,
   passageAt = null,
+  page = null,
+  boxes,
 }: {
   source: string;
   path: string;
   asOf?: string | null;
   passage: string | null;
   passageAt?: number | null;
+  page?: number | null;
+  boxes?: readonly MediaBox[];
 }) {
   const [native, setNative] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -47,6 +53,8 @@ export function PdfView({
       asOf={asOf}
       passage={passage}
       passageAt={passageAt}
+      cited={page}
+      boxes={boxes}
       onCitedPage={setCitedPage}
       onNative={() => setNative(true)}
       onFail={setFailure}
@@ -110,6 +118,8 @@ function PdfPages({
   asOf,
   passage,
   passageAt,
+  cited,
+  boxes,
   onCitedPage,
   onNative,
   onFail,
@@ -119,6 +129,8 @@ function PdfPages({
   asOf?: string | null;
   passage: string | null;
   passageAt: number | null;
+  cited: number | null;
+  boxes?: readonly MediaBox[];
   onCitedPage: (page: number | null) => void;
   onNative: () => void;
   onFail: (reason: string) => void;
@@ -160,6 +172,12 @@ function PdfPages({
   }, [key]);
 
   useEffect(() => {
+    if (doc && cited) {
+      setTarget(cited);
+      onCitedPage(cited);
+      setLocating(false);
+      return;
+    }
     if (!doc || !passage) return;
     let cancelled = false;
     const needle = normalizeForMatch(passage);
@@ -196,7 +214,7 @@ function PdfPages({
     return () => {
       cancelled = true;
     };
-  }, [doc, passage, passageAt]);
+  }, [doc, passage, passageAt, cited]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -275,6 +293,7 @@ function PdfPages({
             scale={scale}
             placeholder={base}
             target={target === index + 1}
+            boxes={cited === index + 1 ? boxes : undefined}
             stageRef={stageRef}
           />
         ))}
@@ -294,6 +313,7 @@ function PdfPage({
   scale,
   placeholder,
   target,
+  boxes,
   stageRef,
 }: {
   doc: PDFDocumentProxy;
@@ -301,6 +321,7 @@ function PdfPage({
   scale: number;
   placeholder: { width: number; height: number };
   target: boolean;
+  boxes?: readonly MediaBox[];
   stageRef: RefObject<HTMLDivElement>;
 }) {
   const pageRef = useRef<HTMLDivElement>(null);
@@ -384,6 +405,7 @@ function PdfPage({
     >
       <canvas ref={canvasRef} style={{ width: shown.width, height: shown.height }} />
       <div ref={textRef} className="textLayer" />
+      {boxes ? <Boxes boxes={boxes} /> : null}
     </div>
   );
 }

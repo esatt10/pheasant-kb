@@ -64,6 +64,7 @@ from pheasant.sync import (
     lanes,
     limits,
     meaning,
+    media_pass,
     pack_switch,
     permissions,
     post_sync,
@@ -92,7 +93,6 @@ from pheasant.sync.connectors import (
     ItemNotModified,
     connector_for_source,
 )
-from pheasant.sync.content_guard_pass import GuardPass
 from pheasant.sync.fingerprint import (
     EMBEDDING_SCOPE,
     SOURCE_SCOPE,
@@ -1685,7 +1685,7 @@ class SyncEngine:
                 self.heal_vectors(source.name, report)
             if (early := run.poll(force=True)) is not None:
                 return self._cancelled_before_reading(source.name, early, mode, "starting")
-            connector = connector_for_source(source, self.state)
+            connector = connector_for_source(media_pass.widen(self, source), self.state)
             connector.media_store = self.media_store
             connector.region_config = self.config
             connector.region_searcher = self.region_searcher
@@ -1772,7 +1772,7 @@ class SyncEngine:
             fetched = 0
             transfer_skipped = 0
             refused: list[tuple[str, str]] = []
-            guard = GuardPass.for_source(self, source, connector)
+            guard = media_pass.guard(self, source, connector)
             unreadable = ReadFailures(source.name)
             git_metadata = git_state(source.path) if source.type.value == "repository" else None
             if remote_state is not None:
@@ -1809,7 +1809,7 @@ class SyncEngine:
                 fresh=cleared,
                 pages=1 if slow_sync_s else PAGES,
             )
-            prepared_items = self._prepared_items(
+            prepared_items = media_pass.prepared(self, guard)(
                 connector,
                 source,
                 mode,

@@ -2,7 +2,8 @@ import { Button, Checkbox, TextArea, TextInput } from "./form";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { AddressCheck, addressesIn, canAdd } from "./AddressCheck";
+import { AddressCheck, canAdd } from "./AddressCheck";
+import { addressesIn, isPattern } from "../browser/moments";
 import { CopyLine } from "./CopyLine";
 import { UploadDrop } from "./UploadDrop";
 import { SourceSignIn } from "../sources/Connections";
@@ -13,6 +14,7 @@ const EXAMPLES = [
   { label: "A git repo", value: "https://github.com/owner/repo" },
   { label: "A docs site", value: "https://docs.example.com/guide" },
   { label: "A SharePoint site", value: "https://contoso.sharepoint.com/sites/team" },
+  { label: "A video or podcast", value: "https://www.youtube.com/watch?v=…" },
   { label: "Every subfolder", value: "/workspace/clients/*" },
 ];
 
@@ -36,7 +38,7 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
   const check = useQuery({
     queryKey: ["address-check", asked, connection],
     queryFn: () => api.checkAddresses(asked, connection ?? undefined),
-    enabled: asked.length > 0 && !split && !asked.some((one) => /[*?]/.test(one)),
+    enabled: asked.length > 0 && !split && !asked.some(isPattern),
     retry: false,
     staleTime: 60_000,
   });

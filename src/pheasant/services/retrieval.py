@@ -9,6 +9,7 @@ from typing import Any
 from pheasant.extensions import annotate_hits, label_passages
 from pheasant.graph import okf_index
 from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
+from pheasant.search import media_hits
 from pheasant.search.criteria import (
     apply_retrieval_criteria,
     criteria_active,
@@ -139,6 +140,7 @@ class SearchRequest:
     expand: Any = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    include_sponsors: bool | None = None
     include_trail: bool = False
     complete: bool = False
     filters: dict[str, Any] | None = None
@@ -180,6 +182,7 @@ class FilesRequest:
     artifact_policy: Any = None
 
 
+@media_hits.asked_for
 def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     from pheasant.services import history
 
@@ -464,6 +467,7 @@ class BatchSearchRequest:
     per_query: bool = True
 
 
+@media_hits.asked_for
 def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[str, Any]:
     from pheasant.services import history
 

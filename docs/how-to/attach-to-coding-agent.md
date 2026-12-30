@@ -42,6 +42,9 @@ wait for the sync before relying on it: `wait_for_sync`, as the server's own
 instructions say. The skills under `.agents/skills/` describe each workflow
 for an agent: retrieval, composing an artifact, and ingesting.
 
+An agent that only has a shell needs none of this: see
+[Use pheasant from a terminal](terminal.md).
+
 ## Several knowledge bases
 
 One region is one knowledge base. An agent that needs several attaches each

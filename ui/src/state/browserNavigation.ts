@@ -1,4 +1,7 @@
+import type { MediaPlace } from "../api/media";
+
 export interface OpenFile {
+  place?: MediaPlace | null;
   source: string;
   path: string;
   chunkId?: string | null;

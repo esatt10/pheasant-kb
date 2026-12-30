@@ -35,6 +35,7 @@ class SearchCriteria(BaseModel):
     expand: Any = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    include_sponsors: bool | None = None
     include_trail: bool = False
     filters: dict[str, Any] | None = None
 
@@ -72,6 +73,7 @@ class SearchCriteria(BaseModel):
             expand=self.expand,
             knowledge_bases=self.knowledge_bases,
             composition_v1=self.composition_v1,
+            include_sponsors=self.include_sponsors,
             include_trail=self.include_trail,
             filters=self.filters,
         )

@@ -19,6 +19,7 @@ from pheasant.assistant.document_assembly import (
     _is_code,
     _reassemble_selected,
     _selected_output_length,
+    document_descriptors,
     question_anchors,
     question_terms,
 )
@@ -28,7 +29,7 @@ from pheasant.graph.traversal import neighbors as _graph_neighbors
 from pheasant.graph.traversal import slice_ as _graph_slice
 from pheasant.ingestion.content_types import ARTIFACT_TYPES
 from pheasant.persistence import time_travel
-from pheasant.search import corpus_shape
+from pheasant.search import corpus_shape, media_hits
 from pheasant.search.criteria import path_scope, path_within
 from pheasant.search.hybrid import GRAPH_ARM_SECONDS
 from pheasant.search.text_store import QUERY_STOPWORDS
@@ -562,6 +563,7 @@ class PheasantRetriever:
         modes = [m for m in (modes or ["hybrid"]) if m in VALID_MODES] or ["hybrid"]
         if "hybrid" in modes:
             modes = ["hybrid"]
+        modes = media_hits.with_pictures(self.search_engine, modes)
         reranker = self.reranker if query_label == "query" else None
         if reranker is not None and not reranker.covers(queries):
             reranker = None
@@ -701,6 +703,9 @@ class PheasantRetriever:
                     continue
                 modes_seen = _merge_modes(existing.mode, passage.mode)
                 winner = passage if passage.score > existing.score else existing
+                media_hits.keep_matched(
+                    winner.raw, (existing if winner is passage else passage).raw
+                )
                 winner.mode = modes_seen
                 merged[passage.key()] = winner
         return sorted(merged.values(), key=lambda p: (-p.score, p.key()))
@@ -1021,6 +1026,7 @@ class PheasantRetriever:
             budget_chars,
             tuple(sorted((allowances or {}).items())),
             question or "",
+            media_hits.wants_sponsors(question or ""),
         )
         cached_documents = self._document_cache.get(cache_key)
         if cached_documents is not None:
@@ -1060,14 +1066,7 @@ class PheasantRetriever:
         allowed_ids = list(meta)
         placeholders = ",".join("?" * len(allowed_ids))
         params = tuple(allowed_ids)
-        descriptors: dict[str, list[Any]] = {}
-        for row in self.state.rows(
-            "SELECT artifact_id, id, chunk_index, heading_path, start_line, end_line, "
-            "LENGTH(text) AS text_length "
-            f"FROM chunks WHERE artifact_id IN ({placeholders}) ORDER BY artifact_id, chunk_index",
-            params,
-        ):
-            descriptors.setdefault(str(row["artifact_id"]), []).append(row)
+        descriptors = document_descriptors(self.config, self.state, allowed_ids, question)
         symbols: dict[str, list[str]] = {}
         languages: dict[str, str] = {}
         for row in self.state.rows(

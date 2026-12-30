@@ -17,6 +17,7 @@ from typing import Any
 from pheasant import cancel_scope
 from pheasant.a2a import protocol as p
 from pheasant.persistence import a2a_store as store
+from pheasant.search.media_hits import including_sponsors
 from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext, a2a_answer, a2a_knowledge, a2a_publish, a2a_push
@@ -373,7 +374,9 @@ def _begin(
     with _RUNS_LOCK:
         _RUNS[run.task["id"]] = run
     depth = message.metadata.get("depth")
-    ambient = copy_context()
+    wanted = message.metadata.get("include_sponsors")
+    with including_sponsors(wanted if isinstance(wanted, bool) else None):
+        ambient = copy_context()
     try:
         _pool(context).submit(ambient.run, _work, context, run, kb_ids, depth)
     except Exception:

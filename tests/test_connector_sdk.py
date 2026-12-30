@@ -110,7 +110,7 @@ def test_entry_point_registration_resolves(
         connector_registry, "entry_points", lambda group: [ep] if group == ep.group else []
     )
     assert connector_registry.get_connector_class("staticdir") is example_connector_class
-    assert connector_registry.list_connector_types() == ["staticdir"]
+    assert connector_registry.list_connector_types() == ["media_links", "staticdir"]
 
 
 def test_register_rejects_non_connector_classes() -> None:

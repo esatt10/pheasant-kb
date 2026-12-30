@@ -76,45 +76,6 @@ export function ImageView({ documentId, name, caption }: { documentId: string; n
   );
 }
 
-export function AudioView({
-  source,
-  path,
-  mimeType,
-  available,
-  transcript,
-  asOf,
-}: {
-  source: string;
-  path: string;
-  asOf?: string | null;
-  mimeType: string | null;
-  available: boolean;
-  transcript: string | null;
-}) {
-  const knowledgeBase = useViewerKnowledgeBase();
-  const { url, error } = useObjectUrl(
-    available && mimeType ? () => api.documentRawObjectUrl({ source, path, mimeType, asOf, knowledgeBase }) : null,
-    `${source}/${path}/${asOf ?? ""}`,
-  );
-  return (
-    <div className="audio-view">
-      {available ? (
-        url ? (
-          <audio controls src={url} className="audio-view__player" />
-        ) : error ? (
-          <p className="error small">The recording could not be loaded: {error}</p>
-        ) : (
-          <ViewerLoading label="Loading the recording…" />
-        )
-      ) : (
-        <p className="muted small">The recording is not readable from this replica; its transcript is.</p>
-      )}
-      <h4 className="audio-view__heading">Transcript</h4>
-      <div className="prose-view">{(transcript ?? "").trim() || <span className="muted">No transcript.</span>}</div>
-    </div>
-  );
-}
-
 export function HtmlView({ html, scripts = false }: { html: string; scripts?: boolean }) {
   const policy = scripts
     ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src 'self' data: blob:"

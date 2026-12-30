@@ -206,6 +206,10 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
         builder = IndexBuilder(app_obj.state.engine.state)
         builder.start()
         background.append(builder)
+    if policy.indexes_locally:
+        from pheasant.services import media_reading
+
+        background.append(media_reading.start(app_obj.state, cfg))
     if not policy.is_default:
         print(f"role: {policy.name}")
     try:
@@ -1963,6 +1967,7 @@ def main(argv: list[str] | None = None) -> int:
     from pheasant.extensions import installed_extensions
     from pheasant.mcp_server import brief_command
     from pheasant.security import destinations
+    from pheasant.terminal import commands as terminal
 
     destinations.configure(
         sub.add_parser("egress", help="list every outside address this config would call")
@@ -1974,6 +1979,10 @@ def main(argv: list[str] | None = None) -> int:
             command.configure(sub.add_parser(command.name, help=command.help))
             commands[command.name] = command.run
 
+    argv = sys.argv[1:] if argv is None else argv
+    if terminal.takes(argv, sub.choices):
+        return terminal.main(argv)
+    parser.epilog, parser.formatter_class = terminal.words(), argparse.RawTextHelpFormatter
     args = parser.parse_args(argv)
     if args.command not in _SERVING_COMMANDS:
         from pheasant.telemetry.usage import enter_channel

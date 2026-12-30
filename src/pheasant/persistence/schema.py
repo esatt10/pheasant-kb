@@ -23,6 +23,7 @@ from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
 from pheasant.persistence.job_space import SCHEMA as JOB_SCHEMA
 from pheasant.persistence.live_schema import LIVE_SCHEMA
+from pheasant.persistence.media_link_tables import MEDIA_SCHEMA
 from pheasant.persistence.pack_tables import PACK_SCHEMA
 from pheasant.persistence.prepared import SCHEMA as PREPARED_SCHEMA
 from pheasant.persistence.reliance import SCHEMA as RELIANCE_SCHEMA
@@ -1163,7 +1164,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
-CORE_SCHEMA += PACK_SCHEMA + SERVED_SCHEMA + A2A_SCHEMA + SPEECH_SCHEMA
+CORE_SCHEMA += PACK_SCHEMA + SERVED_SCHEMA + A2A_SCHEMA + SPEECH_SCHEMA + MEDIA_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA + JOB_SCHEMA + RELIANCE_SCHEMA + PREPARED_SCHEMA + SCHEDULE_SCHEMA
 CORE_SCHEMA += FENCE_SCHEMA + SPEND_SCHEMA + CHANGE_SCHEMA + SLOT_SCHEMA + RUN_SCHEMA
 CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA + UPKEEP_SCHEMA + EMBEDDING_SPACES_SCHEMA

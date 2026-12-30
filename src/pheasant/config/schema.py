@@ -47,6 +47,7 @@ from pheasant.config.identity import (
 )
 from pheasant.config.knowledge_bases import KnowledgeBaseSettings
 from pheasant.config.live_sources import LiveSearchSettings, LiveSourceSettings
+from pheasant.config.media import MediaSettings
 from pheasant.config.model import ModelMixin
 from pheasant.config.models import ModelsSettings
 from pheasant.config.outbound import OutboundSettings
@@ -378,6 +379,7 @@ class IngestionSettings(ModelMixin):
     captioner: CaptionerSettings = field(default_factory=CaptionerSettings)
     transcriber: TranscriberSettings = field(default_factory=TranscriberSettings)
     extractor: ExtractorSettings = field(default_factory=ExtractorSettings)
+    media: MediaSettings = field(default_factory=MediaSettings)
 
     landing_service_url: str | None = None
     landing_service_token_env: str = "PHEASANT_INGESTION_SERVICE_TOKEN"

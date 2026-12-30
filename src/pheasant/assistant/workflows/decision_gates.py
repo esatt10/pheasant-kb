@@ -23,6 +23,7 @@ from pheasant.assistant.workflows.decision_questions import (
     UNCLEAR,
     followup_candidates,
 )
+from pheasant.media import shown
 
 ACCEPT_DOCUMENT_CHARS = 16_000
 ACCEPT_TOTAL_CHARS = 120_000
@@ -478,14 +479,10 @@ def accept_node(state: dict, ctx: dict) -> dict:
     decider: Decider | None = ctx.get("decider")
     threshold = max(decider.accept_threshold, SETTLED_FLOOR) if decider is not None else 1.0
     accepted = (update.get("acceptance") or {}).get("accepted") is True
+    by_eye = (update.get("acceptance") or {}).get("by_eye") is True
     cited = any(c.get("used") and c.get("index") is not None for c in state.get("citations") or [])
-    if (
-        accepted
-        and cited
-        and not state.get("refusal")
-        and settled is not None
-        and settled >= threshold
-    ):
+    settles = settled is not None and settled >= threshold
+    if (accepted or by_eye) and cited and not state.get("refusal") and settles:
         decisions.record("gap", "withdrawn")
         steps = list(update.get("steps") or [])
         if steps and steps[-1].name == "accept":
@@ -652,6 +649,17 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
         return {
             **_accept_step(state, f"answer accepted ({scores})", {**entry, "outcome": "accepted"}),
             "acceptance": acceptance,
+            "_settled": settled,
+        }
+    if responsive >= threshold and shown.read_by_eye(used):
+        decisions.record("accept", "by_eye", result.seconds)
+        return {
+            **_accept_step(
+                state,
+                f"answer kept ({scores}); it cites a picture the check cannot see",
+                {**entry, "outcome": "by_eye"},
+            ),
+            "acceptance": {**acceptance, "accepted": None, "by_eye": True},
             "_settled": settled,
         }
     artifact = state.get("intent") == "compose"

@@ -11,6 +11,7 @@ from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
 from pheasant.extensions import annotate_hits
+from pheasant.search.media_hits import asked_for
 from pheasant.services import (
     ServiceContext,
     agent_answers,
@@ -96,6 +97,7 @@ class AnswerRequest:
     reuse: str | None = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    include_sponsors: bool | None = None
     complete_search: bool = False
     as_of: str | None = None
     filters: dict[str, Any] | None = None
@@ -116,13 +118,12 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
 
     require_permission("knowledge.use")
     from pheasant.services import models as model_catalog
-    from pheasant.services import session_settings
 
     context = model_catalog.effective(context)
     direct_search = _direct_search(context, request)
     if request.save is True and not direct_search:
         require_permission("artifacts.manage")
-    from pheasant.services import fluid_cut, served
+    from pheasant.services import fluid_cut, served, session_settings
 
     union = None
     request, only_served = served.own_part(context, request)
@@ -181,6 +182,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
 
 
 @agent_answers.recorded
+@asked_for
 def answer(
     context: ServiceContext, request: AnswerRequest, *, credential: Any = None, **given: Any
 ) -> dict[str, Any]:
