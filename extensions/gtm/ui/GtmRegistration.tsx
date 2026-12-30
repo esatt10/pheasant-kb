@@ -6,7 +6,7 @@ import { Button, Checkbox, Field, NumberInput, Select, TextArea, TextInput } fro
 import type { SourceRecord } from "@pheasant/ui/api/types";
 import { sourceConfig } from "@pheasant/ui/sources/sourceConfig";
 import { gtmApi } from "./api";
-import { isGtmCatalog } from "./GtmCatalog";
+import { isGtmCatalog } from "./catalog";
 import { defaultEnrichment, GtmEnrichmentControls } from "./GtmEnrichmentControls";
 import { GtmTechnologySelection, selectionPayload, technologySelection } from "./GtmTechnologySelection";
 import type { GtmEnrichmentSettings } from "./types";

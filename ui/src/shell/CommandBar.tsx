@@ -14,7 +14,6 @@ import { opensBar, rank, step, type CommandEntry } from "./commands";
 import { TextInput } from "../components/form";
 import { tabOf } from "../agent/pageModel";
 import { popup } from "../agent/pageStore";
-import { agent } from "../agent/workspaceStore";
 
 interface Command extends CommandEntry {
   icon: string;
@@ -175,7 +174,8 @@ function Palette({ onClose }: { onClose: () => void }) {
         section: "Actions",
         icon: "pheasant",
         hint: "Agent",
-        run: () => {
+        run: async () => {
+          const { agent } = await import("../agent/workspaceStore");
           agent.draft(query.trim());
           if (tabOf(pathname)) popup.show();
           else navigate("/agent");

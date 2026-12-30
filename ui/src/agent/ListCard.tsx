@@ -75,7 +75,7 @@ export function ListCard({ shown, onSaid, onMoved }: { shown: StepList; onSaid?:
   return (
     <section className={`fixcard steplist${danger && !main.length ? " fixcard--danger" : ""}`} aria-label={list.title}>
       <div className="steplist__head">
-        <h2>{list.title}</h2>
+        {list.steps.length === 1 && list.steps[0].title === list.title ? null : <h2>{list.title}</h2>}
         {progress ? <p className="muted small" role="status">{progress}</p> : null}
       </div>
       {onSaid ? <p className="muted small">{onSaid}</p> : null}

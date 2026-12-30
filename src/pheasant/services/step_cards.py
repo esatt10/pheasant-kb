@@ -329,6 +329,8 @@ def rows_of(context: ServiceContext, steps: Iterable[Step], scope: Scope) -> lis
 
 def title_of(rows: list[dict[str, Any]], named: str = "") -> str:
     count = len(rows)
+    if count == 1 and not named:
+        return str(rows[0]["shown"]["title"])
     return f"{named}: {count} {'step' if count == 1 else 'steps'}" if named else f"{count} steps"
 
 

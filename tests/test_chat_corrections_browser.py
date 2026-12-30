@@ -175,13 +175,15 @@ def test_one_message_is_done_in_steps_and_stops_before_a_removal(
         return page.locator(f'[data-turn="{text}"]').last
 
     said = say(STEPS)
-    said.get_by_role("button", name="Do all 3").wait_for()
+    said.get_by_role("button", name="Do 2 steps").wait_for()
+    card = said.get_by_role("region", name="3 steps")
+    assert card.get_by_role("listitem").count() == 3
     _seen(page, "chat-steps", size)
-    said.get_by_role("button", name="Do all 3").click()
-    remove = said.get_by_role("button", name="Remove", exact=False).last
-    remove.wait_for()
+    said.get_by_role("button", name="Do 2 steps").click()
+    said.get_by_text("2 of 3 done").wait_for()
     said.get_by_text("is changed", exact=False).wait_for()
-    assert said.get_by_role("button", name="Do all", exact=False).count() == 0
+    said.get_by_role("button", name="Remove", exact=False).last.wait_for()
+    assert said.get_by_role("button", name="Do 2 steps").count() == 0
     _seen(page, "chat-steps-stopped", size)
     asked = say("@agent put the old one away")
     asked.get_by_text("Which one?").wait_for()
