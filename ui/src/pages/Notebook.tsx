@@ -207,7 +207,8 @@ export function Notebook() {
   const taxonomyInPanel = !compact && browserOpen && activeTab === "taxonomy"
     && !state.panelCollapsed && Object.values(layout).some((column) => column.includes("panel"));
 
-  if (overview.isSuccess && !hasContent && !(browserOpen && state.browser.source)) {
+  const talking = state.turns.length > 0 || state.draft.trim() !== "";
+  if (overview.isSuccess && !hasContent && !talking && !(browserOpen && state.browser.source)) {
     return (
       <EmptyState
         overview={overview.data}
