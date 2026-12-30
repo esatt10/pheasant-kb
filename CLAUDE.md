@@ -2382,7 +2382,7 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   month $10 per knowledge base; it counts towards no schedule limit. A company GTM tracks keeps
   GTM's page and gets no second one. A wiki covers the ten most relevant topics (`wiki_plan.ranked`:
   file names, questions, then mentions); the rest is `set_aside`, never deleted, and a pinned or
-  edited page never is. `tests/test_wiki_top_ten.py`, `tests/test_living_wiki.py`, `tests/test_wiki_everywhere.py`.
+  edited page never is. `tests/test_living_wiki.py`, `tests/test_wiki_everywhere.py`.
 - **The chat's agent stays in the open knowledge base; the Agent tab covers all of them**
   (`services/agent_scope.py`, `services/manage_hear.py`; `scope` on `/agent/talk`,
   `/agent/actions`, MCP `talk_to_agent`; `ui/src/pages/AgentPage.tsx`,
