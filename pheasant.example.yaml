@@ -1,7 +1,7 @@
 deployment:
   compose:
     image_repository: ghcr.io/esatt10/pheasant
-    image_tag: 3.0.0
+    image_tag: 3.0.1
     workspace_path: .
 
 pheasant:
