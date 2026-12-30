@@ -5,6 +5,7 @@ import math
 import re
 from typing import Any
 
+from pheasant.search import media_hits
 from pheasant.search.media_hits import is_recording
 
 logger = logging.getLogger(__name__)
@@ -337,6 +338,23 @@ def _reassemble_selected(
     if previous < len(rows) - 1:
         parts.append(f"--- … {len(rows) - 1 - previous} chunk(s) omitted … ---")
     return "\n\n".join(parts), len(selected), truncated
+
+
+def document_descriptors(
+    config: Any, state: Any, artifact_ids: list[str], question: str | None
+) -> dict[str, list[Any]]:
+    marks = ",".join("?" * len(artifact_ids))
+    hidden = media_hits.left_out(config, state, artifact_ids, question or "")
+    found: dict[str, list[Any]] = {}
+    for row in state.rows(
+        "SELECT artifact_id, id, chunk_index, heading_path, start_line, end_line, "
+        "LENGTH(text) AS text_length "
+        f"FROM chunks WHERE artifact_id IN ({marks}) ORDER BY artifact_id, chunk_index",
+        tuple(artifact_ids),
+    ):
+        if str(row["id"]) not in hidden:
+            found.setdefault(str(row["artifact_id"]), []).append(row)
+    return found
 
 
 CONTENT_DEFAULTS: dict[str, Any] = {

@@ -21,6 +21,8 @@ MOST_AT_ONCE = 8
 PIXELS_IN_A_TOKEN = 560
 MARK = "#"
 FLOOR = 0.25
+STILLS_OF_ONE_CHUNK = 2
+SCOPED_AFTERWARDS = 4
 
 
 def pack(vector: Sequence[float]) -> str:
@@ -195,9 +197,9 @@ class PictureSearcher:
             return []
         vector = self.inner.embed_query(query)
         try:
-            hits = self.inner.store.search(vector, k=max_results * 2, scope=scope)
+            hits = self.inner.store.search(vector, k=max_results * STILLS_OF_ONE_CHUNK, scope=scope)
         except TypeError:
-            hits = self.inner.store.search(vector, k=max_results * 4)
+            hits = self.inner.store.search(vector, k=max_results * SCOPED_AFTERWARDS)
         floor = self.config.ingestion.media.pictures.least_score or FLOOR
         best: dict[str, tuple[float, str]] = {}
         for held_id, likeness, payload in hits:

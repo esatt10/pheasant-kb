@@ -263,12 +263,20 @@ def place(state: Any, artifact_id: str, rows: Sequence[tuple[str, str, str, dict
 
 
 def places(state: Any, chunk_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
-    if not chunk_ids:
+    return _places(state, "chunk_id", chunk_ids)
+
+
+def places_in(state: Any, artifact_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+    return _places(state, "artifact_id", artifact_ids)
+
+
+def _places(state: Any, column: str, ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+    if not ids:
         return {}
     rows = state.rows(
         "SELECT chunk_id, artifact_id, source_id, content_id, place_json FROM chunk_places "
-        "WHERE chunk_id = ANY(?::text[])",
-        (list(chunk_ids),),
+        f"WHERE {column} = ANY(?::text[])",
+        (list(ids),),
     )
     return {
         str(row["chunk_id"]): {

@@ -1,0 +1,224 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pheasant.api.app import create_app
+from pheasant.config.schema import PheasantConfig
+from pheasant.mcp_server.server import create_mcp_tools
+from pheasant.media.opening import Opener
+from pheasant.search import media_hits
+from pheasant.security.authorization import PermissionDenied
+from pheasant.security.identity import Identity, bind_identity, reset_identity
+from pheasant.services import a2a_answer, assistant, media_view, media_work, retrieval
+from pheasant.services.media_reading import Reading
+
+WORDS = """WEBVTT
+
+00:00:01.000 --> 00:00:50.000
+The quokka valve is greased every forty two days by the harbor crew.
+
+00:01:10.000 --> 00:01:50.000
+This episode is brought to you by Brightloaf quokka bread, use code LANTERN.
+
+00:02:10.000 --> 00:02:50.000
+The quokka pump log is kept in the blue cabinet beside the stairs.
+"""
+SOUND = bytes(range(256)) * 40
+DURATION = 180_000
+
+
+class Ears(Opener):
+    def __init__(self, spool: Path):
+        super().__init__(spool)
+
+    def ask(self, operation, path, work, **args):
+        if operation == "probe":
+            return {
+                "duration_ms": DURATION,
+                "format": "mp3",
+                "title": None,
+                "video": [],
+                "audio": [{"index": 0, "codec": "mp3", "channels": 1, "language": None}],
+                "captions": [],
+            }
+        if operation == "sound":
+            (work / args["out"]).write_bytes(b"sound")
+            return {
+                "file": args["out"],
+                "bytes": 5,
+                "pauses": [[59_000, 61_000], [119_000, 121_000]],
+            }
+        raise AssertionError(operation)
+
+
+@pytest.fixture
+def region(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "show.mp3").write_bytes(SOUND)
+    (docs / "show.mp3.vtt").write_text(WORDS)
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "media",
+                "defaults": "standalone",
+                "state_path": str(tmp_path / "state"),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "ingestion": {"media": {"recordings": "words_only"}},
+            "sources": [{"name": "files", "type": "document_folder", "path": str(docs)}],
+        }
+    )
+    tools = create_mcp_tools(config)
+    engine = tools.services.engine
+    engine.sync_source("files")
+    reading = Reading(
+        config,
+        engine.state,
+        lambda source, mode: engine.sync_source(source, mode),
+        opener=Ears(tmp_path / "spool"),
+    )
+    while reading.measure_once():
+        pass
+    while reading.read_once():
+        pass
+    engine.sync_source("files")
+    media_hits.forget()
+    return tools, TestClient(create_app(config))
+
+
+def texts(payload) -> str:
+    return " ".join(str(hit.get("snippet") or hit.get("text")) for hit in payload["results"])
+
+
+def marked(tools):
+    held = media_view.record(tools.services, media_view.PlaceRequest(document="show.mp3"))
+    ad = next(m for m in held["units"] if "Brightloaf" in str(m))
+    media_work.mark(
+        tools.services,
+        media_view.PlaceRequest(document="show.mp3"),
+        ad["start_ms"],
+        ad["end_ms"],
+        "ad",
+    )
+    media_hits.forget()
+    return ad
+
+
+def test_moments_cover_the_recording_and_both_surfaces_place_a_hit(region):
+    tools, http = region
+    record = http.get("/media/record", params={"document": "show.mp3"}).json()
+    moments = record["units"]
+    assert moments[0]["start_ms"] == 0 and moments[-1]["end_ms"] == DURATION
+    assert all(a["end_ms"] == b["start_ms"] for a, b in zip(moments, moments[1:], strict=False))
+    assert all(m["end_ms"] - m["start_ms"] <= 120_000 for m in moments)
+    over_http = http.post("/search", json={"query": "quokka valve greased"}).json()["results"][0]
+    over_mcp = tools.search_context("media", "quokka valve greased")["results"][0]
+    assert over_http["place"] == over_mcp["place"]
+    assert over_http["place"]["kind"] == "moment" and over_http["place"]["start_ms"] == 0
+
+
+def test_a_sponsor_part_is_left_out_until_someone_asks(region):
+    tools, http = region
+    asked = {"query": "quokka", "max_results": 20}
+    assert "Brightloaf" in texts(http.post("/search", json=asked).json())
+    ad = marked(tools)
+    assert "Brightloaf" not in texts(http.post("/search", json=asked).json())
+    assert "Brightloaf" not in texts(tools.search_context("media", "quokka", max_results=20))
+    assert "Brightloaf" in texts(
+        http.post("/search", json={**asked, "include_sponsors": True}).json()
+    )
+    assert "Brightloaf" in texts(
+        tools.search_context("media", "quokka", max_results=20, include_sponsors=True)
+    )
+    sponsor = "Which sponsor brought quokka bread?"
+    assert "Brightloaf" in texts(http.post("/search", json={**asked, "query": sponsor}).json())
+    assert "Brightloaf" not in texts(
+        http.post("/search", json={**asked, "query": sponsor, "include_sponsors": False}).json()
+    )
+    batch = retrieval.BatchSearchRequest(
+        ("quokka",), retrieval.SearchRequest("", max_results=20, include_sponsors=True)
+    )
+    assert "Brightloaf" in str(retrieval.search_batch(tools.services, batch))
+    put_back = {"document": "show.mp3", "start_ms": ad["start_ms"], "end_ms": ad["end_ms"]}
+    http.post("/media/sponsors", json={**put_back, "verdict": "not_an_ad"}).raise_for_status()
+    tools.services.engine.sync_source("files", "full")
+    media_hits.forget()
+    assert "Brightloaf" in texts(http.post("/search", json=asked).json())
+
+
+def test_a_whole_document_read_for_an_answer_leaves_the_sponsor_out(region):
+    from pheasant.assistant.document_assembly import document_descriptors
+
+    tools, _ = region
+    marked(tools)
+    state, config = tools.services.state, tools.services.config
+    artifact = "file:files:show.mp3:branch=none"
+    everything = document_descriptors(config, state, [artifact], "who is the sponsor?")[artifact]
+    kept = document_descriptors(config, state, [artifact], "how often is it greased?")[artifact]
+    assert len(kept) == len(everything) - 1
+    said = assistant.answer(
+        tools.services, assistant.AnswerRequest(question="quokka bread", save=False)
+    )
+    assert "Brightloaf" not in str(said["citations"])
+
+
+def test_a_player_link_plays_the_middle_and_needs_no_header(region):
+    _, http = region
+    made = http.post("/media/play-links", json={"document": "show.mp3"}).json()
+    middle = http.get(made["address"], headers={"Range": "bytes=100-199"})
+    assert middle.status_code == 206 and middle.content == SOUND[100:200]
+    assert middle.headers["content-range"] == f"bytes 100-199/{len(SOUND)}"
+    assert http.get("/media/play-links/not-a-ticket").status_code in {401, 403, 404}
+    direct = http.get("/media/play", params={"document": "show.mp3"}, headers={"Range": "bytes=-5"})
+    assert direct.status_code == 206 and direct.content == SOUND[-5:]
+
+
+def test_a_time_range_is_read_on_both_surfaces(region):
+    tools, http = region
+    asked = {"path": "show.mp3", "start": 130, "end": 175}
+    found = http.get("/documents/content", params=asked).json()
+    assert "blue cabinet" in str(found["media"]) and "Brightloaf" not in str(found["media"])
+    assert found["media"] == tools.read_document(**asked)["media"]
+
+
+def test_a_reader_looks_and_only_an_editor_or_admin_changes(region):
+    tools, _ = region
+    context, place = tools.services, media_view.PlaceRequest(document="show.mp3")
+    held = bind_identity(Identity("reader", "api_token", roles=("Reader",)))
+    try:
+        assert media_view.record(context, place)["units"]
+        media_work.status(context)
+        for change in (
+            lambda: media_work.mark(context, place, 0, 10, "ad"),
+            lambda: media_work.approve(context),
+            lambda: media_work.retry(context, place),
+        ):
+            with pytest.raises(PermissionDenied):
+                change()
+    finally:
+        reset_identity(held)
+    held = bind_identity(Identity("editor", "api_token", roles=("Contributor",)))
+    try:
+        media_work.mark(context, place, 0, 10, "ad")
+        with pytest.raises(PermissionDenied):
+            media_work.approve(context)
+    finally:
+        reset_identity(held)
+    marks = context.state.rows("SELECT marked_by FROM media_marks")
+    assert [row["marked_by"] for row in marks] == ["editor"]
+
+
+def test_an_agent_to_agent_citation_carries_the_time_range():
+    place = {"kind": "moment", "time": "1:00", "start_ms": 60_000, "end_ms": 90_000, "still": "x"}
+    told = a2a_answer._locator({"relative_path": "show.mp3", "place": place})
+    assert told == {
+        "path": "show.mp3",
+        "kind": "moment",
+        "time": "1:00",
+        "start_ms": 60_000,
+        "end_ms": 90_000,
+    }

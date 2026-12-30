@@ -127,3 +127,10 @@ def test_asking_about_sponsors():
     assert sponsors.asks_about_sponsors("Who sponsored this?")
     assert sponsors.asks_about_sponsors("what was the promo code")
     assert not sponsors.asks_about_sponsors("How do I open the valve?")
+
+
+def test_a_short_moment_with_two_slides_shows_both():
+    from pheasant.media.moments import Moment, still_times
+
+    assert still_times(Moment(0, 11_000), [5_500]) == [1_000, 6_200]
+    assert still_times(Moment(0, 11_000), []) == [1_000]

@@ -7,7 +7,7 @@ name = "pheasant-workplace"
 version = "1.0.0"
 description = "Pheasant in Slack and Microsoft Teams: cited answers, saved threads, notices"
 requires-python = ">=3.11"
-dependencies = ["pheasant-kb>=2.0,<3"]
+dependencies = ["pheasant-kb>=2.0,<4"]
 
 [project.entry-points."pheasant.extensions"]
 workplace = "pheasant_workplace.plugin:extension"

@@ -68,6 +68,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         reuse: str | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_sponsors: bool | None = None,
         as_of: str | None = None,
     ) -> dict:
         if not knowledge_bases and not composition_v1:
@@ -112,6 +113,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 as_of=as_of,
                 knowledge_bases=knowledge_bases,
                 composition_v1=composition_v1,
+                include_sponsors=include_sponsors,
             ),
             on_step=on_step,
         )
@@ -270,6 +272,7 @@ def register_assistant_tools(
         reuse: str | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_sponsors: bool | None = None,
         as_of: str | None = None,
         ctx: agent_tools.Context = None,
     ) -> dict:
@@ -308,6 +311,7 @@ def register_assistant_tools(
             reuse=reuse,
             knowledge_bases=knowledge_bases,
             composition_v1=composition_v1,
+            include_sponsors=include_sponsors,
             as_of=as_of,
         )
         return agent_tools.with_questions(

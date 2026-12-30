@@ -4,9 +4,10 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import wraps
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlencode
@@ -24,18 +25,37 @@ MOST_BOXES = 4
 SKIPPED = frozenset({"sure"})
 HELD_SECONDS = 10.0
 WORD = re.compile(r"[^\W_]{3,}")
-_INCLUDE: ContextVar[bool] = ContextVar("pheasant_include_sponsors", default=False)
+_INCLUDE: ContextVar[bool | None] = ContextVar("pheasant_include_sponsors", default=None)
 _HELD: dict[tuple[int, str], tuple[float, Any]] = {}
 _LOCK = threading.Lock()
 
 
 @contextmanager
 def including_sponsors(wanted: bool | None) -> Iterator[None]:
-    token = _INCLUDE.set(bool(wanted) or _INCLUDE.get())
+    token = _INCLUDE.set(_INCLUDE.get() if wanted is None else bool(wanted))
     try:
         yield
     finally:
         _INCLUDE.reset(token)
+
+
+def asked_for(operation: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(operation)
+    def run(context: Any, request: Any, *args: Any, **named: Any) -> Any:
+        wanted = getattr(getattr(request, "criteria", request), "include_sponsors", None)
+        if wanted is None and asks_about_sponsors(str(getattr(request, "question", None) or "")):
+            wanted = True
+        with including_sponsors(wanted):
+            return operation(context, request, *args, **named)
+
+    return run
+
+
+def left_out(config: Any, state: Any, artifact_ids: Sequence[str], question: str = "") -> set[str]:
+    if state is None or not artifact_ids or wants_sponsors(question) or not any_places(state):
+        return set()
+    found = tables.places_in(state, artifact_ids)
+    return {chunk_id for chunk_id, place in found.items() if skipped(config, state, place)}
 
 
 def _held(state: Any, name: str, make: Any) -> Any:
@@ -75,7 +95,8 @@ def _skips(config: Any, state: Any, source_id: str) -> bool:
 
 
 def wants_sponsors(query: str) -> bool:
-    return _INCLUDE.get() or asks_about_sponsors(query)
+    said = _INCLUDE.get()
+    return asks_about_sponsors(query) if said is None else said
 
 
 def skipped(config: Any, state: Any, place: dict[str, Any]) -> bool:

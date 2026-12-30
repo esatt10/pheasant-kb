@@ -389,6 +389,16 @@ jobs:
             pheasant:ci python -c "from pheasant.api.app import create_app; print(create_app(config_path='/config/pheasant.yaml').title)"
           docker run --rm pheasant:ci grep -q "defaults: standalone" /config/pheasant.yaml
 
+      # Every picture, sound and video format, made and opened inside the image
+      # that opens them in a deployment, with its limits and no network.
+      - name: Open every media format in the media worker
+        run: |
+          OPENAI_API_KEY=ci-config-check docker compose --project-directory . -f compose.yaml -f deploy/compose/docker-compose.media.yml config --quiet
+          docker build -q -f media-worker/Dockerfile -t pheasant-media:ci .
+          docker run --rm --network none --read-only --cap-drop ALL --memory 1g \
+            --security-opt no-new-privileges --tmpfs /tmp:size=256m,mode=1777 \
+            -v "$PWD/media-worker:/check:ro" --entrypoint python pheasant-media:ci /check/check.py
+
   # What `container.yml` reads to skip re-testing a merge: the tree hash of
   # the commit this run checked out (for a pull request, GitHub's merge of the
   # head into main as it stood), written only once every other job passed. A

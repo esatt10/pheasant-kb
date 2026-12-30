@@ -13,7 +13,7 @@ from pheasant.persistence import media_link_tables as links
 from pheasant.persistence import media_tables as tables
 from pheasant.registry.kb_names import local_name
 from pheasant.security.authorization import allowed, require_permission
-from pheasant.services import ServiceContext, audit, kb_scope, media_settings
+from pheasant.services import ServiceContext, audit, kb_scope, media_settings, media_work
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.web import video_services, video_sites
 from pheasant.web.media_fetch import Fetcher
@@ -398,7 +398,7 @@ def note(
         raise InvalidRequest("the note's time is outside the video")
     if held["kind"] == video_sites.FILE:
         raise InvalidRequest("this video was read, so it needs no notes")
-    links.note(context.state, held["source_id"], held["url"], at_ms, said, actor or "you")
+    links.note(context.state, held["source_id"], held["url"], at_ms, said, media_work.who(actor))
     _sync(context, held["source_id"])
     return media_view.record(context, request)
 

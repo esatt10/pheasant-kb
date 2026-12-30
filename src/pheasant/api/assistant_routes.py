@@ -54,6 +54,7 @@ class ChatRequest(BaseModel):
     reuse: str | None = None
     knowledge_bases: list[str] | None = None
     composition_v1: bool = False
+    include_sponsors: bool | None = None
     as_of: str | None = None
     filters: dict[str, Any] | None = None
 
@@ -98,6 +99,7 @@ class ChatRequest(BaseModel):
             reuse=self.reuse,
             knowledge_bases=self.knowledge_bases,
             composition_v1=self.composition_v1,
+            include_sponsors=self.include_sponsors,
             as_of=self.as_of,
             filters=self.filters,
         )

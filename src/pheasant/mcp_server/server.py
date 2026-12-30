@@ -270,6 +270,7 @@ def create_mcp_server(
         web: str | bool | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_sponsors: bool | None = None,
         include_trail: bool = False,
         filters: dict | None = None,
     ) -> dict:
@@ -302,6 +303,7 @@ def create_mcp_server(
             web=web,
             knowledge_bases=knowledge_bases,
             composition_v1=composition_v1,
+            include_sponsors=include_sponsors,
             include_trail=include_trail,
             filters=filters,
         )
@@ -333,6 +335,7 @@ def create_mcp_server(
         live: str | None = None,
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
+        include_sponsors: bool | None = None,
     ) -> dict:
         return tools.search_context_batch(
             knowledge_base,
@@ -358,6 +361,7 @@ def create_mcp_server(
             live=live,
             knowledge_bases=knowledge_bases,
             composition_v1=composition_v1,
+            include_sponsors=include_sponsors,
         )
 
     @mcp.tool(description=TOOLS["describe_retrieval"])

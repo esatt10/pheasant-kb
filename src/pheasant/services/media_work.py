@@ -8,6 +8,7 @@ from pheasant.media import kinds
 from pheasant.persistence import media_tables as tables
 from pheasant.registry.kb_names import local_name, owner_of
 from pheasant.security.authorization import require_permission
+from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext, audit, media_settings, media_view
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 
@@ -90,6 +91,11 @@ def _group(rows: list[dict[str, Any]]) -> dict[str, Any]:
         ),
         "total_ms": sum(r["duration_ms"] for r in rows if r["kind"] in kinds.RECORDINGS_KINDS),
     }
+
+
+def who(actor: str | None) -> str:
+    identity = current_identity()
+    return actor or (identity.principal if identity is not None else "") or "the operator"
 
 
 def _source_id(context: ServiceContext, kb_id: str, name: str | None) -> str | None:
@@ -217,11 +223,11 @@ def approve(
             f"Reading them now costs about ${total:.2f}, more than the ${float(most_dollars):.2f} "
             "you agreed to. Look at the new cost and say yes again."
         )
-    who = actor or "admin"
+    said_by = who(actor)
     context.state.execute(
         "UPDATE media_jobs SET state=?, approved_by=?, updated_at=? WHERE kb_id=? AND state=? "
         "AND (CAST(? AS TEXT) IS NULL OR source_id=?)",
-        (tables.WAITING, who, tables.now(), kb_id, tables.ASKING, source, source),
+        (tables.WAITING, said_by, tables.now(), kb_id, tables.ASKING, source, source),
     )
     audit.record(
         context.state,
@@ -293,7 +299,7 @@ def choose(
     if not values:
         raise InvalidRequest("say what to change: needs_speakers or sponsors")
     held = tables.source_choices(context.state, source)
-    tables.choose_source(context.state, source, values, actor or "local")
+    tables.choose_source(context.state, source, values, who(actor))
     if values.get("sponsors") not in (None, held["sponsors"]):
         _look_again(context, source, ("sponsors", "record"))
     if values.get("needs_speakers") and not held["needs_speakers"]:
@@ -345,7 +351,7 @@ def mark(
     job = tables.job(context.state, artifact)
     if job is None or job["kind"] not in kinds.RECORDINGS_KINDS:
         raise InvalidRequest(f"{row['relative_path']} is not a recording")
-    tables.mark(context.state, job["content_id"], start_ms, end_ms, verdict, actor or "local")
+    tables.mark(context.state, job["content_id"], start_ms, end_ms, verdict, who(actor))
     moved = []
     for place in tables.of_artifact(context.state, artifact):
         if place.get("kind") != "moment":

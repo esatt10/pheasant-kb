@@ -71,10 +71,12 @@ def still_times(moment: Moment, changes: Sequence[int], most: int = 2) -> list[i
     length = moment.end_ms - moment.start_ms
     inside = [c for c in changes if moment.start_ms + 2000 <= c <= moment.end_ms - 1500]
     first = moment.start_ms + min(1000, length // 2)
-    if most < 2 or length < 12_000:
+    if most < 2 or length < 5_000:
         return [first]
     if inside:
         return [first, inside[len(inside) // 2] + 700]
+    if length < 12_000:
+        return [first]
     if length < 40_000:
         return [moment.start_ms + length // 2]
     return [first, moment.start_ms + length * 2 // 3]
