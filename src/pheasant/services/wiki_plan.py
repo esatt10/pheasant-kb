@@ -158,7 +158,11 @@ _COMMON = frozenset(
     "overview introduction summary example examples usage notes contents references background "
     "conclusion faq installation install setup getting started changelog license authors links "
     "related resources appendix note see also about readme todo news latest article articles "
-    "post posts blog copy link share".split()
+    "post posts blog copy link share to page slide part section step chapter figure table "
+    "abstract test tests http https json html xml yaml css url urls api apis get put patch delete "
+    "create update insert select name names type types info error errors property properties app "
+    "handler value values string boolean null true false none runtimeerror valueerror "
+    "typeerror".split()
 )
 
 
@@ -167,8 +171,7 @@ def _worth(label: str) -> bool:
     return (
         2 < len(label) <= 60
         and bool(words)
-        and not set(words) <= _COMMON
-        and not label.replace(" ", "").isdigit()
+        and not all(word.isdigit() or word in _COMMON for word in words)
         and not is_furniture_entity(label)
     )
 
@@ -287,5 +290,7 @@ def missing(line: list[Place], most: int) -> list[Subject]:
 
 
 def outranked(line: list[Place], most: int) -> list[dict[str, Any]]:
-    standing = [one.page for one in line if one.standing and one.page is not None]
-    return standing[room(line, most) :]
+    standing = [one for one in line if one.standing]
+    topics = [one for one in standing if one.kept or _worth(one.subject.title)]
+    out = topics[room(line, most) :] + [one for one in standing if one not in topics]
+    return [one.page for one in out if one.page is not None]

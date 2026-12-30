@@ -443,7 +443,10 @@ def test_a_name_the_documents_are_about_goes_before_one_every_page_has_in_passin
     about, passing = _subject("nvidia", 20, named=2), _subject("linkedin", 60)
     assert about.weight > passing.weight
     assert _subject("asked", 5, asked=4).weight > passing.weight
-    assert not wiki_plan._worth("Latest news") and not wiki_plan._worth("Copy Link")
+    for label in ("Latest news", "Copy Link", "0:00 to 0:08", "Page 2", "HTTP", "ValueError"):
+        assert not wiki_plan._worth(label), label
+    for label in ("Search", "HTTP retries", "Slide templates", "Harbor Ledger", "GPT-6"):
+        assert wiki_plan._worth(label), label
 
 
 def test_a_page_stays_until_another_topic_matters_clearly_more():
@@ -464,6 +467,8 @@ def test_only_the_overflow_is_set_aside_and_never_what_a_person_keeps():
         ]
     )
     assert [page["slug"] for page in wiki_plan.outranked(line, 2)] == ["middle", "weak"]
+    labels = [_place("page 2", 9, "published"), _place("http", 9, "published", kept=True)]
+    assert [page["slug"] for page in wiki_plan.outranked(labels, 5)] == ["page 2"]
     kept = [_place(f"mine {n}", 1, "published", kept=True) for n in range(3)]
     line = wiki_plan.in_order([*kept, _place("strong", 40, "published")])
     assert [page["slug"] for page in wiki_plan.outranked(line, 2)] == ["strong"]

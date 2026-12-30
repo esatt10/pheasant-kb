@@ -18,7 +18,8 @@ higher:
 - the more often people asked about it in the last 90 days
 - the more documents mention it
 
-Mentions alone do not carry a name that every page has in passing, such as a share link's. A topic
+Mentions alone do not carry a name that every page has in passing, such as a share link's. Labels
+that name no topic, such as "Page 2", a recording's time range or "HTTP", get no page. A topic
 the documents say too little about gives its place to the next one.
 
 Topics change, and the pages follow after a sync. A new topic takes a place once it is a quarter
