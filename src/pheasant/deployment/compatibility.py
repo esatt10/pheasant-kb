@@ -160,7 +160,8 @@ def _privileges(config: Any, one: Callable[..., Any]) -> list[Finding]:
             one(
                 "SELECT bool_and(proleakproof) FROM pg_proc WHERE oid IN "
                 "(to_regprocedure('ts_match_vq(tsvector,tsquery)'), "
-                "to_regprocedure('ts_match_qv(tsquery,tsvector)'))"
+                "to_regprocedure('ts_match_qv(tsquery,tsvector)'), "
+                "to_regprocedure('public.pheasant_label_parts(text)'))"
             )
         )
         found.append(
@@ -169,7 +170,7 @@ def _privileges(config: Any, one: Callable[..., Any]) -> list[Finding]:
                 "text match under row security",
                 OK if leakproof else WARN,
                 "indexed" if leakproof else "reads whole tables",
-                "a superuser marks ts_match_vq and ts_match_qv LEAKPROOF once",
+                "a superuser marks ts_match_vq, ts_match_qv, pheasant_label_parts LEAKPROOF",
             )
         )
     return found
