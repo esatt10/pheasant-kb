@@ -24025,6 +24025,12 @@
    "uri": "skill://pheasant/pheasant-retrieval/SKILL.md"
   },
   {
+   "description": "Use a running Pheasant from a shell with the pheasant command, with no MCP connection to set up. Use when an agent works in a terminal, a script or CI and needs to search or ask a Pheasant knowledge base, read a page or a moment of a video, add or upload content, or change anything the web app can change, or when the Pheasant MCP server is not connected.",
+   "mimeType": "text/markdown",
+   "name": "pheasant/pheasant-terminal",
+   "uri": "skill://pheasant/pheasant-terminal/SKILL.md"
+  },
+  {
    "description": "Save pages an agent or person read into their knowledge base with capture_page or add_page, and find them again with list_captures.",
    "mimeType": "text/markdown",
    "name": "capture/pheasant-capture",
