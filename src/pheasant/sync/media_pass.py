@@ -8,6 +8,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from pheasant.ingestion.pipeline import ParsedArtifact, sha256_bytes, sha256_fil
 from pheasant.media import choices, kinds, records
 from pheasant.media import pictures as vectors
 from pheasant.media.library import library, pending
-from pheasant.media.reader import finished
+from pheasant.media.reader import finished, seeks_sponsors
 from pheasant.persistence import media_tables as tables
 from pheasant.sync.content_guard_pass import GuardPass
 from pheasant.sync.preparation import _PreparedItem
@@ -258,6 +259,18 @@ class MediaPass:
         beside = hashlib.sha256(sidecar.encode()).hexdigest() if sidecar else ""
         return tables.content_id(self.kb_id, sha256, beside)
 
+    def _settled(self, content: str, kind: str, mode: str) -> bool:
+        if finished(self.state, content, mode) is None:
+            return False
+        if kind not in kinds.RECORDINGS_KINDS or not self.seeks_sponsors:
+            return True
+        return tables.part(self.state, content, "sponsors") is not None
+
+    @cached_property
+    def seeks_sponsors(self) -> bool:
+        chosen = tables.source_choices(self.state, self.source.name)
+        return seeks_sponsors(self.settings, chosen, self.origin)
+
     def _want(
         self, artifact_id: str, item: Any, kind: str, sha256: str, file: Path, row: dict | None
     ) -> dict[str, Any]:
@@ -286,7 +299,7 @@ class MediaPass:
             "origin": self.origin,
             "file_path": str(file),
             "sidecar": sidecar,
-            "state": tables.READY if finished(self.state, content, mode) else tables.MEASURING,
+            "state": tables.READY if self._settled(content, kind, mode) else tables.MEASURING,
         }
         tables.want(self.state, wanted)
         if row is not None and row["content_id"] != content:
@@ -446,7 +459,9 @@ class MediaPass:
         units = []
         for unit in record["units"]:
             found = unit.get("sponsor")
-            if asks and found and found.get("mark") == "sure":
+            if found and not self.seeks_sponsors:
+                unit = {name: value for name, value in unit.items() if name != "sponsor"}
+            elif asks and found and found.get("mark") == "sure":
                 unit = {**unit, "sponsor": {**found, "mark": "ask"}}
             units.append(tables.with_mark(unit, said))
         return units

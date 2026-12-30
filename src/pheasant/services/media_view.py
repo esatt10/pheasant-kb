@@ -75,7 +75,8 @@ def play(context: ServiceContext, request: PlaceRequest) -> dict[str, Any]:
 
 def _playable(context: ServiceContext, row: dict[str, Any], job: dict[str, Any]) -> str | None:
     held = tables.part(context.state, job["content_id"], "playable") or {}
-    ready = held.get("file") or (held.get("original") and source_browser.original_path(row))
+    as_is = held.get("original") or kinds.suffix_of(row["relative_path"]) in kinds.PLAYED_AS_IS
+    ready = held.get("file") or (as_is and source_browser.original_path(row))
     if ready and not content_guard.guard_masked(context, str(row["id"])):
         return media_hits.play(str(row["id"]))
     return None

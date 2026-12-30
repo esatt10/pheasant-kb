@@ -1321,6 +1321,8 @@ TOOLS: dict[str, str] = {
         "Up to 25 hits get a graph with neighbour IDs, labels and connecting\n"
         "edges. Structural and ordering edges are skipped unless requested.\n"
         "include_chunks and include_graph_neighbors are legacy no-ops.\n"
+        "place says the page, picture or time a hit is at (get_image still=).\n"
+        "include_sponsors keeps parts marked as adverts.\n"
         "\n"
         "principal/principal_groups apply when ACLs are enforced. session is\n"
         "a caller-supplied memory key, never an authentication credential.\n"

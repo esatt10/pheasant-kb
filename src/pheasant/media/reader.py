@@ -111,7 +111,13 @@ def estimate(job: Job, measured: dict[str, Any]) -> int:
     if job.row["kind"] in {kinds.VIDEO, kinds.AUDIO}:
         hours = measured["duration_ms"] / 3_600_000
         spoken = 0.0
-        if measured.get("audio") and not measured.get("captions") and not job.row.get("sidecar"):
+        heard = job.part("words") is not None
+        if (
+            not heard
+            and measured.get("audio")
+            and not measured.get("captions")
+            and not job.row.get("sidecar")
+        ):
             held = tools.config.ingestion.media.speech
             if held.provider == "mai":
                 rate = held.dollars_per_hour
@@ -121,6 +127,7 @@ def estimate(job: Job, measured: dict[str, Any]) -> int:
         if not measured.get("video") or job.row["mode"] != "words_and_picture":
             return round(spoken)
         stills = max(1.0, hours * MOMENTS_AN_HOUR * STILLS_A_MOMENT)
+        stills = max(0.0, stills - len(job.parts("seen")))
         return round(spoken + stills * (look + _vector_micros(tools, STILL_PIXELS, 1)))
     many = int(measured.get("pages") or 1)
     looked = int(measured.get("to_read", many))
@@ -544,13 +551,19 @@ def _listen(job: Job, path: Path, work: Path, measured: dict, shown: list[str]) 
     )
 
 
+def seeks_sponsors(settings: Any, chosen: dict[str, Any], origin: str) -> bool:
+    choice = chosen.get("sponsors") or "auto"
+    return settings.sponsors != "keep" and (
+        choice == "on" or (choice == "auto" and origin == "online")
+    )
+
+
 def _sponsors(job: Job, rows: list, shown: list[tuple[int, str]]) -> list[sponsors.Segment]:
-    choice = job.tools.choices.get("sponsors") or "auto"
-    wanted = choice == "on" or (choice == "auto" and job.row["origin"] == "online")
-    if not wanted or job.tools.settings.sponsors == "keep" or not rows or job.tools.eyes is None:
-        return []
     held = job.part("sponsors")
     if held is None:
+        seeks = seeks_sponsors(job.tools.settings, job.tools.choices, job.row["origin"])
+        if not seeks or not rows or job.tools.eyes is None:
+            return []
         found = sponsors.find(rows, shown, job.tools.eyes.write)
         held = job.keep("sponsors", [segment.as_dict() for segment in found])
     return [

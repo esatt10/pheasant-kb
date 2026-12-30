@@ -90,6 +90,53 @@ def region(tmp_path):
     return tools, TestClient(create_app(config))
 
 
+def finish(engine, reading, *sources):
+    while reading.measure_once():
+        pass
+    while reading.read_once():
+        pass
+    for source in sources:
+        engine.sync_source(source)
+    media_hits.forget()
+
+
+def test_one_recording_in_two_sources_is_heard_once_and_marked_where_wanted(
+    region, tmp_path, monkeypatch
+):
+    from pheasant.config.schema import SourceConfig
+    from pheasant.media import sponsors
+    from pheasant.persistence import media_tables
+
+    tools, _ = region
+    engine = tools.services.engine
+    found = [sponsors.Segment(70_000, 110_000, "Brightloaf", 0.95)]
+    monkeypatch.setattr(sponsors, "find", lambda *_: found)
+    shows = tmp_path / "shows"
+    shows.mkdir()
+    (shows / "again.mp3").write_bytes(SOUND)
+    (shows / "again.mp3.vtt").write_text(WORDS)
+    engine.replace_source(
+        SourceConfig(name="shows", type="document_folder", path=shows).model_dump(mode="json")
+    )
+    media_tables.choose_source(engine.state, "shows", {"sponsors": "on"}, "me")
+    engine.sync_source("shows")
+    reading = Reading(
+        tools.services.config,
+        engine.state,
+        lambda source, mode: engine.sync_source(source, mode),
+        opener=Ears(tmp_path / "spool"),
+    )
+    finish(engine, reading, "shows")
+
+    def sponsored(name):
+        held = media_view.record(tools.services, media_view.PlaceRequest(document=name))
+        return [unit["sponsor"]["mark"] for unit in held["units"] if unit.get("sponsor")]
+
+    assert sponsored("again.mp3") == ["sure"]
+    engine.sync_source("files", "full")
+    assert sponsored("show.mp3") == []
+
+
 def texts(payload) -> str:
     return str([(hit.get("summary"), hit.get("chunks")) for hit in payload["results"]])
 
