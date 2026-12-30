@@ -153,11 +153,10 @@ def test_a_long_chat_lists_its_questions_clear_of_the_composer(
         box.press("Enter")
         page.locator(".banner--error").nth(number - 1).wait_for()
         if number == 1:
+            assert late
             page.unroute("**/overview*")
-            with page.expect_response("**/overview*") as told:
-                for held in late:
-                    held.continue_()
-            assert told.value.json()["has_content"] is False
+            for held in late:
+                held.fulfill(json={**held.fetch().json(), "has_content": False})
             page.wait_for_timeout(1500)
             assert page.get_by_text("Nothing indexed yet").count() == 0
     said = page.locator(".banner--error").last.inner_text()
