@@ -358,6 +358,8 @@ def test_relationships_are_found_through_the_label_index_and_are_the_same_ones(
                 for tokens in ASKED:
                     for source in (None, "docs", ["web", "docs"], []):
                         found.append(list(rows.candidate_edges("region", tokens, source)))
+                for tokens in (["page"], ["calls", "page"], ["pump", "a1"]):
+                    found.append(list(rows.candidate_edges("region", tokens, None, 40)))
         return found
 
     assert not label_index.usable(GraphRowStore(store))

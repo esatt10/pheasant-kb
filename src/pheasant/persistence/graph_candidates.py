@@ -41,33 +41,42 @@ def candidate_edges(
         if edge_type not in UNRANKED_EDGE_TYPES
         and any(token in edge_type.lower() for token in tokens)
     ]
-    sql, params = "", []
+    by_type = ""
+    type_params: list[Any] = []
     if matched:
-        clause, type_params = store.state.dialect.in_clause("e.type", matched)
-        sql = f"SELECT * FROM graph_edges e WHERE e.kb_id=? AND {clause}{source_clause} UNION "
-        params = [kb_id, *type_params, *source_params]
+        clause, wanted = store.state.dialect.in_clause("e.type", matched)
+        by_type = f"SELECT * FROM graph_edges e WHERE e.kb_id=? AND {clause}{source_clause}"
+        type_params = [kb_id, *wanted, *source_params]
+    ordered = " ORDER BY source, target, type, seq LIMIT ?"
     if parts is not None:
-        named = (
-            f"ARRAY(SELECT n.node_id FROM graph_nodes n WHERE n.kb_id=? AND ({label_clause})"
-            f" AND public.{label_index.FUNCTION}(n.label) @@ ?::tsquery)"
-        )
-        endpoints = [
-            f"SELECT e.* FROM graph_edges e WHERE e.kb_id=? AND e.{end} = ANY({named})"
-            f"{source_clause}{_UNSCORED_CLAUSE}"
+        halves = [(by_type, type_params)] if matched else []
+        halves += [
+            (
+                f"SELECT * FROM graph_edges e WHERE e.kb_id=? AND e.{end} = "
+                f"ANY(ARRAY(SELECT node_id FROM named)){source_clause}{_UNSCORED_CLAUSE}",
+                [kb_id, *source_params, *_UNSCORED],
+            )
             for end in ("source", "target")
         ]
-        sql += " UNION ".join(endpoints) + " ORDER BY source, target, type, seq LIMIT ?"
-        for _ in endpoints:
-            params.extend([kb_id, kb_id, *like, parts, *source_params, *_UNSCORED])
+        sql = (
+            "WITH named AS MATERIALIZED (SELECT n.node_id FROM graph_nodes n WHERE n.kb_id=?"
+            f" AND ({label_clause}) AND public.{label_index.FUNCTION}(n.label) @@ ?::tsquery) "
+            + " UNION ".join(f"({half}{ordered})" for half, _ in halves)
+            + ordered
+        )
+        params = [kb_id, *like, parts]
+        for _, given in halves:
+            params.extend([*given, int(limit)])
         params.append(int(limit))
     else:
-        sql += (
+        sql = (
+            f"{by_type}{' UNION ' if matched else ''}"
             "SELECT DISTINCT e.* FROM graph_edges e JOIN graph_nodes n"
             " ON n.kb_id=e.kb_id AND (n.node_id=e.source OR n.node_id=e.target)"
             f" WHERE n.kb_id=? AND ({label_clause}) AND e.kb_id=?{source_clause}{_UNSCORED_CLAUSE}"
-            " ORDER BY source, target, type, seq LIMIT ?"
+            f"{ordered}"
         )
-        params.extend([kb_id, *like, kb_id, *source_params, *_UNSCORED, int(limit)])
+        params = [*type_params, kb_id, *like, kb_id, *source_params, *_UNSCORED, int(limit)]
     current: tuple[str, str] | None = None
     parallel: dict[int, dict] = {}
     with planner_settings(**({"enable_seqscan": "off"} if parts is not None else {})):
