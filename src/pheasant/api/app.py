@@ -117,6 +117,7 @@ from pheasant.services import (
     pack_follow,
     private_text,
     proposals,
+    step_runner,
     visibility,
 )
 from pheasant.services import assistant as assistant_service
@@ -994,13 +995,7 @@ def create_app(
 
             loop.run_in_executor(None, workers.running_as(workers.SYNCS, _run_startup))
 
-        try:
-            from pheasant.services import step_runner
-
-            if role_policy.serves_ui and (picked := step_runner.pick_up(app.state.services)):
-                logger.info("Going on with %s list(s) of agent steps", picked)
-        except Exception:  # noqa: BLE001 - reading a list picks it up again
-            logger.debug("agent lists were not picked up at startup", exc_info=True)
+        step_runner.at_start(app.state.services, role_policy.serves_ui)
 
         def _warm_workflows() -> None:
             from pheasant.assistant.workflows.agentic import warm

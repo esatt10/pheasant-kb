@@ -4,7 +4,6 @@ import re
 
 from pheasant.persistence.a2a_tables import A2A_SCHEMA
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
-from pheasant.persistence.action_sets import SCHEMA as ACTION_SETS_SCHEMA
 from pheasant.persistence.agent_records import SCHEMA as AGENT_RECORDS_SCHEMA
 from pheasant.persistence.agent_runs import SCHEMA as AGENT_RUNS_SCHEMA
 from pheasant.persistence.answer_slots import SCHEMA as SLOT_SCHEMA
@@ -34,7 +33,6 @@ from pheasant.persistence.served_tables import SERVED_SCHEMA
 from pheasant.persistence.speech_clips import SCHEMA as SPEECH_SCHEMA
 from pheasant.persistence.spend_book import SCHEMA as SPEND_SCHEMA
 from pheasant.persistence.sql import Dialect
-from pheasant.persistence.step_lists import SCHEMA as STEP_LISTS_SCHEMA
 from pheasant.persistence.team_schema import TEAM_SCHEMA
 from pheasant.persistence.upkeep_tables import SCHEMA as UPKEEP_SCHEMA
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
@@ -1171,8 +1169,7 @@ CORE_SCHEMA += TIMINGS_SCHEMA + JOB_SCHEMA + RELIANCE_SCHEMA + PREPARED_SCHEMA +
 CORE_SCHEMA += FENCE_SCHEMA + SPEND_SCHEMA + CHANGE_SCHEMA + SLOT_SCHEMA + RUN_SCHEMA
 CORE_SCHEMA += EXA_CALLS_SCHEMA + HISTORY_SCHEMA + UPKEEP_SCHEMA + EMBEDDING_SPACES_SCHEMA
 CORE_SCHEMA += CORRECTIONS_SCHEMA + USES_SCHEMA + FEEDBACK_UNDO_SCHEMA + AGENT_RECORDS_SCHEMA
-CORE_SCHEMA += APPROVALS_SCHEMA + AGENT_RUNS_SCHEMA + WIKI_SCHEMA + STEP_LISTS_SCHEMA
-CORE_SCHEMA += ACTION_SETS_SCHEMA
+CORE_SCHEMA += APPROVALS_SCHEMA + AGENT_RUNS_SCHEMA + WIKI_SCHEMA
 
 POSTGRES_EXTRAS = """\
 CREATE TABLE IF NOT EXISTS chunks_fts (

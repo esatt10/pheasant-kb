@@ -10,7 +10,7 @@ pytest.importorskip("pheasant_workplace")
 
 from pheasant_workplace import cards, conversation, slack, store, teams  # noqa: E402
 
-from pheasant.services import agent_talk  # noqa: E402
+from pheasant.services import agent_ready  # noqa: E402
 from tests.test_workplace import (  # noqa: E402, F401
     _drive,
     _event,
@@ -51,11 +51,11 @@ def _parts() -> list[dict[str, Any]]:
     return [
         {"type": "text", "text": "One thing is ready.", "tone": "plain"},
         {"type": "facts", "title": "Right now", "rows": [{"label": "Running", "value": "0"}]},
-        {"type": "item", "item": ITEM, "code": agent_talk.code_of(ITEM), "usable": True},
+        {"type": "item", "item": ITEM, "code": agent_ready.code_of(ITEM), "usable": True},
         {
             "type": "finding",
             "finding": FINDING,
-            "code": agent_talk.finding_code(FINDING),
+            "code": agent_ready.finding_code(FINDING),
             "can_review": True,
         },
         {
@@ -73,7 +73,7 @@ def test_slack_gets_native_tables_code_and_buttons_within_its_limits():
     assert any(TABLE in text and CODE in text for text in said)
     assert any("Now: 14 days" in text and "New: 30 days" in text for text in said)
     buttons = [one for block in blocks if block["type"] == "actions" for one in block["elements"]]
-    code = agent_talk.code_of(ITEM)
+    code = agent_ready.code_of(ITEM)
     assert [one["text"]["text"] for one in buttons] == [
         *("Use this change", "Not useful", "Change it first", "Confirm", "My tasks", "See all")
     ]
@@ -97,7 +97,7 @@ def test_teams_gets_a_card_with_a_real_table_and_buttons():
     [code] = [item for item in shown if item.get("fontType") == "Monospace"]
     assert "foo: 1" in code["text"] and "```" not in json.dumps(card)
     actions = [action for item in shown for action in item.get("actions", [])]
-    assert actions[0]["data"] == {cards.SAY: f"use {agent_talk.code_of(ITEM)}"}
+    assert actions[0]["data"] == {cards.SAY: f"use {agent_ready.code_of(ITEM)}"}
     assert {"type": "Action.OpenUrl", "title": "See all", "url": f"{BASE}/watches?view=ready"} in (
         actions
     )

@@ -5,9 +5,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.persistence import workspace_scope
+from pheasant.persistence.action_sets import SCHEMA as _SETS
 from pheasant.persistence.agent_records import _dump, _home, _reach, new_id, now
+from pheasant.persistence.step_lists import SCHEMA as _LISTS
 
-SCHEMA = """
+_RUNS = """
 -- One request to a person's agent that is followed instead of waited for.
 CREATE TABLE IF NOT EXISTS agent_runs (
   id TEXT PRIMARY KEY,
@@ -38,6 +40,7 @@ CREATE TABLE IF NOT EXISTS agent_addresses (
   UNIQUE (workspace_id, principal)
 );
 """
+SCHEMA = _RUNS + _LISTS + _SETS
 
 REQUIRED_COLUMNS = {"agent_runs": "claim", "agent_addresses": "enabled"}
 QUEUED, WORKING, WAITING = "queued", "working", "waiting"

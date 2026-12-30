@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from pheasant.services import step_runner
+from pheasant.services import step_changes, step_runner
 
 
 class ListBody(BaseModel):
@@ -43,7 +43,7 @@ def register_step_list_routes(app: FastAPI, services: Any) -> None:
         "again and skip to leave out. undo goes backwards. fix gives an unclear step its values.",
     )
     def change_step_list(list_id: str, body: ListBody) -> dict:
-        return step_runner.change(
+        return step_changes.change(
             services,
             list_id,
             body.do,
