@@ -47,6 +47,7 @@ export function skipTo(segments: readonly SponsorSegment[], ms: number): number 
 }
 
 export function sponsorSays(segment: SponsorSegment): string {
+  if (segment.mark === "cleared") return "Put back by a person, used in answers";
   const who = segment.sponsor ? `Sponsor: ${segment.sponsor}` : "Sponsor message";
   const by = segment.by === "person" ? "marked by a person" : segment.certainty ? `${Math.round(segment.certainty * 100)}% sure` : "";
   return [who, by].filter(Boolean).join(", ");

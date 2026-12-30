@@ -38,6 +38,7 @@ test("only a sure sponsor part is skipped, and only from inside it", () => {
 
 test("a sponsor mark names its sponsor and how sure it is", () => {
   assert.equal(sponsorSays(ad), "Sponsor: Brightloaf, 95% sure");
+  assert.equal(sponsorSays({ ...ad, mark: "cleared", by: "person" }), "Put back by a person, used in answers");
 });
 
 test("an offer says what is kept, its length and its cost", () => {
