@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("cryptography")
 pytest.importorskip("mcp")
 
+from pheasant.extensions import ChatAction, Extension
 from pheasant.persistence import workspace_scope
 from pheasant.services import agent_actions, agent_commands, agent_parity
 from tests.test_agent_approvals import _fill, _held, notes  # noqa: F401
@@ -172,6 +173,24 @@ def test_a_published_knowledge_base_runs_no_command(held):
     assert "command" not in json.dumps(task.get("artifacts") or [])
     bases = _run(held, "dana", "list_knowledge_bases")
     assert "not-made" not in json.dumps(bases)
+
+
+def test_an_added_command_that_costs_money_waits(monkeypatch):
+    added = Extension(
+        id="notes",
+        api_version=1,
+        mcp_permissions={"dig": "sources.manage", "tidy": "sources.manage"},
+        chat_actions=tuple(
+            ChatAction(name, "Do it.", (), "", dict, dict, str, level=3, cost=cost, covers=(name,))
+            for name, cost in (("dig", "The research"), ("tidy", ""))
+        ),
+    )
+    monkeypatch.setattr(agent_commands, "installed_extensions", lambda: (added,))
+    monkeypatch.setattr("pheasant.services.agent_built_in.installed_extensions", lambda: (added,))
+    tool = {"reads": False, "removes": False, "schema": {"properties": {}}}
+    assert agent_commands.waits({**tool, "name": "dig"}, {})
+    assert not agent_commands.waits({**tool, "name": "tidy"}, {})
+    assert agent_commands.waits({**tool, "name": "unheard_of"}, {})
 
 
 def test_every_change_that_deletes_reaches_or_spends_waits(held):

@@ -61,6 +61,9 @@ def _level(name: str) -> int | None:
     from pheasant.services import agent_actions
 
     levels = [one.level for one in agent_actions.every().values() if name in one.covers]
+    added = [action for one in installed_extensions() for action in one.chat_actions]
+    if any(action.cost and name in action.covers for action in added):
+        levels.append(agent_actions.REACH)
     return max(levels) if levels else None
 
 
