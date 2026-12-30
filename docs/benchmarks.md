@@ -36,6 +36,22 @@ what people get.
 nDCG@10 runs from 0 to 1: 1 means every right document is at the top of the
 first ten. The summary shows it times 100.
 
+## Pages, pictures and moments
+
+`pheasant eval bench places` asks a running knowledge base your own questions
+and says how often the right file, and the right page or second, came back:
+
+```bash
+pheasant eval bench places --questions benchmarks/places/juniper-harbor.json \
+  --url http://127.0.0.1:8765/k/<knowledge base>
+```
+
+Each question names its `document`, an `ability` (`page`, `picture`, `said` or
+`shown`) and, where it matters, a `page` or `at_seconds`. The files must have
+been read first ([how](how-to/pages-pictures-video.md)); that costs money, so
+nothing here starts it. The run itself only searches. It reports and never
+stops a release.
+
 ## Reading a result
 
 - **The range.** `± 4` is the 95% range from the choice of questions.

@@ -15,7 +15,17 @@ def add_parser(commands: Any) -> None:
         "bench",
         help="Score this checkout on public benchmarks, in throwaway knowledge bases.",
     )
-    parser.add_argument("set", choices=("pr",), help="pr: the free set, with no paid model.")
+    parser.add_argument(
+        "set",
+        choices=("pr", "places"),
+        help="pr: the free set, with no paid model. places: whether a running knowledge base "
+        "finds the right page, picture or moment for your questions.",
+    )
+    parser.add_argument("--questions", type=Path, help="places: the questions file.")
+    parser.add_argument("--url", default="http://127.0.0.1:8765", help="places: the region.")
+    parser.add_argument(
+        "--token-env", default="PHEASANT_API_TOKEN", help="places: where the token is held."
+    )
     parser.add_argument(
         "--dsn",
         default=os.environ.get(DSN, ""),
@@ -56,6 +66,8 @@ def handle(args: argparse.Namespace) -> int:
     from pheasant.evaluation.public.sets import ChangedDownload, TermsRefused
     from pheasant.evaluation.public.vectors import MissingExtra
 
+    if args.set == "places":
+        return _places(args)
     if not args.dsn:
         print(f"Set {DSN} or pass --dsn: a PostgreSQL 17 login that may create databases.")
         return 2
@@ -86,6 +98,29 @@ def handle(args: argparse.Namespace) -> int:
     if args.save_baseline:
         _write(baseline, report.saved(result))
     return 1 if blocking_failures(result["stops"]) else 0
+
+
+def _places(args: argparse.Namespace) -> int:
+    from pheasant.evaluation.public import places
+
+    if not args.questions:
+        print("Pass --questions: a file of questions, each with its document and place.")
+        return 2
+    try:
+        questions = places.load(args.questions)
+    except (OSError, ValueError) as error:
+        print(error)
+        return 2
+    search = places.region_search(args.url, os.environ.get(args.token_env, ""))
+    result = places.score(questions, search)
+    summary = places.markdown(result)
+    print("\n" + summary)
+    if args.out:
+        _write(args.out, result)
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as handle_:
+            handle_.write(summary)
+    return 0
 
 
 def _write(path: Path, payload: dict[str, Any]) -> None:
