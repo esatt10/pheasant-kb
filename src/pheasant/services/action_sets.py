@@ -28,6 +28,7 @@ from pheasant.services import (
 )
 from pheasant.services.errors import (
     InvalidRequest,
+    NothingToDo,
     ServiceError,
     SetBroken,
     SetChanged,
@@ -151,6 +152,10 @@ def _own_set(context: ServiceContext, named: str, away: bool = False) -> dict[st
 
 def steps_of(held: Mapping[str, Any]) -> tuple[Step, ...]:
     return step_blanks.known_steps(list(held["steps"]), MOST_STEPS)
+
+
+def on_card(context: ServiceContext) -> list[dict[str, Any]]:
+    return [one for one in _seen(context) if _own(context, one) and one["on_card"]]
 
 
 def problem(held: Mapping[str, Any]) -> str | None:
@@ -536,7 +541,7 @@ def filled(
     made = step_blanks.expand(steps, found)
     if not made:
         empty = next(one["label"] for one in wanted if not found[one["name"]])
-        raise InvalidRequest(f"There is nothing to do: I found none of {empty}.")
+        raise NothingToDo(empty)
     return made
 
 
@@ -550,6 +555,45 @@ def heard(context: ServiceContext, text: str) -> tuple[dict[str, Any], dict[str,
     name, given = found
     one = next(one for one in held if one["name"].lower() == name.lower())
     return one, _values_said(one, given)
+
+
+def scheduled(
+    context: ServiceContext, held: Mapping[str, Any], values: Mapping[str, Any], page: Any
+) -> dict[str, Any]:
+    if broken := problem(held):
+        raise SetBroken(held["name"], broken)
+    asked = [one for one in _blanks(steps_of(held)) if one["from"] == "page"]
+    given = {str(key): value for key, value in values.items() if value not in (None, "", [])}
+    if unknown := sorted(set(given) - {one["name"] for one in asked}):
+        raise InvalidRequest(f"{held['name']} has no blank called {unknown[0]}.")
+    for one in asked:
+        if one["name"] not in given and page is not None:
+            ids = [each.id for each in page.chosen if each.kind.name == one["name"]]
+            given |= {one["name"]: ids} if ids else {}
+    if missing := [one["label"] for one in asked if one["name"] not in given]:
+        raise SetNeedsValue(held["name"], missing)
+    return {
+        "do": STEP,
+        "set": held["id"],
+        "name": held["name"],
+        "version": int(held["version"]),
+        "with": {
+            name: [str(each) for each in (one if isinstance(one, (list, tuple)) else [one])]
+            for name, one in given.items()
+        },
+    }
+
+
+def lines(held: Mapping[str, Any], values: Mapping[str, Any]) -> list[dict[str, Any]]:
+    told = []
+    for n, (raw, step) in enumerate(zip(held["steps"], steps_of(held), strict=True), 1):
+        one = _step_shown(n, raw, step)
+        said = ", ".join(str(each["value"]) for each in one["with"])
+        for name, given in values.items():
+            named = " and ".join(str(each).rpartition("/")[2] for each in given)
+            said = said.replace(_blank_label(name), named)
+        told.append({**one, "says": f"{one['does']}: {said}" if said else one["does"]})
+    return told
 
 
 def _values_said(held: Mapping[str, Any], given: str) -> dict[str, Any]:

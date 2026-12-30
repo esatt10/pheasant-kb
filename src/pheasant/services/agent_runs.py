@@ -15,6 +15,7 @@ from pheasant.security.authorization import require_permission
 from pheasant.services import (
     ServiceContext,
     acting,
+    action_sets,
     agent_gate,
     agent_page,
     agent_session,
@@ -58,9 +59,14 @@ def start(
     channel: str = "api",
     tz: str = "UTC",
     page: dict[str, Any] | str | None = None,
+    set: str | None = None,
+    values: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     require_permission("knowledge.use")
     said = str(text or "").strip()
+    if set:
+        held_set = action_sets.find(context, set)
+        said = said or f"Run {held_set['name']}"
     if not said:
         raise InvalidRequest("Say what you want.")
     agent_page.given(page)
@@ -80,6 +86,7 @@ def start(
         "settings": settings,
         "tz": tz,
         **({"page": page} if page else {}),
+        **({"set": held_set["id"], "values": values or {}} if set else {}),
     }
     kept = acting.sign_in(context)
     run = store.add(context.state, who, held["id"], channel, agent_gate.safe(asked), kept)
@@ -144,6 +151,8 @@ def _say(context: ServiceContext, held: dict[str, Any]) -> dict[str, Any]:
             scope=asked["scope"],
             settings=asked["settings"],
             page=asked.get("page"),
+            set=asked.get("set"),
+            values=asked.get("values") or {},
         ),
     )
 

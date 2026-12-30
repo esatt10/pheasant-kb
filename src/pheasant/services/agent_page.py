@@ -10,7 +10,7 @@ from pheasant.assistant.request_reader import Step
 from pheasant.extensions import PageItem, PageKind, PageOffer, PageTab
 from pheasant.services import ServiceContext, kb_scope, page_tabs, step_blanks
 from pheasant.services.agent_scope import Scope
-from pheasant.services.errors import InvalidRequest, PageItemNotFound, ServiceError
+from pheasant.services.errors import InvalidRequest, NothingToDo, PageItemNotFound, ServiceError
 
 MOST_BYTES = 2_048
 MOST_ITEMS = 25
@@ -309,7 +309,7 @@ def fill(context: ServiceContext, page: Page | None, steps: Sequence[Step]) -> t
     made = step_blanks.expand(steps, found)
     if not made:
         empty = next(name for name in found if not found[name])
-        raise InvalidRequest(f"There is nothing to do: {page_tabs.groups()[empty].label} is none.")
+        raise NothingToDo(page_tabs.groups()[empty].label)
     return made
 
 

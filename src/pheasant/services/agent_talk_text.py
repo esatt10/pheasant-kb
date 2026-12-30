@@ -134,7 +134,33 @@ def answer_text(part: Part) -> str:
     return "\n\n".join(said)
 
 
+def _step_lines(one: dict[str, Any]) -> list[str]:
+    said = [f"{one['n']}. **{one['title']}**"]
+    more = [str(one["problem"])] if one.get("problem") else []
+    more += [f"{row['label']}: {row['value']}" for row in one["rows"]]
+    more += [f"{item['address']}" for item in one.get("items") or ()]
+    more += [str(warning) for warning in one["warnings"]]
+    more += [f"Cost: {one['cost']}"] if one.get("cost") else []
+    more += [f"Undo: {one['undo']}"] if one.get("undo") else []
+    if one["after"]:
+        more.append(f"Waits for step {' and '.join(str(n) for n in one['after'])}")
+    if one["state"] not in ("ready", "unclear", "refused"):
+        more.append(str(one.get("says") or one.get("error") or one["state"]).capitalize())
+    if one["press"] == "own" and one["state"] == "ready":
+        more.append("This one has its own approval")
+    return [*said, *(f"   - {line}" for line in more)]
+
+
+def list_text(part: Part) -> str:
+    lines = [f"**{part['list_title']}**", ""]
+    for one in part["steps"]:
+        lines += _step_lines(one)
+    return "\n".join(lines)
+
+
 def action_text(part: Part) -> str:
+    if len(part.get("steps") or ()) > 1:
+        return list_text(part)
     lines = [f"**{part['title']}**", ""]
     lines += [f"- **{row['label']}:** {row['value']}" for row in part["rows"]]
     for item in part.get("items") or ():

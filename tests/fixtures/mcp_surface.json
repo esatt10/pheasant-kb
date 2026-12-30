@@ -4696,6 +4696,162 @@
     },
     "name": "acknowledge_ingest"
    },
+   "action_sets": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Steps the person keeps and runs by name. list shows theirs, those shared with them and the ready ones; read one with its versions. run gets one ready with no AI model: its blanks come from page, such as gtm/company/acme, or values, such as {\"company\": \"acme\"}. It returns a run like ask_my_agent: state waiting means a person must press the approval at link; follow it by calling run again with run set to its id. save keeps steps, each do and its fields, or from_list, the list of a run. edit needs the version you read. share lets everyone who can open knowledge_base run it with their own rights; without one it is private again.",
+    "inputSchema": {
+     "properties": {
+      "about": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "do": {
+       "default": "list",
+       "enum": [
+        "list",
+        "read",
+        "run",
+        "save",
+        "edit",
+        "share",
+        "put_away",
+        "bring_back"
+       ],
+       "type": "string"
+      },
+      "from_list": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "page": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "set": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "steps": {
+       "anyOf": [
+        {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "values": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "version": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "wait": {
+       "default": 30,
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "name": "action_sets"
+   },
    "add_page": {
     "annotations": {
      "readOnlyHint": false
@@ -19808,7 +19964,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Say something to the person's agent in plain words: a question, what is ready, their tasks or results, or a new task with its timing. Returns typed parts and the same as text. Only the person can use an item, resume the agent or save a task. With knowledge_base (or scope=knowledge_base) it works only there; otherwise in every one you can open, or start the text with In <name>: to pick one. The reply names its session; send it back to go on. settings changes that session, such as {\"web\": \"on\"}.",
+    "description": "Say something to the person's agent in plain words: a question, what is ready, their tasks or results, or a new task with its timing. Returns typed parts and the same as text. Only the person can use an item, resume the agent or save a task. With knowledge_base (or scope=knowledge_base) it works only there; otherwise in every one you can open, or start the text with In <name>: to pick one. The reply names its session; send it back to go on. settings changes that session, such as {\"web\": \"on\"}. page says what \u201cthis\u201d is, such as sources/source/handbook.",
     "inputSchema": {
      "properties": {
       "history": {
@@ -19827,6 +19983,17 @@
        "default": null
       },
       "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "page": {
        "anyOf": [
         {
          "type": "string"
@@ -23753,13 +23920,180 @@
  },
  "me": {
   "tools": {
+   "action_sets": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Steps the person keeps and runs by name. list shows theirs, those shared with them and the ready ones; read one with its versions. run gets one ready with no AI model: its blanks come from page, such as gtm/company/acme, or values, such as {\"company\": \"acme\"}. It returns a run like ask_my_agent: state waiting means a person must press the approval at link; follow it by calling run again with run set to its id. save keeps steps, each do and its fields, or from_list, the list of a run. edit needs the version you read. share lets everyone who can open knowledge_base run it with their own rights; without one it is private again.",
+    "inputSchema": {
+     "properties": {
+      "about": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "do": {
+       "default": "list",
+       "enum": [
+        "list",
+        "read",
+        "run",
+        "save",
+        "edit",
+        "share",
+        "put_away",
+        "bring_back"
+       ],
+       "type": "string"
+      },
+      "from_list": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "page": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "run": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "session": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "set": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "steps": {
+       "anyOf": [
+        {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "values": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "version": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "wait": {
+       "default": 30,
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "name": "action_sets"
+   },
    "ask_my_agent": {
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Ask your pheasant agent a question, or tell it what to do, in plain words. It works with your rights in every knowledge base you can open. Waits up to wait seconds (55 at most) and returns the run: its state, text, receipt and session. Send session back to go on. State waiting means a person must press the approval at link; give them that link. settings changes this session, such as {\"web\": \"on\"}.",
+    "description": "Ask your pheasant agent a question, or tell it what to do, in plain words. It works with your rights in every knowledge base you can open. Waits up to wait seconds (55 at most) and returns the run: its state, text, receipt and session. Send session back to go on. State waiting means a person must press the approval at link; give them that link. settings changes this session, such as {\"web\": \"on\"}. page says what \"this\" is, such as sources/source/handbook.",
     "inputSchema": {
      "properties": {
+      "page": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "session": {
        "anyOf": [
         {

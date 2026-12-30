@@ -24,6 +24,7 @@ __all__ = [
     "SetNameTaken",
     "SetLimit",
     "SetNeedsValue",
+    "NothingToDo",
     "PageItemNotFound",
     "ListSettled",
     "StillLeaving",
@@ -365,6 +366,14 @@ class SetNeedsValue(ServiceError):
         wanted = " and ".join(labels)
         super().__init__(f"Say which {wanted} {name} is for, or open one first.")
         self.needs = labels
+
+
+class NothingToDo(ServiceError):
+    status = 422
+    code = "NOTHING_TO_DO"
+
+    def __init__(self, label: str) -> None:
+        super().__init__(f"There is nothing to do: I found none of {label}.")
 
 
 class ListNotFound(ServiceError):

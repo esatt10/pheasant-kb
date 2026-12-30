@@ -10,6 +10,7 @@ from pheasant.persistence import schedules as store
 from pheasant.persistence import step_lists
 from pheasant.services import (
     ServiceContext,
+    action_sets,
     agent_actions,
     agent_scope,
     agent_sessions,
@@ -18,12 +19,14 @@ from pheasant.services import (
     manage_hear,
     manage_talk,
     request_plan,
+    step_blanks,
     step_cards,
     step_runner,
     workspace_agent,
 )
 from pheasant.services.errors import (
     InvalidRequest,
+    NothingToDo,
     SchedulesOnlyRead,
     ScheduleStepLimit,
     ServiceError,
@@ -51,7 +54,9 @@ def _settled(heard: manage_hear.Heard | None, said: str) -> dict[str, Any]:
     return manage_talk.checked(heard.action)
 
 
-def understood(context: ServiceContext, task: str) -> list[dict[str, Any]]:
+def understood(context: ServiceContext, task: str, page: Any = None) -> list[dict[str, Any]]:
+    if (found := action_sets.heard(context, task)) is not None:
+        return [action_sets.scheduled(context, *found, page)]
     scope = scope_of(context)
     if reader.simple(task):
         heard = manage_hear.hear(context, task, scope)
@@ -73,6 +78,8 @@ def allowed(context: ServiceContext, steps: list[Any]) -> list[dict[str, Any]]:
     rules = agent_settings.rules(context)
     if not rules.schedules_act:
         raise SchedulesOnlyRead()
+    if any(isinstance(one, dict) and one.get("do") == action_sets.STEP for one in steps):
+        return [_set_allowed(context, steps, rules.schedule_steps)]
     if len(steps) > rules.schedule_steps:
         raise ScheduleStepLimit(len(steps), rules.schedule_steps)
     kept = [manage_talk.checked(one) for one in steps]
@@ -85,7 +92,47 @@ def allowed(context: ServiceContext, steps: list[Any]) -> list[dict[str, Any]]:
     return kept
 
 
+def _set_allowed(context: ServiceContext, steps: list[Any], most: int) -> dict[str, Any]:
+    if len(steps) != 1:
+        raise InvalidRequest("A schedule runs one set, or its own steps, and not both.")
+    held = action_sets.find(context, str(steps[0].get("set") or ""))
+    kept = action_sets.scheduled(context, held, steps[0].get("with") or {}, None)
+    if len(held["steps"]) > most:
+        raise ScheduleStepLimit(len(held["steps"]), most)
+    for one in held["steps"]:
+        known = agent_actions.require(one["do"])
+        if not known.schedulable:
+            raise InvalidRequest(f"This can't run by itself: {known.does}")
+    return kept
+
+
+def acts(context: ServiceContext, steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not steps or steps[0]["do"] != action_sets.STEP:
+        return steps
+    held = action_sets.find(context, steps[0]["set"])
+    return [
+        {key: value for key, value in one.items() if not step_blanks.named_in(value)}
+        for one in held["steps"]
+    ]
+
+
+def _set_shown(context: ServiceContext, step: dict[str, Any]) -> list[dict[str, Any]]:
+    held = action_sets.find(context, step["set"])
+    return [
+        {
+            "says": one["says"],
+            "level": one["level"],
+            "asks_first": one["level"] >= agent_actions.REACH,
+            "undo": one["undo"],
+            "set": held["name"],
+        }
+        for one in action_sets.lines(held, step["with"])
+    ]
+
+
 def shown(context: ServiceContext, steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if steps and steps[0]["do"] == action_sets.STEP:
+        return _set_shown(context, steps[0])
     told = []
     for one in steps:
         level = agent_actions.of(one["do"]).level
@@ -113,7 +160,9 @@ def alone(told: list[dict[str, Any]]) -> str:
 
 def run(context: ServiceContext, work: Any, held: dict[str, Any], run_id: str) -> dict[str, Any]:
     try:
-        workspace_agent.require_within(context, held["owner"], held["kb_id"], held["steps"])
+        reached = acts(context, held["steps"])
+        workspace_agent.require_within(context, held["owner"], held["kb_id"], reached)
+        planned, more = _planned(context, held)
     except ServiceError as exc:
         return {"did": [{"state": NOT_DONE, "says": str(exc)}], "outcome": NOT_DONE}
     session = agent_sessions.open_for(context, held["id"], agent_sessions.AGENT, CHANNEL)
@@ -122,10 +171,13 @@ def run(context: ServiceContext, work: Any, held: dict[str, Any], run_id: str) -
     if step_lists.by_id(context.state, list_id) is None:
         lately = _asked_lately(context, held)
         steps = [
-            reader.Step(one["do"], _values(one), settled=True)
-            for one in held["steps"]
-            if not (lately and agent_actions.of(one["do"]).level == agent_actions.DELETE)
+            one
+            for one in planned
+            if not (lately and agent_actions.of(one.do).level == agent_actions.DELETE)
         ]
+        if not planned:
+            told = [{"state": DONE, "says": "There was nothing to do.", "do": action_sets.STEP}]
+            return {"did": told, "outcome": CHECKED, "session": session["id"]}
         if not steps:
             told = [{"state": ASKED, "says": ASKED_ALREADY, "do": held["steps"][0]["do"]}]
             return {"did": told, "outcome": WAITING, "session": session["id"]}
@@ -137,16 +189,37 @@ def run(context: ServiceContext, work: Any, held: dict[str, Any], run_id: str) -
             named=held["task"][:80],
             trigger=TRIGGER,
             list_id=list_id,
+            **more,
         )
         step_runner.press_quietly(context, list_id, "saved", CHANNEL)
     else:
         step_runner.advance(context, list_id, here=True)
     _wait(context, work, list_id)
-    told = _all_told(context, held, list_id)
+    told = _all_told(context, [one.do for one in planned], list_id)
     if any(one["state"] == ASKED and one.get("approval") for one in told):
         workspace_agent.tell(context, held["owner"], held["id"], workspace_agent.NEEDS_YES)
-    result = {"did": told, "outcome": outcome(told, len(held["steps"])), "session": session["id"]}
+    result = {"did": told, "outcome": outcome(told, len(planned)), "session": session["id"]}
     return {**result, "list": list_id}
+
+
+def _planned(
+    context: ServiceContext, held: dict[str, Any]
+) -> tuple[list[reader.Step], dict[str, Any]]:
+    first = held["steps"][0]
+    if first["do"] != action_sets.STEP:
+        return [reader.Step(one["do"], _values(one), settled=True) for one in held["steps"]], {}
+    kept = action_sets.find(context, first["set"])
+    if int(kept["version"]) != int(first["version"]):
+        raise InvalidRequest(
+            f"The set {kept['name']} changed since this schedule was saved. Look at it and save "
+            "the schedule again."
+        )
+    more = {"set_id": kept["id"], "set_version": int(kept["version"])}
+    try:
+        steps = action_sets.filled(context, kept, scope_of(context), None, first["with"])
+    except NothingToDo:
+        return [], more
+    return list(steps), more
 
 
 def _wait(context: ServiceContext, work: Any, list_id: str) -> None:
@@ -162,12 +235,12 @@ def _wait(context: ServiceContext, work: Any, list_id: str) -> None:
         step_runner.advance(context, list_id, here=True)
 
 
-def _all_told(context: ServiceContext, held: dict[str, Any], list_id: str) -> list[dict[str, Any]]:
+def _all_told(context: ServiceContext, planned: list[str], list_id: str) -> list[dict[str, Any]]:
     left = step_cards.told_rows(context, list_id)
     told = []
-    for action in held["steps"]:
-        if not left or left[0]["do"] != action["do"]:
-            told.append({"state": ASKED, "says": ASKED_ALREADY, "do": action["do"]})
+    for do in planned:
+        if not left or left[0]["do"] != do:
+            told.append({"state": ASKED, "says": ASKED_ALREADY, "do": do})
             continue
         found = _told(context, list_id, left.pop(0))
         if found is not None:

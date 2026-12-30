@@ -46,7 +46,7 @@ CHANGES = frozenset(
     ask_knowledge_base ask_pilot_task ask_table assess_evidence cancel_retrieval_tuning
     claim_work correct_answer flag_finding leave_findings open_job pause_agent review_finding
     create_schedule update_schedule run_schedule read_aloud talk_to_agent agent_session
-    ask_my_agent stop_my_agent
+    ask_my_agent stop_my_agent action_sets
     manage_media
     admin_settings manage_wiki cancel_sync check_draft compose_artifact configure_answer_reuse
     configure_artifacts
