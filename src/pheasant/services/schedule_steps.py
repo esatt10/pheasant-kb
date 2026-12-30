@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -194,7 +193,7 @@ def run(context: ServiceContext, work: Any, held: dict[str, Any], run_id: str) -
         step_runner.press_quietly(context, list_id, "saved", CHANNEL)
     else:
         step_runner.advance(context, list_id, here=True)
-    _wait(context, work, list_id)
+    step_runner.see_through(context, list_id, WAIT_SECONDS, work.check)
     told = _all_told(context, [one.do for one in planned], list_id)
     if any(one["state"] == ASKED and one.get("approval") for one in told):
         workspace_agent.tell(context, held["owner"], held["id"], workspace_agent.NEEDS_YES)
@@ -220,19 +219,6 @@ def _planned(
     except NothingToDo:
         return [], more
     return list(steps), more
-
-
-def _wait(context: ServiceContext, work: Any, list_id: str) -> None:
-    until = time.monotonic() + WAIT_SECONDS
-    while True:
-        rows = step_lists.steps(context.state, list_id)
-        busy = any(one["state"] in (step_lists.RUNNING, step_lists.FOLLOWING) for one in rows)
-        next_up = any(one["state"] == step_lists.READY and one["pressed"] for one in rows)
-        if not (busy and next_up) or time.monotonic() >= until:
-            return
-        work.check()
-        time.sleep(1.0)
-        step_runner.advance(context, list_id, here=True)
 
 
 def _all_told(context: ServiceContext, planned: list[str], list_id: str) -> list[dict[str, Any]]:

@@ -132,7 +132,7 @@ def _places(args: argparse.Namespace) -> int:
 def _requests(args: argparse.Namespace) -> int:
     from pheasant.config.loader import load_config
     from pheasant.mcp_server.tools import PheasantTools
-    from pheasant.services import agent_requests, request_plan
+    from pheasant.services import request_plan, request_scores
 
     questions = args.questions or REQUESTS
     if not questions.is_file():
@@ -142,12 +142,12 @@ def _requests(args: argparse.Namespace) -> int:
     if model is None:
         print("No model writes answers here, so there is nothing to score.")
         return 2
-    cases = agent_requests.read(questions)
+    cases = request_scores.read(questions)
     result: dict[str, Any] = {"requests": len(cases), "ways": {}}
-    for way in agent_requests.WAYS:
-        scored = agent_requests.run(cases, model, way, max(1, args.at_once))
-        result["ways"][way] = agent_requests.summary(scored)
-    summary = agent_requests.markdown(result)
+    for way in request_scores.WAYS:
+        scored = request_scores.run(cases, model, way, max(1, args.at_once))
+        result["ways"][way] = request_scores.summary(scored)
+    summary = request_scores.markdown(result)
     print("\n" + summary)
     if args.out:
         _write(args.out, result)

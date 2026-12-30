@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.assistant import request_reader as reader
-from pheasant.services import agent_requests, manage_more, page_tabs
+from pheasant.services import manage_more, page_tabs, request_scores
 
-CASES = agent_requests.read(Path("benchmarks/agent-requests.jsonl"))
+CASES = request_scores.read(Path("benchmarks/agent-requests.jsonl"))
 
 
 class Knows:
@@ -47,8 +47,8 @@ def test_the_set_has_120_requests_and_40_hold_several_steps():
 
 def test_a_perfect_model_scores_every_request_right_both_ways():
     changes = [one for one in CASES if one.kind != reader.LOOK]
-    for way in agent_requests.WAYS:
-        found = agent_requests.summary(agent_requests.run(changes, Knows(), way, 4))
+    for way in request_scores.WAYS:
+        found = request_scores.summary(request_scores.run(changes, Knows(), way, 4))
         assert found["wrong"] == [] and found["several_steps_right"] == "40/40"
         assert found["several_steps_first_step_ms"] is not None
     assert found["asked_twice"] > 5
@@ -57,8 +57,8 @@ def test_a_perfect_model_scores_every_request_right_both_ways():
 def test_a_missing_step_is_wrong_and_named():
     spoiled = next(one.text for one in CASES if len(one.steps) > 1)
     changes = [one for one in CASES if one.steps]
-    scored = agent_requests.run(changes, Knows(spoiled), agent_requests.WHOLE, 4)
-    found = agent_requests.summary(scored)
+    scored = request_scores.run(changes, Knows(spoiled), request_scores.WHOLE, 4)
+    found = request_scores.summary(scored)
     assert [one["said"] for one in found["wrong"]] == [spoiled]
-    told = agent_requests.markdown({"requests": len(changes), "ways": {"every action": found}})
+    told = request_scores.markdown({"requests": len(changes), "ways": {"every action": found}})
     assert f"- {spoiled}: " in told and "39/40" in told

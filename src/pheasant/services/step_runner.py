@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import Context, copy_context
 from datetime import UTC, datetime, timedelta
@@ -118,6 +118,21 @@ def follow(context: ServiceContext, list_id: str, seconds: float = 0.0) -> dict[
         if now["state"] != store.WORKING or time.monotonic() >= until:
             return now
         time.sleep(0.25)
+
+
+def see_through(
+    context: ServiceContext, list_id: str, seconds: float, check: Callable[[], Any]
+) -> None:
+    until = time.monotonic() + seconds
+    while True:
+        rows = store.steps(context.state, list_id)
+        busy = any(one["state"] in (store.RUNNING, store.FOLLOWING) for one in rows)
+        next_up = any(one["state"] == store.READY and one["pressed"] for one in rows)
+        if not (busy and next_up) or time.monotonic() >= until:
+            return
+        check()
+        time.sleep(1.0)
+        advance(context, list_id, here=True)
 
 
 def change(

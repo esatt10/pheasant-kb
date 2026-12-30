@@ -64,9 +64,9 @@ that is gone says so and does not run.
 `artifacts.manage`). Everyone who can open it can then run the set, each with their own rights: a
 step they may not do is marked, and refused. A person can have 100 sets.
 
-**On a schedule.** *Run Read again whatever failed every day at 7*. The steps are fixed when you
-save the schedule, so a later change to the set does not change what runs unasked. A set counts as
-one of a schedule's steps, and what asks for your yes still asks each time. See
+**On a schedule.** *Run Read again whatever failed every day at 7*. If the set
+changes later, the schedule does not run the new steps by itself: it says so, and you save it again.
+A set counts as one of a schedule's steps, and what asks for your yes still asks each time. See
 [Scheduled tasks](scheduled-tasks.md).
 
 ## The same from everywhere
