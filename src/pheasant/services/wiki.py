@@ -36,6 +36,7 @@ SECURITY = "security.manage"
 MAX_MCP_BYTES = 4_000_000
 MAX_LISTED = 500
 READY, NOTHING = "ready", "nothing"
+ALL_WRITTEN = "The most relevant topics already have their pages."
 
 
 def _open(context: ServiceContext) -> str:
@@ -105,6 +106,7 @@ def status(context: ServiceContext) -> dict[str, Any]:
         "first_built_at": work["first_built_at"],
         "pages": counts.get(tables.PUBLISHED, 0),
         "held": counts.get(tables.HELD, 0),
+        "set_aside": counts.get(tables.SET_ASIDE, 0),
         "progress": progress,
         "publishing": settings.publishing,
         "can_edit": allowed("artifacts.manage"),
@@ -152,6 +154,12 @@ def index(
         text = f"{page['title']} {page['kind']} {entry['summary']}".lower()
         if all(word in text for word in words):
             found.append(entry)
+    if allowed("artifacts.manage"):
+        told["set_aside"] = [
+            {"slug": page["slug"], "title": page["title"]}
+            for page in tables.pages(context.state, kb_id, tables.SET_ASIDE)
+            if all(readable({"source": s, "path": p}) for s, p in page["sources"])
+        ][:MAX_LISTED]
     told["pages"] = found[:MAX_LISTED]
     told["total"] = len(found)
     return told
@@ -461,6 +469,8 @@ def plan(context: ServiceContext, action: str, subject: str, note: str = "") -> 
         back = record["payload"]["wiki"]["state"] if record else tables.RETIRED
         back = back if back != tables.DROPPED else tables.HELD
         tables.set_state(context.state, kb_id, page["slug"], back)
+    if page and action == "pin" and page["state"] == tables.SET_ASIDE:
+        wiki_upkeep.bring_back(context, page)
     _said(context, f"plan_{action}", slug)
     return {"slug": slug, "title": title, "action": action, "plan": {**lists, "notes": notes}}
 
@@ -469,12 +479,9 @@ def estimate(context: ServiceContext, subjects: list[str] | None = None) -> dict
     kb_id = _shown(context)
     require_permission("artifacts.manage")
     settings = wiki_settings.current(context)
-    waiting = wiki_plan.missing(
-        context,
-        settings.min_documents,
-        settings.max_pages,
-        tables.work(context.state, kb_id)["plan"],
-    )
+    plan = tables.work(context.state, kb_id)["plan"]
+    line = wiki_plan.ranked(context, settings.min_documents, plan)
+    waiting = wiki_plan.missing(line, settings.max_pages)
     asked = set(subjects or [])
     if asked:
         waiting = [one for one in waiting if one.slug in asked or one.title in asked]
@@ -504,7 +511,7 @@ def build(
         least = wiki_settings.current(context).min_documents
         written = tables.pages(context.state, kb_id, tables.PUBLISHED, tables.HELD)
         says = (
-            "Every subject already has its page."
+            ALL_WRITTEN
             if written
             else f"No subject is named in {least} documents yet, so there is no page to write."
         )

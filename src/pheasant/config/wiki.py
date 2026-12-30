@@ -14,7 +14,7 @@ class WikiSettings(ModelMixin):
     first_build_limit: float = 1.0
     monthly_limit: float = 10.0
     min_documents: int = 3
-    max_pages: int = 200
+    max_pages: int = 10
     new_pages_per_sync: int = 10
     interval_seconds: float = 15.0
 

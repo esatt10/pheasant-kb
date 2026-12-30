@@ -767,7 +767,7 @@ organization. See [Host a region for someone else](../how-to/hosted-regions.md).
 
 | Method | Path | What it does |
 |---|---|---|
-| GET | `/kb/{kb}/wiki` | The pages you may read and what the wiki is doing. `q` finds a page by its words |
+| GET | `/kb/{kb}/wiki` | The pages you may read and what the wiki is doing. `q` finds a page by its words. A steward also gets `set_aside`, the pages other topics replaced |
 | GET | `/kb/{kb}/wiki/{slug}` | One page: sentences with citations and marks, sources, related pages, version, what changed |
 | PATCH | `/kb/{kb}/wiki/{slug}` | One change as its steward: `sentence` with `text` (empty removes it), `publish`, `undo`, or `plan` (`pin`, `unpin`, `drop`, `keep`, `note`). `revision` refuses a page that moved on |
 | GET | `/kb/{kb}/wiki/held` | Versions waiting for a steward, with the sentences that come and go |

@@ -75,7 +75,7 @@ def _money(value: float | None) -> str:
 def _limit(context: Any, _kb: str, values: Values) -> dict[str, Any]:
     told = wiki.estimate(context)
     if not told["pages"]:
-        raise InvalidRequest("Every subject already has its page.")
+        raise InvalidRequest(wiki.ALL_WRITTEN)
     if told["each"] is None:
         raise InvalidRequest("The model has no stated price, so a limit could not be held.")
     try:

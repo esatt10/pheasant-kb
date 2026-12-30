@@ -15,6 +15,7 @@ export interface WikiStatus {
   first_built_at: string | null;
   pages: number;
   held: number;
+  set_aside?: number;
   progress: {
     done?: number;
     total?: number;
@@ -32,6 +33,7 @@ export interface WikiIndex {
   knowledge_base: string;
   wiki: WikiStatus;
   pages: WikiEntry[];
+  set_aside?: { slug: string; title: string }[];
   total?: number;
 }
 
@@ -121,12 +123,16 @@ export function statusSays(wiki: WikiStatus): string {
   if (progress.why) return progress.left ? `${progress.why} ${counted(progress.left, "page")} not written yet.` : progress.why;
   if (wiki.waiting) return "It starts in a few seconds.";
   if (!wiki.first_built_at && !wiki.pages) return "No pages yet. They are written after the next sync.";
-  if (progress.left) return `Up to date. ${counted(progress.left, "more subject")} could have a page.`;
+  if (progress.left) return `Up to date. ${counted(progress.left, "more topic")} could have a page.`;
   return "Up to date.";
 }
 
+export function asideSays(count: number): string {
+  return `${counted(count, "page")} set aside`;
+}
+
 export function estimateSays(told: BuildEstimate): string {
-  if (!told.pages) return "Every subject already has its page.";
+  if (!told.pages) return "The most relevant topics already have their pages.";
   const pages = counted(told.pages, "page");
   if (told.cost === null) return `${pages} to write. The model has no stated price, so a limit can't be held.`;
   return `${pages} to write, for ${money(told.cost)}.`;

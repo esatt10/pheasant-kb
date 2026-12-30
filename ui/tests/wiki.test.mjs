@@ -3,9 +3,15 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { estimateSays, logSays, markOf, money, roomFor, statusSays } = await load("wiki/wikiModel.ts");
+const { asideSays, estimateSays, logSays, markOf, money, roomFor, statusSays } = await load("wiki/wikiModel.ts");
 const { measureRows } = await load("wiki/measures.ts");
 const IDLE = { enabled: true, state: "idle", waiting: false, first_built_at: "2026-12-28", pages: 3, held: 0, progress: {} };
+
+test("pages other topics replaced are counted", () => {
+  assert.equal(asideSays(1), "1 page set aside");
+  assert.equal(asideSays(147), "147 pages set aside");
+  assert.match(statusSays({ ...IDLE, progress: { left: 2 } }), /2 more topics could have a page/);
+});
 
 test("the wiki says what it is doing in one sentence", () => {
   assert.equal(statusSays(IDLE), "Up to date.");

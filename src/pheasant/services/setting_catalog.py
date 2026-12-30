@@ -446,7 +446,7 @@ ITEMS = (
     ),
     _wiki(
         *("max_pages", "Most pages"),
-        "How many pages one knowledge base's wiki may have.",
+        "How many topics a knowledge base's wiki covers, the most relevant first.",
         unit="pages",
         words="wiki size",
     ),
