@@ -4,6 +4,7 @@ export interface Approval {
   id: string;
   state: string;
   title: string;
+  list?: string;
   rows?: { label: string; value: string }[];
   warnings?: string[];
   then_says?: string[];

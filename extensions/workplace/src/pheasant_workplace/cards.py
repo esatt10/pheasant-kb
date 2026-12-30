@@ -41,7 +41,8 @@ def buttons(part: Part, base: str) -> list[dict[str, str]]:
     elif kind == "choices":
         found += [{"label": o["label"], "say": o["say"]} for o in part["options"][:5]]
     elif kind == "action" and part.get("approval") and part["level"] < DELETE:
-        found.append({"label": part["confirm"], "say": f"{APPROVE} {part['approval']}"})
+        says = part.get("press_says") or part["confirm"]
+        found.append({"label": says, "say": f"{APPROVE} {part['approval']}"})
         found.append({"label": "No thanks", "say": f"{DECLINE} {part['approval']}"})
         found.append({"label": "See it in pheasant", "to": f"/agent?approval={part['approval']}"})
     elif kind == "action" and part.get("approval"):

@@ -42,7 +42,11 @@ def _show_bases(context: ServiceContext) -> list[dict[str, Any]]:
 def _show_base(context: ServiceContext, kb_id: str) -> list[dict[str, Any]]:
     kb = talk._named(context, kb_id)
     names = [local_name(name) for name in manage_hear._sources(context, kb_id)]
-    more = f" and {len(names) - talk.MOST_NAMED} more" if len(names) > talk.MOST_NAMED else ""
+    more = (
+        f" and {len(names) - manage_hear.MOST_NAMED} more"
+        if len(names) > manage_hear.MOST_NAMED
+        else ""
+    )
     if kb["kind"] == virtual_kbs.KIND:
         rows = [
             ("Kind", "Virtual. It copies nothing and follows every change."),
@@ -53,7 +57,7 @@ def _show_base(context: ServiceContext, kb_id: str) -> list[dict[str, Any]]:
         return [_facts(kb["name"], rows), edit]
     rows = [
         ("Holds", talk._held(kb)),
-        ("Sources", (", ".join(names[: talk.MOST_NAMED]) or "None yet") + more),
+        ("Sources", (", ".join(names[: manage_hear.MOST_NAMED]) or "None yet") + more),
         ("Who can open it", talk._WHO.get(str(kb["visibility"]), str(kb["visibility"]))),
         ("Owner", kb["owner"] or "The people who run this install"),
         ("Kept", kb["expires_at"] or "Until you remove it"),
@@ -71,7 +75,7 @@ def _show_costs(context: ServiceContext, by: str) -> list[dict[str, Any]]:
         return [{"type": "text", "text": text, "tone": "plain"}]
     rows = [
         (f"{by.capitalize()} of {row['starts']}", f"${row['cost']:.4f}, {row['changes']} changes")
-        for row in told["rows"][: talk.MOST_NAMED]
+        for row in told["rows"][: manage_hear.MOST_NAMED]
     ]
     title = f"What the agent cost you, last {told['days']} days"
     return [_facts(title, [("Together", f"${told['cost']:.4f}"), *rows])]
@@ -93,7 +97,9 @@ def _used(
     else:
         bases = [scope.here] if scope.here else list(scope.bases)
     asked = document_uses.UseQuery(
-        source_name=source, sort="cited" if sort == "most" else "unused", limit=talk.MOST_NAMED
+        source_name=source,
+        sort="cited" if sort == "most" else "unused",
+        limit=manage_hear.MOST_NAMED,
     )
     days = 0
     for kb_id in agent_scope.each(scope, bases):
@@ -132,7 +138,7 @@ def _show_usage(
             f"used in {row['cited']} answers, found by {row['found']} searches"
             f"{_day(row['last_used_at'])}",
         )
-        for row in rows[: talk.MOST_NAMED]
+        for row in rows[: manage_hear.MOST_NAMED]
     ]
     whole = (
         "Together",

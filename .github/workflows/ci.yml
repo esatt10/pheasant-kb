@@ -179,11 +179,24 @@ jobs:
       - name: Run the view's browser tests
         env:
           PHEASANT_REQUIRE_BROWSER: "1"
+          PHEASANT_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
           PHEASANT_TEST_POSTGRES_DSN: postgresql://pheasant:pheasant@127.0.0.1:5432/pheasant_ci
         run: |
+          mkdir -p "$PHEASANT_SCREENSHOT_DIR"
           python -m pytest tests/test_mcp_app_expand.py tests/test_dictation_browser.py tests/test_sources_browser.py tests/test_composed_kb_browser.py tests/test_shell_phone_browser.py tests/test_time_travel_browser.py tests/test_draft_reopen_browser.py tests/test_load_card_browser.py tests/test_upkeep_browser.py tests/test_findings_browser.py tests/test_agent_browser.py tests/test_admin_browser.py tests/test_wiki_browser.py -q
           # Capture's and the agent's pages live in the extension bundle built above.
-          PHEASANT_UI_DIST="$RUNNER_TEMP/ui-extensions" python -m pytest tests/test_capture_browser.py tests/test_ai_history_browser.py tests/test_chat_agent_browser.py tests/test_chat_corrections_browser.py -q
+          PHEASANT_UI_DIST="$RUNNER_TEMP/ui-extensions" python -m pytest tests/test_capture_browser.py tests/test_ai_history_browser.py tests/test_chat_agent_browser.py tests/test_chat_corrections_browser.py tests/test_agent_popup_browser.py -q
+
+      # What the browser tests saw, so a layout can be looked at without
+      # building anything.
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
 
   capture-benchmarks:
     # Capture's measurements (benchmarks/capture-benchmark.json) on the

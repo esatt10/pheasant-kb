@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { Suspense, lazy, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { AnswerText } from "../schedules/AnswerText";
@@ -16,6 +16,10 @@ import "./agent.css";
 import { Aim, useAim } from "./aim";
 import { tagged, whereOf } from "./workspaceModel";
 import { settledSays, type LogEntry, type Part } from "./talkModel";
+import { fromPart, isList, movedTo } from "./listModel";
+
+const ListCard = lazy(() => import("./ListCard").then((module) => ({ default: module.ListCard })));
+const SetsPart = lazy(() => import("../sets/SetsPart").then((module) => ({ default: module.SetsPart })));
 
 interface Doing {
   onSay: (text: string) => void;
@@ -93,7 +97,12 @@ function OnePart({ part, at, onSay, onAsk, onSettled }: { part: Part; at: number
       return <ul className="findings__list"><FindingRow finding={part.finding} canReview={part.can_review} onSettled={(choice) => settle(DECIDED[choice])} /></ul>;
     case "choices":
       return <div className="talk__choices">{part.options.map((option) => <Button key={option.say} size="small" onClick={() => onSay(option.say)}>{option.label}</Button>)}</div>;
+    case "sets":
+      return <Suspense fallback={null}><SetsPart sets={part.sets} onSay={onSay} /></Suspense>;
     case "action":
+      if (isList(part)) {
+        return <Suspense fallback={null}><ListCard shown={fromPart(part)} onMoved={(now) => onSettled(at, [{ ...part, ...movedTo(now) }])} /></Suspense>;
+      }
       return (
         <ActionCard
           part={part}

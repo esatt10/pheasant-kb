@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useAim } from "../agent/aim";
+import { PickItem, itemMark, useOpenItem } from "../agent/OpenItem";
 import { Button, serviceErrorMessage } from "../components/form";
 import { SkeletonRows } from "../components/Skeleton";
 import { Listen } from "../speech/Listen";
@@ -15,6 +16,7 @@ export function TaskRow({ task, workspace }: { task: Task; workspace?: boolean }
   const client = useQueryClient();
   const { at, open: openBase } = useAim();
   const [open, setOpen] = useState(false);
+  useOpenItem("task", open ? task.id : null, task.task);
   const [editing, setEditing] = useState(false);
   const [sure, setSure] = useState(false);
   const refresh = () => client.invalidateQueries({ queryKey: ["schedules"] });
@@ -25,8 +27,8 @@ export function TaskRow({ task, workspace }: { task: Task; workspace?: boolean }
   const why = whyHere(task);
   if (editing) return <li><CheckCard editing={task} workspace={workspace} onSaved={() => setEditing(false)} onClose={() => setEditing(false)} /></li>;
   return (
-    <li className="tasks__item" data-task={task.id}>
-      <p className="tasks__name">{task.task}</p>
+    <li className="tasks__item" data-task={task.id} {...itemMark("task", task.id)}>
+      <p className="tasks__name"><PickItem kind="task" id={task.id} name={task.task} />{task.task}</p>
       <p className="muted small">
         {task.when}{task.next ? `. Next: ${day(task.next, task.rule.tz)}` : ""}{task.place ? `. Prepares a post for ${task.place}` : ""}
       </p>

@@ -147,6 +147,16 @@
   position: relative;
 }
 
+.topbar__agent {
+  min-height: 32px;
+}
+
+.topbar__agent[aria-expanded="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
 .topbar__account-btn {
   max-width: 220px;
   min-height: 32px;
@@ -712,6 +722,7 @@
   }
 
   .topbar .topbar__search,
+  .topbar .topbar__agent,
   .topbar .topbar__account-btn {
     border-color: transparent;
     background: none;
@@ -731,6 +742,7 @@
   .topbar__search-label,
   .topbar__search-key,
   .topbar__account-label,
+  .topbar__agent-label,
   .health-badge__label {
     display: none;
   }
@@ -752,6 +764,7 @@
     padding: 0;
   }
 
+  .topbar__agent,
   .topbar__account-btn {
     width: 44px;
     height: 44px;

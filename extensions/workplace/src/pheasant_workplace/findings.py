@@ -4,7 +4,7 @@ import re
 from typing import Any
 
 from pheasant.services import findings, workspace_search
-from pheasant.services.agent_talk import finding_code as code
+from pheasant.services.agent_ready import finding_code as code
 from pheasant.services.errors import ServiceError
 
 SHOWN = 5

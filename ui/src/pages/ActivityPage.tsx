@@ -3,6 +3,7 @@ import { Button } from "../components/form";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, getActiveKnowledgeBase, request } from "../api/client";
+import { PickItem, itemMark } from "../agent/OpenItem";
 import { useActivity } from "../activity/ActivityProvider";
 import { activityDetail } from "../activity/details";
 import { IndexingTimings } from "../activity/IndexingTimings";
@@ -296,8 +297,9 @@ function ActivityRow({ item, onClear, clearing, onChanged }: {
   const again = item.kind === "sync" && !item.active && item.source && item.outcome !== "succeeded";
 
   return (
-    <li className={`activity-row activity-row--${tone(item)}`}>
+    <li className={`activity-row activity-row--${tone(item)}`} {...(item.job_id ? itemMark("job", item.job_id) : {})}>
       <div className="activity-row__head">
+        {item.job_id ? <PickItem kind="job" id={item.job_id} name={item.label} /> : null}
         <span className={`state-chip state-chip--${tone(item)}`}>{stateLabel(item)}</span>
         <span className="activity-row__label">{item.label}</span>
         <span className="activity-row__meta muted small">

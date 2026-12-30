@@ -225,6 +225,7 @@ TOOL_PERMISSIONS = {
     "talk_to_agent": "knowledge.use",
     "agent_session": "knowledge.use",
     "ask_my_agent": "knowledge.use",
+    "action_sets": "knowledge.use",
     "follow_my_agent": "knowledge.use",
     "stop_my_agent": "knowledge.use",
     "list_my_agent_actions": "knowledge.use",

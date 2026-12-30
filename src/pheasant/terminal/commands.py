@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from pheasant.terminal import catalog, flags, show, wire
+from pheasant.terminal import catalog, flags, sets, show, wire
 from pheasant.terminal.wire import Failed, Region
 
 ENDED = frozenset({"failed", "superseded", "removed"})
@@ -309,6 +309,7 @@ OWN: dict[str, tuple[Callable[[list[str]], int], str]] = {
     "tools": (list_tools, "list every command; add words to narrow it"),
     "upload": (upload, "send files or folders from this computer"),
     "api": (api, "send any HTTP API request"),
+    "sets": (sets.main, "steps you keep and run by name"),
     "call": (explicit, "run a command by its full name"),
 }
 

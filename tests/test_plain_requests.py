@@ -73,12 +73,13 @@ def test_one_message_becomes_several_steps_that_each_show_what_they_do(region):
     assert "q3-launch" not in _names(region)
 
     done = _do(region, card)
-    [copy] = done["parts"]
+    [keep] = done["parts"]
     assert _names(region)["q3-launch"] == "active"
-    assert copy["title"] == "Copy docs" and copy["warnings"] and len(copy["then"]) == 1
-    [keep] = _do(region, copy)["parts"]
-    assert keep["title"] == "Keep Q3 launch" and "then" not in keep
-    assert _do(region, keep)["parts"] == []
+    assert keep["title"] == "Keep Q3 launch" and keep["then_says"] == ["Copy docs"]
+    [copy] = _do(region, keep)["parts"]
+    assert copy["title"] == "Copy docs" and copy["warnings"] and "then" not in copy
+    for left in _do(region, copy)["parts"]:
+        assert left["code"] is None and all(one["pressed"] for one in left["steps"])
 
 
 def test_doing_all_stops_before_a_step_that_carries_a_warning(region):
@@ -105,9 +106,14 @@ def test_changed_later_steps_are_refused(region):
     assert "q3-launch" not in _names(region)
 
 
-def test_a_name_that_is_not_there_is_said_before_anything_is_done(region):
+def test_a_name_that_is_not_there_is_said_and_the_clear_steps_are_kept(region):
     steps = [MADE, {"do": "archive", "kb": "Moon base"}]
-    [part] = _say(region, "make Q3, put Moon base away", {"kind": "do", "steps": steps})["parts"]
+    [card] = _say(region, "make Q3, put Moon base away", {"kind": "do", "steps": steps})["parts"]
+    made, unclear = card["steps"]
+    assert made["state"] == "ready" and unclear["state"] == "unclear"
+    assert "Moon base" in unclear["problem"] and "then" not in card
+    alone = {"kind": "do", "steps": steps[1:]}
+    [part] = _say(region, "put Moon base away", alone)["parts"]
     assert part["tone"] == "problem" and "Moon base" in part["text"]
 
 

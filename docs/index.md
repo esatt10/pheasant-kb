@@ -44,6 +44,7 @@ stack as its reference.
 | Ask questions and browse sources in the web UI | [Ask your knowledge base](how-to/chat-and-ui.md) |
 | Get longer answers, follow-ups and diagrams | [Answers, conversations and visuals](how-to/conversations-and-visuals.md) |
 | Ask, correct and manage by writing in plain words, in one knowledge base or all of them | [Talk to the agent](how-to/talk-to-the-agent.md) |
+| Have several things done with one press, keep them as a set, and use the agent on any page | [Several steps and sets](how-to/action-sets.md) |
 | Read, steward and switch off the wiki written from your documents | [The living wiki](how-to/living-wiki.md) |
 | See what the agent did, undo it, and set or lock what a session may use | [Agent sessions](how-to/agent-sessions.md) |
 | Correct a wrong answer, or undo "unanswered" | [Corrections](how-to/corrections.md) |

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useDeferredValue, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
+import { OpenItem } from "../agent/OpenItem";
 import { AccessPanel } from "../admin/AccessPanel";
 import { AgentsPanel } from "../admin/AgentsPanel";
 import { AnswersPanel } from "../admin/AnswersPanel";
@@ -70,6 +71,7 @@ export function AdminPage() {
   const list = <SettingsList key={current.id} settings={here} knowledgeBase={scope.knowledgeBase} />;
   return (
     <div className="page page--wide admin-page">
+      <OpenItem kind="section" id={words || current.id.includes(":") ? null : current.id} />
       <header className="page__header admin-top">
         <h1>Administration</h1>
         <div className="admin-find">

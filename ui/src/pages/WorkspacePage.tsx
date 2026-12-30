@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PickItem, itemMark } from "../agent/OpenItem";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "../components/form";
 import { useNavigate } from "react-router-dom";
@@ -62,8 +63,9 @@ export function WorkspacePage() {
       <PackRequests />
       <ul className="workspace__grid" aria-label="Knowledge bases">
         {entries.map((entry) => (
-          <li key={entry.id} className={`workspace__card${entry.id === active ? " workspace__card--active" : ""}`}>
+          <li key={entry.id} {...itemMark("knowledge_base", entry.id)} className={`workspace__card${entry.id === active ? " workspace__card--active" : ""}`}>
             <div className="workspace__card-head">
+              <PickItem kind="knowledge_base" id={entry.id} name={entry.name} />
               <h2>{entry.name}</h2>
               {entry.id === active ? <span className="pill pill--accent">Open</span> : null}
               {entry.id === configured ? <span className="pill">Region's own</span> : null}

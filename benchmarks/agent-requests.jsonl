@@ -1,0 +1,120 @@
+{"text": "pause this one", "tab": "sources", "open": ["source:handbook"], "kind": "do", "steps": [{"do": "pause_source", "source": "handbook"}]}
+{"text": "read it again now", "tab": "sources", "open": ["source:handbook"], "kind": "do", "steps": [{"do": "sync_source", "source": "handbook"}]}
+{"text": "start reading support again", "tab": "sources", "kind": "do", "steps": [{"do": "resume_source", "source": "support"}]}
+{"text": "read this every 6 hours", "tab": "sources", "open": ["source:handbook"], "kind": "do", "steps": [{"do": "schedule_source", "source": "handbook", "hours": "6"}]}
+{"text": "get rid of the pricing source", "tab": "sources", "kind": "do", "steps": [{"do": "remove_source", "source": "pricing"}]}
+{"text": "stop the sync that is running on guides", "tab": "sources", "kind": "do", "steps": [{"do": "stop_sync", "source": "guides"}]}
+{"text": "make maria@example.com the owner of this source", "tab": "sources", "open": ["source:handbook"], "kind": "do", "steps": [{"do": "sources.set_owner", "source": "handbook", "owner": "maria@example.com"}]}
+{"text": "export it as a zip", "tab": "sources", "open": ["source:support"], "kind": "do", "steps": [{"do": "sources.export", "source": "support", "format": "zip"}]}
+{"text": "turn this source off", "tab": "sources", "open": ["source:support"], "kind": "do", "steps": [{"do": "sources.turn_off", "source": "support"}]}
+{"text": "add https://docs.example.org/guide here", "tab": "sources", "kind": "do", "steps": [{"do": "add_source", "target": "https://docs.example.org/guide"}]}
+{"text": "make support/refunds.md private so only I can open it", "tab": "sources", "open": ["source:support"], "kind": "do", "steps": [{"do": "documents.set_private", "source": "support", "path": "support/refunds.md"}]}
+{"text": "check guides for secrets", "tab": "sources", "kind": "do", "steps": [{"do": "guard.scan", "source": "guides"}]}
+{"text": "delete old-prices.md from pricing", "tab": "sources", "kind": "do", "steps": [{"do": "remove_documents", "source": "pricing", "documents": "old-prices.md"}]}
+{"text": "bring back old-prices.md", "tab": "sources", "kind": "do", "steps": [{"do": "restore_documents", "documents": "old-prices.md"}]}
+{"text": "add this video https://video.example.org/talk", "tab": "sources", "kind": "do", "steps": [{"do": "media.add_links", "addresses": "https://video.example.org/talk"}]}
+{"text": "make a private knowledge base called Harvest plan", "tab": "builder", "kind": "do", "steps": [{"do": "create", "name": "Harvest plan"}]}
+{"text": "rename this to Field guide", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "do", "steps": [{"do": "rename", "kb": "Field notes", "name": "Field guide"}]}
+{"text": "let ana@example.com open this", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "do", "steps": [{"do": "add_member", "kb": "Field notes", "person": "ana@example.com"}]}
+{"text": "only members should see this", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "do", "steps": [{"do": "set_visibility", "kb": "Field notes", "visibility": "members"}]}
+{"text": "put Old trials away", "tab": "builder", "kind": "do", "steps": [{"do": "archive", "kb": "Old trials"}]}
+{"text": "delete Old trials", "tab": "builder", "kind": "do", "steps": [{"do": "remove", "kb": "Old trials"}]}
+{"text": "keep this for 30 days only", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "do", "steps": [{"do": "keep", "kb": "Field notes", "days": "30"}]}
+{"text": "make a copy of this called Field notes test", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "do", "steps": [{"do": "copy", "kb": "Field notes", "name": "Field notes test"}]}
+{"text": "combine Field notes and Market research into Everything", "tab": "builder", "kind": "do", "steps": [{"do": "combine", "name": "Everything", "bases": "Market research"}]}
+{"text": "take ben@example.com out of Market research", "tab": "workspace", "kind": "do", "steps": [{"do": "remove_member", "kb": "Market research", "person": "ben@example.com"}]}
+{"text": "hand Market research to ana@example.com", "tab": "workspace", "kind": "do", "steps": [{"do": "set_owner", "kb": "Market research", "person": "ana@example.com"}]}
+{"text": "bring Old trials back", "tab": "workspace", "kind": "do", "steps": [{"do": "restore", "kb": "Old trials"}]}
+{"text": "make lee@example.com a contributor", "tab": "workspace", "kind": "do", "steps": [{"do": "access.give", "person": "lee@example.com", "role": "contributor"}]}
+{"text": "build the wiki", "tab": "wiki", "kind": "do", "steps": [{"do": "wiki.build"}]}
+{"text": "publish this page", "tab": "wiki", "open": ["wiki_page:Onboarding"], "kind": "do", "steps": [{"do": "wiki.publish", "page": "Onboarding"}]}
+{"text": "turn this page down", "tab": "wiki", "open": ["wiki_page:Onboarding"], "kind": "do", "steps": [{"do": "wiki.turn_down", "page": "Onboarding"}]}
+{"text": "stop writing the wiki for now", "tab": "wiki", "kind": "do", "steps": [{"do": "wiki.pause"}]}
+{"text": "always keep a page on Refunds", "tab": "wiki", "kind": "do", "steps": [{"do": "wiki.pin", "subject": "Refunds"}]}
+{"text": "no page about Parking please", "tab": "wiki", "kind": "do", "steps": [{"do": "wiki.drop", "subject": "Parking"}]}
+{"text": "put the page back the way it was before", "tab": "wiki", "open": ["wiki_page:Onboarding"], "kind": "do", "steps": [{"do": "wiki.undo", "page": "Onboarding"}]}
+{"text": "put this report away", "tab": "artifacts", "open": ["report:Spring summary"], "kind": "do", "steps": [{"do": "saved.put_away", "titles": "Spring summary"}]}
+{"text": "this finding is right, confirm it", "tab": "artifacts", "open": ["finding:Rain delays shipping"], "kind": "do", "steps": [{"do": "findings.decide", "finding": "Rain delays shipping", "decision": "confirm"}]}
+{"text": "write me a report on our refund rules", "tab": "artifacts", "kind": "do", "steps": [{"do": "drafts.start", "request": "refund"}]}
+{"text": "keep an eye on whether the price of seed changes", "tab": "watches", "kind": "do", "steps": [{"do": "watches.add", "question": "seed"}]}
+{"text": "stop watching this", "tab": "watches", "open": ["watch:Seed price"], "kind": "do", "steps": [{"do": "watches.stop", "watch": "Seed price"}]}
+{"text": "pause it for now", "tab": "watches", "open": ["watch:Seed price"], "kind": "do", "steps": [{"do": "watches.pause", "watch": "Seed price"}]}
+{"text": "run this now", "tab": "schedules", "open": ["task:Monday summary"], "kind": "do", "steps": [{"do": "schedules.run", "task": "Monday summary"}]}
+{"text": "do not run this any more until I say", "tab": "schedules", "open": ["task:Monday summary"], "kind": "do", "steps": [{"do": "schedules.pause", "task": "Monday summary"}]}
+{"text": "delete this one", "tab": "schedules", "open": ["task:Monday summary"], "kind": "do", "steps": [{"do": "schedules.delete", "task": "Monday summary"}]}
+{"text": "give this to ana@example.com", "tab": "gaps", "open": ["gap:How do refunds work abroad?"], "kind": "do", "steps": [{"do": "gaps.decide", "gap": "How do refunds work abroad?", "decision": "assign", "person": "ana@example.com"}]}
+{"text": "this is not a real gap, turn it down", "tab": "gaps", "open": ["gap:How do refunds work abroad?"], "kind": "do", "steps": [{"do": "gaps.decide", "gap": "How do refunds work abroad?", "decision": "reject"}]}
+{"text": "measure search now", "tab": "quality", "kind": "do", "steps": [{"do": "quality.measure"}]}
+{"text": "try to make search better", "tab": "tuning", "kind": "do", "steps": [{"do": "quality.tune"}]}
+{"text": "stop that", "tab": "tuning", "open": ["tuning_run:Tuning, 14 Dec"], "kind": "do", "steps": [{"do": "quality.stop_tuning"}]}
+{"text": "clear the finished jobs", "tab": "activity", "kind": "do", "steps": [{"do": "jobs.clear_finished"}]}
+{"text": "turn web search off for everybody", "tab": "admin", "kind": "do", "steps": [{"do": "settings.change", "setting": "web", "value": ""}]}
+{"text": "lock out ben@example.com", "tab": "admin", "kind": "do", "steps": [{"do": "access.lock_out", "person": "ben@example.com"}]}
+{"text": "pause the handbook source", "tab": "wiki", "kind": "do", "steps": [{"do": "pause_source", "source": "handbook"}]}
+{"text": "read pricing again", "tab": "schedules", "kind": "do", "steps": [{"do": "sync_source", "source": "pricing"}]}
+{"text": "make a private knowledge base called Trials", "tab": "quality", "kind": "do", "steps": [{"do": "create", "name": "Trials"}]}
+{"text": "rename Market research to Markets", "tab": "artifacts", "kind": "do", "steps": [{"do": "rename", "kb": "Market research", "name": "Markets"}]}
+{"text": "build the wiki", "tab": "admin", "kind": "do", "steps": [{"do": "wiki.build"}]}
+{"text": "measure how good search is", "tab": "watches", "kind": "do", "steps": [{"do": "quality.measure"}]}
+{"text": "publish the Onboarding wiki page", "tab": "sources", "kind": "do", "steps": [{"do": "wiki.publish", "page": "Onboarding"}]}
+{"text": "run the Monday summary now", "tab": "graph", "kind": "do", "steps": [{"do": "schedules.run", "task": "Monday summary"}]}
+{"text": "pause these", "tab": "sources", "picked": ["source:handbook", "source:support"], "kind": "do", "steps": [{"do": "pause_source", "source": "handbook"}, {"do": "pause_source", "source": "support"}]}
+{"text": "read these again", "tab": "sources", "picked": ["source:handbook", "source:support"], "kind": "do", "steps": [{"do": "sync_source", "source": "handbook"}, {"do": "sync_source", "source": "support"}]}
+{"text": "read handbook and pricing again, then build the wiki", "tab": "sources", "kind": "do", "steps": [{"do": "sync_source", "source": "handbook"}, {"do": "sync_source", "source": "pricing"}, {"do": "wiki.build"}]}
+{"text": "pause this and read support again", "tab": "sources", "open": ["source:handbook"], "kind": "do", "steps": [{"do": "pause_source", "source": "handbook"}, {"do": "sync_source", "source": "support"}]}
+{"text": "delete pricing and pause guides", "tab": "sources", "kind": "do", "steps": [{"do": "remove_source", "source": "pricing"}, {"do": "pause_source", "source": "guides"}]}
+{"text": "add https://a.example.org and https://b.example.org, and pause support", "tab": "sources", "kind": "do", "steps": [{"do": "add_sources", "targets": "https://a.example.org"}, {"do": "pause_source", "source": "support"}]}
+{"text": "start handbook again and read it every 12 hours", "tab": "sources", "kind": "do", "steps": [{"do": "resume_source", "source": "handbook"}, {"do": "schedule_source", "source": "handbook", "hours": "12"}]}
+{"text": "read everything here again", "tab": "sources", "kind": "do", "steps": [{"do": "sync_source", "source": "handbook"}, {"do": "sync_source", "source": "support"}, {"do": "sync_source", "source": "pricing"}, {"do": "sync_source", "source": "guides"}]}
+{"text": "check this for secrets, then export it as a zip", "tab": "sources", "open": ["source:support"], "kind": "do", "steps": [{"do": "guard.scan", "source": "support"}, {"do": "sources.export", "source": "support", "format": "zip"}]}
+{"text": "turn off support and pricing", "tab": "sources", "kind": "do", "steps": [{"do": "sources.turn_off", "source": "support"}, {"do": "sources.turn_off", "source": "pricing"}]}
+{"text": "give both to maria@example.com", "tab": "sources", "picked": ["source:handbook", "source:support"], "kind": "do", "steps": [{"do": "sources.set_owner", "source": "handbook", "owner": "maria@example.com"}, {"do": "sources.set_owner", "source": "support", "owner": "maria@example.com"}]}
+{"text": "stop the sync on guides and start it again", "tab": "sources", "kind": "do", "steps": [{"do": "stop_sync", "source": "guides"}, {"do": "sync_source", "source": "guides"}]}
+{"text": "copy handbook to Market research and read it there", "tab": "sources", "kind": "do", "steps": [{"do": "copy_source", "source": "handbook", "kb": "Market research"}, {"do": "sync_source", "source": "handbook", "kb": "Market research"}]}
+{"text": "move pricing to Market research, then pause support here", "tab": "sources", "kind": "do", "steps": [{"do": "move_source", "source": "pricing", "kb": "Market research"}, {"do": "pause_source", "source": "support"}]}
+{"text": "remove old-prices.md from pricing and read pricing again", "tab": "sources", "kind": "do", "steps": [{"do": "remove_documents", "source": "pricing", "documents": "old-prices.md"}, {"do": "sync_source", "source": "pricing"}]}
+{"text": "make a private knowledge base called Q3 launch, copy handbook into it and keep it for a month", "tab": "builder", "kind": "do", "steps": [{"do": "create", "name": "Q3 launch"}, {"do": "copy_source", "source": "handbook", "kb": "Q3 launch"}, {"do": "keep", "kb": "Q3 launch", "days": "30"}]}
+{"text": "create Trials and Harvest", "tab": "builder", "kind": "do", "steps": [{"do": "create", "name": "Trials"}, {"do": "create", "name": "Harvest"}]}
+{"text": "rename this to Field guide and let ana@example.com in", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "do", "steps": [{"do": "rename", "name": "Field guide"}, {"do": "add_member", "person": "ana@example.com"}]}
+{"text": "let ana@example.com and ben@example.com open this", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "do", "steps": [{"do": "add_member", "person": "ana@example.com"}, {"do": "add_member", "person": "ben@example.com"}]}
+{"text": "put Old trials away and make Market research members only", "tab": "builder", "kind": "do", "steps": [{"do": "archive", "kb": "Old trials"}, {"do": "set_visibility", "kb": "Market research", "visibility": "members"}]}
+{"text": "copy this as Backup, then rename this to Live notes", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "do", "steps": [{"do": "copy", "kb": "Field notes", "name": "Backup"}, {"do": "rename", "kb": "Field notes", "name": "Live notes"}]}
+{"text": "make Travel, add https://trips.example.org to it and let lee@example.com open it", "tab": "builder", "kind": "do", "steps": [{"do": "create", "name": "Travel"}, {"do": "add_source", "target": "https://trips.example.org", "kb": "Travel"}, {"do": "add_member", "person": "lee@example.com", "kb": "Travel"}]}
+{"text": "take ben@example.com out of Market research and give it to ana@example.com", "tab": "workspace", "kind": "do", "steps": [{"do": "remove_member", "person": "ben@example.com", "kb": "Market research"}, {"do": "set_owner", "person": "ana@example.com", "kb": "Market research"}]}
+{"text": "bring back Old trials and rename it Trials 2025", "tab": "workspace", "kind": "do", "steps": [{"do": "restore", "kb": "Old trials"}, {"do": "rename", "kb": "Old trials", "name": "Trials 2025"}]}
+{"text": "publish this and always keep a page on Refunds", "tab": "wiki", "open": ["wiki_page:Onboarding"], "kind": "do", "steps": [{"do": "wiki.publish", "page": "Onboarding"}, {"do": "wiki.pin", "subject": "Refunds"}]}
+{"text": "publish these", "tab": "wiki", "picked": ["wiki_page:Onboarding", "wiki_page:Refunds"], "kind": "do", "steps": [{"do": "wiki.publish", "page": "Onboarding"}, {"do": "wiki.publish", "page": "Refunds"}]}
+{"text": "start the wiki again and build it", "tab": "wiki", "kind": "do", "steps": [{"do": "wiki.resume"}, {"do": "wiki.build"}]}
+{"text": "drop Parking and build the wiki again", "tab": "wiki", "kind": "do", "steps": [{"do": "wiki.drop", "subject": "Parking"}, {"do": "wiki.build"}]}
+{"text": "confirm this one and write a report on shipping delays", "tab": "artifacts", "open": ["finding:Rain delays shipping"], "kind": "do", "steps": [{"do": "findings.decide", "finding": "Rain delays shipping", "decision": "confirm"}, {"do": "drafts.start", "request": "shipping"}]}
+{"text": "pause Seed price and stop Fuel price", "tab": "watches", "kind": "do", "steps": [{"do": "watches.pause", "watch": "Seed price"}, {"do": "watches.stop", "watch": "Fuel price"}]}
+{"text": "watch for new refund rules and for changes to opening hours", "tab": "watches", "kind": "do", "steps": [{"do": "watches.add", "question": "refund"}, {"do": "watches.add", "question": "opening hours"}]}
+{"text": "run Monday summary now and pause Friday check", "tab": "schedules", "kind": "do", "steps": [{"do": "schedules.run", "task": "Monday summary"}, {"do": "schedules.pause", "task": "Friday check"}]}
+{"text": "pause both", "tab": "schedules", "picked": ["task:Monday summary", "task:Friday check"], "kind": "do", "steps": [{"do": "schedules.pause", "task": "Monday summary"}, {"do": "schedules.pause", "task": "Friday check"}]}
+{"text": "mark this fixed and read support again", "tab": "gaps", "open": ["gap:How do refunds work abroad?"], "kind": "do", "steps": [{"do": "gaps.decide", "gap": "How do refunds work abroad?", "decision": "fix_applied"}, {"do": "sync_source", "source": "support"}]}
+{"text": "measure search and tidy up held things", "tab": "quality", "kind": "do", "steps": [{"do": "quality.measure"}, {"do": "health.tidy"}]}
+{"text": "measure search first, then tune it", "tab": "tuning", "kind": "do", "steps": [{"do": "quality.measure"}, {"do": "quality.tune"}]}
+{"text": "clear finished jobs and read handbook again", "tab": "activity", "kind": "do", "steps": [{"do": "jobs.clear_finished"}, {"do": "sync_source", "source": "handbook"}]}
+{"text": "lock out ben@example.com and make lee@example.com an admin", "tab": "admin", "kind": "do", "steps": [{"do": "access.lock_out", "person": "ben@example.com"}, {"do": "access.give", "person": "lee@example.com", "role": "admin"}]}
+{"text": "read handbook again, even if that fails then pause guides", "tab": "graph", "kind": "do", "steps": [{"do": "sync_source", "source": "handbook"}, {"do": "pause_source", "source": "guides"}]}
+{"text": "make a knowledge base called Reports and pause pricing", "tab": "artifacts", "kind": "do", "steps": [{"do": "create", "name": "Reports"}, {"do": "pause_source", "source": "pricing"}]}
+{"text": "what does the handbook say about leave?", "tab": "sources", "open": ["source:handbook"], "kind": "question"}
+{"text": "who approves a refund over 500?", "tab": "sources", "kind": "question"}
+{"text": "summarize this page", "tab": "wiki", "open": ["wiki_page:Onboarding"], "kind": "question"}
+{"text": "what are the main points of this report?", "tab": "artifacts", "open": ["report:Spring summary"], "kind": "question"}
+{"text": "how are refunds and shipping related?", "tab": "graph", "kind": "question"}
+{"text": "what is this knowledge base about?", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "question"}
+{"text": "how do refunds work abroad?", "tab": "gaps", "kind": "question"}
+{"text": "how do I pause a pump in winter?", "tab": "sources", "kind": "question"}
+{"text": "when should I build a cold frame?", "tab": "wiki", "kind": "question"}
+{"text": "what happens on Mondays at the farm?", "tab": "schedules", "kind": "question"}
+{"text": "compare the refund rules in support and handbook", "tab": "sources", "kind": "question"}
+{"text": "what is the price of seed today according to our notes?", "tab": "watches", "kind": "question"}
+{"text": "when was this last read?", "tab": "sources", "open": ["source:handbook"], "kind": "look"}
+{"text": "which sources are paused?", "tab": "sources", "kind": "look"}
+{"text": "what is running right now?", "tab": "activity", "kind": "look"}
+{"text": "is web search on?", "tab": "admin", "kind": "look"}
+{"text": "who can open this?", "tab": "builder", "open": ["knowledge_base:Field notes"], "kind": "look"}
+{"text": "when does this run next?", "tab": "schedules", "open": ["task:Monday summary"], "kind": "look"}
+{"text": "why did the last sync fail?", "tab": "activity", "kind": "look"}
+{"text": "how many documents are in support?", "tab": "sources", "kind": "look"}

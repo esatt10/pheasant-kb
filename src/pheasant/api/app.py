@@ -117,6 +117,7 @@ from pheasant.services import (
     pack_follow,
     private_text,
     proposals,
+    step_runner,
     visibility,
 )
 from pheasant.services import assistant as assistant_service
@@ -994,6 +995,7 @@ def create_app(
                 )
 
             loop.run_in_executor(None, workers.running_as(workers.SYNCS, _run_startup))
+        step_runner.at_start(app.state.services, role_policy.serves_ui)
 
         def _warm_workflows() -> None:
             from pheasant.assistant.workflows.agentic import warm

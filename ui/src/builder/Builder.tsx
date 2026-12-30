@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useOpenItem } from "../agent/OpenItem";
 import { ExportPackDialog } from "../packs/ExportPackDialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -78,6 +79,7 @@ function Session() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [catalogs, setCatalogs] = useState<Record<string, Catalog>>({});
   const [selection, setSelection] = useState<Selection>(null);
+  useOpenItem("knowledge_base", selection?.kind === "kb" ? selection.id : null);
   const [target, setTarget] = useState(NEW_MODEL);
   const [file, setFile] = useState<{ kb: string; doc: Doc } | null>(null);
   const [busy, setBusy] = useState("");

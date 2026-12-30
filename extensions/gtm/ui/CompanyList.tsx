@@ -1,4 +1,6 @@
 import { SkeletonRows } from "@pheasant/ui/components/Skeleton";
+import { itemMark, useOpenItem, useSelectedItems } from "@pheasant/ui/agent/OpenItem";
+import { localName } from "@pheasant/ui/agent/workspaceModel";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -48,6 +50,9 @@ export function CompanyList({source,rows,standing,criteria,change,link,loading,m
   const data=profile.data;
   const selected=rows.filter(r=>selection.includes(r.company_id));
   const all=rows.length>0&&selected.length===rows.length;
+  const catalog=localName(source);
+  useSelectedItems("company",selected.map(r=>({id:`${catalog}/${r.company_id}`,name:r.company})));
+  useOpenItem("company",preview?`${catalog}/${preview}`:null);
   const sort=(key:Sort)=>change({...criteria,sort:key,descending:criteria.sort===key&&!criteria.descending,offset:0});
   const heading=(key:Sort,label:string)=><th scope="col" aria-sort={criteria.sort===key?(criteria.descending?"descending":"ascending"):"none"}>
     <Button variant="plain" onClick={()=>sort(key)}>{label} <span>{criteria.sort===key?(criteria.descending?"↓":"↑"):"↕"}</span></Button></th>;
@@ -73,7 +78,7 @@ export function CompanyList({source,rows,standing,criteria,change,link,loading,m
         const id=r.company_id,s=standing.find(x=>x.company_id===id);
         const checked=selection.includes(id);
         const label=s&&needsReview(s)?"Review":s?.status==="collecting"||s?.refresh_requested?"Updating":"Indexed";
-        return <tr key={id} className={checked||preview===id?"is-selected":""}>
+        return <tr key={id} {...itemMark("company",`${catalog}/${id}`)} className={checked||preview===id?"is-selected":""}>
           <td><Checkbox checked={checked} aria-label={"Select "+r.company} onChange={()=>setSelection(checked?selection.filter(x=>x!==id):[...selection,id])}/></td>
           <td><Link className="crm-identity" to={link(id)}>{avatar(r.company)}<span><strong>{r.company}</strong>{!enabled("domain")&&<small>{r.domain}</small>}</span></Link></td>
           {enabled("segment")&&<td><span className="crm-tag">{segmentLabel(r.segment)}</span></td>}

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { CostSummary, costText } from "@pheasant/ui/admin/CostSummary";
 import { pollEvery } from "@pheasant/ui/api/polling";
 import { gtmApi } from "./api";
-import { gtmLocation } from "./GtmCatalog";
+import { gtmLocation } from "./catalog";
 import type { GtmTelemetry } from "./types";
 import { Button, Select } from "@pheasant/ui/components/form";
 

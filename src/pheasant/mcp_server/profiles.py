@@ -114,9 +114,9 @@ def profiles() -> dict[str, Profile]:
         ),
         ME: Profile(
             ME,
-            frozenset(MY_TOOLS),
-            "Your own pheasant agent: ask it, follow and stop a run, see what it can do and "
-            "what waits for your approval. Off until an Admin switches it on.",
+            frozenset((*MY_TOOLS, "action_sets")),
+            "Your own pheasant agent: ask it, follow and stop a run, run your sets of steps, see "
+            "what it can do and what waits for your approval. Off until an Admin switches it on.",
         ),
         WORK: Profile(
             WORK,

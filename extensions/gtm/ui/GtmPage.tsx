@@ -7,7 +7,8 @@ import type { SourceRecord } from "@pheasant/ui/api/types";
 import { SkeletonRows } from "@pheasant/ui/components/Skeleton";
 import { SourceSyncProgress } from "@pheasant/ui/components/SyncProgress";
 import { GtmRegistration } from "./GtmRegistration";
-import { GtmCatalog, isGtmCatalog } from "./GtmCatalog";
+import { GtmCatalog } from "./GtmCatalog";
+import { isGtmCatalog } from "./catalog";
 import "./workspace.css";
 import { Button, Select } from "@pheasant/ui/components/form";
 

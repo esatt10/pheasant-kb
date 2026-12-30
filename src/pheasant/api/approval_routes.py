@@ -9,12 +9,15 @@ from pheasant.services import agent_runs, approvals, holding, my_agent
 
 
 class RunBody(BaseModel):
-    text: str
+    text: str = ""
     conversation_id: str | None = None
     scope: str | None = None
     knowledge_base: str | None = None
     settings: dict[str, Any] | None = None
     tz: str = "UTC"
+    page: dict[str, Any] | str | None = None
+    set: str | None = None
+    values: dict[str, Any] = {}
 
 
 class AddressBody(BaseModel):
@@ -78,6 +81,9 @@ def register_approval_routes(app: FastAPI, services: Any) -> None:
             knowledge_base=body.knowledge_base,
             settings=body.settings,
             tz=body.tz,
+            page=body.page,
+            set=body.set,
+            values=body.values,
         )
 
     @app.get("/agent/runs", description="Your last runs, newest first.")

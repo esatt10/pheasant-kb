@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { onApiAuthChanged, request } from "@pheasant/ui/api/client";
 import type { SourceRecord } from "@pheasant/ui/api/types";
 import { usePermissions } from "@pheasant/ui/state/permissions";
-import { isGtmCatalog } from "./GtmCatalog";
+import { isGtmCatalog } from "./catalog";
 import { GtmScrollArea } from "./GtmScrollArea";
 
 const GROUPS = {

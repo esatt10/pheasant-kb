@@ -1,17 +1,21 @@
-import { lazy } from "react";
+import { Suspense, lazy } from "react";
 import type { SourceEditorProps, UiExtension } from "@pheasant/ui/extensions";
-import { GtmRegistration } from "./GtmRegistration";
 
+const GtmRegistration = lazy(() => import("./GtmRegistration").then((module) => ({ default: module.GtmRegistration })));
 const GtmPage = lazy(() => import("./GtmPage").then((module) => ({ default: module.GtmPage })));
 const GtmTelemetryPanel = lazy(() => import("./GtmTelemetryPanel").then((module) => ({ default: module.GtmTelemetryPanel })));
 import { GtmResearchDocuments } from "./GtmResearchDocuments";
-import { gtmLocation, isGtmCatalog } from "./GtmCatalog";
+import { gtmLocation, isGtmCatalog } from "./catalog";
 import "./styles.css";
 
 function SourceEditor({ source, onClose }: SourceEditorProps) {
-  return source && isGtmCatalog(source)
-    ? <GtmRegistration catalogName={source.name} onClose={onClose} />
-    : <GtmRegistration source={source} onClose={onClose} />;
+  return (
+    <Suspense fallback={null}>
+      {source && isGtmCatalog(source)
+        ? <GtmRegistration catalogName={source.name} onClose={onClose} />
+        : <GtmRegistration source={source} onClose={onClose} />}
+    </Suspense>
+  );
 }
 
 export default {

@@ -1,5 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { ListCard } from "../agent/ListCard";
+import { listsApi } from "../agent/listApi";
 import { request } from "../api/client";
 import { Button, serviceErrorMessage } from "../components/form";
 import { StepDone } from "./StepDone";
@@ -20,6 +22,12 @@ function Head({ title, says }: { title: string; says: string }) {
       <Link className="btn btn--small" to="/agent">Back to the agent</Link>
     </header>
   );
+}
+
+function ApprovedList({ id }: { id: string }) {
+  const list = useQuery({ queryKey: ["agent-list", id], queryFn: () => listsApi.read(id), retry: false });
+  if (list.isError) return <p className="error" role="alert">{serviceErrorMessage(list.error)}</p>;
+  return list.data ? <ListCard shown={list.data} /> : <p className="muted">Reading it…</p>;
 }
 
 export function ApprovalView({ id }: { id: string }) {
@@ -43,7 +51,8 @@ export function ApprovalView({ id }: { id: string }) {
       <Head title="Your approval" says="Your agent prepared this. Nothing happens until you press." />
       {held.isError ? <p className="error" role="alert">{serviceErrorMessage(held.error)}</p> : null}
       {held.isLoading ? <p className="muted">Reading it…</p> : null}
-      {one ? (
+      {one?.list ? <ApprovedList id={one.list} /> : null}
+      {one && !one.list ? (
         <section className={`fixcard${one.danger ? " fixcard--danger" : ""}`} aria-label={one.title}>
           <h2>{one.title}</h2>
           <p className="muted">{approvalState(one.state)}{one.state === "waiting" ? `, until ${when(one.expires_at)}` : ""}</p>

@@ -1,15 +1,27 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
-from dataclasses import replace
+import threading
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pheasant.assistant import look_reader
 from pheasant.assistant import manage_words as words
 from pheasant.assistant import request_reader as reader
 from pheasant.registry.kb_names import local_name
-from pheasant.services import ServiceContext, agent_lookups, manage_hear, manage_more, virtual_kbs
+from pheasant.services import (
+    ServiceContext,
+    agent_lookups,
+    agent_page,
+    agent_settings,
+    agent_timing,
+    manage_hear,
+    manage_more,
+    virtual_kbs,
+)
 from pheasant.services.agent_scope import Scope
 
 logger = logging.getLogger(__name__)
@@ -28,7 +40,7 @@ _ALL = (
 )
 
 
-def _model(context: ServiceContext, effort: str | None = None) -> Any:
+def writer(context: ServiceContext, effort: str | None = None) -> Any:
     from pheasant.assistant.llm import at_effort
     from pheasant.services import draft_checks
 
@@ -37,6 +49,9 @@ def _model(context: ServiceContext, effort: str | None = None) -> Any:
         return None
     llm, _ = at_effort(llm, effort or "low")
     return replace(llm, timeout=reader.READ_SECONDS)
+
+
+_model = writer
 
 
 def _decider(context: ServiceContext, llm: Any) -> Any:
@@ -90,32 +105,84 @@ def _by_words(text: str) -> reader.Plan | None:
     return reader.Plan(reader.LOOK, looks=looks) if looks else None
 
 
-def read(
-    context: ServiceContext,
-    text: str,
-    recent: Sequence[Any],
-    scope: Scope,
-    sure: bool = False,
-    effort: str | None = None,
-    web: bool = False,
-) -> reader.Plan | None:
+def fits(page: Any) -> frozenset[str]:
+    from pheasant.services import agent_actions
+
+    areas = set(page.tab.areas) if page is not None else set()
+    if not areas:
+        return frozenset()
+    every = agent_actions.every()
+    return frozenset(name for name, one in every.items() if one.area in areas) | words.READS
+
+
+class _Early:
+    def __init__(self, told: Callable[[int, reader.Step], None]) -> None:
+        self._told, self._known = told, {*reader.OPERATIONS, *manage_more.described()}
+        self._lock = threading.Lock()
+        self._written, self._said, self._open = "", 0, False
+
+    def __call__(self, delta: str) -> None:
+        with self._lock:
+            self._written += delta
+            self._tell()
+
+    def restart(self) -> None:
+        with self._lock:
+            self._written, self._said = "", 0
+
+    def open(self) -> None:
+        with self._lock:
+            self._open = True
+            self._tell()
+
+    def _tell(self) -> None:
+        if not self._open:
+            return
+        for step in reader.begun(self._written, self._known)[self._said :]:
+            self._said += 1
+            self._told(self._said, step)
+
+
+@dataclass(frozen=True)
+class Asked:
+    text: str
+    recent: Sequence[Any]
+    scope: Scope
+    sure: bool = False
+    effort: str | None = None
+    web: bool = False
+    page: Any = None
+    on_step: Callable[[int, reader.Step], None] | None = None
+
+
+def read(context: ServiceContext, asked: Asked) -> reader.Plan | None:
+    text, recent = asked.text, asked.recent
     last = recent[-1] if recent else None
-    sure = sure or bool(isinstance(last, dict) and last.get("asked"))
+    sure = asked.sure or bool(isinstance(last, dict) and last.get("asked"))
+    weighed = reader.Weighed(1.0)
     try:
-        llm = _model(context, effort)
+        llm = _model(context, asked.effort)
         if llm is None:
             return _by_words(text)
-        before = _before(recent)
-        if sure:
-            weighed = reader.Weighed(1.0)
+        before = "\n\n".join(filter(None, (_before(recent), agent_page.told(asked.page))))
+
+        def judge() -> reader.Weighed:
+            with agent_timing.part(agent_timing.JUDGE):
+                return reader.weigh(text, before, _decider(context, llm), manage_more.openers())
+
+        plan = _planner(context, asked, before, llm)
+        if sure or asked.on_step is None:
+            weighed = weighed if sure else judge()
+            if _only_asks(weighed):
+                return reader.Plan(reader.QUESTION)
+            early = _Early(asked.on_step) if asked.on_step is not None else None
+            if early is not None:
+                early.open()
+            found = plan(early)
         else:
-            weighed = reader.weigh(text, before, _decider(context, llm), manage_more.openers())
-        if weighed.change < reader.LIKELY and weighed.look < reader.LOOKS:
-            return reader.Plan(reader.QUESTION)
-        lookups = (agent_lookups.described(web), agent_lookups.known(web))
-        found = reader.plan(
-            text, _names(context, scope), before, llm, manage_more.described(), lookups
-        )
+            weighed, found = _together(judge, plan, _Early(asked.on_step))
+            if _only_asks(weighed):
+                return reader.Plan(reader.QUESTION)
     except Exception:  # noqa: BLE001 - what cannot be read is answered as a question
         logger.warning("could not read a request with the model", exc_info=True)
         return _by_words(text)
@@ -127,21 +194,44 @@ def read(
     return found
 
 
-def begin(
-    context: ServiceContext, plan: reader.Plan, scope: Scope
-) -> tuple[Any, tuple[reader.Step, ...]]:
-    first, *rest = plan.steps
-    made = {
-        manage_hear._plain(str(step.values.get("name") or ""))
-        for step in plan.steps
-        if step.do in (words.CREATE, words.COPY, words.COMBINE, words.RENAME)
-    }
-    for step in rest:
-        named = {manage_hear._plain(str(step.values.get(key) or "")) for key in ("kb", "origin")}
-        if named & made or step.do == words.RESTORE:
-            continue
-        heard = manage_hear.settle(context, words.Managed(step.do, True, dict(step.values)), scope)
-        if heard is not None and (heard.problem or heard.outside or heard.which):
-            return heard, ()
-    heard = manage_hear.settle(context, words.Managed(first.do, True, dict(first.values)), scope)
-    return heard, tuple(rest)
+def _only_asks(weighed: reader.Weighed) -> bool:
+    return weighed.change < reader.LIKELY and weighed.look < reader.LOOKS
+
+
+def _planner(
+    context: ServiceContext, asked: Asked, before: str, llm: Any
+) -> Callable[[_Early | None], reader.Plan | None]:
+    lookups = (agent_lookups.described(asked.web), agent_lookups.known(asked.web))
+    extra = manage_more.described()
+    first = fits(asked.page) if agent_settings.rules(context).tab_actions_first else frozenset()
+
+    def plan(early: _Early | None) -> reader.Plan | None:
+        with agent_timing.part(agent_timing.NAMES):
+            names = _names(context, asked.scope)
+        with agent_timing.part(agent_timing.PLAN):
+            if first:
+                found = reader.plan(asked.text, names, before, llm, extra, lookups, first, early)
+                if found is not None and found.kind != reader.MORE:
+                    return found
+                if early is not None:
+                    early.restart()
+            return reader.plan(asked.text, names, before, llm, extra, lookups, on_text=early)
+
+    return plan
+
+
+def _together(
+    judge: Callable[[], reader.Weighed],
+    plan: Callable[[_Early | None], reader.Plan | None],
+    early: _Early,
+) -> tuple[reader.Weighed, reader.Plan | None]:
+    pool = ThreadPoolExecutor(1, thread_name_prefix="pheasant-agent-plan")
+    try:
+        planned = pool.submit(copy_context().run, plan, early)
+        weighed = judge()
+        if _only_asks(weighed):
+            return weighed, None
+        early.open()
+        return weighed, planned.result()
+    finally:
+        pool.shutdown(wait=False)

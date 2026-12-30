@@ -10,7 +10,8 @@ DOES = {
         "your rights in every knowledge base you can open. Waits up to wait seconds (55 at most) "
         "and returns the run: its state, text, receipt and session. Send session back to go on. "
         "State waiting means a person must press the approval at link; give them that link. "
-        'settings changes this session, such as {"web": "on"}.'
+        'settings changes this session, such as {"web": "on"}. page says what "this" is, such as '
+        "sources/source/handbook."
     ),
     "follow_my_agent": (
         "One run by its id, waiting up to wait seconds for it to end. Without an id, your runs."
@@ -40,6 +41,7 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
         text: str,
         session: str | None = None,
         settings: dict[str, Any] | None = None,
+        page: str | None = None,
         tz: str = "UTC",
         wait: float = 30,
     ) -> dict:
@@ -56,6 +58,7 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
             settings=settings,
             channel="mcp",
             tz=tz,
+            page=page,
         )
         return agent_runs.follow(services, run["id"], wait)
 

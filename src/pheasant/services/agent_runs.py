@@ -15,7 +15,9 @@ from pheasant.security.authorization import require_permission
 from pheasant.services import (
     ServiceContext,
     acting,
+    action_sets,
     agent_gate,
+    agent_page,
     agent_session,
     agent_sessions,
     agent_settings,
@@ -56,11 +58,18 @@ def start(
     settings: dict[str, Any] | None = None,
     channel: str = "api",
     tz: str = "UTC",
+    page: dict[str, Any] | str | None = None,
+    set: str | None = None,
+    values: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     require_permission("knowledge.use")
     said = str(text or "").strip()
+    if set:
+        held_set = action_sets.find(context, set)
+        said = said or f"Run {held_set['name']}"
     if not said:
         raise InvalidRequest("Say what you want.")
+    agent_page.given(page)
     who, most = acting.person(None), int(agent_settings.rules(context).runs_per_person)
     if store.open_count(context.state, who) >= most:
         raise RunLimit(most)
@@ -76,6 +85,8 @@ def start(
         "knowledge_base": knowledge_base,
         "settings": settings,
         "tz": tz,
+        **({"page": page} if page else {}),
+        **({"set": held_set["id"], "values": values or {}} if set else {}),
     }
     kept = acting.sign_in(context)
     run = store.add(context.state, who, held["id"], channel, agent_gate.safe(asked), kept)
@@ -139,6 +150,9 @@ def _say(context: ServiceContext, held: dict[str, Any]) -> dict[str, Any]:
             knowledge_base=asked["knowledge_base"],
             scope=asked["scope"],
             settings=asked["settings"],
+            page=asked.get("page"),
+            set=asked.get("set"),
+            values=asked.get("values") or {},
         ),
     )
 
@@ -165,6 +179,8 @@ def _after_approval(context: ServiceContext, held: dict[str, Any]) -> dict[str, 
     if held["state"] != store.WAITING or not held["approval_id"]:
         return held
     asked = approvals.read(context, held["approval_id"])
+    if (listed := _of_list(context, held)) is not None:
+        return listed
     if asked["state"] in approvals.WAITING:
         return held
     said = (asked["result"] or {}).get("says") or {
@@ -174,6 +190,27 @@ def _after_approval(context: ServiceContext, held: dict[str, Any]) -> dict[str, 
     reply = {**held["reply"], "text": said, "outcome": asked["state"]}
     if step := (asked["result"] or {}).get("step"):
         reply["step"] = step
+    store.settled(context.state, held["id"], reply)
+    return {**held, "state": store.DONE, "reply": reply}
+
+
+def _of_list(context: ServiceContext, held: dict[str, Any]) -> dict[str, Any] | None:
+    from pheasant.persistence import step_lists
+    from pheasant.services import step_runner
+
+    parts = held["reply"].get("parts") or []
+    list_id = next((one["list"] for one in parts if one.get("list")), None)
+    if list_id is None:
+        return None
+    now = step_runner.read(context, list_id, by_agent=True)
+    parts = [now["part"] if one.get("list") == list_id else one for one in parts]
+    reply = {**held["reply"], "parts": parts, "list": list_id}
+    if now["state"] in (step_lists.WAITING, step_lists.WORKING):
+        return {**held, "reply": reply, "approval_id": now["approval"]}
+    reply |= {"text": now["says"] or "Nothing was changed.", "outcome": now["state"]}
+    done = [one["step"] for one in now["steps"] if one["step"]]
+    if done:
+        reply["step"] = done[-1]
     store.settled(context.state, held["id"], reply)
     return {**held, "state": store.DONE, "reply": reply}
 

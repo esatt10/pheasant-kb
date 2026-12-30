@@ -9,7 +9,11 @@ import { agent, useAgent } from "./workspaceStore";
 
 const TALLEST = 160;
 
-export function AgentComposer({ busy }: { busy: boolean }) {
+export function AgentComposer({ busy, placeholder = "Ask, or say what to change", onSay = agent.say }: {
+  busy: boolean;
+  placeholder?: string;
+  onSay?: (text: string) => void;
+}) {
   const { draft } = useAgent();
   const box = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<number | null>(null);
@@ -44,7 +48,7 @@ export function AgentComposer({ busy }: { busy: boolean }) {
   const send = () => {
     if (!draft.trim() || busy) return;
     dictation.cancel();
-    agent.say(draft);
+    onSay(draft);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -54,7 +58,7 @@ export function AgentComposer({ busy }: { busy: boolean }) {
   return (
     <div className="chat__composer">
       <div className="composer">
-        <TextArea plain ref={box} rows={1} value={draft} aria-label="Tell the agent" placeholder="Ask, or say what to change" onChange={(event) => agent.draft(event.target.value)} onKeyDown={onKeyDown} />
+        <TextArea plain ref={box} rows={1} value={draft} aria-label="Tell the agent" placeholder={placeholder} onChange={(event) => agent.draft(event.target.value)} onKeyDown={onKeyDown} />
         {voice.data?.available ? <MicButton control={dictation} unavailable={dictation.state === "off" ? dictationUnsupported() : null} /> : null}
         {busy ? (
           <Button variant="plain" className="composer__send composer__stop" onClick={agent.stop} aria-label="Stop" title="Stop">■</Button>

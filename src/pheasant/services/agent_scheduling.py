@@ -44,7 +44,12 @@ def _named(talk: Any, text: str) -> str:
 def _told(talk: Any, text: str, kb_id: str, workspace: bool) -> None:
     say = talk.say
     ask = schedules.Ask(
-        text, tz=say.tz, sources=say.sources, principal=say.principal, workspace=workspace
+        text,
+        tz=say.tz,
+        sources=say.sources,
+        principal=say.principal,
+        workspace=workspace,
+        page=talk.page,
     )
     card = schedules.create(talk.context, ask)["card"]
     here = talk.scope.tag(kb_id)

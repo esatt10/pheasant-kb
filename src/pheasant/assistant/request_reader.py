@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -12,8 +13,10 @@ from pheasant.assistant.replies import json_object
 QUESTION, DO, CORRECT, SCHEDULE, ASK = "question", "do", "correct", "schedule", "ask"
 LOOK = "look"
 UNREAD = "unread"
+MORE = "more"
 KINDS = (QUESTION, LOOK, DO, CORRECT, SCHEDULE, ASK)
 MOST_STEPS = 10
+ORDER = ("after", "if_fails")
 LONGEST = 4_000
 GATE_SECONDS = 4.0
 READ_SECONDS = 20.0
@@ -22,6 +25,7 @@ CLEARLY = 0.5
 LOOKS = 0.25
 REPLY_TOKENS = 700
 
+_STEPS = re.compile(r'"kind"\s*:\s*"do"[^\[]*"steps"\s*:\s*\[')
 SAID_TO_AGENT = re.compile(r"^\s*@agent\b[\s:,]*", re.I)
 _ASKING = re.compile(
     r"^(?:what|why|how|who|whom|whose|when|where|which|is|are|was|were|does|did|do|has|have)\b[^.;\n]*$",
@@ -135,7 +139,9 @@ in the open one. When they ask to search the internet, or to find new pages or s
 the web lookup first, even when they also ask to add what is found: never ask them for addresses.
 {"kind": "do", "steps": [{"do": "<operation>", "<field>": "<value>"}]}
   They want the app itself to do one or more of the operations below. One step for each change, \
-in the order they must happen. A step may name a knowledge base that an earlier step creates.
+in the order they must happen. A step may name a knowledge base that an earlier step creates. When \
+a step needs what an earlier one's work brings, such as a brief after new research, add "after": \
+[<number of that step, counted from 1>]; it waits until that work has ended.
 {"kind": "correct", "correct": "<the right fact as a full sentence>"}
   They say that an answer, or a fact about a company or thing, is wrong and give the right one. \
 For a field of a company write: change the <field> of <company> to <value>.
@@ -161,12 +167,20 @@ Lookups
 
 Operations
 """
+_FEW = """{"kind": "more"}
+  They want the app itself to do something that no operation below fits. The list below holds only \
+the operations for the page they are on; this asks for all of them. Never force a step that does \
+not fit.
+{"kind": "correct","""
 
 
 @dataclass(frozen=True)
 class Step:
     do: str
     values: dict[str, Any] = field(default_factory=dict)
+    after: tuple[int, ...] = ()
+    goes_on: bool = False
+    settled: bool = False
 
 
 @dataclass(frozen=True)
@@ -225,16 +239,22 @@ def weigh(text: str, before: str, decider: Any, starts: frozenset[str] = frozens
     )
 
 
-def operations(extra: dict[str, tuple[str, str]]) -> str:
+def operations(extra: dict[str, tuple[str, str]], only: frozenset[str] = frozenset()) -> str:
     lines = [
         f"- {name}: {does}{f' Fields: {fields}.' if fields else ''}"
         for name, (does, fields) in {**OPERATIONS, **extra}.items()
+        if not only or name in only
     ]
     return "\n".join(lines)
 
 
-def system(extra: dict[str, tuple[str, str]], lookups: str = "") -> str:
-    return _SYSTEM.replace("{lookups}", lookups or "None.") + operations(extra)
+def system(
+    extra: dict[str, tuple[str, str]], lookups: str = "", only: frozenset[str] = frozenset()
+) -> str:
+    said = _SYSTEM.replace("{lookups}", lookups or "None.")
+    if only:
+        said = said.replace('{"kind": "correct",', _FEW, 1)
+    return said + operations(extra, only)
 
 
 def plan(
@@ -244,15 +264,40 @@ def plan(
     llm: Any,
     extra: dict[str, tuple[str, str]],
     lookups: tuple[str, Any] = ("", ()),
+    only: frozenset[str] = frozenset(),
+    on_text: Any = None,
 ) -> Plan | None:
     parts = [held, before, f"MESSAGE:\n{text}"]
     raw = llm.try_complete(
-        system(extra, lookups[0]),
+        system(extra, lookups[0], only),
         "\n\n".join(part for part in parts if part),
         max_output_tokens=REPLY_TOKENS,
         json_mode=True,
+        **({"on_delta": on_text} if on_text is not None else {}),
     )
-    return read(json_object(raw), {*OPERATIONS, *extra}, lookups[1])
+    found = json_object(raw)
+    if only and isinstance(found, dict) and found.get("kind") == MORE:
+        return Plan(MORE)
+    return read(found, set(only) or {*OPERATIONS, *extra}, lookups[1])
+
+
+def begun(written: str, known: set[str]) -> tuple[Step, ...]:
+    start = _STEPS.search(written)
+    if start is None:
+        return ()
+    at, found, decoder = start.end(), [], json.JSONDecoder()
+    while at < len(written):
+        while at < len(written) and written[at] in " \t\r\n,":
+            at += 1
+        try:
+            one, at = decoder.raw_decode(written, at)
+        except ValueError:
+            break
+        steps = steps_of([one], known)
+        if not steps:
+            break
+        found += steps
+    return tuple(found[:MOST_STEPS])
 
 
 def read(found: Any, known: set[str], lookups: Any = ()) -> Plan | None:
@@ -284,8 +329,17 @@ def read(found: Any, known: set[str], lookups: Any = ()) -> Plan | None:
     return Plan(kind)
 
 
-def steps_of(raw: Any, known: set[str]) -> tuple[Step, ...]:
-    if not isinstance(raw, list) or not 0 < len(raw) <= MOST_STEPS:
+def _after(said: Any) -> tuple[int, ...]:
+    many = said if isinstance(said, list) else [said]
+    return tuple(int(n) for n in many if str(n).isdigit() and int(n) > 0)
+
+
+def _goes_on(one: dict[str, Any]) -> bool:
+    return str(one.get("if_fails") or "").strip().lower() in ("go_on", "go on", "continue")
+
+
+def steps_of(raw: Any, known: set[str], most: int = MOST_STEPS) -> tuple[Step, ...]:
+    if not isinstance(raw, list) or not 0 < len(raw) <= most:
         return ()
     steps = []
     for one in raw:
@@ -294,7 +348,7 @@ def steps_of(raw: Any, known: set[str]) -> tuple[Step, ...]:
         values = {
             str(key): value
             for key, value in one.items()
-            if key != "do" and value not in (None, "", [])
+            if key not in ("do", *ORDER) and value not in (None, "", [])
         }
-        steps.append(Step(str(one["do"]), values))
+        steps.append(Step(str(one["do"]), values, _after(one.get("after")), _goes_on(one)))
     return tuple(steps)
