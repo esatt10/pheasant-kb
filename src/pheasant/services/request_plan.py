@@ -128,7 +128,7 @@ class _Early:
 
     def restart(self) -> None:
         with self._lock:
-            self._written = ""
+            self._written, self._said = "", 0
 
     def open(self) -> None:
         with self._lock:

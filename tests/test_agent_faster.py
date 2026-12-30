@@ -138,6 +138,15 @@ def test_the_first_step_shows_while_the_rest_is_planned(fast, monkeypatch):
     assert reply["early"] is True and len(reply["parts"][0]["steps"]) == 2
 
 
+def test_a_plan_that_is_read_again_tells_its_steps_from_the_first(fast):
+    wrong = {"kind": "do", "steps": [PAUSE, {"do": "wiki.build"}]}
+    model = Model(wrong, {"kind": "do", "steps": [READ, PAUSE]})
+    region = fast(model, tab_actions_first=True, first_step_early=True)
+    events = _stream(region, "read support again and pause this")
+    assert [one.get("n") for one in events] == [1, 2, 1, 2, None]
+    assert "support" in events[2]["says"]
+
+
 def test_a_question_shows_no_step(fast):
     model = Model({"kind": "do", "steps": [PAUSE]})
     region = fast(model, change=0.0, first_step_early=True)

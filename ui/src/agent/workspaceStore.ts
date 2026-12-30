@@ -129,7 +129,7 @@ export const agent = {
       let asked: Partial<RequestFields> = {};
       let narrowed: ChatTurn["narrowed"];
       if (told.steps || told.set || (!told.straight && !onlyAQuestion(said))) {
-        const reply = await inBase("", () => hearReply(said, before, [], state.id, "workspace", signal, told, (says) => set({ planned: [...state.planned, says] })));
+        const reply = await inBase("", () => hearReply(said, before, [], state.id, "workspace", signal, told, (says, n) => set({ planned: [...state.planned.slice(0, n - 1), says] })));
         const part = reply?.parts.find((one) => one.type === "question");
         if (reply && reply.intent !== "question") return { talk: reply };
         if (part?.type === "question") {

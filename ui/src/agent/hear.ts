@@ -16,7 +16,7 @@ export async function hearReply(
   scope: AgentScope,
   signal?: AbortSignal,
   told: Told = {},
-  onStep?: (says: string) => void,
+  onStep?: (says: string, n: number) => void,
 ): Promise<Talked | null> {
   const patience = new AbortController();
   const stop = () => patience.abort();
