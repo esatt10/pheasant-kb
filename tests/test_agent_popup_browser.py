@@ -3,15 +3,17 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from pheasant.services import action_sets
+from pheasant.services import action_sets, request_plan
 from tests.test_chat_agent_browser import region  # noqa: F401
 from tests.test_findings_browser import _fits
+from tests.test_plain_requests import Judge, Model
 from tests.test_receipt_browser import browser  # noqa: F401
 
 expect = pytest.importorskip("playwright.sync_api").expect
@@ -281,9 +283,6 @@ def test_a_tab_that_nobody_described_still_gets_the_popup(browser, region, monke
 def test_a_list_of_steps_runs_live_and_one_unclear_step_never_drops_the_rest(
     browser, region, monkeypatch
 ):
-    from pheasant.services import request_plan
-    from tests.test_plain_requests import Judge, Model
-
     model = Model()
     model.replies = [
         {
@@ -315,4 +314,61 @@ def test_a_list_of_steps_runs_live_and_one_unclear_step_never_drops_the_rest(
     popup.get_by_role("button", name="Save it").click()
     popup.get_by_text("Say “Run Calm all”", exact=False).wait_for()
     _seen(page, "popup-saved-set", WIDE)
+    page.close()
+
+
+def test_an_approval_link_shows_every_step_and_one_press_does_them(browser, region):
+    services = region["services"]
+    services.config.agents = replace(services.config.agents, enabled=True)
+    page = _open(browser, region, "/agent", WIDE)
+    steps = [
+        {"do": "create", "name": name, "visibility": "owner"} for name in ("Link one", "Link two")
+    ]
+    reply = page.request.post(f"{region['url']}/agent/talk", data={"text": "Make", "steps": steps})
+    [card] = reply.json()["parts"]
+    page.goto(f"{region['url']}/agent?approval={card['approval']}")
+    shown = page.get_by_role("region", name="2 steps")
+    assert shown.locator("li").filter(has_text="Create a knowledge base").count() == 2
+    _seen(page, "approval-list", WIDE)
+    page.get_by_role("button", name="Do 2 steps").click()
+    page.get_by_text("All done").wait_for()
+    page.close()
+
+
+class Slow:
+    last_failure = None
+
+    def __init__(self, reply: dict[str, Any]) -> None:
+        self.said, self.rest = json.dumps(reply), threading.Event()
+
+    def try_complete(self, _system: str, _prompt: str, on_delta: Any = None, **_: Any) -> str:
+        half = self.said.index("}, {") + 1
+        on_delta(self.said[:half])
+        self.rest.wait(15)
+        on_delta(self.said[half:])
+        return self.said
+
+
+def test_the_first_step_is_read_while_the_rest_is_planned(browser, region, monkeypatch):
+    steps = [{"do": "sync_source", "source": SOURCE}, {"do": "pause_source", "source": SOURCE}]
+    model = Slow({"kind": "do", "steps": steps})
+    monkeypatch.setattr(request_plan, "_model", lambda *_: model)
+    monkeypatch.setattr(request_plan, "_decider", lambda *_: Judge(0.9))
+    services = region["services"]
+    before = services.config.agents
+    services.config.agents = replace(before, enabled=True, first_step_early=True)
+    page = _open(browser, region, "/sources", WIDE)
+    popup = _popup(page)
+    popup.get_by_role("group", name="You can press").get_by_role("button").first.wait_for()
+    box = page.get_by_label("Tell the agent")
+    box.fill("Read the repo again, then pause it")
+    box.press("Enter")
+    early = popup.get_by_role("list", name="Steps so far")
+    early.get_by_text(SOURCE, exact=False).wait_for()
+    assert early.get_by_role("listitem").count() == 1
+    assert popup.get_by_role("button", name="Do 2 steps").count() == 0
+    _seen(page, "popup-first-step", WIDE)
+    model.rest.set()
+    popup.get_by_role("region", name="2 steps").wait_for()
+    services.config.agents = before
     page.close()
