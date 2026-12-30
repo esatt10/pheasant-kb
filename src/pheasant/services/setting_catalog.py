@@ -139,6 +139,23 @@ ITEMS = (
         words="do all steps list approve cost share",
     ),
     _agents(
+        *("approvals", "tab_actions_first", "The open tab's actions first"),
+        "Whether the agent first reads a request against only the open tab's actions, and against "
+        "all of them when none fits. Shorter for the AI model to read.",
+        who=SECURITY,
+        kind=SWITCH,
+        words="faster quick speed popup page plan",
+    ),
+    _agents(
+        *("approvals", "first_step_early", "Show the first step early"),
+        "Whether steps appear as words while the agent is still planning the rest. It starts "
+        "planning before it knows that a change was asked for, so some plans are paid for "
+        "and not used.",
+        who=SECURITY,
+        kind=SWITCH,
+        words="faster quick speed stream plan",
+    ),
+    _agents(
         *("approvals", "keys_delete_at_once", "Scripts delete at once"),
         "Whether a delete sent with an access key happens without a person's press.",
         who=SECURITY,

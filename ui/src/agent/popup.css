@@ -43,6 +43,7 @@
 .agentpop .agentpage__settings { flex: none; margin: 0; max-width: none; position: relative; }
 .agentpop .answer-settings--open { max-height: min(56vh, 520px); width: 100%; }
 .talk__about { margin: 0 0 4px; text-align: right; color: var(--text-soft); font-size: 12px; overflow-wrap: anywhere; }
+.talk__planned { margin: 8px 0 0; padding-left: 20px; color: var(--text-soft); overflow-wrap: anywhere; }
 .talk__narrowed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; }
 .pickitem { margin-right: 6px; vertical-align: middle; }
 @media (max-width: 860px), (pointer: coarse) {

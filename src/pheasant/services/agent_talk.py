@@ -24,6 +24,7 @@ from pheasant.services import (
     agent_searching,
     agent_session,
     agent_settings,
+    agent_timing,
     agent_web,
     approvals,
     corrections,
@@ -104,6 +105,7 @@ class Say:
     steps: tuple[Mapping[str, Any], ...] = ()
     set: str | None = None
     values: Mapping[str, Any] = field(default_factory=dict)
+    on_step: Callable[[dict[str, Any]], None] | None = None
 
 
 @dataclass
@@ -527,9 +529,10 @@ def manage(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
     if _looks_back(talk):
         return
     say = talk.say
-    shown = manage_talk.part(
-        talk.context, heard.action or {}, talk.scope, say.by_agent, talk.session
-    )
+    with agent_timing.part(agent_timing.CARD):
+        shown = manage_talk.part(
+            talk.context, heard.action or {}, talk.scope, say.by_agent, talk.session
+        )
     if _at_once(talk, shown):
         done = manage_talk.run(
             talk.context,
@@ -562,7 +565,8 @@ def _looks_back(talk: Talk) -> bool:
 
 
 def manage_all(talk: Talk, steps: tuple[request_reader.Step, ...], text: str, **named: Any) -> None:
-    rows = step_cards.rows_of(talk.context, steps, talk.scope)
+    with agent_timing.part(agent_timing.NAMES):
+        rows = step_cards.rows_of(talk.context, steps, talk.scope)
     if not any(one.state == step_lists.READY for one in rows):
         for step in steps[:1]:
             heard = manage_hear.settle(talk.context, words_of(step), talk.scope)
@@ -582,9 +586,17 @@ def manage_all(talk: Talk, steps: tuple[request_reader.Step, ...], text: str, **
     say = talk.say
     kept = talk.page.kept() if talk.page is not None else None
     session, by_agent = str(talk.session), say.by_agent
-    shown = step_cards.prepare(
-        talk.context, steps, talk.scope, session, by_agent=by_agent, page=kept, **named
-    )
+    with agent_timing.part(agent_timing.CARD):
+        shown = step_cards.prepare(
+            talk.context,
+            steps,
+            talk.scope,
+            session,
+            by_agent=by_agent,
+            page=kept,
+            rows=rows,
+            **named,
+        )
     list_id = shown["list"]
     quiet = talk.settings.get("without_asking") == "changes" and not say.by_agent
     if quiet and step_runner.press_quietly(talk.context, list_id, "asked", say.channel):
@@ -668,19 +680,20 @@ def _question(talk: Talk, text: str) -> None:
         talk.text(f"I looked only in {agent_page.listed(narrow.names)}.", "note")
     given.pop("knowledge_bases", None)
     sources = given.pop("source_names", None)
-    found = answer(
-        talk.context,
-        AnswerRequest(
-            question=text,
-            source_names=list(say.sources) or sources,
-            principal=say.principal,
-            conversation_id=talk.session,
-            channel=say.channel,
-            history=list(say.history),
-            knowledge_bases=list(scope.bases) if scope.across else None,
-            **given,
-        ),
-    )
+    with agent_timing.part(agent_timing.ANSWER):
+        found = answer(
+            talk.context,
+            AnswerRequest(
+                question=text,
+                source_names=list(say.sources) or sources,
+                principal=say.principal,
+                conversation_id=talk.session,
+                channel=say.channel,
+                history=list(say.history),
+                knowledge_bases=list(scope.bases) if scope.across else None,
+                **given,
+            ),
+        )
     talk.parts.append({"type": "answer", "answer": found, **scope.tag(scope.here)})
     if narrow is not None:
         wider = {"label": "Ask the whole knowledge base", "say": f"{WIDER}{asked}"}
@@ -726,7 +739,7 @@ def reply(context: ServiceContext, say: Say, strict: bool = False) -> dict[str, 
         scope = talk.scope
     talk.page = agent_page.read(context, page, scope)
     here, session = kb_scope.bound(scope.here), agent_session.bound(talk.session)
-    with here, session, agent_searching.recorded(talk, text) as step:
+    with here, session, agent_timing.clock() as took, agent_searching.recorded(talk, text) as step:
         if outside:
             talk.parts += agent_scope.hand_over(scope, text)
             intent = "manage"
@@ -734,7 +747,11 @@ def reply(context: ServiceContext, say: Say, strict: bool = False) -> dict[str, 
             intent = _reply(talk, text, to_agent, strict)
         if step is not None:
             step.replied = as_text(talk.parts)
-            step.result = {"intent": intent, "shown": [part["type"] for part in talk.parts]}
+            step.result = {
+                "intent": intent,
+                "shown": [part["type"] for part in talk.parts],
+                "took": took.told(),
+            }
 
     return {
         "scope": scope.kind,
@@ -745,6 +762,7 @@ def reply(context: ServiceContext, say: Say, strict: bool = False) -> dict[str, 
         "text": as_text(talk.parts),
         "suggestions": [{"label": label, "say": said} for label, said in SUGGESTED],
         **({"page": _looks(talk)} if talk.page is not None and intent == "opening" else {}),
+        **({"early": True} if _early_on(context) else {}),
     }
 
 
@@ -899,16 +917,17 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
         if not to_agent and _listed(talk, text):
             _question(talk, text)
             return "question"
-        plan = request_plan.read(
-            talk.thinks,
+        asked = request_plan.Asked(
             text,
             talk.say.recent,
             talk.scope,
             to_agent,
-            effort=talk.effort,
-            web=talk.web(text).offered,
-            page=agent_page.told(talk.page),
+            talk.effort,
+            talk.web(text).offered,
+            talk.page,
+            _early(talk),
         )
+        plan = request_plan.read(talk.thinks, asked)
         unread = plan is None or plan.kind == request_reader.UNREAD
         if unread and _by_words(talk, text):
             return "manage"
@@ -920,6 +939,17 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
         return "question"
     agent_scheduling.schedule(talk, agent_page.spelled(talk.page, text))
     return "schedule"
+
+
+def _early_on(context: ServiceContext) -> bool:
+    return bool(agent_settings.rules(context).first_step_early)
+
+
+def _early(talk: Talk) -> Callable[[int, request_reader.Step], None] | None:
+    told = talk.say.on_step
+    if told is None or not _early_on(talk.context):
+        return None
+    return lambda n, step: told({"n": n, "do": step.do, "says": action_sets.step_says(step)})
 
 
 def _listed(talk: Talk, text: str) -> bool:

@@ -370,6 +370,7 @@ HTTP_PERMISSIONS = {
     ("POST", "/artifacts/records/{finding_id}/review"): "artifacts.manage",
     ("POST", "/briefs"): "knowledge.use",
     ("POST", "/agent/talk"): "knowledge.use",
+    ("POST", "/agent/talk/stream"): "knowledge.use",
     ("POST", "/agent/actions"): "knowledge.use",
     ("GET", "/agent/actions"): "knowledge.use",
     ("GET", "/agent/session-settings"): "knowledge.use",

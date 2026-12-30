@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from pheasant.api import agent_stream
 from pheasant.security.identity import effective_principal
 from pheasant.services import (
     acting,
@@ -70,6 +71,27 @@ class ActionBody(BaseModel):
     knowledge_base: str | None = None
 
 
+def _said(body: TalkBody, **more: Any) -> agent_talk.Say:
+    return agent_talk.Say(
+        text=body.text,
+        tz=body.tz,
+        history=tuple(body.history),
+        recent=tuple(body.recent),
+        previous=body.previous,
+        sources=tuple(body.sources),
+        conversation=body.conversation_id,
+        answer=body.answer,
+        principal=body.principal,
+        scope=body.scope,
+        settings=body.settings,
+        page=body.page,
+        steps=tuple(body.steps),
+        set=body.set,
+        values=body.values,
+        **more,
+    )
+
+
 def register_agent_work_routes(app: FastAPI, services: Any) -> None:
     @app.post(
         "/agent/talk",
@@ -83,25 +105,18 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
         "by its id or name, with values for its blanks.",
     )
     def talk_to_agent(body: TalkBody) -> dict:
-        return agent_talk.reply(
-            services,
-            agent_talk.Say(
-                text=body.text,
-                tz=body.tz,
-                history=tuple(body.history),
-                recent=tuple(body.recent),
-                previous=body.previous,
-                sources=tuple(body.sources),
-                conversation=body.conversation_id,
-                answer=body.answer,
-                principal=body.principal,
-                scope=body.scope,
-                settings=body.settings,
-                page=body.page,
-                steps=tuple(body.steps),
-                set=body.set,
-                values=body.values,
-            ),
+        return agent_talk.reply(services, _said(body))
+
+    @app.post(
+        "/agent/talk/stream",
+        description="The same as /agent/talk, as server-sent events. When an Admin switched on "
+        "showing the first step early, a step event names each step while the rest is still "
+        "being planned: they are only words, and nothing can be pressed yet. The last event is "
+        "reply with the whole reply, or error with its code.",
+    )
+    async def stream_agent_talk(body: TalkBody) -> Any:
+        return agent_stream.stream(
+            lambda tell: agent_talk.reply(services, _said(body, on_step=tell))
         )
 
     @app.post(

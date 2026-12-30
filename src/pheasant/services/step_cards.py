@@ -347,8 +347,9 @@ def prepare(
     set_id: str | None = None,
     set_version: int | None = None,
     page: Mapping[str, Any] | None = None,
+    rows: list[Row] | None = None,
 ) -> dict[str, Any]:
-    rows = rows_of(context, steps, scope)
+    rows = rows_of(context, steps, scope) if rows is None else rows
     kept = [one.kept() for one in rows]
     held = {
         "id": list_id or new_id("ls"),

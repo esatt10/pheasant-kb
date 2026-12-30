@@ -73,12 +73,13 @@ def test_one_message_becomes_several_steps_that_each_show_what_they_do(region):
     assert "q3-launch" not in _names(region)
 
     done = _do(region, card)
-    [copy] = done["parts"]
+    [keep] = done["parts"]
     assert _names(region)["q3-launch"] == "active"
-    assert copy["title"] == "Copy docs" and copy["warnings"] and len(copy["then"]) == 1
-    [keep] = _do(region, copy)["parts"]
-    assert keep["title"] == "Keep Q3 launch" and "then" not in keep
-    assert _do(region, keep)["parts"] == []
+    assert keep["title"] == "Keep Q3 launch" and keep["then_says"] == ["Copy docs"]
+    [copy] = _do(region, keep)["parts"]
+    assert copy["title"] == "Copy docs" and copy["warnings"] and "then" not in copy
+    for left in _do(region, copy)["parts"]:
+        assert left["code"] is None and all(one["pressed"] for one in left["steps"])
 
 
 def test_doing_all_stops_before_a_step_that_carries_a_warning(region):

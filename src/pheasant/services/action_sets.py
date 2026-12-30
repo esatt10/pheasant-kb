@@ -194,6 +194,12 @@ def _worded(value: Any) -> str:
     return said
 
 
+def step_says(step: Step) -> str:
+    does = agent_actions.of(step.do).does.rstrip(".")
+    named = [_worded(value) for value in step.values.values() if value not in (None, "", [], {})]
+    return f"{does}: {', '.join(named[:2])}" if named else does
+
+
 def _step_shown(n: int, raw: Mapping[str, Any], step: Step | None) -> dict[str, Any]:
     known = agent_actions.of(str(raw.get("do")))
     values = step.values if step else {}

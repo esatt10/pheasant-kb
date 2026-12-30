@@ -8,6 +8,7 @@ from typing import Any
 
 DSN = "PHEASANT_TEST_POSTGRES_DSN"
 SETS = Path("benchmarks/public")
+REQUESTS = Path("benchmarks/agent-requests.jsonl")
 
 
 def add_parser(commands: Any) -> None:
@@ -17,11 +18,14 @@ def add_parser(commands: Any) -> None:
     )
     parser.add_argument(
         "set",
-        choices=("pr", "places"),
+        choices=("pr", "places", "requests"),
         help="pr: the free set, with no paid model. places: whether a running knowledge base "
-        "finds the right page, picture or moment for your questions.",
+        "finds the right page, picture or moment for your questions. requests: whether the agent "
+        "plans 120 requests right, with the model of --config. It changes nothing.",
     )
-    parser.add_argument("--questions", type=Path, help="places: the questions file.")
+    parser.add_argument("--questions", type=Path, help="places, requests: the questions file.")
+    parser.add_argument("--at-once", type=int, default=4, help="requests: how many at a time.")
+    parser.add_argument("--config", "-c", default="pheasant.yaml", help="requests: the region.")
     parser.add_argument("--url", default="http://127.0.0.1:8765", help="places: the region.")
     parser.add_argument(
         "--token-env", default="PHEASANT_API_TOKEN", help="places: where the token is held."
@@ -68,6 +72,8 @@ def handle(args: argparse.Namespace) -> int:
 
     if args.set == "places":
         return _places(args)
+    if args.set == "requests":
+        return _requests(args)
     if not args.dsn:
         print(f"Set {DSN} or pass --dsn: a PostgreSQL 17 login that may create databases.")
         return 2
@@ -114,6 +120,35 @@ def _places(args: argparse.Namespace) -> int:
     search = places.region_search(args.url, os.environ.get(args.token_env, ""))
     result = places.score(questions, search)
     summary = places.markdown(result)
+    print("\n" + summary)
+    if args.out:
+        _write(args.out, result)
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as handle_:
+            handle_.write(summary)
+    return 0
+
+
+def _requests(args: argparse.Namespace) -> int:
+    from pheasant.config import load_config
+    from pheasant.evaluation import agent_requests
+    from pheasant.mcp_server.tools import PheasantTools
+    from pheasant.services import request_plan
+
+    questions = args.questions or REQUESTS
+    if not questions.is_file():
+        print(f"No requests in {questions}. Pass --questions.")
+        return 2
+    model = request_plan.writer(PheasantTools(load_config(Path(args.config))).services)
+    if model is None:
+        print("No model writes answers here, so there is nothing to score.")
+        return 2
+    cases = agent_requests.read(questions)
+    result: dict[str, Any] = {"requests": len(cases), "ways": {}}
+    for way in agent_requests.WAYS:
+        scored = agent_requests.run(cases, model, way, max(1, args.at_once))
+        result["ways"][way] = agent_requests.summary(scored)
+    summary = agent_requests.markdown(result)
     print("\n" + summary)
     if args.out:
         _write(args.out, result)

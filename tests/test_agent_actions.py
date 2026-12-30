@@ -150,6 +150,10 @@ REAL = {
     "capture.trail_settings": ("eve", {"values": {"retention_days": 20}}),
     "capture.forget_trail": ("eve", {"site": "example.com"}),
     "capture.clear_agent_searches": ("eve", {"everything": "yes"}),
+    "sets.edit": ("dana", {"set": "Rest", "about": "Stops reading the guide"}),
+    "sets.share": ("dana", {"set": "Rest", "shared": "yes"}),
+    "sets.put_away": ("dana", {"set": "Rest"}),
+    "sets.bring_back": ("dana", {"set": "Rest"}),
     "workplace.settings": ("op", {"values": {"direct_messages": False}}),
     "workplace.bind_channel": (
         "op",
@@ -621,6 +625,7 @@ ELSEWHERE = {
     "combined.add": "tests/test_agent_virtual_kbs.py",
     "combined.split": "tests/test_agent_virtual_kbs.py",
     "gtm.review_run": "test_a_review_of_a_run_is_checked_before_it_is_kept",
+    "sets.save": "tests/test_action_sets.py",
 }
 
 
@@ -638,6 +643,8 @@ def _run_all(region: dict[str, Any], cases: Any) -> dict[str, dict[str, Any]]:
 
 
 def test_real_changes_go_from_words_to_a_card_to_the_press(region):
+    rest = {"name": "Rest", "steps": [{"do": "pause_source", "source": "guide"}]}
+    _call(region, "POST", "/agent/sets", "dana", rest)
     cases = [
         (do, lambda do=do, who=who, given=given: _do(region, who, do, **given))
         for do, (who, given) in REAL.items()

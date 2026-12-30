@@ -59,6 +59,7 @@ export interface Reply {
   text: string;
   suggestions: Suggestion[];
   page?: PageLooks;
+  early?: boolean;
 }
 
 export interface Talked {

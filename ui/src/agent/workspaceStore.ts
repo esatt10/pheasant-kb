@@ -17,6 +17,7 @@ let keyed: string | null = null;
 export interface AgentState extends Conversation {
   busy: string | null;
   steps: WorkflowStep[];
+  planned: string[];
   preview: string;
 }
 
@@ -32,7 +33,7 @@ function stored(): Conversation {
   }
 }
 
-let state: AgentState = { ...stored(), busy: null, steps: [], preview: "" };
+let state: AgentState = { ...stored(), busy: null, steps: [], planned: [], preview: "" };
 let running: AbortController | null = null;
 const watching = new Set<() => void>();
 
@@ -50,7 +51,7 @@ function set(change: Partial<AgentState>): void {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener(PERSON_CHANGED_EVENT, () => set({ ...fresh(), busy: null, steps: [], preview: "" }));
+  window.addEventListener(PERSON_CHANGED_EVENT, () => set({ ...fresh(), busy: null, steps: [], planned: [], preview: "" }));
 }
 
 export function useAgent(): AgentState {
@@ -70,7 +71,7 @@ function change(id: string, turn: Partial<ChatTurn>): void {
 async function run(id: string, work: (signal: AbortSignal) => Promise<Partial<ChatTurn>>): Promise<void> {
   const mine = new AbortController();
   running = mine;
-  set({ busy: id, steps: [], preview: "" });
+  set({ busy: id, steps: [], planned: [], preview: "" });
   let done: Partial<ChatTurn>;
   try {
     done = await work(mine.signal);
@@ -79,7 +80,7 @@ async function run(id: string, work: (signal: AbortSignal) => Promise<Partial<Ch
   }
   if (running !== mine) return;
   running = null;
-  set({ busy: null, steps: [], preview: "" });
+  set({ busy: null, steps: [], planned: [], preview: "" });
   change(id, done);
 }
 
@@ -99,7 +100,7 @@ export const agent = {
     const id = state.busy;
     running?.abort();
     running = null;
-    set({ busy: null, steps: [], preview: "" });
+    set({ busy: null, steps: [], planned: [], preview: "" });
     change(id, { error: "Stopped." });
   },
   clear: () => {
@@ -128,7 +129,7 @@ export const agent = {
       let asked: Partial<RequestFields> = {};
       let narrowed: ChatTurn["narrowed"];
       if (told.steps || told.set || (!told.straight && !onlyAQuestion(said))) {
-        const reply = await inBase("", () => hearReply(said, before, [], state.id, "workspace", signal, told));
+        const reply = await inBase("", () => hearReply(said, before, [], state.id, "workspace", signal, told, (says) => set({ planned: [...state.planned, says] })));
         const part = reply?.parts.find((one) => one.type === "question");
         if (reply && reply.intent !== "question") return { talk: reply };
         if (part?.type === "question") {

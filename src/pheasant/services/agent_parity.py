@@ -105,6 +105,7 @@ STAYS: dict[str, tuple[str, ...]] = {
     ),
     ASKS: (
         "POST /agent/talk",
+        "POST /agent/talk/stream",
         "POST /agent/runs",
         "POST /agent/runs/{run_id}/stop",
         "POST /agent/runs/{run_id}/resume",

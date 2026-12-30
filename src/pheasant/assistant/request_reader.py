@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from pheasant.assistant.replies import json_object
 QUESTION, DO, CORRECT, SCHEDULE, ASK = "question", "do", "correct", "schedule", "ask"
 LOOK = "look"
 UNREAD = "unread"
+MORE = "more"
 KINDS = (QUESTION, LOOK, DO, CORRECT, SCHEDULE, ASK)
 MOST_STEPS = 10
 ORDER = ("after", "if_fails")
@@ -23,6 +25,7 @@ CLEARLY = 0.5
 LOOKS = 0.25
 REPLY_TOKENS = 700
 
+_STEPS = re.compile(r'"kind"\s*:\s*"do"[^\[]*"steps"\s*:\s*\[')
 SAID_TO_AGENT = re.compile(r"^\s*@agent\b[\s:,]*", re.I)
 _ASKING = re.compile(
     r"^(?:what|why|how|who|whom|whose|when|where|which|is|are|was|were|does|did|do|has|have)\b[^.;\n]*$",
@@ -164,6 +167,11 @@ Lookups
 
 Operations
 """
+_FEW = """{"kind": "more"}
+  They want the app itself to do something that no operation below fits. The list below holds only \
+the operations for the page they are on; this asks for all of them. Never force a step that does \
+not fit.
+{"kind": "correct","""
 
 
 @dataclass(frozen=True)
@@ -231,16 +239,22 @@ def weigh(text: str, before: str, decider: Any, starts: frozenset[str] = frozens
     )
 
 
-def operations(extra: dict[str, tuple[str, str]]) -> str:
+def operations(extra: dict[str, tuple[str, str]], only: frozenset[str] = frozenset()) -> str:
     lines = [
         f"- {name}: {does}{f' Fields: {fields}.' if fields else ''}"
         for name, (does, fields) in {**OPERATIONS, **extra}.items()
+        if not only or name in only
     ]
     return "\n".join(lines)
 
 
-def system(extra: dict[str, tuple[str, str]], lookups: str = "") -> str:
-    return _SYSTEM.replace("{lookups}", lookups or "None.") + operations(extra)
+def system(
+    extra: dict[str, tuple[str, str]], lookups: str = "", only: frozenset[str] = frozenset()
+) -> str:
+    said = _SYSTEM.replace("{lookups}", lookups or "None.")
+    if only:
+        said = said.replace('{"kind": "correct",', _FEW, 1)
+    return said + operations(extra, only)
 
 
 def plan(
@@ -250,15 +264,40 @@ def plan(
     llm: Any,
     extra: dict[str, tuple[str, str]],
     lookups: tuple[str, Any] = ("", ()),
+    only: frozenset[str] = frozenset(),
+    on_text: Any = None,
 ) -> Plan | None:
     parts = [held, before, f"MESSAGE:\n{text}"]
     raw = llm.try_complete(
-        system(extra, lookups[0]),
+        system(extra, lookups[0], only),
         "\n\n".join(part for part in parts if part),
         max_output_tokens=REPLY_TOKENS,
         json_mode=True,
+        **({"on_delta": on_text} if on_text is not None else {}),
     )
-    return read(json_object(raw), {*OPERATIONS, *extra}, lookups[1])
+    found = json_object(raw)
+    if only and isinstance(found, dict) and found.get("kind") == MORE:
+        return Plan(MORE)
+    return read(found, set(only) or {*OPERATIONS, *extra}, lookups[1])
+
+
+def begun(written: str, known: set[str]) -> tuple[Step, ...]:
+    start = _STEPS.search(written)
+    if start is None:
+        return ()
+    at, found, decoder = start.end(), [], json.JSONDecoder()
+    while at < len(written):
+        while at < len(written) and written[at] in " \t\r\n,":
+            at += 1
+        try:
+            one, at = decoder.raw_decode(written, at)
+        except ValueError:
+            break
+        steps = steps_of([one], known)
+        if not steps:
+            break
+        found += steps
+    return tuple(found[:MOST_STEPS])
 
 
 def read(found: Any, known: set[str], lookups: Any = ()) -> Plan | None:

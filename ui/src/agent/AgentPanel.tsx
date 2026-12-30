@@ -14,6 +14,7 @@ import { AgentSession } from "./AgentSession";
 import { Turns } from "./Turns";
 import { Aim } from "./aim";
 import { aboutSays, chipsOf, sentPage, showsBase, type Offer, type PageLooks } from "./pageModel";
+import { early } from "./earlyModel";
 import { popup, popupIsOpen, usePageState } from "./pageStore";
 import type { Reply } from "./talkModel";
 import { agent, useAgent } from "./workspaceStore";
@@ -83,7 +84,7 @@ async function look(page: ReturnType<typeof sentPage>): Promise<{ page: PageLook
   const reply = await inBase("", () =>
     request<Reply>("/agent/talk", { method: "POST", body: JSON.stringify({ text: "", scope: "workspace", tz: localZone(), answer: false, page }) }),
   );
-  return { page: reply.page };
+  return { page: early.seen(reply).page };
 }
 
 function Frame({ compact, fresh, children }: { compact: boolean; fresh: boolean; children: ReactNode }) {

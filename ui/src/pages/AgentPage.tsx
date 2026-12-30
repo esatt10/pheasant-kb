@@ -6,6 +6,7 @@ import { knowledgeBases } from "../api/knowledgeBases";
 import { AgentComposer } from "../agent/AgentComposer";
 import { ReplyParts } from "../agent/ReplyParts";
 import { Aim } from "../agent/aim";
+import { early } from "../agent/earlyModel";
 import { settled, type Part, type Reply } from "../agent/talkModel";
 import { agent, useAgent } from "../agent/workspaceStore";
 import { AgentSession } from "../agent/AgentSession";
@@ -83,6 +84,7 @@ function Opening({ onSay }: { onSay: (text: string) => void }) {
       const reply = await inBase("", () =>
         request<Reply>("/agent/talk", { method: "POST", body: JSON.stringify({ tz: localZone(), scope: "workspace" }) }),
       );
+      early.seen(reply);
       setParts(reply.parts);
       return reply;
     },

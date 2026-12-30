@@ -62,7 +62,7 @@ def understood(context: ServiceContext, task: str, page: Any = None) -> list[dic
         heard = manage_hear.hear(context, task, scope)
         if heard is not None:
             return [] if heard.managed.do in words.READS else [_settled(heard, task)]
-    plan = request_plan.read(context, task, (), scope)
+    plan = request_plan.read(context, request_plan.Asked(task, (), scope))
     if plan is None or plan.kind != reader.DO:
         return []
     steps = []

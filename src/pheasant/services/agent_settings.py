@@ -18,6 +18,8 @@ ADMIN_ONLY = frozenset(
         "hold_days",
         "delete_batch",
         "second_press",
+        "tab_actions_first",
+        "first_step_early",
         "keys_delete_at_once",
         "tools_delete_at_once",
         "session_words_days",

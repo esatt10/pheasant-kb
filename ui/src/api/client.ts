@@ -278,7 +278,7 @@ export function onApiAuthChanged(listener: () => void): () => void {
   return () => window.removeEventListener(API_AUTH_CHANGED_EVENT, handler);
 }
 
-function signalApiAuthRequired(): void {
+export function signalApiAuthRequired(): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(API_AUTH_REQUIRED_EVENT));
   }
