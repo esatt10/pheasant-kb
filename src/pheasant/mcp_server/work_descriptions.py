@@ -42,12 +42,11 @@ WORK_TOOLS: dict[str, str] = {
     ),
     "talk_to_agent": (
         "Say something to the person's agent in plain words: a question, what is ready, their "
-        "tasks or results, or a new task with its timing. Returns typed parts and the same as "
-        "text. Only the person can use an item, resume the agent or save a task. With "
-        "knowledge_base (or scope=knowledge_base) it works only there; otherwise in every one "
-        "you can open, or start the text with In <name>: to pick one. The reply names its session; "
-        'send it back to go on. settings changes that session, such as {"web": "on"}. page says '
-        "what “this” is, such as sources/source/handbook."
+        "tasks or results, or a new task with its timing. Only the person can use an item, resume "
+        "the agent or save a task. Works in every knowledge base you can open, or only in "
+        "knowledge_base. Send the reply's session back to go on. "
+        'settings changes it, such as {"web": "on"}. page is what "this" means, such as '
+        "sources/source/handbook."
     ),
     "pause_agent": (
         "Pause the caller's own automatic work before its next step, and say what is still "

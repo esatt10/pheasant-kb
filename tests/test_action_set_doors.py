@@ -45,9 +45,16 @@ def test_mcp_1_one_tool_does_everything_with_sets_within_the_size_limit(doors):
     mine = _result(_rpc(doors, "dana", "tools/list"))["tools"]
     assert {one["name"] for one in mine} == {*MY_TOOLS, "action_sets"} and len(mine) <= 6
     assert len(json.dumps(mine).encode()) <= 8_192
-    held = _tool(doors, "dana", "action_sets", do="save", name=CALM["name"], steps=CALM["steps"])
+    held = _tool(doors, "dana", "action_sets", do="save", fields=dict(CALM))
     assert held["origin"] == "mine"
-    changed = _tool(doors, "dana", "action_sets", do="edit", set=held["id"], version=1, about="Hm")
+    changed = _tool(
+        doors,
+        "dana",
+        "action_sets",
+        do="edit",
+        set=held["id"],
+        fields={"version": 1, "about": "Hm"},
+    )
     assert changed["version"] == 2
     assert _tool(doors, "dana", "action_sets", do="read", set="calm-it-down")["about"] == "Hm"
     assert _tool(doors, "dana", "action_sets", do="put_away", set="calm-it-down")["state"] == "away"
@@ -74,7 +81,7 @@ def test_mcp_1_a_run_waits_until_its_last_step_is_settled(doors):
     assert "Pause syncing support" in told["text"] and "Waits for step 1" in told["text"]
     assert all("code" not in one or one["code"] is None for one in told["parts"])
     _approve(doors, told["approval"])
-    after = _tool(doors, "dana", "action_sets", do="run", run=told["id"], wait=20)
+    after = _tool(doors, "dana", "action_sets", do="run", run=told["id"])
     assert after["state"] == "done" and set(_all_of(after)) == {"done"}
     assert _paused(doors, "support")
 

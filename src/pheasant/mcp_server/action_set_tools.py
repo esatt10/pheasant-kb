@@ -1,21 +1,42 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Literal
+from typing import Any
 
 from pheasant.services import action_sets as service
 from pheasant.services import agent_runs, kb_scope
+from pheasant.services.errors import InvalidRequest
 
 TOOL = "action_sets"
+WAIT_SECONDS = 30.0
 DOES = (
-    "Steps the person keeps and runs by name. list shows theirs, those shared with them and the "
-    "ready ones; read one with its versions. run gets one ready with no AI model: its blanks come "
-    'from page, such as gtm/company/acme, or values, such as {"company": "acme"}. It returns a run '
-    "like ask_my_agent: state waiting means a person must press the approval at link; follow it by "
-    "calling run again with run set to its id. save keeps steps, each do and its fields, or "
-    "from_list, the list of a run. edit needs the version you read. share lets everyone who can "
-    "open knowledge_base run it with their own rights; without one it is private again."
+    "Steps kept by name. do: list, read, run, save, edit, share, put_away, bring_back. run fills "
+    'blanks from page (gtm/company/acme) or values ({"company": "acme"}). While waiting, a person '
+    "presses at link; run again with run=its id. save, edit: fields name, about, steps, "
+    "from_list, version (as read). share without knowledge_base makes it private."
 )
+FIELDS = frozenset({"name", "about", "steps", "from_list", "version"})
+
+
+def _given(fields: dict[str, Any] | None) -> dict[str, Any]:
+    given = dict(fields or {})
+    if unknown := sorted(set(given) - FIELDS):
+        raise InvalidRequest(
+            f"fields takes {', '.join(sorted(FIELDS))}, and not {', '.join(unknown)}."
+        )
+    return given
+
+
+def _save(services: Any, given: dict[str, Any]) -> dict[str, Any]:
+    name, about = str(given.get("name") or ""), str(given.get("about") or "")
+    if given.get("from_list"):
+        return service.from_list(services, str(given["from_list"]), name, about)
+    return service.save(services, service.Draft(name, tuple(given.get("steps") or ()), about))
+
+
+def _edit(services: Any, named: str, given: dict[str, Any]) -> dict[str, Any]:
+    given.pop("from_list", None)
+    return service.edit(services, named, **given)
 
 
 def register(mcp: Any, tools: Any, anticipated: Any) -> None:
@@ -24,58 +45,32 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=DOES)
     @anticipated
     def action_sets(
-        do: Literal[
-            "list", "read", "run", "save", "edit", "share", "put_away", "bring_back"
-        ] = "list",
-        set: str | None = None,
-        run: str | None = None,
-        page: str | None = None,
-        values: dict[str, Any] | None = None,
-        name: str | None = None,
-        about: str | None = None,
-        steps: list[dict[str, Any]] | None = None,
-        from_list: str | None = None,
-        version: int | None = None,
-        knowledge_base: str | None = None,
-        session: str | None = None,
-        wait: float = 30,
+        do: str = "list",
+        set: str = "",
+        page: str = "",
+        values: dict[str, Any] = {},  # noqa: B006
+        fields: dict[str, Any] = {},  # noqa: B006
+        knowledge_base: str = "",
+        run: str = "",
     ) -> dict:
-        if do == "list":
-            return service.listing(services)
-        if do == "save":
-            if from_list:
-                return service.from_list(services, from_list, name or "", about or "")
-            draft = service.Draft(name or "", tuple(steps or ()), about or "")
-            return service.save(services, draft)
         if do == "run":
             here = knowledge_base or kb_scope.requested()
-            found = (
-                {"id": run}
-                if run
-                else agent_runs.start(
-                    services,
-                    "",
-                    session=session,
-                    scope="workspace",
-                    knowledge_base=here,
-                    channel="mcp",
-                    page=page,
-                    set=set or "",
-                    values=values,
-                )
-            )
-            return agent_runs.follow(services, str(found["id"]), wait)
-        named = set or ""
-        if do == "read":
-            return service.read(services, named)
-        if do == "edit":
-            return service.edit(
-                services, named, version=version, name=name, about=about, steps=steps
-            )
-        if do == "share":
-            return service.share(services, named, knowledge_base)
-        does = service.put_away if do == "put_away" else service.bring_back
-        return does(services, named)
+            more = {"page": page or None, "set": set, "values": values or None}
+            where = {"scope": "workspace", "knowledge_base": here, "channel": "mcp"}
+            found = {"id": run} if run else agent_runs.start(services, "", **where, **more)
+            return agent_runs.follow(services, str(found["id"]), WAIT_SECONDS)
+        does = {
+            "list": lambda: service.listing(services),
+            "read": lambda: service.read(services, set),
+            "save": lambda: _save(services, _given(fields)),
+            "edit": lambda: _edit(services, set, _given(fields)),
+            "share": lambda: service.share(services, set, knowledge_base or None),
+            "put_away": lambda: service.put_away(services, set),
+            "bring_back": lambda: service.bring_back(services, set),
+        }
+        if do not in does:
+            raise InvalidRequest(f"do is run, {', '.join(does)}.")
+        return does[do]()
 
     _serve_prompts(mcp, services)
 
