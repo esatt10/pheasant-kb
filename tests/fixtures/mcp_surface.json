@@ -2983,7 +2983,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part of a paged file or recording, with its preview.",
+    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part, with its preview.",
     "inputSchema": {
      "properties": {
       "as_of": {
@@ -15626,7 +15626,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part of a paged file or recording, with its preview.",
+    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part, with its preview.",
     "inputSchema": {
      "properties": {
       "as_of": {
@@ -24850,7 +24850,7 @@
     "annotations": {
      "readOnlyHint": true
     },
-    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part of a paged file or recording, with its preview.",
+    "description": "Read one indexed document's whole content, as the index holds it.\n\npath is spelled as describe_document takes it, and must name exactly\none document. Returns the text (the original file when it is still\nthe one indexed, otherwise the chunks reassembled in order; PDFs and\noffice documents as their extracted text), how to render it (viewer,\nlanguage), its section outline with line numbers, and, given a cited\npassage's chunk_id, the lines that passage spans (focus). as_of reads\nit as it was then (dates: list_document_versions). page, or start and end in\nseconds, reads one part, with its preview.",
     "inputSchema": {
      "properties": {
       "as_of": {

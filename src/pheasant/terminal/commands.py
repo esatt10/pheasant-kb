@@ -54,9 +54,8 @@ def _full_name(place: Region, values: dict[str, Any], says: str) -> dict[str, An
     base = place.knowledge_base or values.get("knowledge_base")
     if not (base and isinstance(said, str) and said and "~" not in said):
         return None
-    return (
-        {**values, "source_name": f"{base}~{said}"} if says == f"Unknown source: {said}" else None
-    )
+    unknown = (f"Unknown source: {said}", f"There is no source {said}")
+    return {**values, "source_name": f"{base}~{said}"} if says in unknown else None
 
 
 def run_tool(said: str, argv: list[str]) -> int:

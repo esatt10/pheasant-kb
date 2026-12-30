@@ -1129,7 +1129,7 @@ TOOLS: dict[str, str] = {
         "language), its section outline with line numbers, and, given a cited\n"
         "passage's chunk_id, the lines that passage spans (focus). as_of reads\n"
         "it as it was then (dates: list_document_versions). page, or start and end in\n"
-        "seconds, reads one part of a paged file or recording, with its preview."
+        "seconds, reads one part, with its preview."
     ),
     "recheck_documents": (
         'Read pages that did not read again. ``when``: "now" (a sync starts)\n'

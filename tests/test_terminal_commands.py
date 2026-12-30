@@ -9,6 +9,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -171,6 +172,14 @@ def test_files_go_up_and_the_wait_ends_when_they_are_found(region, capsys, tmp_p
     assert held["visibility"]["visible"]
     code, out, _ = run(capsys, "search", "stern winch weight", "--field", "results.0.summary")
     assert code == 0 and "91 kilograms" in out
+
+
+def test_a_source_goes_by_its_short_name_whatever_the_refusal_says():
+    place = SimpleNamespace(knowledge_base="harbor")
+    given = {"source_name": "notes", "knowledge_base": "harbor"}
+    for says in ("Unknown source: notes", "There is no source notes"):
+        assert commands._full_name(place, given, says)["source_name"] == "harbor~notes"
+    assert commands._full_name(place, given, "The source is busy") is None
 
 
 def test_a_file_in_an_answer_is_written_whole(region, capsys, tmp_path):
