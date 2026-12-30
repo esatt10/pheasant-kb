@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";
 
-const { clock, readClock, placeLabel, timed, momentAt, skipTo, sponsorSays, offerSays, isPattern } = await load("browser/moments.ts");
+const { clock, readClock, placeLabel, timed, momentAt, skipTo, sponsorSays, offerSays, isPattern, addressesIn, videoFile } = await load("browser/moments.ts");
 
 const ad = { start_ms: 40_000, end_ms: 70_000, sponsor: "Brightloaf", certainty: 0.95, mark: "sure", by: "pheasant" };
 
@@ -50,4 +50,15 @@ test("an offer says what is kept, its length and its cost", () => {
 test("a video address with a question mark is an address, not a pattern", () => {
   assert.equal(isPattern("https://www.youtube.com/watch?v=abc"), false);
   assert.equal(isPattern("/workspace/clients/*"), true);
+});
+
+test("links pasted side by side are several addresses, and a path with spaces is one", () => {
+  assert.deepEqual(addressesIn("https://a.example/v?x=1 https://b.example/v.mp4\n"), ["https://a.example/v?x=1", "https://b.example/v.mp4"]);
+  assert.deepEqual(addressesIn("C:/My Files/show notes\nhttps://a.example"), ["C:/My Files/show notes", "https://a.example"]);
+  assert.deepEqual(addressesIn("  \n"), []);
+});
+
+test("a video's document names the file to open", () => {
+  assert.deepEqual(videoFile("file:kb~videos:a.example/Fire: door.mp4:branch=none"), { source: "kb~videos", path: "a.example/Fire: door.mp4" });
+  assert.equal(videoFile("chunk:x"), null);
 });

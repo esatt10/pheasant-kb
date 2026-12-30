@@ -3,10 +3,6 @@ import { offerSays } from "../browser/moments";
 import { addressText } from "../activity/loadModel";
 import { Button } from "./form";
 
-export function addressesIn(text: string): string[] {
-  return [...new Set(text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
-}
-
 export function canAdd(found: CheckedAddress[]): boolean {
   return !found.length || found.some((one) => one.readable);
 }

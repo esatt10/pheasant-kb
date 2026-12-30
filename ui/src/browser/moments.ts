@@ -67,10 +67,24 @@ export function progressSays(state: string, reason: string | null): string {
 }
 
 export function offerSays(offer: Pick<VideoOffer, "says" | "duration_ms" | "estimate">): string {
-  const cost = offer.estimate
+  const free = offer.estimate?.exact && !offer.estimate.dollars;
+  const cost = offer.estimate && !free
     ? `Reading it costs ${offer.estimate.dollars < 0.01 ? "under $0.01" : `about $${offer.estimate.dollars.toFixed(2)}`}${offer.estimate.exact ? "" : ", guessed from its size"}.`
     : "";
   return [offer.says, offer.duration_ms ? `${clock(offer.duration_ms)} long.` : "", cost].filter(Boolean).join(" ");
+}
+
+export function videoFile(document: string): { source: string; path: string } | null {
+  const found = /^file:([^:]+):(.+):branch=[^:]*$/.exec(document);
+  return found ? { source: found[1], path: found[2] } : null;
+}
+
+export function addressesIn(text: string): string[] {
+  const lines = text.split(/\r?\n/).flatMap((line) => {
+    const words = line.trim().split(/\s+/);
+    return words.every((word) => /^https?:\/\//i.test(word)) ? words : [line.trim()];
+  });
+  return [...new Set(lines.filter(Boolean))];
 }
 
 export function isPattern(address: string): boolean {
