@@ -385,3 +385,34 @@ def test_reading_above_the_limit_waits_for_a_yes_at_a_known_cost(region):
     assert client.post("/media/approve", json={"most_dollars": 5}).status_code == 422
     assert client.post("/media/approve", json={"most_dollars": 7}).status_code == 200
     assert media_tables.claim(context.state, "x", media_tables.WAITING, "reading", 60)
+
+
+def test_the_agent_takes_back_a_sponsor_mark_and_a_source_choice(region):
+    from pheasant.persistence import media_tables
+    from pheasant.services import agent_undo, manage_more
+
+    context = region[0].services
+    kb_id = context.knowledge_base()
+
+    def did_and_undid(action):
+        kind = manage_more.offered()[action["do"]]
+        action = {"knowledge_base": kb_id, **action}
+        back = dict(kind.back(context, kb_id, action))
+        kind.run(context, kb_id, action)
+        held = look()
+        agent_undo.take_back(context, {"kb_id": kb_id, "undo": {"action": back}})
+        return held, look()
+
+    def look():
+        request = media_view.PlaceRequest(document="show.mp3", source_name="files")
+        marks = [s["mark"] for s in media_view.record(context, request)["sponsors"]]
+        return marks, media_tables.source_choices(context.state, "files")["sponsors"]
+
+    span = {"document": "show.mp3", "source": "files", "start": 61_000, "end": 120_000}
+    assert did_and_undid({"do": "media.mark_sponsor", **span}) == (
+        (["sure"], "auto"),
+        (["cleared"], "auto"),
+    )
+    choice = {"do": "media.source", "source": "files", "sponsors": "off"}
+    held, after = did_and_undid(choice)
+    assert (held[1], after[1]) == ("off", "auto")

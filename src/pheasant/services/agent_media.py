@@ -113,8 +113,8 @@ def _swap(do: str) -> Any:
             "knowledge_base": kb_id,
             "document": action["document"],
             **({"source": action["source"]} if action.get("source") else {}),
-            "start": clock(action["start"]),
-            "end": clock(action["end"]),
+            "start": action["start"],
+            "end": action["end"],
         }
 
     return undo
@@ -368,7 +368,7 @@ ACTIONS: tuple[ChatAction, ...] = (
             "do": "media.drop_note",
             "knowledge_base": kb_id,
             "document": action["document"],
-            "start": clock(action["start"]),
+            "start": action["start"],
         },
     ),
     act(
