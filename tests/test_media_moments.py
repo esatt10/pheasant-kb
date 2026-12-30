@@ -134,3 +134,36 @@ def test_a_short_moment_with_two_slides_shows_both():
 
     assert still_times(Moment(0, 11_000), [5_500]) == [1_000, 6_200]
     assert still_times(Moment(0, 11_000), []) == [1_000]
+
+
+def test_a_passage_over_two_pages_opens_at_the_page_that_answers(monkeypatch):
+    from pheasant.search import media_hits
+
+    lines = {
+        1: [{"text": "Output by turbine", "box": [0, 0, 9, 9]}],
+        2: [{"text": "Seal ring worn by eleven percent", "box": [1, 1, 9, 9]}],
+    }
+    monkeypatch.setattr(media_hits.tables, "part", lambda _s, _c, _k, page: {"lines": lines[page]})
+    place = {
+        "kind": "page",
+        "page": 1,
+        "pages": [1, 2],
+        "still": "page-00001",
+        "content_id": "c",
+        "artifact_id": "a",
+    }
+
+    def shown(query, pictures=()):
+        hits = [{"chunk_id": "x", "place": dict(place)}]
+        media_hits.finish(object(), query, hits, pictures)
+        return hits[0]["place"]
+
+    worn = shown("how worn is the seal ring")
+    assert (worn["page"], worn["still"]) == (2, "page-00002")
+    assert worn["boxes"][0]["text"].startswith("Seal ring")
+    assert shown("output of each turbine")["page"] == 1
+    looked = {
+        "chunk_id": "x",
+        "place": {**place, "page": 2, "still": "page-00002", "matched": True},
+    }
+    assert shown("output of each turbine", [looked])["page"] == 2

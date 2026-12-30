@@ -570,7 +570,7 @@ class HybridSearch:
             pictures=picture_results,
             path_prefix=path_prefix,
         )
-        media_hits.finish(state, query, results)
+        media_hits.finish(state, query, results, picture_results)
         if memory_index:
             annotate_memory(results, memory_index, policy)
             if self.usage_tracking:

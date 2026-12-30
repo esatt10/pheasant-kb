@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 ARM = "picture"
 MANY = 3
 MOST_BOXES = 4
+MOST_PAGES = 6
+PAGE_STILL = re.compile(r"page-(\d{5})")
 SKIPPED = frozenset({"sure"})
 HELD_SECONDS = 10.0
 WORD = re.compile(r"[^\W_]{3,}")
@@ -128,7 +130,8 @@ def placed(
                 if not include and skipped(config, state, place):
                     continue
                 if hit.get("still"):
-                    place = {**place, "still": hit["still"]}
+                    page = place.get("page") and (_page_of(hit["still"]) or place["page"])
+                    place = {**place, "still": hit["still"], "page": page, "matched": True}
                 hit = {**hit, "place": place}
             kept.append(hit)
         out.append(kept)
@@ -168,6 +171,30 @@ def boxes(place: dict[str, Any], lines: Sequence[dict[str, Any]], words: str) ->
     return [{"text": r["text"], "box": r["box"]} for _, _, r in sorted(scored)[:MOST_BOXES]]
 
 
+def _page_of(still: Any) -> int | None:
+    found = PAGE_STILL.fullmatch(str(still or ""))
+    return int(found[1]) if found else None
+
+
+def _lines(state: Any, place: dict[str, Any], page: int) -> list[dict[str, Any]]:
+    held = tables.part(state, place["content_id"], "page", page)
+    return list((held or {}).get("lines") or [])
+
+
+def _best_page(state: Any, place: dict[str, Any], query: str) -> dict[str, Any]:
+    pages = [int(page) for page in place.get("pages") or []][:MOST_PAGES]
+    if len(pages) < 2 or place.get("matched") or state is None or not _page_of(place.get("still")):
+        return place
+    wanted = {word.lower() for word in WORD.findall(query)}
+
+    def share(page: int) -> int:
+        text = " ".join(str(line.get("text") or "") for line in _lines(state, place, page))
+        return len({word.lower() for word in WORD.findall(text)} & wanted)
+
+    best = max(pages, key=share)
+    return {**place, "page": best, "still": f"page-{best:05d}"}
+
+
 def public(place: dict[str, Any], query: str = "", state: Any = None) -> dict[str, Any]:
     out = {
         name: place[name]
@@ -200,8 +227,7 @@ def public(place: dict[str, Any], query: str = "", state: Any = None) -> dict[st
         out["sponsor"] = place["sponsor"]
     lines = place.get("regions") or []
     if not lines and place.get("page") and state is not None:
-        page = tables.part(state, place["content_id"], "page", int(place["page"]))
-        lines = (page or {}).get("lines") or []
+        lines = _lines(state, place, int(place["page"]))
     if lines:
         found = boxes(place, lines, query)
         if found:
@@ -209,10 +235,14 @@ def public(place: dict[str, Any], query: str = "", state: Any = None) -> dict[st
     return out
 
 
-def finish(state: Any, query: str, results: list[dict[str, Any]]) -> None:
+def finish(
+    state: Any, query: str, results: list[dict[str, Any]], pictures: Sequence[dict[str, Any]] = ()
+) -> None:
+    matched = {_chunk(hit): hit["place"] for hit in pictures if hit.get("place")}
     for hit in results:
         if hit.get("place"):
-            hit["place"] = public(hit["place"], query, state)
+            place = matched.get(_chunk(hit)) or _best_page(state, hit["place"], query)
+            hit["place"] = public(place, query, state)
             hit.pop("still", None)
 
 
