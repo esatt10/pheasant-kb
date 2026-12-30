@@ -35,6 +35,7 @@ address on the internet.
 | `pheasant browse SOURCE [FOLDER]` | What a source holds |
 | `pheasant compose "request"` | A new file built from documented parts |
 | `pheasant agent "words"` | Any change, in plain words |
+| `pheasant sets run NAME` | A [set of steps](action-sets.md) you keep; `list`, `show`, `save`, `undo` |
 | `pheasant media status` | What is being read, and what it cost |
 | `pheasant sources`, `kbs`, `jobs` | Lists |
 

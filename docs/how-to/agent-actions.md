@@ -35,13 +35,17 @@ approving, signing in, and moving files between your computer and pheasant. They
 7. Extensions follow the same rules. An extension with an undeclared change stops the start.
 8. Every action says if it can be scheduled.
 9. Every setting is on the one list, with its sentence and page.
-10. Every change leaves a record: who, the words, the right, the approval and the result.
+10. A tab names what is open on it. The page registers each item with `useOpenItem` or `PickItem`, and
+    the server knows its kind in `services/page_tabs.py` (an extension: `Extension.page_tabs`).
+11. Every change leaves a record: who, the words, the right, the approval and the result.
 
 | Test | Fails when |
 |---|---|
 | `tests/test_agent_parity.py` | a route, tool or web app call has no action and no reason; an action asks for less than its route; a named route is gone |
 | `tests/test_agent_actions.py` | an action has no test, does not run from its own example, leaves an incomplete record, or runs without its right |
 | `tests/test_admin_settings.py` | a setting is not on the list, or a page has more than 15 |
+
+An action also becomes a step that people can keep in a [set](action-sets.md), with nothing more to write.
 
 A short guide for coding agents is `.agents/skills/pheasant-add-action/SKILL.md`.
 

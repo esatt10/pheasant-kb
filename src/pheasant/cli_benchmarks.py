@@ -130,10 +130,9 @@ def _places(args: argparse.Namespace) -> int:
 
 
 def _requests(args: argparse.Namespace) -> int:
-    from pheasant.config import load_config
-    from pheasant.evaluation import agent_requests
+    from pheasant.config.loader import load_config
     from pheasant.mcp_server.tools import PheasantTools
-    from pheasant.services import request_plan
+    from pheasant.services import agent_requests, request_plan
 
     questions = args.questions or REQUESTS
     if not questions.is_file():

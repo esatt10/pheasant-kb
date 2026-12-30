@@ -100,6 +100,7 @@ Legend: — means "not offered on this surface"; use one of the others.
 |---|---|---|---|---|
 | Ask or manage every knowledge base in plain words | `pheasant agent` | `POST /agent/talk` (`scope: workspace`), `POST /agent/actions` | **Agent** | `talk_to_agent` |
 | The same, kept to one knowledge base | `pheasant agent` | `POST /agent/talk` (`scope: knowledge_base`) | **Ask** | `talk_to_agent` on `/k/<kb>/mcp` |
+| Sets of steps, and running them | `pheasant sets` | `/agent/sets`, `/agent/lists/{list_id}` | **Agent > Sets**, and **Agent** on every page | `action_sets` |
 | What the agent did, its settings and undo | `pheasant agent-session` | `GET /agent/sessions`, `/agent/steps/{step_id}`, `/agent/session-settings` | **Agent** | `agent_session` |
 | Correct an answer, and undo it | `pheasant correct-answer`, `pheasant list-corrections` | `POST /corrections`, `POST /corrections/{id}/undo` | Under an answer; Knowledge gaps → Corrections | `correct_answer`, `list_corrections` |
 | Mark an answer "not answered", and take it back | `pheasant mark-unanswered` | `POST /interactions/{id}/feedback`, `POST /feedback/undo` | Under an answer; Knowledge gaps | `mark_unanswered` |

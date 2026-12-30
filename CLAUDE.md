@@ -2362,6 +2362,27 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   carry a version-bound code. A new part type needs an entry in `TEXTS`, a case in
   `ReplyParts.tsx`, and a look in `cards.py`. `tests/test_agent_talk.py`,
   `tests/test_chat_cards.py`.
+- **Several steps are one card and one runner** (`services/step_cards.py`, `step_runner.py`,
+  `step_follow.py`, `persistence/step_lists.py`; `/agent/lists*`; `ui/src/agent/ListCard.tsx`;
+  `docs/how-to/action-sets.md`). A list is saved with what each step showed, claimed by one server
+  at a time, and only `step_runner` moves it. `press_of` sorts steps into one press for what can be
+  undone, a second for money and people (`agents.second_press`), and one for each delete. A step
+  whose target changed is refused; one that may have run is `unsure` and never repeated.
+  `tests/test_step_lists.py`, `tests/test_agent_popup_browser.py`.
+- **The agent knows what is open** (`services/page_tabs.py`, `agent_page.py`; `Extension.page_tabs`;
+  `ui/src/agent/pageStore.ts`, `OpenItem.tsx`, `AgentPopup.tsx`). A page sends kinds and ids, never
+  contents; the server looks each up with the caller's rights, and one it cannot open is
+  `PAGE_ITEM_NOT_FOUND` for the whole request. "This" is settled in code, not by the model. A new page
+  registers its rows with `useOpenItem` / `PickItem` and its kinds as a `PageTab`. Keep the popup
+  behind `lazy`: the entry chunk has a budget. `tests/test_agent_page.py`.
+- **A set is steps with blanks** (`services/action_sets.py`, `step_blanks.py`,
+  `persistence/action_sets.py`; `/agent/sets*`, MCP and CLI `sets`; `Extension.sets`). It runs
+  through the same runner with the runner's own rights, and `sets.run` on a schedule is fixed when
+  saved. `tests/test_action_sets.py`, `tests/test_action_set_doors.py`.
+- **Timings and the two faster ways** (`services/agent_timing.py`, `request_plan.py`,
+  `api/agent_stream.py`): each ask step keeps `took`. `agents.tab_actions_first` and
+  `agents.first_step_early` are off by default; score them with `pheasant eval bench requests`
+  (`benchmarks/agent-requests.jsonl`) before changing a default. `tests/test_agent_faster.py`.
 - **What the agent does is one list, one gate and one record** (`services/agent_actions.py`,
   `agent_gate.py`, `agent_sessions.py`; `/agent/actions`, `/agent/sessions*`, `/agent/steps*`,
   `/agent/costs`, MCP `agent_session`; `docs/how-to/agent-sessions.md`). `agent_gate.step` writes

@@ -6,8 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.assistant import request_reader as reader
-from pheasant.evaluation import agent_requests
-from pheasant.services import manage_more, page_tabs
+from pheasant.services import agent_requests, manage_more, page_tabs
 
 CASES = agent_requests.read(Path("benchmarks/agent-requests.jsonl"))
 

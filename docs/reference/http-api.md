@@ -303,6 +303,7 @@ Guide: [Let agents share what they learn](../how-to/agents-share-knowledge.md). 
 | PUT | `/agent/me` | `on`: prepare work for you, or stop |
 | POST | `/agent/pause` | `paused`; `everyone` needs `settings.manage` |
 | POST | `/agent/talk` | Say something to the agent: a question, *what's ready*, *my tasks*, *pause*, or a task with its timing. `scope` is `knowledge_base` or `workspace` (all you can open). Returns typed `parts` and the same as `text`. See [Talk to the agent](../how-to/talk-to-the-agent.md) |
+| POST | `/agent/talk/stream` | The same, as server-sent events: `step` for each step in words while the rest is planned (only with `agents.first_step_early`), then `reply` or `error` |
 | GET, PUT | `/agent/settings` | The limits; change them or the `mode` (`off`, `counting`, `running`) with `settings.manage` |
 | GET | `/agent/comparison` | Shown items beside those held back. Needs `settings.manage` |
 | GET, POST | `/schedules` | Your tasks (`workspace=true`: the Workspace agent's, for an Admin), or make one from `text` and `tz`. The first call returns the card; send its `confirm` to save |
@@ -360,6 +361,17 @@ See [Corrections](../how-to/corrections.md) and [Source usage](../how-to/source-
 | GET | `/agent/runs/{run_id}` | One run; `wait` holds the reply up to 55 s. `waiting` carries the approval's link |
 | POST | `/agent/runs/{run_id}/stop` | Stop it before its next step |
 | POST | `/agent/runs/{run_id}/resume` | Go on after a stop, a failure or a restart |
+| GET | `/agent/lists` | Your last lists of steps, newest first. See [Several steps and sets](../how-to/action-sets.md) |
+| GET | `/agent/lists/{list_id}` | One list with every step, its state and what is left to press; `wait` holds the reply up to 55 s |
+| POST | `/agent/lists/{list_id}` | `{"do"}`: `press`, `decline`, `stop`, `go_on`, `undo` or `fix`, with `steps`, `skip`, `approval`, `step`, `values`. `403 PERSON_NEEDED` for a step only a signed-in person may press |
+| GET | `/agent/sets` | Your sets of steps, those shared with you and the ready ones; `tab`, `away` |
+| POST | `/agent/sets` | `{"name", "steps", "about", "tab"}`, or `from_list` with the id of steps you ran |
+| GET | `/agent/sets/{set_id}` | One set by its id or name, with every version |
+| PUT | `/agent/sets/{set_id}` | Change yours; `version` is the one you read (`409 ACTION_SET_CHANGED`) |
+| DELETE | `/agent/sets/{set_id}` | Put it away |
+| POST | `/agent/sets/{set_id}/bring-back` | Bring it back |
+| POST | `/agent/sets/{set_id}/share` | `{"knowledge_base"}`: its members may run it with their own rights; left out, it is private again |
+| POST | `/agent/sets/{set_id}/run` | `{"values", "page"}`: get it ready with no AI model; the reply is the card and its `list` |
 | GET | `/agent/address` | Your agent's private A2A address, when it is on |
 | PUT | `/agent/address` | `{"enabled"}`, signed in: a new address each time |
 | GET | `/admin/settings` | Every setting with its value, origin, default and who may change it; `q` finds one by name or common words. See [Admin settings](../how-to/admin-settings.md) |

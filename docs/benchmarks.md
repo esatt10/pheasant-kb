@@ -52,6 +52,18 @@ been read first ([how](how-to/pages-pictures-video.md)); that costs money, so
 nothing here starts it. The run itself only searches. It reports and never
 stops a release.
 
+## Requests to the agent
+
+`pheasant eval bench requests` asks the model of your configuration to plan 120
+requests (`benchmarks/agent-requests.jsonl`, 40 with several steps), once with
+every action and once with the open tab's actions first. It says how many plans
+were right, how long they took and when the first step was known. Nothing is
+changed, and it calls your model about 260 times:
+
+```bash
+pheasant eval bench requests --config pheasant.yaml --out result.json
+```
+
 ## Reading a result
 
 - **The range.** `± 4` is the 95% range from the choice of questions.
