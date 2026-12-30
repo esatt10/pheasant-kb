@@ -35,6 +35,9 @@ knowledge base is the **default workspace**, whose id is
   revealed. That takes a superuser, which the shipped Postgres gives pheasant;
   on a server where pheasant's role is not one, the start logs the statements
   to run once, and until then a graph search reads the whole node index.
+  Finding a word inside a relationship's label works the same way, through
+  pheasant's own function `pheasant_label_parts`; its index is built after the
+  start, beside the writers, and searches read every label until it exists.
 - **Scoped arms.** The text and graph arms filter a multi-source scope inside
   their own queries, as the vector arm already did, so a small knowledge base
   is not cut from a shared top-k.

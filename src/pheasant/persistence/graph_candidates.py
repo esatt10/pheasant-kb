@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
-from pheasant.persistence import workspace_scope
+from pheasant.persistence import label_index, workspace_scope
 from pheasant.persistence.derived_indexes import EDGE_TYPE_INDEX
 from pheasant.persistence.graph_codec import edge_attrs
 from pheasant.persistence.pg_driver import planner_settings
@@ -24,6 +24,7 @@ def candidate_edges(
         return
     like = [f"%{token}%" for token in tokens]
     label_clause = " OR ".join("LOWER(n.label) LIKE ?" for _ in like)
+    parts = label_index.query(tokens) if label_index.usable(store) else None
     if isinstance(source_name, (list, tuple)):
         names = list(source_name)
         if names:
@@ -45,16 +46,33 @@ def candidate_edges(
         clause, type_params = store.state.dialect.in_clause("e.type", matched)
         sql = f"SELECT * FROM graph_edges e WHERE e.kb_id=? AND {clause}{source_clause} UNION "
         params = [kb_id, *type_params, *source_params]
-    sql += (
-        "SELECT DISTINCT e.* FROM graph_edges e JOIN graph_nodes n"
-        " ON n.kb_id=e.kb_id AND (n.node_id=e.source OR n.node_id=e.target)"
-        f" WHERE n.kb_id=? AND ({label_clause}) AND e.kb_id=?{source_clause}{_UNSCORED_CLAUSE}"
-        " ORDER BY source, target, type, seq LIMIT ?"
-    )
-    params.extend([kb_id, *like, kb_id, *source_params, *_UNSCORED, int(limit)])
+    if parts is not None:
+        named = (
+            f"ARRAY(SELECT n.node_id FROM graph_nodes n WHERE n.kb_id=? AND ({label_clause})"
+            f" AND public.{label_index.FUNCTION}(n.label) @@ ?::tsquery)"
+        )
+        endpoints = [
+            f"SELECT e.* FROM graph_edges e WHERE e.kb_id=? AND e.{end} = ANY({named})"
+            f"{source_clause}{_UNSCORED_CLAUSE}"
+            for end in ("source", "target")
+        ]
+        sql += " UNION ".join(endpoints) + " ORDER BY source, target, type, seq LIMIT ?"
+        for _ in endpoints:
+            params.extend([kb_id, kb_id, *like, parts, *source_params, *_UNSCORED])
+        params.append(int(limit))
+    else:
+        sql += (
+            "SELECT DISTINCT e.* FROM graph_edges e JOIN graph_nodes n"
+            " ON n.kb_id=e.kb_id AND (n.node_id=e.source OR n.node_id=e.target)"
+            f" WHERE n.kb_id=? AND ({label_clause}) AND e.kb_id=?{source_clause}{_UNSCORED_CLAUSE}"
+            " ORDER BY source, target, type, seq LIMIT ?"
+        )
+        params.extend([kb_id, *like, kb_id, *source_params, *_UNSCORED, int(limit)])
     current: tuple[str, str] | None = None
     parallel: dict[int, dict] = {}
-    for row in store.state.rows(sql, tuple(params)):
+    with planner_settings(**({"enable_seqscan": "off"} if parts is not None else {})):
+        rows = store.state.rows(sql, tuple(params))
+    for row in rows:
         pair = (str(row["source"]), str(row["target"]))
         if pair != current:
             if current is not None:
