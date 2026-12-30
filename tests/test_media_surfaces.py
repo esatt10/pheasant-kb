@@ -54,12 +54,11 @@ class Ears(Opener):
         raise AssertionError(operation)
 
 
-@pytest.fixture
-def region(tmp_path):
+def _region(tmp_path, words=WORDS, **more):
     docs = tmp_path / "docs"
     docs.mkdir()
     (docs / "show.mp3").write_bytes(SOUND)
-    (docs / "show.mp3.vtt").write_text(WORDS)
+    (docs / "show.mp3.vtt").write_text(words)
     config = PheasantConfig.model_validate(
         {
             "pheasant": {
@@ -69,6 +68,7 @@ def region(tmp_path):
                 "exports_path": str(tmp_path / "exports"),
             },
             "ingestion": {"media": {"recordings": "words"}},
+            **more,
             "sources": [{"name": "files", "type": "document_folder", "path": str(docs)}],
         }
     )
@@ -88,6 +88,11 @@ def region(tmp_path):
     engine.sync_source("files")
     media_hits.forget()
     return tools, TestClient(create_app(config))
+
+
+@pytest.fixture
+def region(tmp_path):
+    return _region(tmp_path)
 
 
 def finish(engine, reading, *sources):
@@ -347,3 +352,36 @@ def test_sponsors_are_looked_for_again_after_the_file_was_let_go(region, tmp_pat
     assert (job["state"], job["reason"]) == (media_tables.READY, None)
     record = media_tables.part(context.state, job["content_id"], "record")
     assert [u["sponsor"]["sponsor"] for u in record["units"] if u.get("sponsor")] == ["Brightloaf"]
+
+
+def test_a_secret_read_aloud_is_masked_everywhere(tmp_path):
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    spoken = WORDS.replace("kept in the blue cabinet", f"opened with {secret} at the cabinet")
+    tools, client = _region(tmp_path, spoken, security={"content_guard": {"enabled": True}})
+    document = "file:files:show.mp3:branch=none"
+    held = client.get("/media/record", params={"document": document}).json()
+    read = client.get("/documents/content", params={"source_name": "files", "path": "show.mp3"})
+    found = client.post("/search", json={"query": "quokka pump log cabinet"}).json()
+    assert "pump log" in str(held) and "pump log" in str(found)
+    for answer in (held, read.json(), found):
+        assert secret not in str(answer)
+    assert "[masked:" in str(held)
+    assert not tools.services.state.rows(
+        "SELECT 1 FROM chunk_places WHERE place_json LIKE ?", (f"%{secret}%",)
+    )
+
+
+def test_reading_above_the_limit_waits_for_a_yes_at_a_known_cost(region):
+    from pheasant.persistence import media_tables
+
+    tools, client = region
+    context = tools.services
+    context.state.execute("UPDATE media_jobs SET state='measured', estimate_micros=7000000")
+    kb_id = context.knowledge_base()
+    assert media_tables.settle(context.state, kb_id, 5_000_000) == media_tables.ASKING
+    assert media_tables.claim(context.state, "x", media_tables.WAITING, "reading", 60) is None
+    seen = client.get("/media/status").json()
+    assert (seen["needs_approval"], seen["approval_dollars"]) == (True, 7.0)
+    assert client.post("/media/approve", json={"most_dollars": 5}).status_code == 422
+    assert client.post("/media/approve", json={"most_dollars": 7}).status_code == 200
+    assert media_tables.claim(context.state, "x", media_tables.WAITING, "reading", 60)
