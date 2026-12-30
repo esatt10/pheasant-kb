@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pheasant Terminal"
+  short_description: "Search, ask, add and manage a running Pheasant from a shell"
+  default_prompt: "Use $pheasant-terminal to work with a running Pheasant from the command line."

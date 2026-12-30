@@ -1948,6 +1948,7 @@ select.text-input {
 
 .banner {
   display: flex;
+  overflow-wrap: anywhere;
   align-items: flex-start;
   gap: calc(10px * var(--sp));
   padding: calc(11px * var(--sp)) calc(14px * var(--sp));

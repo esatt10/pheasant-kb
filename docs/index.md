@@ -76,7 +76,7 @@ stack as its reference.
 | Know when a write is searchable, and fix what would not read | [Index partitions, receipts and the ingest monitor](how-to/index-partitions.md) |
 | Let other agents ask a knowledge base over A2A, or ask theirs | [Agents](how-to/agents-a2a.md) |
 | Search Linear, Jira or another MCP server at question time, with an @key | [Live sources](how-to/live-sources.md) |
-| Give a coding agent your knowledge base | [Attach to a coding agent](how-to/attach-to-coding-agent.md) · [MCP tools](mcp_tools.md) |
+| Give a coding agent your knowledge base | [Attach to a coding agent](how-to/attach-to-coding-agent.md) · [Use pheasant from a terminal](how-to/terminal.md) · [MCP tools](mcp_tools.md) |
 | Let agents record and recall facts | [Give your agents durable records](how-to/agent-records.md) |
 | Add sources and keep them fresh | [Configure sources](how-to/sources.md) · [Sync schedules](how-to/sync-schedules.md) · [SharePoint and OneDrive](how-to/sharepoint-onedrive.md) |
 | Index documents, images and audio well | [Document ingest](how-to/document-ingest.md) · [Structured documents](how-to/structured-documents.md) · [Images and audio](how-to/multimodal-ingest.md) · [Pages, pictures and video](how-to/pages-pictures-video.md) · [OKF bundles](how-to/okf-bundles.md) |

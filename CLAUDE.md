@@ -79,6 +79,11 @@ pheasant-kb/
 ├── src/pheasant/
 │   ├── cli.py                 ← setup/start/serve/worker/sync/scan/queue/
 │   │                            shard/export/eval/tune/readiness/mcp/…
+│   ├── terminal/              ← the `pheasant` command as a client of a running
+│   │                            region: every MCP tool is a command built from
+│   │                            the live tools/list (flags), shortcuts, `upload`
+│   │                            and `api` (commands), stdlib HTTP that guards the
+│   │                            key (wire). A word cli.py does not know goes here.
 │   ├── setup_wizard.py        ← `pheasant setup`, defaults read off the schema
 │   ├── capacity.py            ← the one home for sizing coefficients
 │   ├── request_budget.py      ← monotonic end-to-end deadlines for answers
@@ -295,7 +300,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 484 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 485 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -368,7 +373,8 @@ job: MCP `compose_artifact` + `get_job`) use `.agents/skills/pheasant-compose/SK
 Agents *adding* content (register a source, edit a web collection's pages,
 submit documents) and then relying on it use
 `.agents/skills/pheasant-ingest/SKILL.md`: on a fleet a write only publishes a
-sync, and its job reads `succeeded` before anything is indexed.
+sync, and its job reads `succeeded` before anything is indexed. Agents that
+only have a shell use `.agents/skills/pheasant-terminal/SKILL.md`.
 
 ---
 
