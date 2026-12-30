@@ -368,12 +368,19 @@ def test_relationships_are_found_through_the_label_index_and_are_the_same_ones(
     assert index_builder.IndexBuilder(store).pass_once() == index_builder.DONE
     assert label_index.usable(GraphRowStore(store))
     assert everything() == before
+    monkeypatch.setattr(label_index, "SMALL_SCOPE_EDGES", 0)
+    assert everything() == before
+    monkeypatch.undo()
 
     plans = _plans(store, monkeypatch, label_index.FUNCTION + "(n.label)")
     with workspace_scope.as_principal(EVE):
         assert list(GraphRowStore(store).candidate_edges("region", ["bilge_pump", "ai"]))
     assert len(plans) == 1
     assert label_index.LABEL_INDEX in plans[0] and "Seq Scan" not in plans[0], plans[0]
+    plans = _plans(store, monkeypatch, "SELECT DISTINCT e.*")
+    with workspace_scope.as_principal(EVE):
+        list(GraphRowStore(store).candidate_edges("region", ["pump"], ["docs"]))
+    assert len(plans) == 1 and "Seq Scan" not in plans[0], plans
 
 
 def test_labels_are_read_as_before_until_the_index_can_be_used(store: StateStore) -> None:

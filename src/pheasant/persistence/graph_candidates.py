@@ -24,7 +24,11 @@ def candidate_edges(
         return
     like = [f"%{token}%" for token in tokens]
     label_clause = " OR ".join("LOWER(n.label) LIKE ?" for _ in like)
+    named = list(source_name) if isinstance(source_name, (list, tuple)) else [source_name]
     parts = label_index.query(tokens) if label_index.usable(store) else None
+    few = bool(source_name) and label_index.small_scope(store, kb_id, named)
+    if few:
+        parts = None
     if isinstance(source_name, (list, tuple)):
         names = list(source_name)
         if names:
@@ -79,7 +83,7 @@ def candidate_edges(
         params = [*type_params, kb_id, *like, kb_id, *source_params, *_UNSCORED, int(limit)]
     current: tuple[str, str] | None = None
     parallel: dict[int, dict] = {}
-    with planner_settings(**({"enable_seqscan": "off"} if parts is not None else {})):
+    with planner_settings(**({"enable_seqscan": "off"} if few or parts is not None else {})):
         rows = store.state.rows(sql, tuple(params))
     for row in rows:
         pair = (str(row["source"]), str(row["target"]))

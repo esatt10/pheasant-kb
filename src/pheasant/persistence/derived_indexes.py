@@ -3,12 +3,13 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence.label_index import FUNCTION, LABEL_INDEX
+from pheasant.persistence.label_index import EDGE_SOURCE_INDEX, FUNCTION, LABEL_INDEX
 
 HIERARCHY_EDGE_TYPE = "contains"
 EDGE_TYPE_INDEX = "idx_graph_edges_type"
 BACKGROUND_INDEXES = {
     EDGE_TYPE_INDEX: "graph_edges(kb_id, type)",
+    EDGE_SOURCE_INDEX: "graph_edges(kb_id, source_id)",
     LABEL_INDEX: f"graph_nodes USING gin (public.{FUNCTION}(label))",
 }
 

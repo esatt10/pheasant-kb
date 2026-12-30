@@ -6,11 +6,14 @@ import time
 from typing import Any
 
 from pheasant.persistence import workspace_scope
+from pheasant.persistence.pg_driver import planner_settings
 
 logger = logging.getLogger(__name__)
 
 LABEL_INDEX = "idx_graph_nodes_label_parts"
 FUNCTION = "pheasant_label_parts"
+EDGE_SOURCE_INDEX = "idx_graph_edges_source_id"
+SMALL_SCOPE_EDGES = 5000
 LONGEST_LABEL = 2000
 LONG = "long label"
 RECHECK_SECONDS = 60.0
@@ -51,21 +54,40 @@ def install(store: Any) -> None:
         )
 
 
-def usable(store: Any) -> bool:
+def _state(store: Any) -> tuple[bool, bool]:
     now = time.monotonic()
     held = getattr(store, "_label_index", None)
     if held is not None and now - held[1] < RECHECK_SECONDS:
         return held[0]
     with workspace_scope.pool(), workspace_scope.system():
         rows = store.state.rows(
-            "SELECT i.indisvalid AND (p.proleakproof OR NOT c.relrowsecurity) AS ok "
+            "SELECT coalesce((SELECT i.indisvalid AND (p.proleakproof OR NOT c.relrowsecurity) "
             "FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid, pg_proc p "
-            "WHERE i.indexrelid = to_regclass(?) AND p.oid = to_regprocedure(?)",
-            (LABEL_INDEX, f"public.{FUNCTION}(text)"),
+            "WHERE i.indexrelid = to_regclass(?) AND p.oid = to_regprocedure(?)), false) AS label, "
+            "coalesce((SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass(?)), false) "
+            "AS source",
+            (LABEL_INDEX, f"public.{FUNCTION}(text)", EDGE_SOURCE_INDEX),
         )
-    ok = bool(rows and rows[0]["ok"])
-    store._label_index = (ok, now)
-    return ok
+    found = (bool(rows[0]["label"]), bool(rows[0]["source"]))
+    store._label_index = (found, now)
+    return found
+
+
+def usable(store: Any) -> bool:
+    return _state(store)[0]
+
+
+def small_scope(store: Any, kb_id: str, names: list[str]) -> bool:
+    if not _state(store)[1]:
+        return False
+    clause, params = store.state.dialect.in_clause("source_id", names)
+    with planner_settings(enable_seqscan="off"):
+        rows = store.state.rows(
+            "SELECT count(*) AS n FROM (SELECT 1 FROM graph_edges WHERE kb_id=? "
+            f"AND {clause} LIMIT ?) held",
+            (kb_id, *params, SMALL_SCOPE_EDGES + 1),
+        )
+    return int(rows[0]["n"]) <= SMALL_SCOPE_EDGES
 
 
 def _pieces(token: str) -> set[str]:
