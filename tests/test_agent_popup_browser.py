@@ -165,6 +165,10 @@ def test_page_2_only_kinds_and_ids_leave_the_browser(browser, region):
     popup.get_by_role("button", name=f"Leave out {SOURCE}").click()
     popup.get_by_role("button", name="Read what failed again").wait_for()
     expect(page.get_by_label(f"Pick {SOURCE} for the agent")).not_to_be_checked()
+    box = page.get_by_label("Tell the agent")
+    box.fill("My tasks")
+    with page.expect_request(lambda one: one.url.endswith("/agent/talk")):
+        box.press("Enter")
     assert "picked" not in sent[-1]
     page.close()
 
@@ -334,7 +338,7 @@ def test_an_approval_link_shows_every_step_and_one_press_does_them(browser, regi
     [card] = reply.json()["parts"]
     page.goto(f"{region['url']}/agent?approval={card['approval']}")
     shown = page.get_by_role("region", name="2 steps")
-    assert shown.locator("li").filter(has_text="Create a knowledge base").count() == 2
+    expect(shown.locator(".steplist__step", has_text="Create a knowledge base")).to_have_count(2)
     _seen(page, "approval-list", WIDE)
     page.get_by_role("button", name="Do 2 steps").click()
     page.get_by_text("All done").wait_for()
