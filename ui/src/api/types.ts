@@ -821,6 +821,11 @@ export interface QuotedValidity {
   note: string;
 }
 
+export interface ArtifactWiki {
+  pages: { slug: string; title: string; documents: number; summary?: string }[];
+  total: number;
+}
+
 export interface ArtifactSummary {
   validity?: QuotedValidity;
   revision_id?: string;

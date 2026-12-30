@@ -118,6 +118,7 @@ import type {
   ConflictPage,
   EvidenceConflict,
   ArtifactSummary,
+  ArtifactWiki,
   ConfigSection,
   ConfigSectionResult,
   EvaluationCohortSummary,
@@ -1142,7 +1143,7 @@ export const api = {
     if (params.archived) query.set("archived", "true");
     if (params.conversation_id) query.set("conversation_id", params.conversation_id);
     const suffix = query.toString();
-    return request<{ artifacts: ArtifactSummary[] }>(`/artifacts${suffix ? `?${suffix}` : ""}`);
+    return request<{ artifacts: ArtifactSummary[]; wiki?: ArtifactWiki }>(`/artifacts${suffix ? `?${suffix}` : ""}`);
   },
   artifactSettings: () => request<ArtifactSettingsView>("/artifacts/settings"),
   webResearch: (scope?: SettingScope) => request<WebResearchSettings>("/research/settings", scopedInit(scope)),

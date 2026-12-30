@@ -31,3 +31,12 @@ test("the knowledge records editor is gone from the artifacts page", () => {
   assert.equal(existsSync(new URL("../src/artifacts/CandidateReview.tsx", import.meta.url)), false);
   assert.doesNotMatch(read("api/client.ts"), /\/artifacts\/records|\/artifacts\/candidates/);
 });
+
+test("the artifact list shows the wiki's pages and opens them", () => {
+  const panel = read("artifacts/ArtifactsPanel.tsx");
+  const group = read("artifacts/WikiGroup.tsx");
+  assert.match(panel, /archived \? undefined : list\.data\?\.wiki/);
+  assert.match(panel, /<WikiGroup /);
+  assert.match(group, /\/wiki\?page=\$\{encodeURIComponent\(page\.slug\)\}/);
+  assert.match(group, /to="\/wiki"/);
+});

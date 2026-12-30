@@ -87,6 +87,9 @@ mapping for their `[n]` comments ("This turn's files cite its own numbering:
   an HTML report running in a sandbox that cannot reach the network, and the
   diagram drawn by pheasant's viewer. **Download**, **.zip**, **Export HTML**
   and **Markdown** save it. **Live** / **Archived** switch the list.
+- **Wiki pages**: when the knowledge base has a [wiki](living-wiki.md), its pages are listed first
+  under **Wiki**, and the search box finds them too. Opening one goes to the Wiki page, where it is
+  read, edited and watched. Archiving, deleting and exporting artifacts never touch them.
 - **Search**: artifacts are part of every search and answer unless you leave
   them out. **Saved reports** in the settings under the question, `artifacts: "exclude"` on
   `POST /search`, `/assistant/chat`, `search_context` or `ask_knowledge_base`,
@@ -94,7 +97,8 @@ mapping for their `[n]` comments ("This turn's files cite its own numbering:
 - **Taxonomy view**: **Browse all** (or **Folder** on an open artifact) opens
   the `artifacts` source as folders.
 - **API / MCP**: `GET /artifacts` / `list_artifacts`, filtered by `owner`,
-  `conversation_id` or `kind`, and `archived=true`.
+  `conversation_id` or `kind`, and `archived=true`. `wiki` holds the pages you may read
+  (`{pages, total}`), unless a filter other than `q` or `kind=wiki` is set.
 
 An artifact is readable the moment it is saved. It becomes searchable once the
 `artifacts` source is indexed, which by default starts when you save

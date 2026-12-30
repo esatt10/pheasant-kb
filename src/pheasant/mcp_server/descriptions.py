@@ -811,7 +811,10 @@ TOOLS: dict[str, str] = {
         "owner, conversation_id and kind narrow it; archived=true lists what\n"
         "retention archived instead. q searches title, kind, channel, owner, file\n"
         "paths and summary, case-insensitively (* any run, ? one character; no\n"
-        "wildcard means contains, at most 200 characters). Kept artifacts are\n"
+        "wildcard means contains, at most 200 characters). wiki lists the wiki's\n"
+        "pages that match, when there are any and nothing else narrows the list\n"
+        '(kind="wiki" lists only them): read one with read_wiki_page and its\n'
+        "slug. Kept artifacts are\n"
         "knowledge: each lands in\n"
         'the "artifacts" source at <yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/\n'
         "(its files, a README.md whose Sources link the documents it cites, and\n"
