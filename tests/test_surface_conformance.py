@@ -647,6 +647,8 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     public.discard("document_row")
     public.discard("reader")
     public.discard("raw_document")
+    public.discard("original_path")
+    public.discard("resolve_document")
     public.discard("page_snapshot")
     public.discard("snapshot_path")
     public.discard("export_source_file")

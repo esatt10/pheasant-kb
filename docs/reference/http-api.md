@@ -739,6 +739,39 @@ With `security.entra.delegated_access`; `404 ACCESS_NOT_DELEGATED` without.
 
 A submission whose content the policy blocks is refused with `403 CONTENT_GUARD_BLOCKED`.
 
+## Pages, pictures and video
+
+`document` is a path, `source/path` or document id. See
+[the guide](../how-to/pages-pictures-video.md).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/media/record` | What was read from one page document, picture or recording: each page or moment with its text, time range, boxes, preview and sponsor mark. `page`, or `start_ms` and `end_ms`, reads one part. |
+| GET | `/media/still` | One page, slide or moment as a JPEG (`document`, `name`). |
+| GET | `/media/play` | A recording, to play. Takes `Range`. |
+| POST | `/media/play-links` | An address a player can open without a sign-in header; it ends in four hours. |
+| GET | `/media/play-links/{ticket}` | Play by that address. |
+| GET | `/media/status` | What waits, how much was read, estimated and spent dollars, and each file not read with why. |
+| POST | `/media/approve` | Say yes to a read above the cost limit (Admin). `most_dollars` refuses it when the cost has grown past that. Audited. |
+| POST | `/media/retry` | Try a file that could not be read once more. |
+| POST | `/media/sponsors` | Mark part of a recording as a sponsor segment (`ad`) or put it back (`not_an_ad`). Audited. |
+| PUT | `/media/sources/{source_name}` | One source's `needs_speakers` and `sponsors` (`auto`, `on`, `off`). |
+| GET | `/media/settings` | How pages, pictures and video are read here, the services connected and what waits. |
+| PUT | `/media/settings` | Change it for this knowledge base; `null` uses the default. |
+| POST | `/media/links/check` | What adding a video, sound or podcast link would do and cost. Adds nothing. |
+| POST | `/media/links` | Add videos and sound files by link. |
+| POST | `/media/links/remove` | Remove videos added by link. |
+| POST | `/media/links/notes` | Write a note at a time in an online video. |
+| DELETE | `/media/links/notes/{note_id}` | Delete one. |
+| POST | `/media/links/google` | Ask Google for timed notes on a public YouTube video, where an Admin allowed it. |
+| GET | `/media/found` | Videos found in web pages here that nobody answered yet. |
+| POST | `/media/found` | Add found videos, or `dismiss` them. |
+| POST | `/media/search` | Find public videos with a connected video search. Results are not kept. |
+
+`/search` and `/assistant/chat` take `include_sponsors`: `true` returns parts
+marked as sponsor segments, `false` never does, and unset leaves them out
+unless the question asks about sponsors.
+
 ## Fleet (several knowledge bases)
 
 With `fleet.enabled`; `404 FLEET_NOT_ENABLED` without. All Admin.

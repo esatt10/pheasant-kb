@@ -123,8 +123,6 @@ STAYS: dict[str, tuple[str, ...]] = {
         "POST /media/links/check",
         "POST /media/play-links",
         "POST /media/search",
-        "check_media_link",
-        "search_videos",
         "POST /speech",
         "POST /speech/script",
         "POST /speech/links",
