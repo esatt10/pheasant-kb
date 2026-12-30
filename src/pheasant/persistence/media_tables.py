@@ -96,6 +96,7 @@ READING = "reading"
 READY = "ready"
 APPLIED = "applied"
 UNREADABLE = "unreadable"
+GONE = "gone"
 OPEN = (MEASURING, MEASURED, WAITING, ASKING, READING, READY)
 MOST_ATTEMPTS = 5
 
@@ -414,6 +415,15 @@ def counts(state: Any, kb_id: str) -> list[dict[str, Any]]:
             (kb_id,),
         )
     ]
+
+
+def not_read(state: Any, source_id: str) -> dict[str, tuple[str, str]]:
+    rows = state.rows(
+        "SELECT relative_path, state, reason FROM media_jobs "
+        "WHERE source_id=? AND state NOT IN (?, ?)",
+        (source_id, READY, APPLIED),
+    )
+    return {str(r["relative_path"]): (str(r["state"]), str(r["reason"] or "")) for r in rows}
 
 
 def lost_sources(state: Any) -> list[str]:

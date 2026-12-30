@@ -18,7 +18,8 @@ from pheasant.ingestion.pipeline import ParsedArtifact, sha256_bytes, sha256_fil
 from pheasant.media import choices, kinds, records
 from pheasant.media import pictures as vectors
 from pheasant.media.library import library, pending
-from pheasant.media.reader import finished, seeks_sponsors
+from pheasant.media.marking import seeks_sponsors
+from pheasant.media.reader import finished
 from pheasant.persistence import media_tables as tables
 from pheasant.sync.content_guard_pass import GuardPass
 from pheasant.sync.preparation import _PreparedItem
@@ -284,6 +285,10 @@ class MediaPass:
             and row["mode"] == mode
         )
         if same and row is not None:
+            if row.get("code") == tables.GONE and file.is_file():
+                again = {"state": tables.MEASURING, "code": None, "reason": None}
+                tables.change(self.state, artifact_id, file_path=str(file), **again)
+                return {**row, **again, "file_path": str(file)}
             if row["file_path"] != str(file):
                 tables.change(self.state, artifact_id, file_path=str(file))
             return row
@@ -529,11 +534,10 @@ class MediaPass:
                 continue
             if store is not None:
                 self._vectors(store, artifact_id, job)
-            tables.change(self.state, artifact_id, state=tables.APPLIED)
-            if job["kind"] in {kinds.PAGES, kinds.SLIDES} and "media-pending" in str(
-                job.get("file_path")
-            ):
-                Path(job["file_path"]).unlink(missing_ok=True)
+            if job["state"] == tables.READY:
+                tables.change(self.state, artifact_id, state=tables.APPLIED)
+                if "media-pending" in str(job.get("file_path")):
+                    Path(job["file_path"]).unlink(missing_ok=True)
             done += 1
         if store is not None and done:
             with contextlib.suppress(Exception):

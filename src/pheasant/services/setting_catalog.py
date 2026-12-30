@@ -419,44 +419,44 @@ ITEMS = (
     ),
     _media(
         *("pages", "Pages and pictures"),
-        "off: only text that is already there. auto: also pages, slides and pictures that need "
-        "looking at. every: a picture of every page too, so charts and drawings are found.",
+        "Reads scans, slides and pictures that have no text of their own. Reading every page "
+        "also finds charts and drawings.",
         choices=("off", "auto", "every"),
         words="scan ocr image photo chart slide diagram pdf",
         warns="Reading costs money the first time. A file that doesn't change costs nothing again.",
     ),
     _media(
         *("recordings", "Video and sound files"),
-        "words: what is said, with times. words_and_picture: what is shown as well.",
+        "Turns speech into words with times, and can also describe what is on screen.",
         choices=("off", "words", "words_and_picture"),
         words="video audio sound speech transcript transcription podcast meeting mp4 mp3",
         warns="Sound is sent to the speech service. An hour of video costs about 20 cents.",
     ),
     _media(
         *("online_video", "Online video"),
-        "allowed_files: files that may be read are read, and YouTube and Vimeo get a link card. "
-        "google: Google may also read a public YouTube video when a person asks.",
+        "Video files on open web addresses are read. YouTube and Vimeo get a link card, unless "
+        "Google may read a public YouTube video when a person asks.",
         choices=("allowed_files", "google"),
         words="youtube vimeo link google gemini",
-        warns="google sends the video's address to Google, which charges for its length.",
+        warns="Google gets the video's address and charges for its length.",
     ),
     _media(
         *("page_videos", "Videos in web pages"),
-        "list: videos found in a page are listed and a person chooses. read_allowed: files that "
-        "may be read are read at once, up to the cost limit.",
+        "Videos found in a page are listed for a person to choose, or read at once up to the "
+        "cost limit.",
         choices=("list", "read_allowed"),
         words="embedded video website page crawl",
     ),
     _media(
         *("sponsors", "Sponsor segments"),
-        "What happens to paid messages in online videos and podcasts. skip: left out of answers. "
-        "mark: marked and used. keep: not looked for.",
+        "What happens to paid messages in online videos and podcasts: left out of answers, only "
+        "marked, or not looked for.",
         choices=("keep", "mark", "skip"),
         words="ads adverts advertising sponsor podcast",
     ),
     _media(
         *("speech_service", "Speech service"),
-        "Which service turns sound into words first. scribe needs an ElevenLabs connection.",
+        "Which service turns sound into words first. ElevenLabs Scribe needs a connection.",
         choices=("mai", "scribe"),
         words="transcription elevenlabs scribe microsoft mai speech",
     ),

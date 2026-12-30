@@ -101,10 +101,12 @@ class MediaLinksConnector(SourceConnector):
     def fetch_media(self, item: ConnectorItem, folder: Path) -> Path:
         row = item.metadata["link"]
         held = self.state.rows(
-            "SELECT state FROM media_jobs WHERE source_id=? AND relative_path=?",
+            "SELECT state, code FROM media_jobs WHERE source_id=? AND relative_path=?",
             (self.source.name, item.relative_path),
         )
         fetcher = self._fetcher(row)
+        if held and held[0]["code"] == tables.GONE:
+            held = []
         if held and held[0]["state"] != tables.APPLIED:
             raise ItemNotModified(item.relative_path)
         if held and self.sync_mode != "full":

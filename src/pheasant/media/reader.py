@@ -14,7 +14,7 @@ from typing import Any
 from xml.etree import ElementTree
 
 from pheasant.ingestion.pipeline import sha256_file
-from pheasant.media import captions, kinds, moments, records, speech, sponsors
+from pheasant.media import captions, kinds, marking, moments, records, speech, sponsors
 from pheasant.media import pictures as vectors
 from pheasant.media.library import Library
 from pheasant.media.opening import Opener
@@ -551,26 +551,6 @@ def _listen(job: Job, path: Path, work: Path, measured: dict, shown: list[str]) 
     )
 
 
-def seeks_sponsors(settings: Any, chosen: dict[str, Any], origin: str) -> bool:
-    choice = chosen.get("sponsors") or "auto"
-    return settings.sponsors != "keep" and (
-        choice == "on" or (choice == "auto" and origin == "online")
-    )
-
-
-def _sponsors(job: Job, rows: list, shown: list[tuple[int, str]]) -> list[sponsors.Segment]:
-    held = job.part("sponsors")
-    if held is None:
-        seeks = seeks_sponsors(job.tools.settings, job.tools.choices, job.row["origin"])
-        if not seeks or not rows or job.tools.eyes is None:
-            return []
-        found = sponsors.find(rows, shown, job.tools.eyes.write)
-        held = job.keep("sponsors", [segment.as_dict() for segment in found])
-    return [
-        sponsors.Segment(s["start_ms"], s["end_ms"], s["sponsor"], s["certainty"]) for s in held
-    ]
-
-
 def read_recording(job: Job, path: Path, work: Path) -> dict[str, Any]:
     measured = job.part("measure")
     duration = measured["duration_ms"]
@@ -618,7 +598,7 @@ def read_recording(job: Job, path: Path, work: Path) -> dict[str, Any]:
     rows = records.rows_from(words["rows"])
     notes += words["notes"]
     on_screen = sorted((at, seen.text) for at, seen in shown_first.items() if seen.text)
-    segments = _sponsors(job, rows, on_screen)
+    segments = marking.look(job, rows, on_screen)
     if segments:
         edges = [edge for s in segments for edge in (s.start_ms, s.end_ms)]
         cuts = moments.cut(duration, changes, middles, edges, quiet=quiet)
@@ -669,11 +649,7 @@ def read_recording(job: Job, path: Path, work: Path) -> dict[str, Any]:
         units.append(unit)
         job.progress(number + 1, len(cuts))
     _draw_vectors(job, asked)
-    if (
-        segments
-        and sponsors.share([s for s in segments if s.mark == "sure"], duration) > sponsors.ASK_SHARE
-    ):
-        notes.append("ask_sponsors")
+    notes += marking.asks(segments, duration)
     if picture and job.tools.eyes is None:
         notes.append("no_vision")
     _playable(job, path, work, measured)
@@ -736,7 +712,18 @@ def _opened(job: Job) -> Path:
     return path
 
 
+def _heard_before(job: Job) -> dict[str, Any] | None:
+    if job.row["kind"] not in kinds.RECORDINGS_KINDS or Path(job.row["file_path"] or "").is_file():
+        return None
+    if job.part("words") is None:
+        return None
+    return finished(job.tools.state, job.content, job.row["mode"])
+
+
 def measure_job(job: Job) -> dict[str, Any]:
+    held = _heard_before(job)
+    if held is not None:
+        return {"duration_ms": held["duration_ms"], "estimate_micros": 0}
     path = _opened(job)
     with job.tools.opener.desk(path) as (held, work):
         measured = measure(job, held, work)
@@ -748,6 +735,9 @@ def measure_job(job: Job) -> dict[str, Any]:
 
 
 def read_job(job: Job) -> dict[str, Any]:
+    held = _heard_before(job)
+    if held is not None:
+        return job.keep("record", marking.marked_again(job, held))
     path = _opened(job)
     with job.tools.opener.desk(path) as (held, work):
         if sha256_file(held) != job.row["sha256"]:

@@ -301,9 +301,9 @@ def choose(
     held = tables.source_choices(context.state, source)
     tables.choose_source(context.state, source, values, who(actor))
     if values.get("sponsors") not in (None, held["sponsors"]):
-        _look_again(context, source, ("sponsors", "record"))
+        _look_again(context, source, ("sponsors",))
     if values.get("needs_speakers") and not held["needs_speakers"]:
-        _look_again(context, source, ("words", "heard", "sponsors", "record"), "speakers_missing")
+        _look_again(context, source, ("words", "heard", "sponsors"), "speakers_missing")
     audit.record(
         context.state,
         "media.source",

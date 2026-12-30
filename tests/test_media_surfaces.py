@@ -309,3 +309,41 @@ def test_a_words_only_search_still_asks_the_picture_search():
     assert media_hits.with_pictures(Engine(), ["text"]) == ["text", "vector"]
     assert media_hits.with_pictures(Engine(), ["hybrid"]) == ["hybrid"]
     assert media_hits.with_pictures(object(), ["text"]) == ["text"]
+
+
+def test_a_file_that_could_not_be_read_says_why_among_the_quality_issues(region):
+    from pheasant.services import quality
+
+    tools, _ = region
+    context = tools.services
+    context.state.execute(
+        "UPDATE media_jobs SET state='unreadable', reason='the file is encrypted' "
+        "WHERE relative_path='show.mp3'"
+    )
+    issues = quality.quality_issues(context, quality.QualityRequest())["issues"]
+    found = {issue["path"]: issue["flags"] for issue in issues}["show.mp3"]
+    assert [flag["code"] for flag in found] == ["unreadable"]
+    assert "the file is encrypted" in found[0]["reason"]
+
+
+def test_sponsors_are_looked_for_again_after_the_file_was_let_go(region, tmp_path, monkeypatch):
+    from pheasant.media import sponsors
+    from pheasant.persistence import media_tables
+
+    tools, _ = region
+    context = tools.services
+    found = [sponsors.Segment(70_000, 110_000, "Brightloaf", 0.95)]
+    monkeypatch.setattr(sponsors, "find", lambda *_: found)
+    (tmp_path / "docs" / "show.mp3").unlink()
+    media_work.choose(context, "files", {"sponsors": "on"})
+    reading = Reading(
+        context.config, context.state, lambda source, mode: None, opener=Ears(tmp_path / "spool")
+    )
+    while reading.measure_once():
+        pass
+    while reading.read_once():
+        pass
+    job = context.state.rows("SELECT * FROM media_jobs WHERE relative_path='show.mp3'")[0]
+    assert (job["state"], job["reason"]) == (media_tables.READY, None)
+    record = media_tables.part(context.state, job["content_id"], "record")
+    assert [u["sponsor"]["sponsor"] for u in record["units"] if u.get("sponsor")] == ["Brightloaf"]
