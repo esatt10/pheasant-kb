@@ -388,7 +388,7 @@ def offers(page: Page) -> list[dict[str, Any]]:
         for offer in mine[0].kind.offers:
             if _fits(offer, mine) and (one := _offer(offer, names)):
                 found.append(one)
-    if not held:
+    if not found:
         found += [one for offer in page.tab.offers if (one := _offer(offer, ()))]
     return found[:MOST_OFFERS]
 

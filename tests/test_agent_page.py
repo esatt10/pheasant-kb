@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -240,3 +241,11 @@ def test_a_run_carries_its_page_and_the_step_records_it(lists):
     assert ended["state"] == "waiting" and "guides" in ended["text"]
     with workspace_scope.system():
         assert not _paused(lists, "guides")
+
+
+def test_page_1_an_item_with_nothing_to_offer_shows_what_the_tab_can_do(lists, monkeypatch):
+    bare = {**page_tabs.kinds()}
+    bare["source"] = replace(bare["source"], offers=())
+    monkeypatch.setattr(page_tabs, "kinds", lambda: bare)
+    labels = [one["label"] for one in _looks(lists, _open("handbook"))["page"]["offers"]]
+    assert labels and labels[0] == "Read what failed again"

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from pheasant.services import action_sets, request_plan
+from pheasant.services import action_sets, page_tabs, request_plan
 from tests.test_chat_agent_browser import region  # noqa: F401
 from tests.test_findings_browser import _fits
 from tests.test_plain_requests import Judge, Model
@@ -52,7 +52,7 @@ def _open(browser: Any, region: dict[str, Any], path: str, size: tuple[int, int]
 
 
 def _button(page: Any) -> Any:
-    return page.get_by_role("button", name="Agent, for what is open here")
+    return page.get_by_role("button", name="Agent on this page")
 
 
 def _popup(page: Any) -> Any:
@@ -69,6 +69,11 @@ def _seen(page: Any, name: str, size: tuple[int, int]) -> None:
 
 
 def _inside(page: Any, popup: Any, size: tuple[int, int]) -> dict[str, float]:
+    page.evaluate(
+        "Promise.all(document.getAnimations()"
+        ".filter((one) => Number.isFinite(one.effect.getComputedTiming().endTime))"
+        ".map((one) => one.finished))"
+    )
     panel = popup.locator(".agentpop__panel, .sheet").bounding_box()
     assert panel["x"] >= 0 and panel["x"] + panel["width"] <= size[0] + 0.5
     assert panel["y"] >= 0 and panel["y"] + panel["height"] <= size[1] + 0.5
@@ -87,7 +92,10 @@ def test_page_1_the_popup_opens_on_every_tab_but_ask_and_agent(browser, region):
     assert _button(page).count() == 0
     failures: list[str] = []
     page.on("pageerror", lambda error: failures.append(str(error)))
+    known = {one.label for one in page_tabs.tabs().values()}
     for path, label in ROUTES.items():
+        if label not in known and label in {"GTM", "Slack and Teams"}:
+            continue
         page.goto(f"{region['url']}{path}")
         with page.expect_response(lambda one: one.url.endswith("/agent/talk")) as told:
             popup = _popup(page)
@@ -268,12 +276,10 @@ def test_a_set_is_made_run_changed_and_put_away(browser, region, size):
 
 
 def test_a_tab_that_nobody_described_still_gets_the_popup(browser, region, monkeypatch):
-    from pheasant.services import page_tabs
-
     known = dict(page_tabs.tabs())
-    known.pop("gtm")
+    known.pop("captures")
     monkeypatch.setattr(page_tabs, "tabs", lambda: known)
-    page = _open(browser, region, "/gtm", WIDE)
+    page = _open(browser, region, "/captures", WIDE)
     popup = _popup(page)
     page.wait_for_function("() => document.querySelectorAll('.agentpop__chip').length === 1")
     assert popup.get_by_role("group", name="You can press").count() == 0

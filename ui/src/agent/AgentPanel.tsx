@@ -115,7 +115,7 @@ function Frame({ compact, fresh, children }: { compact: boolean; fresh: boolean;
   return (
     <div ref={host} className={`agentpop agentpage${compact ? " agentpop--sheet" : ""}`}>
       {compact ? (
-        <BottomSheet label="Agent" onClose={popup.hide}>{head}{children}</BottomSheet>
+        <BottomSheet label="Agent" onClose={popup.hide} full={fresh}>{head}{children}</BottomSheet>
       ) : (
         <section className="agentpop__panel" role="dialog" aria-label="Agent">{head}{children}</section>
       )}

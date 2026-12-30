@@ -17,7 +17,7 @@
 }
 .agentpop--sheet { inset: 44px 0 var(--keyboard-inset, 0px); pointer-events: none; }
 .agentpop--sheet .sheet { pointer-events: auto; }
-.agentpop--sheet .sheet__body { gap: 8px; padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+.agentpop--sheet .sheet__body { overflow-y: auto; gap: 8px; padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
 .agentpop--sheet .agentpop__head { padding-right: 44px; margin-top: -34px; min-height: 44px; pointer-events: none; }
 .agentpop--sheet .agentpop__head > * { position: relative; z-index: 1; pointer-events: auto; }
 .agentpop__head { display: flex; align-items: center; gap: 4px; }
@@ -29,9 +29,9 @@
 .agentpop__drop { flex: none; display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0; border: 0; background: none; color: inherit; font-size: 15px; cursor: pointer; }
 .agentpop__note { margin: 0; }
 .agentpop__scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 14px; align-content: start; }
-.agentpop--sheet .agentpop__scroll { flex: 1 1 auto; }
+.agentpop--sheet .agentpop__scroll { flex: 1 1 0; min-height: 120px; }
 .agentpop__scroll:empty { display: none; }
-.agentpop--sheet .agentpop__scroll:empty { display: block; }
+.agentpop--sheet .agentpop__scroll:empty { display: block; min-height: 0; }
 .agentpop__scroll > div { min-width: 0; scroll-margin-top: 0; }
 .agentpop__scroll .msg { max-width: 100%; margin: 8px 0 0; }
 .agentpop__scroll .talk__text { font-size: calc(14px * var(--fs)); }
