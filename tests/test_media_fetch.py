@@ -89,3 +89,15 @@ def test_a_look_reads_no_body(site):
     seen = Fetcher(allow_private=True).look(f"{base}/tour.mp4")
     assert (seen["size_bytes"], seen["mime_type"]) == (len(BODY), "video/mp4")
     assert not [one for one in asked if one == "GET /tour.mp4"]
+
+
+def test_a_cloud_metadata_address_is_refused_even_where_private_ones_are_allowed():
+    with pytest.raises(Unreadable, match="not an address"):
+        Fetcher(allow_private=True).look("http://169.254.169.254/latest/a.mp4")
+
+
+def test_a_site_that_does_not_answer_is_not_blamed_on_its_rules():
+    from pheasant.media.trouble import Later
+
+    with pytest.raises(Later, match="did not answer"):
+        Fetcher(allow_private=True).look("http://127.0.0.1:9/a.mp4")

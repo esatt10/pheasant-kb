@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 from pheasant.media.trouble import Later, Unreadable
-from pheasant.security.url_policy import UrlPolicyError, require_public_urls
+from pheasant.security.url_policy import UrlPolicyError, metadata_address, require_public_urls
 
 AGENT = "PheasantResearch/1.0"
 MOST_HOPS = 5
@@ -40,7 +40,10 @@ class Fetcher:
         parts = urlsplit(url)
         if parts.scheme not in {"http", "https"} or parts.username or parts.password:
             raise Unreadable("it is not a web address that can be read", "address")
-        if not self.allow_private:
+        if self.allow_private:
+            if metadata_address(parts.hostname or ""):
+                raise Unreadable("it is not an address that can be read", "address")
+        else:
             try:
                 require_public_urls([url])
             except UrlPolicyError as exc:
@@ -65,7 +68,9 @@ class Fetcher:
             for _ in range(MOST_HOPS):
                 try:
                     reply = self._open(address, "GET", {})
-                except Later:
+                except Later as exc:
+                    if exc.code == "network":
+                        raise
                     rules = None
                     break
                 with reply:

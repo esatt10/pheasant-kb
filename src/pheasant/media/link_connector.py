@@ -93,9 +93,10 @@ class MediaLinksConnector(SourceConnector):
             item, body, "text/markdown", len(body), hashlib.sha256(body).hexdigest(), item.mtime
         )
 
-    def _fetcher(self) -> Fetcher:
+    def _fetcher(self, row: dict[str, Any]) -> Fetcher:
         security = getattr(self.region_config, "security", None)
-        return Fetcher(allow_private=bool(getattr(security, "allow_agent_private_urls", False)))
+        everywhere = bool(getattr(security, "allow_agent_private_urls", False))
+        return Fetcher(allow_private=everywhere or bool(row.get("private_ok")))
 
     def fetch_media(self, item: ConnectorItem, folder: Path) -> Path:
         row = item.metadata["link"]
@@ -103,7 +104,7 @@ class MediaLinksConnector(SourceConnector):
             "SELECT state FROM media_jobs WHERE source_id=? AND relative_path=?",
             (self.source.name, item.relative_path),
         )
-        fetcher = self._fetcher()
+        fetcher = self._fetcher(row)
         if held and held[0]["state"] != tables.APPLIED:
             raise ItemNotModified(item.relative_path)
         if held and self.sync_mode != "full":

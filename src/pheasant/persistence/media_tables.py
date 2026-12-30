@@ -159,15 +159,17 @@ def change(store: Any, artifact: str, held_by: str | None = None, /, **values: A
 
 
 def claim(state: Any, owner: str, start: str, during: str, stale_seconds: float) -> dict | None:
-    stamp = now()
+    stamp, stale = now(), after(-stale_seconds)
     rows = state.execute_returning(
         "UPDATE media_jobs SET owner=?, heartbeat_at=?, updated_at=?, state=? WHERE artifact_id=("
         "SELECT artifact_id FROM media_jobs WHERE (state=? AND owner IS NULL "
-        "AND (next_try_at IS NULL OR next_try_at <= ?)) "
+        "AND (next_try_at IS NULL OR next_try_at <= ?) AND NOT EXISTS ("
+        "SELECT 1 FROM media_jobs same WHERE same.content_id=media_jobs.content_id "
+        "AND same.state=? AND same.owner IS NOT NULL AND same.heartbeat_at >= ?)) "
         "OR (state=? AND owner IS NOT NULL AND heartbeat_at < ?) "
         "ORDER BY CASE WHEN kind IN ('video', 'audio') THEN 1 ELSE 0 END, created_at "
         "LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *",
-        (owner, stamp, stamp, during, start, stamp, during, after(-stale_seconds)),
+        (owner, stamp, stamp, during, start, stamp, during, stale, during, stale),
     )
     return dict(rows[0]) if rows else None
 

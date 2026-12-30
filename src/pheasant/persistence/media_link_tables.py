@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS media_links (
   refreshed_at TEXT,
   next_check_at TEXT,
   problem TEXT,
+  private_ok BIGINT,
   PRIMARY KEY (source_id, url)
 );
 -- What a person wrote about a moment of an online video.
@@ -65,7 +66,7 @@ CREATE TABLE IF NOT EXISTS page_videos_looked (
 """
 
 REQUIRED_COLUMNS = {
-    "media_links": "next_check_at",
+    "media_links": "private_ok",
     "media_link_notes": "noted_at",
     "page_videos": "found_at",
     "page_videos_looked": "looked_at",

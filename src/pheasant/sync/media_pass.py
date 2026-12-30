@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from pheasant.config.schema import DEFAULT_INCLUDES
 from pheasant.ingestion.chunking import TextChunk
 from pheasant.ingestion.pipeline import ParsedArtifact, sha256_bytes, sha256_file, utc_now
 from pheasant.media import choices, kinds, records
@@ -55,6 +56,8 @@ def widen(engine: Any, source: Any) -> Any:
     media = {f"**/*{suffix}" for suffix in kinds.PICTURES | kinds.RECORDINGS | {".pdf"}}
     kind = getattr(source.type, "value", str(source.type))
     if not held or not (kind in FOLDER_TYPES or held & media):
+        return source
+    if kind not in FOLDER_TYPES and list(source.include) == list(DEFAULT_INCLUDES):
         return source
     jobs = engine.state.rows("SELECT 1 FROM media_jobs WHERE source_id=? LIMIT 1", (source.name,))
     if not settings.on and not jobs:
@@ -333,10 +336,9 @@ class MediaPass:
         except (ConnectorUnavailable, cancel_scope.Stopped):
             raise
         except Exception as exc:  # noqa: BLE001 - one unreadable item is not the source
-            from pheasant.sync.preparation import _http_status
-
             said = f"{type(exc).__name__}: {exc}"[:500]
-            status = _http_status(exc)
+            code = getattr(exc, "code", None)
+            status = code if isinstance(code, int) else None
             return _PreparedItem(
                 position, item, previous, skipped=True, read_error=said, read_status=status
             )

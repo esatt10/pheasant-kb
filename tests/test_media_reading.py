@@ -196,6 +196,20 @@ def test_looks_run_together_and_one_failure_keeps_what_was_paid_for(tmp_path):
     assert [name[:10] for name in asked] == ["page-00002"]
 
 
+def test_one_content_is_read_once_when_two_files_hold_it(tmp_path):
+    from pheasant.persistence import media_tables as tables
+
+    engine = region(tmp_path, pages="auto")
+    for name in ("one.png", "two.png", "other.png"):
+        words = "Other" if name == "other.png" else "Same"
+        (tmp_path / "docs" / name).write_bytes(picture(words))
+    engine.sync_source("files")
+    engine.state.execute("UPDATE media_jobs SET state='waiting'")
+    claimed = [tables.claim(engine.state, f"o{n}", "waiting", "reading", 120.0) for n in range(3)]
+    assert claimed[2] is None
+    assert claimed[0]["content_id"] != claimed[1]["content_id"]
+
+
 def test_a_page_with_nothing_to_say_still_has_a_place():
     from pheasant.media import records
 

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from typing import Any
+from urllib.parse import urlsplit
 
 from pheasant.media import cards, kinds, link_store
 from pheasant.media.library import library
@@ -13,6 +14,7 @@ from pheasant.persistence import media_link_tables as links
 from pheasant.persistence import media_tables as tables
 from pheasant.registry.kb_names import local_name
 from pheasant.security.authorization import allowed, require_permission
+from pheasant.security.url_policy import private_host
 from pheasant.services import ServiceContext, audit, kb_scope, media_settings, media_work
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.web import video_services, video_sites
@@ -260,6 +262,9 @@ def add(
                 "etag": one.get("etag"),
                 "size_bytes": one.get("size_bytes"),
                 "refreshed_at": tables.now(),
+                "private_ok": int(
+                    allow_private and private_host(urlsplit(one["url"]).hostname or "")
+                ),
                 "next_check_at": None if one["kind"] == video_sites.FILE else _next(context, kb_id),
             },
             actor,

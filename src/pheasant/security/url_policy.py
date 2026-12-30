@@ -32,6 +32,17 @@ def _is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return address.is_global and not address.is_multicast
 
 
+def metadata_address(host: str) -> bool:
+    return any(
+        (getattr(address, "ipv4_mapped", None) or address).is_link_local
+        for address in _addresses(host)
+    )
+
+
+def private_host(host: str) -> bool:
+    return any(not _is_public(address) for address in _addresses(host))
+
+
 def require_public_urls(urls: list[str]) -> list[str]:
     for url in urls:
         host = urlparse(url).hostname

@@ -84,7 +84,7 @@ def region(tmp_path, site, monkeypatch):
             "security": {"allow_agent_private_urls": True},
             "ingestion": {
                 "extractor": {"html_text": True},
-                "media": {"recordings": "words", "pictures": {"provider": "stub"}},
+                "media": {"pages": "auto", "recordings": "words", "pictures": {"provider": "stub"}},
             },
             "sources": [
                 {
@@ -92,7 +92,6 @@ def region(tmp_path, site, monkeypatch):
                     "type": "web_collection",
                     "path": "/unused",
                     "urls": [f"{base}/guide.html"],
-                    "include": ["**/*"],
                     "connector": {"allow_experimental": True},
                 }
             ],
@@ -261,3 +260,24 @@ def test_status_counts_what_waits(region, site):
     told = media_work.status(region.services)
     assert told["on"] and told["files_not_read"][0]["state"] == "measuring"
     assert region.describe_source("links", "videos")["media"]["files"] == 1
+
+
+def test_a_private_file_a_person_added_is_fetched_and_one_bad_link_stops_nothing(region, site):
+    base, asked = site
+    region.engine.config.security.allow_agent_private_urls = False
+    source = media_links.add(region.services, [f"{base}/check.mp4", TUBE], allow_private=True)[
+        "sources"
+    ][0]
+    links.add(
+        region.state,
+        source,
+        {"url": f"{base}/gone.mp4", "kind": "file", "site": "gone"},
+        None,
+    )
+    _sync(region, source)
+    assert "GET /check.mp4" in asked
+    assert "GET /gone.mp4" not in asked
+    problems = {row["url"]: row["problem"] for row in links.links(region.state, source)}
+    assert problems[f"{base}/check.mp4"] is None
+    assert problems[f"{base}/gone.mp4"] == "it is not a public address"
+    assert region.state.rows("SELECT 1 FROM artifacts WHERE path=?", (TUBE,))

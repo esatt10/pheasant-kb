@@ -29,6 +29,7 @@ RETRY_SECONDS = 300.0
 SWEEP_SECONDS = 3600.0
 LIMIT_WAIT_SECONDS = 3600.0
 FLUSH_SECONDS = 5.0
+READERS = 3
 
 
 class Reading:
@@ -50,10 +51,13 @@ class Reading:
         self._threads: list[threading.Thread] = []
         self._ready: dict[str, float] = {}
         self._lock = threading.Lock()
+        self._claiming = threading.Lock()
         self._swept = 0.0
 
     def start(self) -> None:
-        for name, step in (("measure", self.measure_once), ("read", self.read_once)):
+        steps = [("measure", self.measure_once)]
+        steps += [(f"read-{number}", self.read_once) for number in range(READERS)]
+        for name, step in steps:
             thread = threading.Thread(
                 target=self._loop, args=(step,), name=f"pheasant-media-{name}", daemon=True
             )
@@ -208,7 +212,8 @@ class Reading:
 
     def read_once(self) -> bool:
         owner = uuid.uuid4().hex
-        row = tables.claim(self.state, owner, tables.WAITING, tables.READING, STALE_SECONDS)
+        with self._claiming:
+            row = tables.claim(self.state, owner, tables.WAITING, tables.READING, STALE_SECONDS)
         if row is None:
             return False
         if self._attempt(row, owner, tables.WAITING, read_job) is not None:
