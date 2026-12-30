@@ -38,6 +38,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_lists_person
   ON agent_lists(workspace_id, principal, created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_lists_working ON agent_lists(updated_at)
   WHERE state = 'working';
+CREATE INDEX IF NOT EXISTS idx_agent_lists_session ON agent_lists(session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_lists_set ON agent_lists(set_id, created_at);
 -- One step of a list, with exactly what the card showed for it.
 CREATE TABLE IF NOT EXISTS agent_list_steps (
@@ -143,6 +144,16 @@ def _one(state: Any, where: str, value: str, principals: Iterable[str]) -> dict[
 def by_id(state: Any, list_id: str) -> dict[str, Any] | None:
     with workspace_scope.pool():
         rows = state.rows("SELECT * FROM agent_lists WHERE id=?", (list_id,))
+    return _decode(rows[0], _LIST) if rows else None
+
+
+def latest(state: Any, session: str, principals: Iterable[str]) -> dict[str, Any] | None:
+    with workspace_scope.pool():
+        rows = state.rows(
+            "SELECT * FROM agent_lists WHERE session_id=? AND principal = ANY(?::text[]) "
+            "AND (workspace_id=? OR ?) ORDER BY created_at DESC, id LIMIT 1",
+            (session, list(principals), *_reach()),
+        )
     return _decode(rows[0], _LIST) if rows else None
 
 

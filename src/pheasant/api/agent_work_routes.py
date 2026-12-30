@@ -56,6 +56,8 @@ class TalkBody(BaseModel):
     settings: dict[str, Any] | None = None
     page: dict[str, Any] | str | None = None
     steps: list[dict[str, Any]] = []
+    set: str | None = None
+    values: dict[str, Any] = {}
 
 
 class ActionBody(BaseModel):
@@ -77,7 +79,8 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
         "every one you can open. Unset, it is the one the request names, or all. The reply names "
         "its session: send it back as conversation_id. settings changes that session. page says "
         "what is open as kinds and ids, such as sources/source/handbook, in 2 KB at most. steps "
-        "are done as given, with no AI model: each is do and its fields.",
+        "are done as given, with no AI model: each is do and its fields. set runs one of your sets "
+        "by its id or name, with values for its blanks.",
     )
     def talk_to_agent(body: TalkBody) -> dict:
         return agent_talk.reply(
@@ -96,6 +99,8 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
                 settings=body.settings,
                 page=body.page,
                 steps=tuple(body.steps),
+                set=body.set,
+                values=body.values,
             ),
         )
 

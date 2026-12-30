@@ -81,6 +81,7 @@ STAYS: dict[str, tuple[str, ...]] = {
         "POST /agent/actions",
         "POST /approvals/{approval_id}",
         "POST /agent/lists/{list_id}",
+        "POST /agent/sets/{set_id}/run",
         "POST /prepared/{item_id}",
         "POST /agents/questions/{question_id}",
         "POST /knowledge-bases/{kb_id}/remove-now",

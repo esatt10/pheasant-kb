@@ -18,6 +18,12 @@ __all__ = [
     "RunNotFound",
     "RunSettled",
     "ListNotFound",
+    "SetNotFound",
+    "SetChanged",
+    "SetBroken",
+    "SetNameTaken",
+    "SetLimit",
+    "SetNeedsValue",
     "PageItemNotFound",
     "ListSettled",
     "StillLeaving",
@@ -309,6 +315,56 @@ class PageItemNotFound(ServiceError):
 
     def __init__(self) -> None:
         super().__init__("The page names something that is not here, or that you cannot open.")
+
+
+class SetNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_ACTION_SET"
+
+    def __init__(self, named: str) -> None:
+        super().__init__(f"You have no set called “{named}”.")
+
+
+class SetChanged(ServiceError):
+    status = 409
+    code = "ACTION_SET_CHANGED"
+
+    def __init__(self) -> None:
+        super().__init__("This set was changed since you opened it. Open it again first.")
+
+
+class SetBroken(ServiceError):
+    status = 409
+    code = "ACTION_SET_BROKEN"
+
+    def __init__(self, name: str, why: str) -> None:
+        super().__init__(f"The set {name} does not run: {why} Look at it and save it again.")
+
+
+class SetNameTaken(ServiceError):
+    status = 409
+    code = "ACTION_SET_NAME_TAKEN"
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"You already have a set called {name}. Pick another name.")
+
+
+class SetLimit(ServiceError):
+    status = 409
+    code = "ACTION_SET_LIMIT"
+
+    def __init__(self, most: int) -> None:
+        super().__init__(f"You keep {most} sets, which is the most. Put one away first.")
+
+
+class SetNeedsValue(ServiceError):
+    status = 422
+    code = "ACTION_SET_NEEDS_VALUE"
+
+    def __init__(self, name: str, labels: list[str]) -> None:
+        wanted = " and ".join(labels)
+        super().__init__(f"Say which {wanted} {name} is for, or open one first.")
+        self.needs = labels
 
 
 class ListNotFound(ServiceError):

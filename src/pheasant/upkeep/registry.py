@@ -258,6 +258,13 @@ TABLES: dict[str, Kept] = {
     **_rows(
         PERSON,
         "agents",
+        "one row for each set and version, 100 sets a person at most; a set put away can come back",
+        "action_sets",
+        "action_set_versions",
+    ),
+    **_rows(
+        PERSON,
+        "agents",
         "as long as the audit log; it says what an agent did, for whom and why",
         "agent_sessions",
         "agent_steps",

@@ -31,7 +31,7 @@ from pheasant.services import (
 from pheasant.services.agent_scope import OutsideKnowledgeBase, Scope
 from pheasant.services.errors import InvalidRequest, ServiceError
 
-MOST = 60
+MOST = 100
 OPTIONS = 5
 PLAIN, SECOND, OWN = "plain", "second", "own"
 _ABOUT = frozenset(

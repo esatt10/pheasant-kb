@@ -154,7 +154,17 @@ def correction_text(part: Part) -> str:
     return f"Check this correction before it is used: {said}"
 
 
+def sets_text(part: Part) -> str:
+    lines = [
+        f"- **{one['name']}**: {one['about'] or str(len(one['steps'])) + ' steps'}"
+        + (f" ({one['problem']})" if one["problem"] else "")
+        for one in part["sets"]
+    ]
+    return "\n".join(lines) or "You have no sets yet."
+
+
 TEXTS = {
+    "sets": sets_text,
     "action": action_text,
     "done": done_text,
     "correction": correction_text,

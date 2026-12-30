@@ -143,8 +143,16 @@ def test_page_4_a_question_looks_in_the_open_item_and_says_so(lists):
     (
         ("Pause this", _open("support"), ["Pause syncing support"]),
         ("Pause this source", _open("support"), ["Pause syncing support"]),
-        ("Pause these", _picked("support", "pricing"), ["Pause syncing support", "Pause syncing pricing"]),
-        ("Pause both", _picked("guides", "pricing"), ["Pause syncing guides", "Pause syncing pricing"]),
+        (
+            "Pause these",
+            _picked("support", "pricing"),
+            ["Pause syncing support", "Pause syncing pricing"],
+        ),
+        (
+            "Pause both",
+            _picked("guides", "pricing"),
+            ["Pause syncing guides", "Pause syncing pricing"],
+        ),
     ),
 )
 def test_this_and_these_mean_what_is_open_without_a_model(lists, said, page, wanted):

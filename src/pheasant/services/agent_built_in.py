@@ -9,6 +9,7 @@ from pheasant.services import (
     agent_outside,
     agent_packs,
     agent_saved,
+    agent_sets,
     agent_sources,
     agent_wiki,
 )
@@ -21,6 +22,7 @@ BUILT_IN: dict[str, ChatAction] = {
         agent_sources,
         agent_outside,
         agent_saved,
+        agent_sets,
         agent_combined,
         agent_packs,
         agent_admin,

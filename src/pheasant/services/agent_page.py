@@ -355,9 +355,7 @@ def spelled(page: Page | None, text: str) -> str:
     return f"{text.rstrip()} (This is about {_named(held)}.)"
 
 
-def looks(page: Page | None) -> dict[str, Any] | None:
-    if page is None:
-        return None
+def looks(page: Page) -> dict[str, Any]:
     return {
         "tab": page.tab.name,
         "label": page.tab.label,

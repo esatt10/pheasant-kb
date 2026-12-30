@@ -8,20 +8,24 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from pheasant.assistant import agent_words as words
-from pheasant.assistant import correction_words, request_reader
+from pheasant.assistant import correction_words, request_reader, set_words
+from pheasant.persistence import action_sets as set_store
 from pheasant.persistence import run_store, step_lists
 from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.security.authorization import told as in_words
 from pheasant.services import (
     ServiceContext,
     acting,
+    action_sets,
     agent_gate,
     agent_page,
     agent_scheduling,
     agent_scope,
     agent_searching,
+    agent_session,
     agent_settings,
     agent_web,
+    approvals,
     corrections,
     holding,
     kb_scope,
@@ -98,6 +102,8 @@ class Say:
     settings: Mapping[str, Any] | None = None
     page: Mapping[str, Any] | str | None = None
     steps: tuple[Mapping[str, Any], ...] = ()
+    set: str | None = None
+    values: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -574,8 +580,10 @@ def manage_all(talk: Talk, steps: tuple[request_reader.Step, ...], text: str, **
     if _looks_back(talk):
         return
     say = talk.say
+    kept = talk.page.kept() if talk.page is not None else None
+    session, by_agent = str(talk.session), say.by_agent
     shown = step_cards.prepare(
-        talk.context, steps, talk.scope, str(talk.session), by_agent=say.by_agent, **named
+        talk.context, steps, talk.scope, session, by_agent=by_agent, page=kept, **named
     )
     list_id = shown["list"]
     quiet = talk.settings.get("without_asking") == "changes" and not say.by_agent
@@ -691,7 +699,7 @@ def _narrow(talk: Talk, given: dict[str, Any]) -> agent_page.Narrow | None:
     return narrow
 
 
-def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
+def reply(context: ServiceContext, say: Say, strict: bool = False) -> dict[str, Any]:
     require_permission("knowledge.use")
     text, to_agent = request_reader.said_to_agent(str(say.text or "").strip()[:MOST_TEXT])
     page = agent_page.given(say.page)
@@ -700,7 +708,8 @@ def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
     kind = say.scope or (agent_scope.WORKSPACE if page else None)
     scope = agent_scope.resolve(context, kind, base, say.sources)
     outside = False
-    if not say.steps and (named := agent_scope.said_where(text)) is not None:
+    given = bool(say.steps or say.set)
+    if not given and (named := agent_scope.said_where(text)) is not None:
         found = manage_hear.find_base(context, named[0], scope)
         mine = found is not None and scope.wide and virtual_kbs.find(context, found)
         if found is not None and (found in scope.names or mine):
@@ -711,17 +720,18 @@ def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
     from pheasant.services.agent_talk_text import as_text
 
     talk = Talk(context, say, acting.person(say.principal), scope, whole=whole)
-    if text or say.steps:
-        text = text or "Do these steps"
+    if text or given:
+        text = text or ("Do these steps" if say.steps else f"Run {say.set}")
         agent_searching.open_session(talk)
         scope = talk.scope
     talk.page = agent_page.read(context, page, scope)
-    with kb_scope.bound(scope.here), agent_searching.recorded(talk, text) as step:
+    here, session = kb_scope.bound(scope.here), agent_session.bound(talk.session)
+    with here, session, agent_searching.recorded(talk, text) as step:
         if outside:
             talk.parts += agent_scope.hand_over(scope, text)
             intent = "manage"
         else:
-            intent = _reply(talk, text, to_agent)
+            intent = _reply(talk, text, to_agent, strict)
         if step is not None:
             step.replied = as_text(talk.parts)
             step.result = {"intent": intent, "shown": [part["type"] for part in talk.parts]}
@@ -734,8 +744,15 @@ def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
         "parts": talk.parts,
         "text": as_text(talk.parts),
         "suggestions": [{"label": label, "say": said} for label, said in SUGGESTED],
-        **({"page": agent_page.looks(talk.page)} if talk.page is not None else {}),
+        **({"page": _looks(talk)} if talk.page is not None and intent == "opening" else {}),
     }
+
+
+def _looks(talk: Talk) -> dict[str, Any]:
+    assert talk.page is not None
+    told = agent_page.looks(talk.page)
+    sets = action_sets.offered(talk.context, talk.page)
+    return {**told, "offers": [*sets, *told["offers"]][: agent_page.MOST_OFFERS]}
 
 
 UNREAD = (
@@ -744,27 +761,100 @@ UNREAD = (
 )
 
 
-def _reply(talk: Talk, text: str, to_agent: bool) -> str:
+def _reply(talk: Talk, text: str, to_agent: bool, strict: bool = False) -> str:
     if not text:
         if talk.page is None:
             _opening(talk)
         return "opening"
     try:
+        if talk.say.set:
+            return _set(talk, action_sets.find(talk.context, talk.say.set), talk.say.values, text)
         if talk.say.steps:
             return _steps(talk, text)
         heard = words.read(text)
         if heard is not None:
             return _standing_order(talk, heard)
+        if (kept := _about_sets(talk, text)) is not None:
+            return kept
         return _request(talk, text, to_agent)
-    except ReadOnlyComposition as exc:
-        if talk.scope.wide:
+    except (ServiceError, PermissionDenied) as exc:
+        if strict:
+            raise
+        if not isinstance(exc, ReadOnlyComposition):
+            talk.text(in_words(exc), "problem")
+        elif talk.scope.wide:
             talk.text(str(exc), "problem")
         else:
             talk.parts += agent_scope.hand_over(talk.scope, text)
         return "manage"
-    except (ServiceError, PermissionDenied) as exc:
-        talk.text(in_words(exc), "problem")
+
+
+def _about_sets(talk: Talk, text: str) -> str | None:
+    if set_words.shows(text):
+        held = action_sets.listing(talk.context)
+        talk.text(f"You can run {len(held['sets'])} sets of steps by name.")
+        talk.parts.append({"type": "sets", "sets": held["sets"]})
+        return "sets"
+    if (name := set_words.saved_as(text)) is not None:
+        last = step_lists.latest(
+            talk.context.state, str(talk.session), approvals._names(talk.context)
+        )
+        if last is None and " set " not in f" {text.lower()} ":
+            return None
+        step = request_reader.Step("sets.save", {"name": name, "list": "last"})
+        manage(talk, _heard(talk, step), text)
         return "manage"
+    if (found := action_sets.heard(talk.context, text)) is not None:
+        return _set(talk, *found, text)
+    return None
+
+
+def _heard(talk: Talk, step: request_reader.Step) -> manage_hear.Heard:
+    heard = manage_hear.settle(talk.context, words_of(step), talk.scope)
+    if heard is None:
+        raise InvalidRequest("I could not tell what to change. Name it and say it again.")
+    return heard
+
+
+def _set(talk: Talk, held: Mapping[str, Any], values: Mapping[str, Any], text: str) -> str:
+    if talk.scope.across:
+        if not held["shared_kb"] or held["shared_kb"] not in talk.scope.names:
+            talk.parts += agent_scope.which(talk.scope, text)
+            return "manage"
+        talk.scope = talk.scope.at(held["shared_kb"])
+    with kb_scope.bound(talk.scope.here):
+        steps = action_sets.filled(talk.context, held, talk.scope, talk.page, values)
+        manage_all(
+            talk,
+            steps,
+            text,
+            named=held["name"],
+            set_id=held["id"],
+            set_version=int(held["version"]),
+        )
+    if held["owner"] is not None:
+        set_store.ran(talk.context.state, held["id"])
+    return "manage"
+
+
+def run_set(context: ServiceContext, say: Say) -> dict[str, Any]:
+    require_permission("knowledge.use")
+    held = action_sets.find(context, str(say.set))
+    named = replace(say, set=held["id"], text=f"Run {held['name']}")
+    found = reply(context, named, strict=True)
+    card = next((one for one in found["parts"] if one.get("list")), None)
+    if card is None:
+        done = [one for one in found["parts"] if one["type"] == "done"]
+        return {**found, "set": held["id"], "list": None, "state": "done" if done else "unclear"}
+    return {
+        **found,
+        "set": held["id"],
+        "list": card["list"],
+        "state": card["list_state"],
+        "approval": card.get("approval"),
+        "link": card.get("link"),
+        "steps": card["steps"],
+    }
 
 
 def _steps(talk: Talk, text: str) -> str:
