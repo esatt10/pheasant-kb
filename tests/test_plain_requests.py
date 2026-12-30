@@ -105,9 +105,14 @@ def test_changed_later_steps_are_refused(region):
     assert "q3-launch" not in _names(region)
 
 
-def test_a_name_that_is_not_there_is_said_before_anything_is_done(region):
+def test_a_name_that_is_not_there_is_said_and_the_clear_steps_are_kept(region):
     steps = [MADE, {"do": "archive", "kb": "Moon base"}]
-    [part] = _say(region, "make Q3, put Moon base away", {"kind": "do", "steps": steps})["parts"]
+    [card] = _say(region, "make Q3, put Moon base away", {"kind": "do", "steps": steps})["parts"]
+    made, unclear = card["steps"]
+    assert made["state"] == "ready" and unclear["state"] == "unclear"
+    assert "Moon base" in unclear["problem"] and "then" not in card
+    alone = {"kind": "do", "steps": steps[1:]}
+    [part] = _say(region, "put Moon base away", alone)["parts"]
     assert part["tone"] == "problem" and "Moon base" in part["text"]
 
 

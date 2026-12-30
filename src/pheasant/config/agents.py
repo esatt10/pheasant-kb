@@ -49,6 +49,7 @@ class AgentsSettings(ModelMixin):
     approval_hours: float = 24.0
     hold_days: float = 14.0
     delete_batch: int = 500
+    second_press: bool = True
     keys_delete_at_once: bool = True
     tools_delete_at_once: bool = False
     runs_per_person: int = 4

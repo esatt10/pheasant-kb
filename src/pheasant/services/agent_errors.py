@@ -17,6 +17,8 @@ __all__ = [
     "RunLimit",
     "RunNotFound",
     "RunSettled",
+    "ListNotFound",
+    "ListSettled",
     "StillLeaving",
     "JobClosed",
     "JobSpaceNotFound",
@@ -298,6 +300,25 @@ class RunNotFound(ServiceError):
 
     def __init__(self, run: str) -> None:
         super().__init__(f"You have no agent run {run}")
+
+
+class ListNotFound(ServiceError):
+    status = 404
+    code = "UNKNOWN_STEP_LIST"
+
+    def __init__(self, list_id: str) -> None:
+        super().__init__(f"Unknown list of steps: {list_id}")
+        self.list_id = list_id
+
+
+class ListSettled(ServiceError):
+    status = 409
+    code = "STEP_LIST_SETTLED"
+
+    def __init__(self, state: str) -> None:
+        now = {"working": "It is still at work.", "done": "It is done already."}
+        super().__init__(now.get(state, "It has nothing left to do."))
+        self.state = state
 
 
 class RunSettled(ServiceError):

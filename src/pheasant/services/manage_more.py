@@ -149,7 +149,9 @@ def run(context: ServiceContext, action: dict[str, Any]) -> dict[str, Any]:
             told = offered()[do].run(context, kb_id, action)
         if isinstance(told, str):
             return {"says": told}
-        return {"says": told["says"], "result": {"run": dict(told["run"])}}
+        more = {"reads": list(told["reads"])} if told.get("reads") else {}
+        run = {"result": {"run": dict(told["run"])}} if told.get("run") else {}
+        return {"says": told["says"], **run, **more}
     from pheasant.services import archive
 
     names = [str(one) for one in action["documents"]]

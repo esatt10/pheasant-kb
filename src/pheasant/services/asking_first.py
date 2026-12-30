@@ -61,7 +61,7 @@ def _instead(
         inputs=action,
         trigger="tool",
     ) as step:
-        shown = manage_talk.part(context, action, scope, True, (), held["id"])
+        shown = manage_talk.part(context, action, scope, True, held["id"])
         step.result = {"approval": shown["approval"], "title": shown["title"]}
         step.replied = shown["title"]
     agent_sessions.titled(context, held["id"], f"Asked over {channel}: {shown['title']}")

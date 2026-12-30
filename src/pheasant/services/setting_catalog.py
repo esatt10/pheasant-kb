@@ -131,6 +131,14 @@ ITEMS = (
         words="bulk remove",
     ),
     _agents(
+        *("approvals", "second_press", "A second press for money and people"),
+        "Whether steps in a list that cost money or reach other people wait for a press of "
+        "their own. Off, one press runs every step the card shows. Deletes always have their own.",
+        who=SECURITY,
+        kind=SWITCH,
+        words="do all steps list approve cost share",
+    ),
+    _agents(
         *("approvals", "keys_delete_at_once", "Scripts delete at once"),
         "Whether a delete sent with an access key happens without a person's press.",
         who=SECURITY,

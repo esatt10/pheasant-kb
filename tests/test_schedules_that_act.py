@@ -9,12 +9,20 @@ from typing import Any
 import pytest
 
 from pheasant import schedule_events as events
+from pheasant.assistant import request_reader as reader
 from pheasant.assistant import schedule_words
-from pheasant.persistence import change_events, run_store
+from pheasant.persistence import change_events, run_store, step_lists
 from pheasant.persistence import schedules as store
 from pheasant.persistence.change_events import Cause
 from pheasant.schedule_rule import EVENT, sentence
-from pheasant.services import agent_settings, manage_talk, schedule_runs, schedule_steps
+from pheasant.services import (
+    agent_sessions,
+    agent_settings,
+    manage_talk,
+    schedule_runs,
+    schedule_steps,
+    step_cards,
+)
 from pheasant.sync import failures
 from tests.test_schedules import Region, region  # noqa: F401
 
@@ -141,9 +149,24 @@ def test_run_1_two_servers_do_each_step_once_and_a_crash_is_not_repeated(acting)
     acting.due(task["id"])
     state = acting.context.state
     run_id = str(state.rows("SELECT id FROM schedule_runs")[0]["id"])
+    list_id = f"ls_{run_id}"
+    context = acting.context
+    with agent_sessions.agent_session.bound(None):
+        held = agent_sessions.open_for(context, task["id"], agent_sessions.AGENT, "schedule", "ana")
+    given = [reader.Step(one["do"], {"source": SOURCE}, settled=True) for one in (PAUSE, RESUME)]
+    scope = schedule_steps.scope_of(context)
+    step_cards.prepare(context, given, scope, held["id"], trigger="scheduled", list_id=list_id)
+    step_lists.press(state, list_id, [1, 2], {}, {})
     with ThreadPoolExecutor(8) as pool:
-        taken = list(pool.map(lambda _n: store.begin_step(state, run_id, 0), range(8)))
-    assert taken.count(None) == 1
+        taken = list(pool.map(lambda n: step_lists.claim(state, list_id, f"c{n}"), range(8)))
+    [(claimed, _)] = [one for one in taken if one is not None]
+    with ThreadPoolExecutor(8) as pool:
+        begun = [
+            pool.submit(step_lists.begin_step, state, list_id, claimed["claim"], 1)
+            for _ in range(8)
+        ]
+    assert [one.result() for one in begun].count(True) == 1
+    state.execute("UPDATE agent_lists SET updated_at='2026-01-01' WHERE id=?", (list_id,))
     assert acting.work() == run_store.DONE
     [run] = acting.runs(task["id"])
     assert run["did"][0]["state"] == schedule_steps.UNSURE and len(run["did"]) == 1

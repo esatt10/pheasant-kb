@@ -17,6 +17,7 @@ ADMIN_ONLY = frozenset(
         "approval_hours",
         "hold_days",
         "delete_batch",
+        "second_press",
         "keys_delete_at_once",
         "tools_delete_at_once",
         "session_words_days",

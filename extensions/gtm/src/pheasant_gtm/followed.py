@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -12,19 +13,27 @@ from pheasant_gtm import run_service as gtm
 from pheasant_gtm.run_store import RunStore
 
 
+WELL = ("complete", "published", "unchanged", "idle")
+BADLY = ("failed", "stopped", "interrupted", "security_upgrade_required")
+
+
 def of_run(run_id: str, says: str) -> dict[str, Any]:
     return {"says": says, "run": {"id": run_id}}
 
 
 def of_company(source: str, company: str, says: str) -> dict[str, Any]:
-    names = {"source": source, "company": company}
+    names = {"source": source, "company": company, "at": time.time()}
     return {"says": says, "run": {"id": f"{local_name(source)}/{company}", **names}}
 
 
 def follow(context: Any, kb_id: str, run: Mapping[str, Any]) -> dict[str, Any]:
     state, micros = (_company if run.get("company") else _run)(context, kb_id, run)
-    told = {"id": run["id"], "state": state, "link": "/gtm"}
+    told = {"id": run["id"], "state": state, "link": "/gtm", **_ended(state)}
     return {**told, "cost": micros / 1_000_000} if is_operator(context.config) else told
+
+
+def _ended(state: str) -> dict[str, bool]:
+    return {"ended": state in (*WELL, *BADLY), "ok": state in WELL}
 
 
 def _run(context: Any, kb_id: str, run: Mapping[str, Any]) -> tuple[str, int]:
@@ -45,6 +54,7 @@ def _company(context: Any, kb_id: str, run: Mapping[str, Any]) -> tuple[str, int
         if one["company_id"] == company and local_name(one["source"]) == source
     )
     for one in (*held["companies"], *held["finished"]):
-        if one["company_id"] == company:
+        ended_before = float(one.get("ended_at") or run.get("at") or 0) < float(run.get("at") or 0)
+        if one["company_id"] == company and not ended_before:
             return one.get("outcome") or one["stage_label"], micros
     return "waiting" if company in held["waiting_companies"] else "idle", micros

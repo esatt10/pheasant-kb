@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.assistant import manage_words as words
 from pheasant.assistant import request_reader as reader
 from pheasant.persistence import schedules as store
-from pheasant.security.authorization import PermissionDenied
+from pheasant.persistence import step_lists
 from pheasant.services import (
     ServiceContext,
     agent_actions,
-    agent_gate,
     agent_scope,
     agent_sessions,
     agent_settings,
@@ -18,6 +18,8 @@ from pheasant.services import (
     manage_hear,
     manage_talk,
     request_plan,
+    step_cards,
+    step_runner,
     workspace_agent,
 )
 from pheasant.services.errors import (
@@ -30,8 +32,8 @@ from pheasant.services.errors import (
 DONE, ASKED, NOT_DONE, UNSURE = "done", "asked", "not_done", "unsure"
 CHECKED, PARTLY, WAITING = "done_and_checked", "partly_done", "waiting_for_you"
 TRIGGER, CHANNEL = "scheduled", "schedule"
+WAIT_SECONDS = 300.0
 ASKED_ALREADY = "It asked you about a delete less than a day ago, so it did not ask again."
-UNSURE_SAYS = "It stopped in the middle of this, so I did not do it twice. Check it yourself."
 
 
 def scope_of(context: ServiceContext) -> agent_scope.Scope:
@@ -58,9 +60,8 @@ def understood(context: ServiceContext, task: str) -> list[dict[str, Any]]:
     plan = request_plan.read(context, task, (), scope)
     if plan is None or plan.kind != reader.DO:
         return []
-    first, rest = request_plan.begin(context, plan, scope)
-    steps = [_settled(first, task)]
-    for step in rest:
+    steps = []
+    for step in plan.steps:
         heard = manage_hear.settle(context, words.Managed(step.do, True, dict(step.values)), scope)
         steps.append(_settled(heard, manage_talk.says(step)))
     return steps
@@ -117,25 +118,83 @@ def run(context: ServiceContext, work: Any, held: dict[str, Any], run_id: str) -
         return {"did": [{"state": NOT_DONE, "says": str(exc)}], "outcome": NOT_DONE}
     session = agent_sessions.open_for(context, held["id"], agent_sessions.AGENT, CHANNEL)
     agent_sessions.titled(context, session["id"], f"Schedule: {held['task']}")
-    told: list[dict[str, Any]] = []
-    for number, action in enumerate(held["steps"]):
-        before = store.begin_step(context.state, run_id, number)
-        if before is not None:
-            again = before if before.get("state") != "started" else _unsure(action)
-            told.append(again)
-            if again["state"] in (NOT_DONE, UNSURE):
-                break
+    list_id = f"ls_{run_id}"
+    if step_lists.by_id(context.state, list_id) is None:
+        lately = _asked_lately(context, held)
+        steps = [
+            reader.Step(one["do"], _values(one), settled=True)
+            for one in held["steps"]
+            if not (lately and agent_actions.of(one["do"]).level == agent_actions.DELETE)
+        ]
+        if not steps:
+            told = [{"state": ASKED, "says": ASKED_ALREADY, "do": held["steps"][0]["do"]}]
+            return {"did": told, "outcome": WAITING, "session": session["id"]}
+        step_cards.prepare(
+            context,
+            steps,
+            scope_of(context),
+            session["id"],
+            named=held["task"][:80],
+            trigger=TRIGGER,
+            list_id=list_id,
+        )
+        step_runner.press_quietly(context, list_id, "saved", CHANNEL)
+    else:
+        step_runner.advance(context, list_id, here=True)
+    _wait(context, work, list_id)
+    told = _all_told(context, held, list_id)
+    if any(one["state"] == ASKED and one.get("approval") for one in told):
+        workspace_agent.tell(context, held["owner"], held["id"], workspace_agent.NEEDS_YES)
+    result = {"did": told, "outcome": outcome(told, len(held["steps"])), "session": session["id"]}
+    return {**result, "list": list_id}
+
+
+def _wait(context: ServiceContext, work: Any, list_id: str) -> None:
+    until = time.monotonic() + WAIT_SECONDS
+    while True:
+        rows = step_lists.steps(context.state, list_id)
+        busy = any(one["state"] in (step_lists.RUNNING, step_lists.FOLLOWING) for one in rows)
+        next_up = any(one["state"] == step_lists.READY and one["pressed"] for one in rows)
+        if not (busy and next_up) or time.monotonic() >= until:
+            return
+        work.check()
+        time.sleep(1.0)
+        step_runner.advance(context, list_id, here=True)
+
+
+def _all_told(context: ServiceContext, held: dict[str, Any], list_id: str) -> list[dict[str, Any]]:
+    left = step_cards.told_rows(context, list_id)
+    told = []
+    for action in held["steps"]:
+        if not left or left[0]["do"] != action["do"]:
+            told.append({"state": ASKED, "says": ASKED_ALREADY, "do": action["do"]})
             continue
-        try:
-            work.check()
-            done = _one(context, held, session, action)
-        except (ServiceError, PermissionDenied) as exc:
-            done = {"state": NOT_DONE, "says": f"{_named(action)}: {exc}", "do": action["do"]}
-        store.end_step(context.state, run_id, number, done)
-        told.append(done)
-        if done["state"] == NOT_DONE:
-            break
-    return {"did": told, "outcome": outcome(told, len(held["steps"])), "session": session["id"]}
+        found = _told(context, list_id, left.pop(0))
+        if found is not None:
+            told.append(found)
+    return told
+
+
+def _told(context: ServiceContext, list_id: str, one: dict[str, Any]) -> dict[str, Any] | None:
+    state, do = one["state"], one["do"]
+    if state in (step_lists.DONE, step_lists.FOLLOWING):
+        return {"state": DONE, "says": one["says"], "step": one["step"], "do": do}
+    if state == step_lists.UNSURE:
+        return {"state": UNSURE, "says": f"{one['title']}: {step_cards.UNSURE_SAYS}", "do": do}
+    if state in (step_lists.FAILED, step_lists.REFUSED, step_lists.UNCLEAR):
+        why = one["error"] or one.get("problem")
+        return {"state": NOT_DONE, "says": f"{one['title']}: {why}", "do": do}
+    if state == step_lists.READY and not one["pressed"]:
+        held = step_lists.by_id(context.state, list_id) or {}
+        approval = held.get("approval_id")
+        return {
+            "state": ASKED,
+            "says": f"{one['title']}: this waits for your yes.",
+            "approval": approval,
+            "link": approvals.link(context, str(approval)),
+            "do": do,
+        }
+    return None
 
 
 def outcome(told: list[dict[str, Any]], planned: int) -> str:
@@ -151,40 +210,8 @@ def says(told: dict[str, Any]) -> str:
     return " ".join(str(one["says"]) for one in told["did"])
 
 
-def _named(action: dict[str, Any]) -> str:
-    values = {key: value for key, value in action.items() if key != "do"}
-    return manage_talk.says(reader.Step(action["do"], values))
-
-
-def _unsure(action: dict[str, Any]) -> dict[str, Any]:
-    return {"state": UNSURE, "says": f"{_named(action)}: {UNSURE_SAYS}", "do": action["do"]}
-
-
-def _one(
-    context: ServiceContext, held: dict[str, Any], session: dict[str, Any], action: dict[str, Any]
-) -> dict[str, Any]:
-    who, action = str(session["principal"]), manage_talk.checked(action)
-    level = agent_actions.of(action["do"]).level
-    if level < agent_actions.REACH:
-        press = manage_talk.Press(session["id"], who, CHANNEL, "saved", TRIGGER)
-        done = manage_talk.act(context, action, press, manage_talk.card(context, action))
-        return {"state": DONE, "says": done["says"], "step": done["step"], "do": action["do"]}
-    if level == agent_actions.DELETE and _asked_lately(context, held):
-        return {"state": ASKED, "says": ASKED_ALREADY, "do": action["do"]}
-    given = {"level": agent_actions.PREPARE, "trigger": TRIGGER, "inputs": {"schedule": held["id"]}}
-    with agent_gate.step(
-        context, session["id"], who, agent_gate.ASK, action["do"], **given
-    ) as step:
-        card = manage_talk.part(context, action, scope_of(context), session=session["id"])
-        step.result = {"approval": card["approval"], "shown": card["title"]}
-    workspace_agent.tell(context, held["owner"], held["id"], workspace_agent.NEEDS_YES)
-    return {
-        "state": ASKED,
-        "says": f"{card['title']}: this waits for your yes.",
-        "approval": card["approval"],
-        "link": approvals.link(context, card["approval"]),
-        "do": action["do"],
-    }
+def _values(action: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in action.items() if key != "do"}
 
 
 def _asked_lately(context: ServiceContext, held: dict[str, Any]) -> bool:

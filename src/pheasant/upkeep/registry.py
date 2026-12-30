@@ -264,6 +264,8 @@ TABLES: dict[str, Kept] = {
         "agent_session_opens",
         "agent_approvals",
         "agent_approval_items",
+        "agent_lists",
+        "agent_list_steps",
         "held_removals",
         "agent_addresses",
     ),

@@ -92,6 +92,15 @@ def of_approval(state: Any, approval: str) -> str | None:
     return str(rows[0]["id"]) if rows else None
 
 
+def moved(state: Any, approval: str, to: str) -> None:
+    with workspace_scope.pool():
+        state.execute(
+            "UPDATE agent_runs SET approval_id=?, updated_at=? "
+            "WHERE approval_id=? AND state='waiting'",
+            (to, now(), approval),
+        )
+
+
 def listed(state: Any, principal: str, limit: int) -> list[dict[str, Any]]:
     with workspace_scope.pool():
         rows = state.rows(

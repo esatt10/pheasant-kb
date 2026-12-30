@@ -165,6 +165,8 @@ def _after_approval(context: ServiceContext, held: dict[str, Any]) -> dict[str, 
     if held["state"] != store.WAITING or not held["approval_id"]:
         return held
     asked = approvals.read(context, held["approval_id"])
+    if (listed := _of_list(context, held)) is not None:
+        return listed
     if asked["state"] in approvals.WAITING:
         return held
     said = (asked["result"] or {}).get("says") or {
@@ -174,6 +176,27 @@ def _after_approval(context: ServiceContext, held: dict[str, Any]) -> dict[str, 
     reply = {**held["reply"], "text": said, "outcome": asked["state"]}
     if step := (asked["result"] or {}).get("step"):
         reply["step"] = step
+    store.settled(context.state, held["id"], reply)
+    return {**held, "state": store.DONE, "reply": reply}
+
+
+def _of_list(context: ServiceContext, held: dict[str, Any]) -> dict[str, Any] | None:
+    from pheasant.persistence import step_lists
+    from pheasant.services import step_runner
+
+    parts = held["reply"].get("parts") or []
+    list_id = next((one["list"] for one in parts if one.get("list")), None)
+    if list_id is None:
+        return None
+    now = step_runner.read(context, list_id, by_agent=True)
+    parts = [now["part"] if one.get("list") == list_id else one for one in parts]
+    reply = {**held["reply"], "parts": parts, "list": list_id}
+    if now["state"] in (step_lists.WAITING, step_lists.WORKING):
+        return {**held, "reply": reply, "approval_id": now["approval"]}
+    reply |= {"text": now["says"] or "Nothing was changed.", "outcome": now["state"]}
+    done = [one["step"] for one in now["steps"] if one["step"]]
+    if done:
+        reply["step"] = done[-1]
     store.settled(context.state, held["id"], reply)
     return {**held, "state": store.DONE, "reply": reply}
 

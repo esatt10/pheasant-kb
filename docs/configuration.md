@@ -1335,6 +1335,7 @@ starting value; all but the two switches can be changed while the region runs.
 | `approval_hours` | number | `24` | How long a card waits to be pressed before it lapses. |
 | `hold_days` | number | `14` | How long something deleted is kept, and can be brought back. |
 | `delete_batch` | integer | `500` | The most items one press deletes. A longer list asks once for each part. |
+| `second_press` | boolean | `true` | Whether steps in a list that cost money or reach other people wait for a press of their own. Off, one press runs every step the card shows. Deletes always have their own. |
 | `keys_delete_at_once` | boolean | `true` | Whether a delete sent to the HTTP API with a key happens at once. `false` makes it wait for a signed-in person. |
 | `tools_delete_at_once` | boolean | `false` | The same for MCP delete tools. |
 | `runs_per_person` | integer | `4` | How many followed requests (`POST /agent/runs`) one person has at work at once. |

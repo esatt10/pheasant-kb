@@ -233,6 +233,17 @@ def end(state: Any, approval: str, to: str, result: dict[str, Any], by: str | No
         )
 
 
+def end_running(state: Any, approval: str, result: dict[str, Any]) -> bool:
+    with workspace_scope.pool():
+        return bool(
+            state.execute_returning(
+                "UPDATE agent_approvals SET state='done', result_json=?, updated_at=? "
+                "WHERE id=? AND state='running' RETURNING id",
+                (_dump(result), now(), approval),
+            )
+        )
+
+
 def settle(state: Any, approval: str, numbers: list[int], to: str, note: str = "") -> None:
     with workspace_scope.pool():
         state.execute(

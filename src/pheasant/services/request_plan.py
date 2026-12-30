@@ -6,7 +6,6 @@ from dataclasses import replace
 from typing import Any
 
 from pheasant.assistant import look_reader
-from pheasant.assistant import manage_words as words
 from pheasant.assistant import request_reader as reader
 from pheasant.registry.kb_names import local_name
 from pheasant.services import ServiceContext, agent_lookups, manage_hear, manage_more, virtual_kbs
@@ -125,23 +124,3 @@ def read(
             return reader.Plan(reader.UNREAD)
         return _by_words(text)
     return found
-
-
-def begin(
-    context: ServiceContext, plan: reader.Plan, scope: Scope
-) -> tuple[Any, tuple[reader.Step, ...]]:
-    first, *rest = plan.steps
-    made = {
-        manage_hear._plain(str(step.values.get("name") or ""))
-        for step in plan.steps
-        if step.do in (words.CREATE, words.COPY, words.COMBINE, words.RENAME)
-    }
-    for step in rest:
-        named = {manage_hear._plain(str(step.values.get(key) or "")) for key in ("kb", "origin")}
-        if named & made or step.do == words.RESTORE:
-            continue
-        heard = manage_hear.settle(context, words.Managed(step.do, True, dict(step.values)), scope)
-        if heard is not None and (heard.problem or heard.outside or heard.which):
-            return heard, ()
-    heard = manage_hear.settle(context, words.Managed(first.do, True, dict(first.values)), scope)
-    return heard, tuple(rest)

@@ -14,6 +14,7 @@ LOOK = "look"
 UNREAD = "unread"
 KINDS = (QUESTION, LOOK, DO, CORRECT, SCHEDULE, ASK)
 MOST_STEPS = 10
+ORDER = ("after", "if_fails")
 LONGEST = 4_000
 GATE_SECONDS = 4.0
 READ_SECONDS = 20.0
@@ -135,7 +136,9 @@ in the open one. When they ask to search the internet, or to find new pages or s
 the web lookup first, even when they also ask to add what is found: never ask them for addresses.
 {"kind": "do", "steps": [{"do": "<operation>", "<field>": "<value>"}]}
   They want the app itself to do one or more of the operations below. One step for each change, \
-in the order they must happen. A step may name a knowledge base that an earlier step creates.
+in the order they must happen. A step may name a knowledge base that an earlier step creates. When \
+a step needs what an earlier one's work brings, such as a brief after new research, add "after": \
+[<number of that step, counted from 1>]; it waits until that work has ended.
 {"kind": "correct", "correct": "<the right fact as a full sentence>"}
   They say that an answer, or a fact about a company or thing, is wrong and give the right one. \
 For a field of a company write: change the <field> of <company> to <value>.
@@ -167,6 +170,9 @@ Operations
 class Step:
     do: str
     values: dict[str, Any] = field(default_factory=dict)
+    after: tuple[int, ...] = ()
+    goes_on: bool = False
+    settled: bool = False
 
 
 @dataclass(frozen=True)
@@ -284,8 +290,17 @@ def read(found: Any, known: set[str], lookups: Any = ()) -> Plan | None:
     return Plan(kind)
 
 
-def steps_of(raw: Any, known: set[str]) -> tuple[Step, ...]:
-    if not isinstance(raw, list) or not 0 < len(raw) <= MOST_STEPS:
+def _after(said: Any) -> tuple[int, ...]:
+    many = said if isinstance(said, list) else [said]
+    return tuple(int(n) for n in many if str(n).isdigit() and int(n) > 0)
+
+
+def _goes_on(one: dict[str, Any]) -> bool:
+    return str(one.get("if_fails") or "").strip().lower() in ("go_on", "go on", "continue")
+
+
+def steps_of(raw: Any, known: set[str], most: int = MOST_STEPS) -> tuple[Step, ...]:
+    if not isinstance(raw, list) or not 0 < len(raw) <= most:
         return ()
     steps = []
     for one in raw:
@@ -294,7 +309,7 @@ def steps_of(raw: Any, known: set[str]) -> tuple[Step, ...]:
         values = {
             str(key): value
             for key, value in one.items()
-            if key != "do" and value not in (None, "", [])
+            if key not in ("do", *ORDER) and value not in (None, "", [])
         }
-        steps.append(Step(str(one["do"]), values))
+        steps.append(Step(str(one["do"]), values, _after(one.get("after")), _goes_on(one)))
     return tuple(steps)

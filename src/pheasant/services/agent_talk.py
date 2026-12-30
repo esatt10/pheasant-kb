@@ -9,7 +9,7 @@ from typing import Any
 
 from pheasant.assistant import agent_words as words
 from pheasant.assistant import correction_words, request_reader
-from pheasant.persistence import run_store
+from pheasant.persistence import run_store, step_lists
 from pheasant.security.authorization import PermissionDenied, require_permission
 from pheasant.security.authorization import told as in_words
 from pheasant.services import (
@@ -31,6 +31,8 @@ from pheasant.services import (
     request_plan,
     schedules,
     session_settings,
+    step_cards,
+    step_runner,
     virtual_kbs,
 )
 from pheasant.services.errors import InvalidRequest, ReadOnlyComposition, ServiceError
@@ -490,9 +492,7 @@ def _near(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
     talk.parts.append({"type": "choices", "options": options})
 
 
-def manage(
-    talk: Talk, heard: manage_hear.Heard, text: str, then: tuple[request_reader.Step, ...] = ()
-) -> None:
+def manage(talk: Talk, heard: manage_hear.Heard, text: str) -> None:
     if heard.outside:
         talk.parts += agent_scope.hand_over(talk.scope, text)
         return
@@ -511,15 +511,11 @@ def manage(
     if heard.managed.do in manage_talk.words.READS:
         talk.parts += manage_show.show(talk.context, heard, talk.scope)
         return
-    if day := talk.settings.get("as_of"):
-        talk.text(
-            f"This session looks at {day}, so I change nothing. Go back to the latest first.",
-            "problem",
-        )
+    if _looks_back(talk):
         return
     say = talk.say
     shown = manage_talk.part(
-        talk.context, heard.action or {}, talk.scope, say.by_agent, then, talk.session
+        talk.context, heard.action or {}, talk.scope, say.by_agent, talk.session
     )
     if _at_once(talk, shown):
         done = manage_talk.run(
@@ -527,7 +523,6 @@ def manage(
             shown["action"],
             shown["code"],
             talk.scope,
-            shown.get("then"),
             session=talk.session,
             channel=say.channel,
             how="asked",
@@ -541,6 +536,59 @@ def manage(
     if talk.say.by_agent:
         where = f": {shown['link']}" if shown.get("link") else " in the chat."
         talk.text(f"Nothing is changed until a person confirms this{where}", "note")
+
+
+def _looks_back(talk: Talk) -> bool:
+    day = talk.settings.get("as_of")
+    if day:
+        talk.text(
+            f"This session looks at {day}, so I change nothing. Go back to the latest first.",
+            "problem",
+        )
+    return bool(day)
+
+
+def manage_all(talk: Talk, steps: tuple[request_reader.Step, ...], text: str, **named: Any) -> None:
+    rows = step_cards.rows_of(talk.context, steps, talk.scope)
+    if not any(one.state == step_lists.READY for one in rows):
+        for step in steps[:1]:
+            heard = manage_hear.settle(talk.context, words_of(step), talk.scope)
+            if heard is not None and (heard.which or heard.near or heard.problem):
+                manage(talk, heard, text)
+                return
+        talk.text(str(rows[0].shown["problem"]), "problem")
+        return
+    if all(step.do in manage_talk.words.READS for step in steps):
+        for step in steps:
+            heard = manage_hear.settle(talk.context, words_of(step), talk.scope)
+            if heard is not None:
+                talk.parts += manage_show.show(talk.context, heard, talk.scope)
+        return
+    if _looks_back(talk):
+        return
+    say = talk.say
+    shown = step_cards.prepare(
+        talk.context, steps, talk.scope, str(talk.session), by_agent=say.by_agent, **named
+    )
+    list_id = shown["list"]
+    quiet = talk.settings.get("without_asking") == "changes" and not say.by_agent
+    if quiet and step_runner.press_quietly(talk.context, list_id, "asked", say.channel):
+        shown = step_cards.part(talk.context, list_id)
+        if shown["list_state"] == step_lists.DONE:
+            talk.parts += [
+                {"type": "done", "title": one["title"], "says": one["says"], "step": one["step"]}
+                | ({"can_undo": True} if one["can_undo"] else {})
+                for one in shown["steps"]
+            ]
+            return
+    talk.parts.append({**shown, "said": text})
+    if say.by_agent:
+        where = f": {shown['link']}" if shown.get("link") else " in the chat."
+        talk.text(f"Nothing is changed until a person confirms this{where}", "note")
+
+
+def words_of(step: request_reader.Step) -> manage_talk.words.Managed:
+    return manage_talk.words.Managed(step.do, True, dict(step.values))
 
 
 def _at_once(talk: Talk, shown: Part) -> bool:
@@ -783,8 +831,14 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
     if plan.kind == request_reader.CORRECT:
         _correction(talk, correction_words.Heard(plan.text), text)
         return "correction"
-    first, rest = request_plan.begin(talk.context, plan, talk.scope)
+    if len(plan.steps) > 1:
+        try:
+            manage_all(talk, plan.steps, text)
+        except agent_scope.OutsideKnowledgeBase:
+            talk.parts += agent_scope.hand_over(talk.scope, text)
+        return "manage"
+    first = manage_hear.settle(talk.context, words_of(plan.steps[0]), talk.scope)
     if first is None:
         raise InvalidRequest("I could not tell what to change. Name it and say it again.")
-    manage(talk, first, text, rest)
+    manage(talk, first, text)
     return "manage"
