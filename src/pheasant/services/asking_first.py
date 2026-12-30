@@ -17,13 +17,17 @@ from pheasant.services import (
     deleting,
 )
 from pheasant.services.errors import DocumentNotFound, PersonNeeded
+from pheasant.telemetry.usage import current_channel
 
+A2A = "a2a"
 ONE_BY_ONE = ("mem-", "evaluation:", "tuning:", "baseline:")
 
 
 def needed(context: ServiceContext, channel: str) -> bool:
     if approvals.by_a_person() or workers.is_by_hand():
         return False
+    if current_channel() == A2A:
+        return True
     rules = agent_settings.rules(context)
     return not (rules.tools_delete_at_once if channel == "mcp" else rules.keys_delete_at_once)
 
@@ -47,6 +51,7 @@ def _instead(
     by_tool = not (approvals.by_a_person() or workers.is_by_hand())
     if not (always and by_tool) and not needed(context, channel):
         return None
+    channel = A2A if current_channel() == A2A else channel
     who = acting.person(None)
     scope = agent_scope.resolve(context, agent_scope.WORKSPACE)
     held = agent_sessions.open_for(context, _session(who, channel), agent_sessions.AGENT, channel)
@@ -68,7 +73,7 @@ def _instead(
     told = approvals.read(context, shown["approval"])
     return {
         "status": "waiting_for_approval",
-        "says": f"{shown['title']} waits for you. Nothing is deleted before a signed-in person "
+        "says": f"{shown['title']} waits for you. Nothing is done before a signed-in person "
         f"opens {shown['link']} and presses {shown['confirm']}.",
         "approval": shown["approval"],
         "link": shown["link"],

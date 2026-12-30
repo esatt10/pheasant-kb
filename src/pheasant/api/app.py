@@ -900,8 +900,11 @@ def create_app(
 
     from pheasant.services.desk import of as desk_of
 
+    mcp_asgi_app = _mcp_asgi_app(config, search.vector) if role_policy.serves_ui else None
+
     services = ServiceContext(
         config=config,
+        commands=mcp_asgi_app.state.commands if mcp_asgi_app is not None else None,
         state=state,
         searcher=search,
         graph=serving_graph,
@@ -919,8 +922,6 @@ def create_app(
             },
         ),
     )
-
-    mcp_asgi_app = _mcp_asgi_app(config, search.vector) if role_policy.serves_ui else None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

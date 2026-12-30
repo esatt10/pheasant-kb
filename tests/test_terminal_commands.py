@@ -343,17 +343,19 @@ def test_the_command_list_is_asked_for_again_when_a_command_is_new(monkeypatch):
 
 TABLE_ROW = re.compile(r"^\| (?!Capability|---)(.+?) \|$")
 
+A2A_SAYS = {"at once", "with your approval", "some with your approval", "—"}
+
 
 def test_the_interface_table_leaves_no_feature_out_of_the_command_line():
     text = (Path(REPO_ROOT) / "docs/reference/interfaces.md").read_text(encoding="utf-8")
     tools = set(SURFACE["all"]["tools"]) | set(SURFACE["me"]["tools"])
-    missing, unknown = [], set()
+    missing, unknown, rows = [], set(), 0
     for line in text.splitlines():
         found = TABLE_ROW.match(line)
         if not found:
             continue
         cells = [one.strip() for one in re.split(r"(?<!\\)\|", found.group(1))]
-        if len(cells) != 5:
+        if len(cells) != 6:
             continue
         if cells[1] == "—":
             missing.append(cells[0])
@@ -363,7 +365,12 @@ def test_the_interface_table_leaves_no_feature_out_of_the_command_line():
             unknown.add(said)
         named = set(re.findall(r"`([a-z]+(?:_[a-z]+)+)`", cells[4])) - tools
         assert not named - {"sync_now", "source_type", "chunk_id"}, (cells[0], named)
+        by_name = {one for one in re.findall(r"`([a-z_]+)`", cells[4]) if one in tools}
+        assert (cells[5] != "—") is bool(by_name), cells[0]
+        assert cells[5] in A2A_SAYS, cells
+        rows += 1
     assert not missing, missing
+    assert rows > 80
     local = {
         "setup", "validate", "config", "doctor", "egress", "compose-env", "client-config",
         "sync", "repair", "scan", "brief", "eval", "readiness", "queue",

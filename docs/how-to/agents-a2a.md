@@ -59,8 +59,10 @@ They are the citations the Ask pane shows for the same question.
 - **Versions.** 1.0 is spoken when `A2A-Version: 1.0` is sent. No header is
   answered as 0.3.
 - **Conversations.** A `contextId` carries the caller's own earlier questions.
-- **Index only.** A remote question never reaches a live source, the web or a
-  connector, and cannot run a chat command.
+- **Index only.** A question to a published knowledge base never reaches a live
+  source, the web or a connector, and cannot run a command or change anything.
+  Your own agent's address can: see
+  [An address for your own agent](agent-approvals.md#an-address-for-your-own-agent).
 - **Replays.** A `messageId` runs once per caller; sending it again is refused
   (409). Tasks and events carry a nonce.
 - **Webhooks** (push notifications) must be public `https` addresses. Private,

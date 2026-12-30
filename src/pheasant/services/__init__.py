@@ -23,6 +23,7 @@ class ServiceContext:
     landing: Any = None
     indexing: Any = None
     desk: Any = None
+    commands: Any = None
 
     def landing_zone(self) -> Any:
         if self.landing is not None:

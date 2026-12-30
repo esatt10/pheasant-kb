@@ -110,8 +110,10 @@ def every() -> dict[str, Action]:
 
 
 def of(name: str) -> Action:
-    known = every()
-    return known.get(name) or Action(name, name, "", DELETE)
+    if name == manage_more.HELD.name:
+        held = manage_more.HELD
+        return Action(name, held.does, held.area, held.level, held.right, schedulable=False)
+    return every().get(name) or Action(name, name, "", DELETE)
 
 
 def for_operator(name: str) -> bool:
