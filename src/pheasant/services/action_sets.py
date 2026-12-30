@@ -248,7 +248,24 @@ def listing(context: ServiceContext, tab: str | None = None, away: bool = False)
     require_permission("knowledge.use")
     held = [one for one in _seen(context, True) if _own(context, one)] if away else every(context)
     told = [shown(context, one) for one in held if tab in (None, "", one["tab"])]
-    return {"sets": told, "most": MOST_SETS, "steps": MOST_STEPS, "each": step_blanks.MOST_EACH}
+    blanks = [
+        *(
+            {"name": one.name, "label": one.label, "from": "page"}
+            for one in page_tabs.kinds().values()
+        ),
+        *(
+            {"name": one.name, "label": one.label, "from": "itself"}
+            for one in page_tabs.groups().values()
+        ),
+    ]
+    return {
+        "sets": told,
+        "most": MOST_SETS,
+        "steps": MOST_STEPS,
+        "each": step_blanks.MOST_EACH,
+        "blanks": blanks,
+        "tabs": [{"name": one.name, "label": one.label} for one in page_tabs.tabs().values()],
+    }
 
 
 def read(context: ServiceContext, named: str) -> dict[str, Any]:

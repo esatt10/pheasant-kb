@@ -27,6 +27,7 @@ from pheasant.services import (
     deleting,
     manage_hear,
     manage_talk,
+    page_tabs,
 )
 from pheasant.services.agent_scope import OutsideKnowledgeBase, Scope
 from pheasant.services.errors import InvalidRequest, ServiceError
@@ -508,6 +509,7 @@ def told(one: dict[str, Any], second: bool) -> dict[str, Any]:
         "do": one["said"].get("do"),
         **shown,
         "after": one["after"],
+        "touches": page_tabs.touched(one["action"] or {}),
         "goes_on": bool(one["goes_on"]),
         "press": of_class(one["shown"], second),
         "pressed": bool(one["pressed"]),

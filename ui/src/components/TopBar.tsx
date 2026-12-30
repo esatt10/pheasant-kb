@@ -20,6 +20,8 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { rememberRoot } from "../graph/root";
 import { PheasantMark } from "./PheasantMark";
 import { Icon } from "../shell/Icon";
+import { tabOf } from "../agent/pageModel";
+import { popup, usePopupOpen } from "../agent/pageStore";
 import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
 
 const McpDialog = lazy(() => import("./McpDialog").then((module) => ({ default: module.McpDialog })));
@@ -29,6 +31,7 @@ export function TopBar() {
   const { pathname } = useLocation();
   const central = pathname === "/builder" || pathname === "/agent";
   const [theme, toggleTheme] = useTheme();
+  const agentOpen = usePopupOpen();
   const [showMcp, setShowMcp] = useState(false);
   const [showApiAuth, setShowApiAuth] = useState(false);
   const [apiToken, setApiTokenState] = useState(getApiToken);
@@ -133,6 +136,12 @@ export function TopBar() {
       </Button>
 
       <div className="topbar__right">
+        {tabOf(pathname) ? (
+          <Button size="small" className="topbar__agent" data-permission="knowledge.use" aria-haspopup="dialog" aria-expanded={agentOpen} aria-label="Agent, for what is open here" title="Tell the agent what to do here" onClick={popup.toggle}>
+            <Icon name="pheasant" size={18} />
+            <span className="topbar__agent-label">Agent</span>
+          </Button>
+        ) : null}
         <HealthBadge />
         <LocalAccount />
         <div className="topbar__account" ref={menuRef}>

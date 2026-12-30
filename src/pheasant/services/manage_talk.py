@@ -22,6 +22,7 @@ from pheasant.services import (
     kb_scope,
     knowledge_bases,
     manage_more,
+    page_tabs,
     virtual_kbs,
 )
 from pheasant.services.agent_scope import OutsideKnowledgeBase, Scope
@@ -423,6 +424,7 @@ def part(
         "danger": shown.danger or bool(deletes),
         "confirm": shown.confirm,
         "level": agent_actions.of(action["do"]).level,
+        "touches": page_tabs.touched(action),
         "session": session,
         "code": None if by_agent else code,
         **scope.tag(place_of(context, action) or scope.here),

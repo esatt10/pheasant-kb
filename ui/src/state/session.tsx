@@ -1,4 +1,5 @@
 import { settled, type Part, type Talked } from "../agent/talkModel";
+import type { SentPage } from "../agent/pageModel";
 import { createContext, useContext, useEffect, useMemo, useReducer } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -55,6 +56,17 @@ export interface ChatTurn {
   drawn?: VisualResponse;
   talk?: Talked;
   marked?: { pages: number };
+  about?: string;
+  told?: Told;
+  narrowed?: { names: string[]; wider: string };
+}
+
+export interface Told {
+  page?: SentPage;
+  steps?: Record<string, unknown>[];
+  set?: string;
+  straight?: boolean;
+  only?: string;
 }
 
 export interface SessionState {

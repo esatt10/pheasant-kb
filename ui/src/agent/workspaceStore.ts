@@ -3,7 +3,7 @@ import { api, collectAnswer, inBase } from "../api/client";
 import { PERSON_CHANGED_EVENT } from "../api/person";
 import type { WorkflowStep } from "../api/types";
 import { newAnswerId } from "../chat/pendingAnswer";
-import { historyFor, type ChatTurn } from "../state/session";
+import { historyFor, type ChatTurn, type Told } from "../state/session";
 import { hearReply } from "./hear";
 import { onlyAQuestion, settled, type Part } from "./talkModel";
 import type { RequestFields } from "../session/settingsModel";
@@ -115,34 +115,40 @@ export const agent = {
       answer: await inBase("", () => collectAnswer(answerId, { signal, onStep: (step) => set({ steps: [...state.steps, step] }) })),
     }));
   },
-  say: (text: string, straight = false, only?: string) => {
+  say: (text: string, told: Told = {}, about?: string) => {
     const said = text.trim();
     if (!said || state.busy) return;
     const before = state.turns;
     const id = `${Date.now()}-${before.length}`;
     const answerId = newAnswerId();
-    set({ draft: "", turns: [...before, { id, question: said, answerId }] });
+    set({ draft: "", turns: [...before, { id, question: said, answerId, about, told }] });
     void run(id, async (signal) => {
       let question = said;
-      let knowledgeBase = only;
-      if (!straight && !onlyAQuestion(said)) {
-        const reply = await inBase("", () => hearReply(said, before, [], state.id, "workspace", signal));
-        const asked = reply?.parts.find((part) => part.type === "question");
+      let knowledgeBase = told.only;
+      let asked: Partial<RequestFields> = {};
+      let narrowed: ChatTurn["narrowed"];
+      if (told.steps || told.set || (!told.straight && !onlyAQuestion(said))) {
+        const reply = await inBase("", () => hearReply(said, before, [], state.id, "workspace", signal, told));
+        const part = reply?.parts.find((one) => one.type === "question");
         if (reply && reply.intent !== "question") return { talk: reply };
-        if (asked?.type === "question") {
-          question = asked.question;
-          knowledgeBase = asked.knowledge_base;
+        if (part?.type === "question") {
+          question = part.question;
+          knowledgeBase = part.knowledge_base;
+          asked = (part.with ?? {}) as Partial<RequestFields>;
+          if (part.looked_in?.length && part.wider) narrowed = { names: part.looked_in, wider: part.wider };
         }
       }
+      knowledgeBase ??= told.page?.knowledge_base;
       if (signal.aborted) throw new Error("Stopped.");
       const answer = await inBase(knowledgeBase ?? "", () =>
         api.chatStream(
           {
             ...given,
+            ...asked,
             question,
             session_id: keyed,
             model_routing: state.routing ?? null,
-            knowledge_bases: knowledgeBase ? null : (given.knowledge_bases ?? EVERY),
+            knowledge_bases: knowledgeBase ? null : (asked.knowledge_bases ?? given.knowledge_bases ?? EVERY),
             composition_v1: true,
             conversation_id: state.id,
             history: historyFor({ turns: before, contextFrom: 0 }),
@@ -154,7 +160,7 @@ export const agent = {
           (delta) => set({ preview: state.preview + delta }),
         ),
       );
-      return { answer };
+      return { answer, narrowed };
     });
   },
 };

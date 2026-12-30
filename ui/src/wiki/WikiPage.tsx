@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { request, saveDownload } from "../api/client";
 import { Button, Field, NumberInput, TextInput, serviceErrorMessage } from "../components/form";
+import { PickItem, itemMark, useOpenItem } from "../agent/OpenItem";
 import { HeldQueue } from "./HeldQueue";
 import { PageView } from "./PageView";
 import {
@@ -23,6 +24,7 @@ export function WikiPage() {
   const [typed, setTyped] = useState("");
   const slug = params.get("page");
   const held = params.get("view") === "held";
+  useOpenItem("wiki_page", held ? null : slug);
   const index = useQuery({
     queryKey: ["wiki"],
     queryFn: () => request<WikiIndex>("/kb/-/wiki"),
@@ -76,7 +78,8 @@ export function WikiPage() {
             </Field>
             <ul>
               {found.map((page) => (
-                <li key={page.slug}>
+                <li key={page.slug} {...itemMark("wiki_page", page.slug)}>
+                  <PickItem kind="wiki_page" id={page.slug} name={page.title} />
                   <Button
                     variant="plain"
                     className="wiki__entry"

@@ -9,6 +9,7 @@ import {
   Sparkline,
 } from "../evaluation/primitives";
 import type { EvaluationMetricResult, EvaluationStatus } from "../api/types";
+import { useOpenItem } from "../agent/OpenItem";
 import { PreviewNotice } from "../components/PreviewNotice";
 import { WikiMeasures } from "../wiki/WikiMeasures";
 
@@ -90,6 +91,7 @@ export function EvaluationPage() {
   });
 
   const live = status.data;
+  useOpenItem("measurement", live?.status === "none" ? null : live?.run_id);
   const finished = live && TERMINAL.has(live.status);
   const removeRun = useMutation({
     mutationFn: () => api.deleteEvaluationRun(live!.run_id!),

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
+import { PickItem, itemMark } from "@pheasant/ui/agent/OpenItem";
 import { Button, SegmentedControl, serviceErrorMessage, type SegmentedOption } from "@pheasant/ui/components/form";
 import { getActiveKnowledgeBase } from "@pheasant/ui/api/client";
 import { knowledgeBases } from "@pheasant/ui/api/knowledgeBases";
@@ -113,10 +114,12 @@ export function CapturesPage({ focus = null }: { focus?: string | null }) {
           return (
             <li
               key={capture.capture_id}
+              {...itemMark("capture", capture.capture_id)}
               ref={capture.capture_id === focus ? focused : undefined}
               className={`capture-row${capture.capture_id === focus ? " capture-row--focus" : ""}`}
             >
               <div className="capture-row__head">
+                <PickItem kind="capture" id={capture.capture_id} name={capture.title || hostOf(capture.url)} />
                 <h2 className="capture-row__title">{capture.title || hostOf(capture.url)}</h2>
                 <span className="pill">{originLabel(capture.origin)}</span>
               </div>

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { gtmApi } from "./api";
+import { useOpenItem } from "@pheasant/ui/agent/OpenItem";
+import { localName } from "@pheasant/ui/agent/workspaceModel";
 import { pollEvery } from "@pheasant/ui/api/polling";
 import { SkeletonRows } from "@pheasant/ui/components/Skeleton";
 import type { SourceRecord } from "@pheasant/ui/api/types";
@@ -143,6 +145,9 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
   const [industryCode, setIndustryCode] = useState("");
   const [naicsCode, setNaicsCode] = useState("");
   const [technology, setTechnology] = useState("");
+  const catalog = localName(source);
+  useOpenItem("catalog", catalog);
+  useOpenItem("company", selected ? `${catalog}/${selected}` : null, selected ? companyName(selected) : undefined);
   const [key, setKey] = useState("");
   const [status, setStatus] = useState("");
   const [value, setValue] = useState("");

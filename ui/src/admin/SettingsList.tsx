@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PickItem, itemMark } from "../agent/OpenItem";
 import { Button, Checkbox, Field, Fieldset, NumberInput, Select, Switch, TextInput, serviceErrorMessage } from "../components/form";
 import { choiceLabel, isOrder, orders, originSays, readMany, readNumber, same, spanSays, valueSays, type AdminSetting } from "./settingsModel";
 import { useChange, type Change } from "./useAdminSettings";
@@ -50,7 +51,8 @@ function SettingRow({ setting, busy, error, where, onChange }: {
   onChange: (given: { value?: unknown; locked?: boolean }) => void;
 }) {
   return (
-    <li className="settings-list__row" data-setting={setting.name}>
+    <li className="settings-list__row" data-setting={setting.name} {...itemMark("setting", setting.name)}>
+      <PickItem kind="setting" id={setting.name} name={setting.label} />
       <div className="settings-list__control">
         <Control setting={setting} disabled={busy || !setting.can_change} onChange={(value) => onChange({ value })} />
       </div>

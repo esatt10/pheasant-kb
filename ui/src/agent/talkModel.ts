@@ -5,7 +5,10 @@ import type { Finding } from "../findings/api";
 import type { Task, TaskCard, TaskRun } from "../schedules/api";
 import type { PreparedItem } from "../watches/api";
 import type { ChatTurn } from "../state/session";
+import type { PageLooks } from "./pageModel";
 import { pagesOf } from "../learning/model";
+import type { ActionSet } from "../sets/model";
+import { fromPart, isList, listSays } from "./listModel";
 
 const LONGEST = 4_000;
 const FOR_AGENT = /^@agent\b/i;
@@ -32,7 +35,8 @@ export type Part = { knowledge_base?: string; knowledge_base_name?: string } & (
   | { type: "result"; task: Task; run: TaskRun }
   | { type: "finding"; finding: Finding; code: string; can_review: boolean }
   | { type: "answer"; answer: ChatAnswer }
-  | { type: "question"; question: string }
+  | { type: "question"; question: string; with?: Record<string, unknown>; looked_in?: string[]; wider?: string }
+  | { type: "sets"; sets: ActionSet[] }
   | { type: "done"; title: string; says?: string; step?: string; can_undo?: boolean; open?: string }
   | { type: "choices"; options: Suggestion[] }
   | ActionPart
@@ -54,6 +58,7 @@ export interface Reply {
   parts: Part[];
   text: string;
   suggestions: Suggestion[];
+  page?: PageLooks;
 }
 
 export interface Talked {
@@ -99,6 +104,7 @@ export function recentOf(turns: readonly ChatTurn[]) {
 function partSays(part: Part): string {
   if (part.type === "text") return part.text;
   if (part.type === "done") return part.says ?? part.title;
+  if (part.type === "action" && isList(part)) return listSays(fromPart(part));
   if (part.type === "action") return `Card, not confirmed: ${part.title}`;
   return part.type === "choices" ? part.options.map((option) => option.label).join(" / ") : "";
 }

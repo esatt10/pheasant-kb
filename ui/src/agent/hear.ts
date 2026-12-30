@@ -1,6 +1,6 @@
 import { ApiError, request } from "../api/client";
 import { localZone } from "../schedules/model";
-import type { ChatTurn } from "../state/session";
+import type { ChatTurn, Told } from "../state/session";
 import type { AgentScope } from "./aim";
 import { previousOf, recentOf, type Reply, type Talked } from "./talkModel";
 
@@ -13,6 +13,7 @@ export async function hearReply(
   conversation: string,
   scope: AgentScope,
   signal?: AbortSignal,
+  told: Told = {},
 ): Promise<Talked | null> {
   const patience = new AbortController();
   const stop = () => patience.abort();
@@ -31,12 +32,18 @@ export async function hearReply(
         previous: previousOf(turns),
         recent: recentOf(turns),
         sources: sources.length ? sources : undefined,
+        page: told.page,
+        steps: told.steps,
+        set: told.set,
       }),
     });
   } catch (failure) {
-    if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && ![404, 422, 429].includes(failure.status)) {
+    const exact = Boolean(told.steps || told.set);
+    const refused = failure instanceof ApiError && failure.status >= 400 && failure.status < 500;
+    if (refused && (exact || failure.code === "PAGE_ITEM_NOT_FOUND" || ![404, 422, 429].includes(failure.status))) {
       return { intent: "problem", parts: [{ type: "text", text: failure.message, tone: "problem" }] };
     }
+    if (exact) throw failure;
     return null;
   } finally {
     clearTimeout(timer);

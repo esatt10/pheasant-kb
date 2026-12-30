@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { SearchResultItem } from "../api/types";
@@ -12,6 +12,9 @@ import { askShell, onShell, SHELL_EVENTS } from "./events";
 import { navigation } from "./places";
 import { opensBar, rank, step, type CommandEntry } from "./commands";
 import { TextInput } from "../components/form";
+import { tabOf } from "../agent/pageModel";
+import { popup } from "../agent/pageStore";
+import { agent } from "../agent/workspaceStore";
 
 interface Command extends CommandEntry {
   icon: string;
@@ -42,6 +45,7 @@ export function CommandBar() {
 
 function Palette({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const extensions = useUiExtensions();
   const builder = useBuilderAvailable();
   const { can } = usePermissions();
@@ -164,6 +168,20 @@ function Palette({ onClose }: { onClose: () => void }) {
         },
       }
     : null;
+  const agentCommand: Command | null = query.trim() && can("knowledge.use")
+    ? {
+        id: "agent:query",
+        label: `Tell the agent “${query.trim()}”`,
+        section: "Actions",
+        icon: "pheasant",
+        hint: "Agent",
+        run: () => {
+          agent.draft(query.trim());
+          if (tabOf(pathname)) popup.show();
+          else navigate("/agent");
+        },
+      }
+    : null;
   const hits: Command[] = (searched === query.trim() ? knowledge.data?.results ?? [] : []).slice(0, 6).map((hit, at) => hitCommand(hit, at, () => {
     if (hit.source_id && hit.relative_path) {
       const folder = hit.relative_path.includes("/") ? hit.relative_path.slice(0, hit.relative_path.lastIndexOf("/")) : "";
@@ -175,7 +193,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       navigate("/graph");
     }
   }));
-  const shown = [...ranked, ...(askCommand ? [askCommand] : []), ...hits];
+  const shown = [...ranked, ...(askCommand ? [askCommand] : []), ...(agentCommand ? [agentCommand] : []), ...hits];
   const selected = Math.min(index, Math.max(0, shown.length - 1));
   useEffect(() => setIndex(0), [query]);
 

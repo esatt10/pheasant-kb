@@ -123,6 +123,7 @@ export interface AgentAction {
   undo: string | null;
   example: string | null;
   cost: string | null;
+  fields?: string[];
 }
 
 export function actionsByArea(actions: AgentAction[], about: string): [string, AgentAction[]][] {

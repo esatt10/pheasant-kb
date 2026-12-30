@@ -540,6 +540,18 @@ def kinds() -> dict[str, PageKind]:
     return {kind.name: kind for tab in tabs().values() for kind in tab.kinds}
 
 
+def touched(action: Mapping[str, Any]) -> list[dict[str, str]]:
+    found: dict[tuple[str, str], None] = {}
+    for kind in kinds().values():
+        for key in (kind.key, *kind.also, *(("knowledge_base",) if kind.key == "kb" else ())):
+            value = action.get(key)
+            for one in value if isinstance(value, (list, tuple)) else (value,):
+                if isinstance(one, str) and one:
+                    named = local_name(one) if key == "source" else one
+                    found[(kind.name, named)] = None
+    return [{"kind": kind, "id": named} for kind, named in found][:MOST_NAMED_SOURCES]
+
+
 @cache
 def groups() -> dict[str, PageGroup]:
     return {group.name: group for tab in tabs().values() for group in tab.groups}

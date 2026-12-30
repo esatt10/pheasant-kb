@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useOpenItem } from "../agent/OpenItem";
 import { Button, Checkbox, TextInput } from "../components/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -48,6 +49,7 @@ export function TuningPage() {
       TERMINAL.has(query.state.data?.status ?? "none") ? false : 2000,
   });
   const running = status.data?.status === "running";
+  useOpenItem("tuning_run", status.data?.status === "none" ? null : status.data?.experiment_id);
 
   const report = useQuery({
     queryKey: ["tuning", "report", status.data?.experiment_id, status.data?.status],

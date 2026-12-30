@@ -147,6 +147,8 @@ def _about(one: Action, words: list[str]) -> bool:
 
 
 def listing(about: str = "") -> dict[str, Any]:
+    from pheasant.services.step_blanks import fields_of
+
     require_permission("knowledge.use")
     company = workspace_scope.is_company_caller()
     return {
@@ -162,6 +164,7 @@ def listing(about: str = "") -> dict[str, Any]:
                 "undo": one.undo or None,
                 "example": one.example or None,
                 "cost": one.cost or None,
+                "fields": list(fields_of(one.name)),
                 "can_be_scheduled": one.schedulable and one.level != LOOK,
             }
             for one in every().values()
