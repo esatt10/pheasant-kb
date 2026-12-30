@@ -811,16 +811,13 @@ TOOLS: dict[str, str] = {
         "owner, conversation_id and kind narrow it; archived=true lists what\n"
         "retention archived instead. q searches title, kind, channel, owner, file\n"
         "paths and summary, case-insensitively (* any run, ? one character; no\n"
-        "wildcard means contains, at most 200 characters). wiki lists the wiki's\n"
-        "pages that match, when there are any and nothing else narrows the list\n"
-        '(kind="wiki" lists only them): read one with read_wiki_page and its\n'
-        "slug. Kept artifacts are\n"
-        "knowledge: each lands in\n"
-        'the "artifacts" source at <yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/\n'
-        "(its files, a README.md whose Sources link the documents it cites, and\n"
-        "report.html for a report with a diagram), indexed on a schedule rather\n"
-        'than at save time -- index_status is "pending" until it is, then\n'
-        '"indexed". Each entry is {id, kind ("files", "report" or "thread"),\n'
+        "wildcard means contains, at most 200 characters). wiki holds the wiki\n"
+        "pages that match (kind=wiki: only those), for read_wiki_page. Each\n"
+        'artifact lands in the "artifacts" source at\n'
+        "<yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/ (its files, a README.md\n"
+        "whose Sources link the documents it cites, and report.html for a report\n"
+        'with a diagram); index_status is "pending" until it is "indexed". Each\n'
+        'entry is {id, kind ("files", "report" or "thread"),\n'
         "title, created_at, owner, conversation_id, channel, folder, files,\n"
         "has_visual, index_status, trace: {intent, keywords, accepted,\n"
         "degraded, trace_id}}, without contents: get_artifact has those."
