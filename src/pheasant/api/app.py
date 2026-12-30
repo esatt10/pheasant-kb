@@ -997,7 +997,7 @@ def create_app(
         try:
             from pheasant.services import step_runner
 
-            if picked := step_runner.pick_up(app.state.services):
+            if role_policy.serves_ui and (picked := step_runner.pick_up(app.state.services)):
                 logger.info("Going on with %s list(s) of agent steps", picked)
         except Exception:  # noqa: BLE001 - reading a list picks it up again
             logger.debug("agent lists were not picked up at startup", exc_info=True)

@@ -12,7 +12,6 @@ from pheasant_gtm import catalog_service, catalog_store
 from pheasant_gtm import run_service as gtm
 from pheasant_gtm.run_store import RunStore
 
-
 WELL = ("complete", "published", "unchanged", "idle")
 BADLY = ("failed", "stopped", "interrupted", "security_upgrade_required")
 

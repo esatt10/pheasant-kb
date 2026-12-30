@@ -16,6 +16,7 @@ from pheasant.services import (
     ServiceContext,
     acting,
     agent_gate,
+    agent_page,
     agent_session,
     agent_sessions,
     agent_settings,
@@ -56,11 +57,13 @@ def start(
     settings: dict[str, Any] | None = None,
     channel: str = "api",
     tz: str = "UTC",
+    page: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
     require_permission("knowledge.use")
     said = str(text or "").strip()
     if not said:
         raise InvalidRequest("Say what you want.")
+    agent_page.given(page)
     who, most = acting.person(None), int(agent_settings.rules(context).runs_per_person)
     if store.open_count(context.state, who) >= most:
         raise RunLimit(most)
@@ -76,6 +79,7 @@ def start(
         "knowledge_base": knowledge_base,
         "settings": settings,
         "tz": tz,
+        **({"page": page} if page else {}),
     }
     kept = acting.sign_in(context)
     run = store.add(context.state, who, held["id"], channel, agent_gate.safe(asked), kept)
@@ -139,6 +143,7 @@ def _say(context: ServiceContext, held: dict[str, Any]) -> dict[str, Any]:
             knowledge_base=asked["knowledge_base"],
             scope=asked["scope"],
             settings=asked["settings"],
+            page=asked.get("page"),
         ),
     )
 

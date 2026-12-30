@@ -16,6 +16,7 @@ from pheasant.services import (
     ServiceContext,
     acting,
     agent_gate,
+    agent_page,
     agent_scheduling,
     agent_scope,
     agent_searching,
@@ -31,6 +32,7 @@ from pheasant.services import (
     request_plan,
     schedules,
     session_settings,
+    step_blanks,
     step_cards,
     step_runner,
     virtual_kbs,
@@ -74,6 +76,7 @@ MANAGE_HERE = (
     "- **Manage this knowledge base**: *Add https://example.com*, *Sync handbook*, *Rename this "
     "to Autumn launch*, *Most used sources*. The Agent tab works in all your knowledge bases."
 )
+WIDER = "In the whole knowledge base: "
 PERSON_ONLY = "Only the person can do that, in the chat or in a direct message."
 
 
@@ -93,6 +96,8 @@ class Say:
     principal: str | None = None
     scope: str | None = None
     settings: Mapping[str, Any] | None = None
+    page: Mapping[str, Any] | str | None = None
+    steps: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass
@@ -105,6 +110,8 @@ class Talk:
     settings: dict[str, Any] = field(default_factory=dict)
     chosen: dict[str, Any] = field(default_factory=dict)
     parts: list[Part] = field(default_factory=list)
+    page: agent_page.Page | None = None
+    whole: bool = False
 
     @property
     def thinks(self) -> ServiceContext:
@@ -639,12 +646,18 @@ def _question(talk: Talk, text: str) -> None:
     from pheasant.services.assistant import AnswerRequest, answer
 
     say, scope = talk.say, talk.scope
+    given = session_settings.request_values(talk.chosen)
+    asked, narrow = text, _narrow(talk, given)
+    if not talk.whole:
+        text = agent_page.about(talk.page, text)
     if not say.answer:
-        given = session_settings.request_values(talk.chosen)
         shown = {"question": text, "session": talk.session, **({"with": given} if given else {})}
+        if narrow is not None:
+            shown |= {"looked_in": list(narrow.names), "wider": f"{WIDER}{asked}"}
         talk.parts.append({"type": "question", **shown, **scope.tag(scope.here)})
         return
-    given = session_settings.request_values(talk.chosen)
+    if narrow is not None:
+        talk.text(f"I looked only in {agent_page.listed(narrow.names)}.", "note")
     given.pop("knowledge_bases", None)
     sources = given.pop("source_names", None)
     found = answer(
@@ -661,26 +674,48 @@ def _question(talk: Talk, text: str) -> None:
         ),
     )
     talk.parts.append({"type": "answer", "answer": found, **scope.tag(scope.here)})
+    if narrow is not None:
+        wider = {"label": "Ask the whole knowledge base", "say": f"{WIDER}{asked}"}
+        talk.parts.append({"type": "choices", "options": [wider]})
+
+
+def _narrow(talk: Talk, given: dict[str, Any]) -> agent_page.Narrow | None:
+    chosen = given.get("source_names") or given.get("knowledge_bases") or given.get("path_prefix")
+    if talk.whole or chosen or talk.say.sources:
+        return None
+    narrow = agent_page.narrow(talk.page)
+    if narrow is not None:
+        given["source_names"] = list(narrow.sources)
+        if narrow.folder:
+            given["path_prefix"] = narrow.folder
+    return narrow
 
 
 def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
     require_permission("knowledge.use")
     text, to_agent = request_reader.said_to_agent(str(say.text or "").strip()[:MOST_TEXT])
-    scope = agent_scope.resolve(context, say.scope, say.knowledge_base, say.sources)
+    page = agent_page.given(say.page)
+    text, whole = agent_page.whole(text)
+    base = say.knowledge_base or (page.knowledge_base if page else None)
+    kind = say.scope or (agent_scope.WORKSPACE if page else None)
+    scope = agent_scope.resolve(context, kind, base, say.sources)
     outside = False
-    if (named := agent_scope.said_where(text)) is not None:
+    if not say.steps and (named := agent_scope.said_where(text)) is not None:
         found = manage_hear.find_base(context, named[0], scope)
         mine = found is not None and scope.wide and virtual_kbs.find(context, found)
         if found is not None and (found in scope.names or mine):
+            page = page if found == scope.here else None
             scope, text = scope.at(found), named[1]
         elif found is not None and not scope.wide:
             outside = True
     from pheasant.services.agent_talk_text import as_text
 
-    talk = Talk(context, say, acting.person(say.principal), scope)
-    if text:
+    talk = Talk(context, say, acting.person(say.principal), scope, whole=whole)
+    if text or say.steps:
+        text = text or "Do these steps"
         agent_searching.open_session(talk)
         scope = talk.scope
+    talk.page = agent_page.read(context, page, scope)
     with kb_scope.bound(scope.here), agent_searching.recorded(talk, text) as step:
         if outside:
             talk.parts += agent_scope.hand_over(scope, text)
@@ -699,6 +734,7 @@ def reply(context: ServiceContext, say: Say) -> dict[str, Any]:
         "parts": talk.parts,
         "text": as_text(talk.parts),
         "suggestions": [{"label": label, "say": said} for label, said in SUGGESTED],
+        **({"page": agent_page.looks(talk.page)} if talk.page is not None else {}),
     }
 
 
@@ -710,9 +746,12 @@ UNREAD = (
 
 def _reply(talk: Talk, text: str, to_agent: bool) -> str:
     if not text:
-        _opening(talk)
+        if talk.page is None:
+            _opening(talk)
         return "opening"
     try:
+        if talk.say.steps:
+            return _steps(talk, text)
         heard = words.read(text)
         if heard is not None:
             return _standing_order(talk, heard)
@@ -726,6 +765,16 @@ def _reply(talk: Talk, text: str, to_agent: bool) -> str:
     except (ServiceError, PermissionDenied) as exc:
         talk.text(in_words(exc), "problem")
         return "manage"
+
+
+def _steps(talk: Talk, text: str) -> str:
+    said = step_blanks.known_steps(list(talk.say.steps))
+    steps = agent_page.fill(talk.context, talk.page, said)
+    try:
+        manage_all(talk, steps, text)
+    except agent_scope.OutsideKnowledgeBase:
+        talk.parts += agent_scope.hand_over(talk.scope, text)
+    return "manage"
 
 
 def _standing_order(talk: Talk, heard: words.Heard) -> str:
@@ -768,6 +817,7 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
             to_agent,
             effort=talk.effort,
             web=talk.web(text).offered,
+            page=agent_page.told(talk.page),
         )
         unread = plan is None or plan.kind == request_reader.UNREAD
         if unread and _by_words(talk, text):
@@ -778,7 +828,7 @@ def _request(talk: Talk, text: str, to_agent: bool) -> str:
             return _planned(talk, plan, text)
         _question(talk, text)
         return "question"
-    agent_scheduling.schedule(talk, text)
+    agent_scheduling.schedule(talk, agent_page.spelled(talk.page, text))
     return "schedule"
 
 
@@ -801,11 +851,28 @@ def _seen(talk: Talk, found: request_reader.Plan | None, text: str) -> str:
 
 
 def _by_words(talk: Talk, text: str) -> bool:
+    if (pointed := _pointed(talk, text)) is not None:
+        manage_all(talk, pointed, text)
+        return True
+    said = manage_talk.words.read(text)
+    if said is not None and agent_page.unsettled(talk.page, said.values):
+        return False
     managed = manage_hear.hear(talk.context, text, talk.scope)
     if managed is None:
         return False
     manage(talk, managed, text)
     return True
+
+
+def _pointed(talk: Talk, text: str) -> tuple[request_reader.Step, ...] | None:
+    if talk.page is None or not talk.page.chosen or not agent_page.points(text):
+        return None
+    said = manage_talk.words.read(text)
+    if said is None or said.do in manage_talk.words.READS:
+        return None
+    before = (request_reader.Step(said.do, dict(said.values)),)
+    steps = agent_page.settle(talk.page, before, text)
+    return steps if steps != before else None
 
 
 def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
@@ -826,18 +893,19 @@ def _planned(talk: Talk, plan: request_reader.Plan, text: str) -> str:
                 "Scheduled tasks are switched off in this install. An Admin can switch them on."
             )
             return "schedule"
-        agent_scheduling.schedule(talk, text)
+        agent_scheduling.schedule(talk, agent_page.spelled(talk.page, text))
         return "schedule"
     if plan.kind == request_reader.CORRECT:
         _correction(talk, correction_words.Heard(plan.text), text)
         return "correction"
-    if len(plan.steps) > 1:
+    steps = agent_page.settle(talk.page, plan.steps, text)
+    if len(steps) > 1:
         try:
-            manage_all(talk, plan.steps, text)
+            manage_all(talk, steps, text)
         except agent_scope.OutsideKnowledgeBase:
             talk.parts += agent_scope.hand_over(talk.scope, text)
         return "manage"
-    first = manage_hear.settle(talk.context, words_of(plan.steps[0]), talk.scope)
+    first = manage_hear.settle(talk.context, words_of(steps[0]), talk.scope)
     if first is None:
         raise InvalidRequest("I could not tell what to change. Name it and say it again.")
     manage(talk, first, text)

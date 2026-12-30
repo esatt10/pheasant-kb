@@ -46,7 +46,8 @@ WORK_TOOLS: dict[str, str] = {
         "text. Only the person can use an item, resume the agent or save a task. With "
         "knowledge_base (or scope=knowledge_base) it works only there; otherwise in every one "
         "you can open, or start the text with In <name>: to pick one. The reply names its session; "
-        'send it back to go on. settings changes that session, such as {"web": "on"}.'
+        'send it back to go on. settings changes that session, such as {"web": "on"}. page says '
+        "what “this” is, such as sources/source/handbook."
     ),
     "pause_agent": (
         "Pause the caller's own automatic work before its next step, and say what is still "

@@ -97,6 +97,7 @@ def read(
     sure: bool = False,
     effort: str | None = None,
     web: bool = False,
+    page: str = "",
 ) -> reader.Plan | None:
     last = recent[-1] if recent else None
     sure = sure or bool(isinstance(last, dict) and last.get("asked"))
@@ -104,7 +105,7 @@ def read(
         llm = _model(context, effort)
         if llm is None:
             return _by_words(text)
-        before = _before(recent)
+        before = "\n\n".join(said for said in (_before(recent), page) if said)
         if sure:
             weighed = reader.Weighed(1.0)
         else:

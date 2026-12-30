@@ -15,6 +15,7 @@ class RunBody(BaseModel):
     knowledge_base: str | None = None
     settings: dict[str, Any] | None = None
     tz: str = "UTC"
+    page: dict[str, Any] | str | None = None
 
 
 class AddressBody(BaseModel):
@@ -78,6 +79,7 @@ def register_approval_routes(app: FastAPI, services: Any) -> None:
             knowledge_base=body.knowledge_base,
             settings=body.settings,
             tz=body.tz,
+            page=body.page,
         )
 
     @app.get("/agent/runs", description="Your last runs, newest first.")

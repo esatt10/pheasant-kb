@@ -29,6 +29,7 @@ def background(context):
 
 def extension() -> Extension:
     from pheasant_workplace.chat_actions import ACTIONS, PERSON_ONLY
+    from pheasant_workplace.page import TAB
 
     return Extension(
         id="workplace",
@@ -45,5 +46,6 @@ def extension() -> Extension:
         upkeep=UPKEEP,
         places=PLACES,
         chat_actions=ACTIONS,
+        page_tabs=(TAB,),
         person_only=PERSON_ONLY,
     )

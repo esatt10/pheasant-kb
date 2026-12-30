@@ -18,6 +18,7 @@ __all__ = [
     "RunNotFound",
     "RunSettled",
     "ListNotFound",
+    "PageItemNotFound",
     "ListSettled",
     "StillLeaving",
     "JobClosed",
@@ -300,6 +301,14 @@ class RunNotFound(ServiceError):
 
     def __init__(self, run: str) -> None:
         super().__init__(f"You have no agent run {run}")
+
+
+class PageItemNotFound(ServiceError):
+    status = 404
+    code = "PAGE_ITEM_NOT_FOUND"
+
+    def __init__(self) -> None:
+        super().__init__("The page names something that is not here, or that you cannot open.")
 
 
 class ListNotFound(ServiceError):

@@ -117,6 +117,7 @@ class MyAgent:
                 by_agent=True,
                 scope=asked.get("scope") or "workspace",
                 knowledge_base=asked.get("knowledge_base"),
+                page=asked.get("page"),
             ),
         )
         return reply
