@@ -75,8 +75,8 @@ A set counts as one of a schedule's steps, and what asks for your yes still asks
 |---|---|---|---|
 | App | **Agent > Sets** | the window, or *Run ...* | the card |
 | API | `GET`, `POST /agent/sets`, `PUT /agent/sets/{id}` | `POST /agent/sets/{id}/run` | `GET`, `POST /agent/lists/{list}` |
-| MCP | `action_sets` with `do`: `list`, `read`, `save`, `edit`, `share` | `do: "run"`, then again with `run` to follow | the link it returns |
-| A2A, your agent's address | *My sets* | *Run ...*, or the set as a skill on its card | *stop*, *undo* |
+| MCP | `action_sets` with `action`: `list`, `read`, `save`, `edit`, `share` | `action: "run"`, then again with `run` to follow | the link it returns |
+| A2A, your agent's address | *My sets*, or the command `action_sets` | *Run ...*, the command, or the set as a skill on its card | *stop*, *undo* |
 | Command line | `pheasant sets list`, `show`, `save`, `edit`, `share` | `pheasant sets run NAME --company acme` | `pheasant sets follow`, `stop`, `go-on`, `undo` |
 
 No door gives more than another. An agent, a key or a script can get a card ready and never press a

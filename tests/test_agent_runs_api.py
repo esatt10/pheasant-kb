@@ -107,7 +107,7 @@ def test_a2a_1_only_the_owner_finds_the_address(offered):
     assert _call(region, "GET", "/agent/address", "dana")["enabled"] is False
     held = _call(region, "PUT", "/agent/address", "dana", {"enabled": True})
     card = _call(region, "GET", held["card"], "dana")
-    assert [skill["id"] for skill in card["skills"]] == ["ask"]
+    assert [skill["id"] for skill in card["skills"]] == ["ask", "command"]
     for who in ("eve", "op", "token"):
         _call(region, "GET", held["card"], who, status=404)
         assert _send(region, held["address"], who, ASK).status_code == 404

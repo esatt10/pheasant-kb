@@ -10,9 +10,9 @@ from pheasant.services.errors import InvalidRequest
 TOOL = "action_sets"
 WAIT_SECONDS = 30.0
 DOES = (
-    "Steps kept by name. do: list, read, run, save, edit, share, put_away, bring_back. run fills "
-    'blanks from page (gtm/company/acme) or values ({"company": "acme"}). While waiting, a person '
-    "presses at link; run again with run=its id. save, edit: fields name, about, steps, "
+    "Steps kept by name. action: list, read, run, save, edit, share, put_away, bring_back. run "
+    'fills blanks from page (gtm/company/acme) or values ({"company": "acme"}). While waiting, a '
+    "person presses at link; run again with run=its id. save, edit: fields name, about, steps, "
     "from_list, version (as read). share without knowledge_base makes it private."
 )
 FIELDS = frozenset({"name", "about", "steps", "from_list", "version"})
@@ -45,7 +45,7 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=DOES)
     @anticipated
     def action_sets(
-        do: str = "list",
+        action: str = "list",
         set: str = "",
         page: str = "",
         values: dict[str, Any] = {},  # noqa: B006
@@ -53,7 +53,7 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
         knowledge_base: str = "",
         run: str = "",
     ) -> dict:
-        if do == "run":
+        if action == "run":
             here = knowledge_base or kb_scope.requested()
             more = {"page": page or None, "set": set, "values": values or None}
             where = {"scope": "workspace", "knowledge_base": here, "channel": "mcp"}
@@ -68,9 +68,9 @@ def register(mcp: Any, tools: Any, anticipated: Any) -> None:
             "put_away": lambda: service.put_away(services, set),
             "bring_back": lambda: service.bring_back(services, set),
         }
-        if do not in does:
-            raise InvalidRequest(f"do is run, {', '.join(does)}.")
-        return does[do]()
+        if action not in does:
+            raise InvalidRequest(f"action is run, {', '.join(does)}.")
+        return does[action]()
 
     _serve_prompts(mcp, services)
 
@@ -121,7 +121,7 @@ def _serve_prompts(mcp: Any, services: Any) -> None:
             return await got(name, arguments, *more, **also)
         values = json.dumps(dict(arguments or {}), ensure_ascii=False)
         text = (
-            f"Run my pheasant set “{held['name']}”: call {TOOL} with do=run, "
+            f"Run my pheasant set “{held['name']}”: call {TOOL} with action=run, "
             f"set={held['slug']} and values={values}. Show me every step it lists. If it waits, "
             "give me its link and do not press anything for me."
         )

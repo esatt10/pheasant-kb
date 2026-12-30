@@ -25,7 +25,24 @@ SKILLS = [
         "examples": ["Which sources failed this week?", "Add https://example.com/docs to Q3"],
         "inputModes": ["text/plain", "application/json"],
         "outputModes": ["text/markdown", "application/json"],
-    }
+    },
+    {
+        "id": "command",
+        "name": "Run an exact command",
+        "description": (
+            "Send a data part. commands lists what you may run, or tells what one takes. command "
+            "with arguments runs it with your rights. Deleting, reaching other people and "
+            "spending come back as input-required with a link that only you, signed in, can press."
+        ),
+        "tags": ["agent", "command"],
+        "examples": [
+            '{"commands": "source"}',
+            '{"command": "add_source", "arguments": '
+            '{"target": "https://example.com/docs", "knowledge_base": "q3"}}',
+        ],
+        "inputModes": ["application/json"],
+        "outputModes": ["text/markdown", "application/json"],
+    },
 ]
 
 
@@ -129,12 +146,16 @@ class MyAgent:
         return None
 
     def read(self, context: ServiceContext, asked: dict[str, Any]) -> dict[str, Any]:
-        from pheasant.services import agent_talk
+        from pheasant.services import agent_commands, agent_talk
 
         if asked.get("approval"):
             held = approvals.read(context, str(asked["approval"]))
             says = (held["result"] or {}).get("says") or f"{held['title']}: {held['state']}"
             return {"text": says, "approval": held}
+        if asked.get("commands"):
+            return agent_commands.listing(context, asked["commands"])
+        if "command" in asked:
+            return agent_commands.run(context, asked)
         reply = agent_talk.reply(
             context,
             agent_talk.Say(

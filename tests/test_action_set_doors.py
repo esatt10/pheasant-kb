@@ -45,22 +45,25 @@ def test_mcp_1_one_tool_does_everything_with_sets_within_the_size_limit(doors):
     mine = _result(_rpc(doors, "dana", "tools/list"))["tools"]
     assert {one["name"] for one in mine} == {*MY_TOOLS, "action_sets"} and len(mine) <= 6
     assert len(json.dumps(mine).encode()) <= 8_192
-    held = _tool(doors, "dana", "action_sets", do="save", fields=dict(CALM))
+    held = _tool(doors, "dana", "action_sets", action="save", fields=dict(CALM))
     assert held["origin"] == "mine"
     changed = _tool(
         doors,
         "dana",
         "action_sets",
-        do="edit",
+        action="edit",
         set=held["id"],
         fields={"version": 1, "about": "Hm"},
     )
     assert changed["version"] == 2
-    assert _tool(doors, "dana", "action_sets", do="read", set="calm-it-down")["about"] == "Hm"
-    assert _tool(doors, "dana", "action_sets", do="put_away", set="calm-it-down")["state"] == "away"
-    assert _tool(doors, "dana", "action_sets", do="bring_back", set="calm-it-down")["id"]
+    assert _tool(doors, "dana", "action_sets", action="read", set="calm-it-down")["about"] == "Hm"
+    assert (
+        _tool(doors, "dana", "action_sets", action="put_away", set="calm-it-down")["state"]
+        == "away"
+    )
+    assert _tool(doors, "dana", "action_sets", action="bring_back", set="calm-it-down")["id"]
     shared = _tool(
-        doors, "dana", "action_sets", do="share", set="calm-it-down", knowledge_base="temp"
+        doors, "dana", "action_sets", action="share", set="calm-it-down", knowledge_base="temp"
     )
     assert shared["shared_with"] == "temp" and "Calm it down" in _listed(doors, "eve")
 
@@ -71,7 +74,7 @@ def test_mcp_1_a_run_waits_until_its_last_step_is_settled(doors):
         doors,
         "dana",
         "action_sets",
-        do="run",
+        action="run",
         set="Calm it down",
         values=VALUES,
         knowledge_base="temp",
@@ -81,7 +84,7 @@ def test_mcp_1_a_run_waits_until_its_last_step_is_settled(doors):
     assert "Pause syncing support" in told["text"] and "Waits for step 1" in told["text"]
     assert all("code" not in one or one["code"] is None for one in told["parts"])
     _approve(doors, told["approval"])
-    after = _tool(doors, "dana", "action_sets", do="run", run=told["id"])
+    after = _tool(doors, "dana", "action_sets", action="run", run=told["id"])
     assert after["state"] == "done" and set(_all_of(after)) == {"done"}
     assert _paused(doors, "support")
 
@@ -98,7 +101,7 @@ def test_mcp_1_each_set_is_a_prompt_that_never_presses(doors):
         _rpc(doors, "dana", "prompts/get", name="set-calm-it-down", arguments={"source": "support"})
     )
     said = got["messages"][0]["content"]["text"]
-    assert "do=run" in said and '"support"' in said and "do not press" in said
+    assert "action=run" in said and '"support"' in said and "do not press" in said
 
 
 def named_arguments(doors: dict[str, Any]) -> list[dict[str, Any]]:
@@ -114,7 +117,7 @@ def _card(doors: dict[str, Any], address: str, who: str = "dana") -> dict[str, A
 def test_a2a_1_a_chosen_set_is_a_skill_on_the_private_card_and_runs_as_a_task(doors):
     held = _save(doors)
     address = _call(doors, "PUT", "/agent/address", "dana", {"enabled": True})["address"]
-    assert [one["id"] for one in _card(doors, address)["skills"]] == ["ask"]
+    assert [one["id"] for one in _card(doors, address)["skills"]] == ["ask", "command"]
     _call(doors, "PUT", f"/agent/sets/{held['id']}", "dana", {"on_card": True})
     skills = {one["id"]: one for one in _card(doors, address)["skills"]}
     assert "Run Calm it down" in skills["set:calm-it-down"]["description"]
@@ -143,7 +146,7 @@ def test_perm_1_every_way_in_gives_the_same_steps_and_the_same_refusal(doors, wh
     said = {
         "run": _call(doors, "POST", f"/agent/sets/{held['id']}/run", who, body)["text"],
         "talk": _talk(doors, who, held["id"]),
-        "mcp": _tool(doors, who, "action_sets", do="run", **body)["text"],
+        "mcp": _tool(doors, who, "action_sets", action="run", **body)["text"],
     }
     started = _call(doors, "POST", "/agent/runs", who, body | {"scope": "workspace"})
     ended = _call(doors, "GET", f"/agent/runs/{started['id']}?wait=20", who)
@@ -165,3 +168,19 @@ def test_perm_1_signed_out_is_refused_at_every_door(doors):
     assert _rpc(doors, "nobody", "prompts/list").status_code == 401
     for path in ("/agent/runs", "/agent/talk", f"/agent/sets/{held['id']}/run"):
         _call(doors, "POST", path, "nobody", {"set": held["id"]}, 401)
+
+
+def test_a2a_1_the_exact_command_runs_a_set_and_hands_back_its_link(doors):
+    _save(doors)
+    where = {"action": "run", "set": "calm-it-down", "values": VALUES, "knowledge_base": "temp"}
+    address = _call(doors, "PUT", "/agent/address", "dana", {"enabled": True})["address"]
+    data = {"command": "action_sets", "arguments": where}
+    message = {"messageId": "m-1", "role": "ROLE_USER", "parts": [{"data": data}]}
+    headers = {**doors["dana"], "A2A-Version": "1.0"}
+    reply = doors["client"].post(
+        f"{address}/v1/message:send", json={"message": message}, headers=headers
+    )
+    status = reply.json()["task"]["status"]
+    assert status["state"] == "TASK_STATE_INPUT_REQUIRED", status
+    assert "approval=" in status["message"]["parts"][0]["text"]
+    assert not _paused(doors, "support")

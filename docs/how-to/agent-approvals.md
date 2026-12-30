@@ -55,6 +55,22 @@ private A2A address. It speaks as you, with your rights. Everyone else gets the
 same "not found" as for an address that never existed. What needs you comes back
 as `input-required` with the link.
 
+It takes plain words, or an exact command in a `data` part. The commands are the
+[MCP tools](../mcp_tools.md) you may use, with the same names and fields:
+
+| Send | You get |
+|---|---|
+| `{"commands": true}` | every command you may run, and whether it waits |
+| `{"commands": "source"}` | the ones about a word |
+| `{"commands": "add_source"}` | what that one takes |
+| `{"command": "add_source", "arguments": {"knowledge_base": "q3", "target": "https://example.com/docs"}}` | its result, as text and as `data` |
+| `{"approval": "ap-…"}` | what became of something that waited |
+
+Looking things up and changes you can undo run at once. Deleting, reaching other
+people and spending wait for you, also where an Admin lets MCP tools delete at
+once. The approval shows the command and every value, and it runs with your rights
+when you press it. A key or password is never taken here: type it in the app.
+
 ## Over each door
 
 | | API | MCP | A2A |
@@ -62,7 +78,8 @@ as `input-required` with the link.
 | Ask | `POST /agent/talk`, `POST /agent/runs` | `talk_to_agent` | your agent's address |
 | What waits | `GET /approvals`, `GET /approvals/{id}` | `agent_session` `approvals`, `approval` | the link in the reply |
 | Press | `POST /approvals/{id}`, signed in | by the link | by the link |
-| Held | `GET /held`, `POST /held/{id}/restore` | `agent_session` `held`, `bring_back` | say "undo" |
+| Exact change | the route of each | the tool of each | `{"command": "…", "arguments": {…}}` |
+| Held | `GET /held`, `POST /held/{id}/restore` | `agent_session` `held`, `bring_back` | the same, as a command, or say "undo" |
 
 The MCP tools that delete keep their names and inputs and now answer
 `waiting_for_approval` with a link where people sign in

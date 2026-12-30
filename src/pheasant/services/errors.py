@@ -64,6 +64,10 @@ class InvalidRequest(ServiceError):
     code = "INVALID_REQUEST"
 
 
+class CommandRefused(InvalidRequest):
+    code = "COMMAND_REFUSED"
+
+
 class EmptyQuestion(InvalidRequest):
     status = 400
 

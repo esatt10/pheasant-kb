@@ -59,7 +59,7 @@ class GrantRequest:
 def signed_in() -> bool:
     from pheasant.telemetry.usage import current_channel
 
-    if current_channel() == "mcp":
+    if current_channel() in ("mcp", "a2a"):
         return False
     identity = current_identity()
     return identity is None or identity.method in _SIGNED_IN

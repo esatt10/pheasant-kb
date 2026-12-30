@@ -4700,10 +4700,10 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Steps kept by name. do: list, read, run, save, edit, share, put_away, bring_back. run fills blanks from page (gtm/company/acme) or values ({\"company\": \"acme\"}). While waiting, a person presses at link; run again with run=its id. save, edit: fields name, about, steps, from_list, version (as read). share without knowledge_base makes it private.",
+    "description": "Steps kept by name. action: list, read, run, save, edit, share, put_away, bring_back. run fills blanks from page (gtm/company/acme) or values ({\"company\": \"acme\"}). While waiting, a person presses at link; run again with run=its id. save, edit: fields name, about, steps, from_list, version (as read). share without knowledge_base makes it private.",
     "inputSchema": {
      "properties": {
-      "do": {
+      "action": {
        "default": "list",
        "type": "string"
       },
@@ -23803,10 +23803,10 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Steps kept by name. do: list, read, run, save, edit, share, put_away, bring_back. run fills blanks from page (gtm/company/acme) or values ({\"company\": \"acme\"}). While waiting, a person presses at link; run again with run=its id. save, edit: fields name, about, steps, from_list, version (as read). share without knowledge_base makes it private.",
+    "description": "Steps kept by name. action: list, read, run, save, edit, share, put_away, bring_back. run fills blanks from page (gtm/company/acme) or values ({\"company\": \"acme\"}). While waiting, a person presses at link; run again with run=its id. save, edit: fields name, about, steps, from_list, version (as read). share without knowledge_base makes it private.",
     "inputSchema": {
      "properties": {
-      "do": {
+      "action": {
        "default": "list",
        "type": "string"
       },

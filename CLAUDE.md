@@ -300,7 +300,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 493 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 494 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2410,6 +2410,12 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `agents.own_agent_tools`) and a private A2A address (off until `own_agent_addresses`) all call
   `agent_talk.reply` as an agent, so none can press a card: they return its link.
   `tests/test_agent_doors.py` puts one ask through all of them and compares steps and refusals.
+  The A2A address also takes exact commands (`services/agent_commands.py`): the MCP tools run in
+  this process (`mcp_server/in_process.py`, injected as `ServiceContext.commands`) under the
+  caller's own channel, so usage and audit say `a2a`. `waits()` is deny by default: a tool or verb
+  nobody listed waits as a `command.run` card, whatever `tools_delete_at_once` says. A new verb on
+  a tool in `VERBS` waits until it is added there. A published knowledge base never reads them.
+  `tests/test_agent_commands.py`.
 - **Schedules act, for a person or for the workspace** (`schedule_events.py`,
   `services/schedule_steps.py`, `schedule_wakes.py`, `workspace_agent.py`;
   `docs/how-to/scheduled-tasks.md`). Steps are fixed when saved and replay with no planning model.

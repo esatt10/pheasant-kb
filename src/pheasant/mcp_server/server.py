@@ -760,6 +760,7 @@ def _anticipated_failures(surface: str, tools: Any = None) -> Any:
         operation = getattr(fn, "__name__", surface)
 
         from pheasant.mcp_server.authorization import authorized
+        from pheasant.mcp_server.in_process import door
         from pheasant.mcp_server.kb_binding import bound_to
 
         fn = authorized(fn)
@@ -790,7 +791,7 @@ def _anticipated_failures(surface: str, tools: Any = None) -> Any:
             if buffer is None and not TRACING.enabled:
                 from pheasant.telemetry.usage import channel
 
-                with channel("mcp"):
+                with channel(door()):
                     return run()
             return _observed(buffer, operation, kwargs, run)
 
@@ -809,10 +810,10 @@ def _interaction_buffer() -> Any:
 
 
 def _observed(buffer: Any, operation: str, kwargs: dict[str, Any], run: Any) -> Any:
+    from pheasant.mcp_server.in_process import door
     from pheasant.security.identity import current_identity, effective_principal
     from pheasant.telemetry.interactions import (
         InteractionContext,
-        Modality,
         extract_results,
         observe,
         traceparent_header,
@@ -820,7 +821,7 @@ def _observed(buffer: Any, operation: str, kwargs: dict[str, Any], run: Any) -> 
 
     identity = current_identity()
     context = InteractionContext.create(
-        Modality.MCP,
+        door(),
         principal=effective_principal(kwargs.get("principal")),
         session_id=kwargs.get("session"),
         client_id=kwargs.get("client_id"),
@@ -917,11 +918,13 @@ def streamable_http_app(config: PheasantConfig, vector: Any = None) -> Any:
             streamable_http_path="/",
             **_streamable_http_options(config),
         )
+        from pheasant.mcp_server.in_process import Commands
         from pheasant.mcp_server.kb_endpoints import mount_workspace
         from pheasant.mcp_server.profiles import mount_profiles
 
         mount_profiles(app, mcp.pheasant_profiles, mcp.pheasant_own_tools)
         mount_workspace(app, mcp.pheasant_profiles, config)
+        app.state.commands = Commands(mcp)
         return app
     except Exception:  # pragma: no cover - depends on the installed mcp version
         logger.warning("MCP streamable-http app unavailable; /mcp not mounted", exc_info=True)
