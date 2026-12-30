@@ -290,7 +290,7 @@ def test_a_list_of_steps_runs_live_and_one_unclear_step_never_drops_the_rest(
             "steps": [
                 {"do": "pause_source", "source": SOURCE},
                 {"do": "pause_source", "source": "architecture"},
-                {"do": "set_description", "kb": "acceptance-knowledge", "description": "Calm"},
+                {"do": "create", "name": "Calm base", "visibility": "owner"},
             ],
         }
     ]
@@ -301,7 +301,7 @@ def test_a_list_of_steps_runs_live_and_one_unclear_step_never_drops_the_rest(
     page = _open(browser, region, "/sources", WIDE)
     popup = _popup(page)
     box = page.get_by_label("Tell the agent")
-    box.fill("Pause the repo and the notes, and say it is calm")
+    box.fill("Pause the repo and the notes, and make a calm base")
     box.press("Enter")
     card = popup.get_by_role("region", name="3 steps")
     card.get_by_role("button", name="architecture-notes").wait_for()
