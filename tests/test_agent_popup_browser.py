@@ -52,7 +52,7 @@ def _open(browser: Any, region: dict[str, Any], path: str, size: tuple[int, int]
 
 
 def _button(page: Any) -> Any:
-    return page.get_by_role("button", name="Agent on this page")
+    return page.get_by_role("button", name="Agent window")
 
 
 def _popup(page: Any) -> Any:

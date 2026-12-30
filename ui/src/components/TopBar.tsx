@@ -137,7 +137,7 @@ export function TopBar() {
 
       <div className="topbar__right">
         {tabOf(pathname) ? (
-          <Button size="small" className="topbar__agent" data-permission="knowledge.use" aria-haspopup="dialog" aria-expanded={agentOpen} aria-label="Agent on this page" title="Tell the agent what to do here" onClick={popup.toggle}>
+          <Button size="small" className="topbar__agent" data-permission="knowledge.use" aria-haspopup="dialog" aria-expanded={agentOpen} aria-label="Agent window" title="Tell the agent what to do here" onClick={popup.toggle}>
             <Icon name="pheasant" size={18} />
             <span className="topbar__agent-label">Agent</span>
           </Button>
