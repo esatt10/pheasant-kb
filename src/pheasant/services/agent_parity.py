@@ -80,6 +80,8 @@ STAYS: dict[str, tuple[str, ...]] = {
     DECIDES: (
         "POST /agent/actions",
         "POST /approvals/{approval_id}",
+        "POST /agent/lists/{list_id}",
+        "POST /agent/sets/{set_id}/run",
         "POST /prepared/{item_id}",
         "POST /agents/questions/{question_id}",
         "POST /knowledge-bases/{kb_id}/remove-now",
@@ -103,6 +105,7 @@ STAYS: dict[str, tuple[str, ...]] = {
     ),
     ASKS: (
         "POST /agent/talk",
+        "POST /agent/talk/stream",
         "POST /agent/runs",
         "POST /agent/runs/{run_id}/stop",
         "POST /agent/runs/{run_id}/resume",

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PLATFORM_LABEL, workplaceApi } from "./api";
 import type { Platform, WorkplaceSettings } from "./api";
+import { PickItem, itemMark } from "@pheasant/ui/agent/OpenItem";
 import { Button, Checkbox, Select, TextInput } from "@pheasant/ui/components/form";
 
 const yes = (flag: boolean) => (flag ? "set" : "missing");
@@ -84,7 +85,8 @@ export function SettingsPanel() {
         <p className="muted small">A bound channel answers only from the sources listed; leave sources empty for every source.</p>
         <ul className="wp-recent">
           {bindings.data?.bindings.map((b) => (
-            <li key={`${b.platform}:${b.channel_id}`}>
+            <li key={`${b.platform}:${b.channel_id}`} {...itemMark("channel", b.channel_id)}>
+              <PickItem kind="channel" id={b.channel_id} name={b.label || b.channel_id} />
               <strong>{b.label || b.channel_id}</strong>{" "}
               <span className="muted small">{PLATFORM_LABEL[b.platform]} · <code>{b.channel_id}</code> · {b.sources.length ? b.sources.join(", ") : "every source"}</span>{" "}
               <Button variant="ghost" size="small" onClick={() => unbind.mutate({ platform: b.platform, channel: b.channel_id })}>Unbind</Button>

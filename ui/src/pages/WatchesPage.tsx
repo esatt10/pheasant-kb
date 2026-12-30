@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { OpenItem, PickItem, itemMark } from "../agent/OpenItem";
 import { Button, Select } from "../components/form";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -46,6 +47,7 @@ export function WatchesPage() {
   };
   return (
     <div className="page watches">
+      <OpenItem kind="watch" id={view === "questions" ? open : null} />
       <h1>Watches</h1>
       {agent ? <PauseBar view={agent} /> : null}
       <div className="segmented watches__tabs" role="tablist" aria-label="View">
@@ -90,7 +92,7 @@ export function WatchesPage() {
           {watches.data && list.length === 0 ? <p className="muted">You are not watching anything yet.</p> : null}
           <ul className="watches__list">
             {list.map((watch) => (
-              <li key={watch.id} className={`watches__item${watch.unread ? " watches__item--unread" : ""}`}>
+              <li key={watch.id} {...itemMark("watch", watch.id)} className={`watches__item${watch.unread ? " watches__item--unread" : ""}`}>
                 <WatchRow
                   watch={watch}
                   open={open === watch.id}
@@ -160,6 +162,7 @@ function WatchRow({
   return (
     <>
       <div className="watches__row">
+        <PickItem kind="watch" id={watch.id} name={watch.question || watch.title} />
         <Button variant="plain" className="watches__title" onClick={onToggle} aria-expanded={open}>
           {watch.question || watch.title}
         </Button>

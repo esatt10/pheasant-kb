@@ -172,6 +172,7 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         scope: str | None = None,
         session: str | None = None,
         settings: dict[str, Any] | None = None,
+        page: str = "",
     ) -> dict:
         from pheasant.services import agent_talk
 
@@ -185,6 +186,7 @@ def register_work_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             scope=scope,
             conversation=session,
             settings=settings,
+            page=page or None,
         )
         return agent_talk.reply(tools.services, said)
 

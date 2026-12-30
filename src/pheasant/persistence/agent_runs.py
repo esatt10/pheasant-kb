@@ -5,9 +5,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.persistence import workspace_scope
+from pheasant.persistence.action_sets import SCHEMA as _SETS
 from pheasant.persistence.agent_records import _dump, _home, _reach, new_id, now
+from pheasant.persistence.step_lists import SCHEMA as _LISTS
 
-SCHEMA = """
+_RUNS = """
 -- One request to a person's agent that is followed instead of waited for.
 CREATE TABLE IF NOT EXISTS agent_runs (
   id TEXT PRIMARY KEY,
@@ -38,6 +40,7 @@ CREATE TABLE IF NOT EXISTS agent_addresses (
   UNIQUE (workspace_id, principal)
 );
 """
+SCHEMA = _RUNS + _LISTS + _SETS
 
 REQUIRED_COLUMNS = {"agent_runs": "claim", "agent_addresses": "enabled"}
 QUEUED, WORKING, WAITING = "queued", "working", "waiting"
@@ -90,6 +93,15 @@ def of_approval(state: Any, approval: str) -> str | None:
     with workspace_scope.pool():
         rows = state.rows("SELECT id FROM agent_runs WHERE approval_id=? LIMIT 1", (approval,))
     return str(rows[0]["id"]) if rows else None
+
+
+def moved(state: Any, approval: str, to: str) -> None:
+    with workspace_scope.pool():
+        state.execute(
+            "UPDATE agent_runs SET approval_id=?, updated_at=? "
+            "WHERE approval_id=? AND state='waiting'",
+            (to, now(), approval),
+        )
 
 
 def listed(state: Any, principal: str, limit: int) -> list[dict[str, Any]]:

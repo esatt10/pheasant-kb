@@ -14,6 +14,7 @@ import { ActivityProvider } from "./activity/ActivityProvider";
 import { AppNav } from "./shell/AppNav";
 import { CommandBar } from "./shell/CommandBar";
 import { PageJump } from "./shell/PageJump";
+import { AgentPopup } from "./agent/AgentPopup";
 import { RegionNotice } from "./shell/RegionNotice";
 import { WriteReceipts } from "./components/WriteReceipts";
 import { ToastHost } from "./components/Toast";
@@ -104,6 +105,7 @@ export function App() {
                 </main>
               </div>
               <PageJump />
+              <AgentPopup />
               <CommandBar />
               <ToastHost />
               <SuspendedNotice />

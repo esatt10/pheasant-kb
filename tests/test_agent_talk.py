@@ -8,7 +8,7 @@ import pytest
 from pheasant.assistant import agent_words as words
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.persistence import prepared as store
-from pheasant.services import agent_settings, agent_talk, assistant, prepared
+from pheasant.services import agent_ready, agent_settings, agent_talk, assistant, prepared
 from pheasant.services.agent_talk_text import TEXTS, as_text
 from tests.drafting import FACT, named
 from tests.test_always_on_agent import (  # noqa: F401
@@ -100,7 +100,7 @@ def test_an_agent_may_look_and_pause_but_never_decide(region, model):  # noqa: F
         region.context, agent_talk.Say(text, by_agent=True)
     )
     for said in (f"use {shown['code']}", f"not useful {shown['code']}", "turn off", "resume"):
-        assert by_agent(said)["text"] == agent_talk.PERSON_ONLY
+        assert by_agent(said)["text"] == agent_ready.PERSON_ONLY
     assert named(region.get(f"/drafts/{draft}"), FACT)
     assert "item" in _kinds(by_agent("what's ready?"))
     assert by_agent("pause")["text"].startswith("Paused")
@@ -198,7 +198,7 @@ def test_every_kind_of_part_has_a_text_form():
     assert "May: 4" not in as_text([{"type": "answer", "answer": drawn}])
     assert set(TEXTS) == {
         *("text facts item log task card result finding answer question choices link".split()),
-        *("action", "correction", "done"),
+        *("action", "correction", "done", "sets"),
     }
 
 

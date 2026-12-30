@@ -9,6 +9,7 @@ import { pollEvery } from "../api/polling";
 import { SkeletonRows } from "../components/Skeleton";
 import type { GapStatus, KnowledgeGap, KnowledgeGapDetail } from "../api/types";
 import { usePermissions } from "../state/permissions";
+import { PickItem, itemMark, useOpenItem } from "../agent/OpenItem";
 import "./gaps.css";
 
 const STATUS_LABEL: Record<GapStatus | "working", string> = {
@@ -66,6 +67,7 @@ function Gaps({ tabs }: { tabs: ReactNode }) {
   const [cause, setCause] = useState<string | null>(null);
   const [sort, setSort] = useState<"demand" | "recent" | "oldest">("demand");
   const [openId, setOpenId] = useState<string | null>(null);
+  useOpenItem("gap", openId);
 
   const list = useQuery({
     queryKey: ["gaps", status, cause, sort],
@@ -189,7 +191,8 @@ function Gaps({ tabs }: { tabs: ReactNode }) {
 
 function GapRow({ gap, open, onToggle }: { gap: KnowledgeGap; open: boolean; onToggle: () => void }) {
   return (
-    <li className={`card gaps__row${open ? " gaps__row--open" : ""}`}>
+    <li className={`card gaps__row${open ? " gaps__row--open" : ""}`} {...itemMark("gap", gap.id)}>
+      <PickItem kind="gap" id={gap.id} name={gap.question} />
       <Button variant="plain" className="gaps__summary" aria-expanded={open} onClick={onToggle}>
         <span className="gaps__question">{gap.question}</span>
         <span className="gaps__meta small muted">

@@ -497,28 +497,6 @@ def not_seen(state: Any, schedule_id: str, keys: list[str]) -> list[str]:
     return fresh
 
 
-def begin_step(state: Any, run_id: str, number: int) -> dict[str, Any] | None:
-    with workspace_scope.pool():
-        taken = state.execute_returning(
-            "UPDATE schedule_runs SET progress_json=(progress_json::jsonb || ?::jsonb)::text "
-            "WHERE id=? AND (progress_json::jsonb -> ?::text) IS NULL RETURNING id",
-            (json.dumps({str(number): {"state": "started"}}), run_id, str(number)),
-        )
-        if taken:
-            return None
-        rows = state.rows("SELECT progress_json FROM schedule_runs WHERE id=?", (run_id,))
-    return dict(json.loads(rows[0]["progress_json"]).get(str(number)) or {}) if rows else {}
-
-
-def end_step(state: Any, run_id: str, number: int, told: dict[str, Any]) -> None:
-    with workspace_scope.pool():
-        state.execute(
-            "UPDATE schedule_runs SET progress_json=(progress_json::jsonb || ?::jsonb)::text "
-            "WHERE id=?",
-            (json.dumps({str(number): told}, default=str), run_id),
-        )
-
-
 def asked_since(state: Any, schedule_id: str, since: datetime) -> bool:
     with workspace_scope.pool():
         return bool(

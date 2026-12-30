@@ -55,7 +55,7 @@ def _tool(held: dict[str, Any], who: str, tool: str, **given: Any) -> dict[str, 
 
 def test_mcp_1_my_agent_has_few_small_tools_and_is_off_until_an_admin_turns_it_on(doors):
     tools = _result(_rpc(doors, "dana", "tools/list"))["tools"]
-    assert {tool["name"] for tool in tools} == set(MY_TOOLS) and len(tools) <= 6
+    assert {tool["name"] for tool in tools} == {*MY_TOOLS, "action_sets"} and len(tools) <= 6
     assert len(json.dumps(tools).encode()) <= 8_192
     everything = _result(_rpc(doors, "dana", "tools/list", "/mcp/"))["tools"]
     assert not {tool["name"] for tool in everything} & set(MY_TOOLS)

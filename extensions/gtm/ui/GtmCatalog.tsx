@@ -2,9 +2,11 @@ import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { gtmApi } from "./api";
+import { gtmLocation } from "./catalog";
+import { useOpenItem } from "@pheasant/ui/agent/OpenItem";
+import { localName } from "@pheasant/ui/agent/workspaceModel";
 import { pollEvery } from "@pheasant/ui/api/polling";
 import { SkeletonRows } from "@pheasant/ui/components/Skeleton";
-import type { SourceRecord } from "@pheasant/ui/api/types";
 import type { GtmCatalogCompanyStatus, GtmCatalogQuery, GtmCompanyProfile, GtmEnrichmentSettings } from "./types";
 import { useSession } from "@pheasant/ui/state/session";
 import { GtmCompanyDetail } from "./GtmCompanyDetail";
@@ -124,18 +126,6 @@ function CatalogAttention({ source, companies, pending, retry }: {
   </details>;
 }
 
-export function isGtmCatalog(source: SourceRecord): boolean {
-  if (source.type !== "gtm_research" || !source.config_json) return false;
-  try { const config = JSON.parse(source.config_json); return (config.extension_settings ?? config.gtm)?.catalog === true; }
-  catch { return false; }
-}
-
-export function gtmLocation(catalog: string, company?: string) {
-  const params = new URLSearchParams({ catalog });
-  if (company) params.set("company", company);
-  return { pathname: "/gtm", search: `?${params}` };
-}
-
 export function GtmCatalog({ source, selected }: { source: string; selected: string | null }) {
   const [criteria, setCriteria] = useState<GtmCatalogQuery>({ limit: PAGE_SIZE, offset: 0 });
   const [view,setView]=useState<"all"|"review"|"activity">("all");
@@ -143,6 +133,9 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
   const [industryCode, setIndustryCode] = useState("");
   const [naicsCode, setNaicsCode] = useState("");
   const [technology, setTechnology] = useState("");
+  const catalog = localName(source);
+  useOpenItem("catalog", catalog);
+  useOpenItem("company", selected ? `${catalog}/${selected}` : null, selected ? companyName(selected) : undefined);
   const [key, setKey] = useState("");
   const [status, setStatus] = useState("");
   const [value, setValue] = useState("");

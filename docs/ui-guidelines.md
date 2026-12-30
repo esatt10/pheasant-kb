@@ -90,7 +90,14 @@ A control the caller may not use carries `data-permission="<permission>"` and is
 <Button data-permission="sources.manage" variant="danger" onClick={remove}>Remove</Button>
 ```
 
-## 7. Phones: one column, full-width controls
+## 7. A page tells the agent what is open
+
+The **Agent** button on every page works on what is open. A row gets `<PickItem kind id name />` and
+`{...itemMark(kind, id)}` (it shows what a step changed), and a page with one thing open calls
+`useOpenItem(kind, id, name)`, all from `ui/src/agent/`. Send ids only, never contents. The kind must
+exist in `services/page_tabs.py` or in the extension's `page_tabs`.
+
+## 8. Phones: one column, full-width controls
 
 Below 860px forms are one column and controls are full width. `form.css` does this for `Field`, `Fieldset`, text controls, `SegmentedControl` and `FormActions` (buttons stack). Do not set fixed widths on a control; let the layout decide.
 

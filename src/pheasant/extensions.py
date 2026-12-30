@@ -154,6 +154,65 @@ class ReadyTask:
 
 
 @dataclass(frozen=True)
+class PageItem:
+    name: str
+    values: Mapping[str, Any] = field(default_factory=dict)
+    says: str = ""
+    sources: tuple[str, ...] = ()
+    folder: str = ""
+    marks: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class PageOffer:
+    label: str
+    say: str = ""
+    steps: tuple[Mapping[str, Any], ...] = ()
+    begin: str = ""
+    mark: str = ""
+
+
+@dataclass(frozen=True)
+class PageKind:
+    name: str
+    label: str
+    key: str
+    find: Callable[[Any, str, str], PageItem | None]
+    offers: tuple[PageOffer, ...] = ()
+    also: tuple[str, ...] = ()
+
+    def takes(self, key: str) -> bool:
+        return key == self.key or key in self.also
+
+
+@dataclass(frozen=True)
+class PageGroup:
+    name: str
+    label: str
+    kind: str
+    every: Callable[[Any, str], Iterable[PageItem]]
+
+
+@dataclass(frozen=True)
+class PageTab:
+    name: str
+    label: str
+    areas: tuple[str, ...] = ()
+    kinds: tuple[PageKind, ...] = ()
+    groups: tuple[PageGroup, ...] = ()
+    offers: tuple[PageOffer, ...] = ()
+
+
+@dataclass(frozen=True)
+class ReadySet:
+    name: str
+    title: str
+    about: str
+    tab: str
+    steps: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True)
 class Extension:
     id: str
     api_version: int
@@ -194,6 +253,8 @@ class Extension:
     search_arms: Mapping[str, Callable[[Any, str, int], list[dict[str, Any]]]] = field(
         default_factory=dict
     )
+    page_tabs: tuple[PageTab, ...] = ()
+    sets: tuple[ReadySet, ...] = ()
 
 
 def changes_of(extension: Extension) -> set[str]:

@@ -9,12 +9,20 @@ from typing import Any
 import pytest
 
 from pheasant import schedule_events as events
+from pheasant.assistant import request_reader as reader
 from pheasant.assistant import schedule_words
-from pheasant.persistence import change_events, run_store
+from pheasant.persistence import change_events, run_store, step_lists
 from pheasant.persistence import schedules as store
 from pheasant.persistence.change_events import Cause
 from pheasant.schedule_rule import EVENT, sentence
-from pheasant.services import agent_settings, manage_talk, schedule_runs, schedule_steps
+from pheasant.services import (
+    agent_sessions,
+    agent_settings,
+    manage_talk,
+    schedule_runs,
+    schedule_steps,
+    step_cards,
+)
 from pheasant.sync import failures
 from tests.test_schedules import Region, region  # noqa: F401
 
@@ -141,9 +149,24 @@ def test_run_1_two_servers_do_each_step_once_and_a_crash_is_not_repeated(acting)
     acting.due(task["id"])
     state = acting.context.state
     run_id = str(state.rows("SELECT id FROM schedule_runs")[0]["id"])
+    list_id = f"ls_{run_id}"
+    context = acting.context
+    with agent_sessions.agent_session.bound(None):
+        held = agent_sessions.open_for(context, task["id"], agent_sessions.AGENT, "schedule")
+    given = [reader.Step(one["do"], {"source": SOURCE}, settled=True) for one in (PAUSE, RESUME)]
+    scope = schedule_steps.scope_of(context)
+    step_cards.prepare(context, given, scope, held["id"], trigger="scheduled", list_id=list_id)
+    step_lists.press(state, list_id, [1, 2], {}, {})
     with ThreadPoolExecutor(8) as pool:
-        taken = list(pool.map(lambda _n: store.begin_step(state, run_id, 0), range(8)))
-    assert taken.count(None) == 1
+        taken = list(pool.map(lambda n: step_lists.claim(state, list_id, f"c{n}"), range(8)))
+    [(claimed, _)] = [one for one in taken if one is not None]
+    with ThreadPoolExecutor(8) as pool:
+        begun = [
+            pool.submit(step_lists.begin_step, state, list_id, claimed["claim"], 1)
+            for _ in range(8)
+        ]
+    assert [one.result() for one in begun].count(True) == 1
+    state.execute("UPDATE agent_lists SET updated_at='2026-01-01' WHERE id=?", (list_id,))
     assert acting.work() == run_store.DONE
     [run] = acting.runs(task["id"])
     assert run["did"][0]["state"] == schedule_steps.UNSURE and len(run["did"]) == 1
@@ -315,3 +338,62 @@ def test_if_nothing_was_added_by_a_time_is_read_from_words():
     found = schedule_words.read(said, "UTC", NOW)
     assert (found.rule.every, found.rule.days, found.rule.time) == ("week", (0,), "09:00")
     assert (found.rule.unless, found.rule.about, found.task) == ("added", "handbook", "Tell me")
+
+
+FAILED_SET = "ready:read-failed-again"
+
+
+def _failed(region: Region, status: str) -> None:
+    region.context.state.execute("UPDATE sources SET last_status=? WHERE name=?", (status, SOURCE))
+
+
+def test_set_3_a_set_is_one_schedule_and_finds_its_things_at_each_run(acting, monkeypatch):
+    synced = []
+    monkeypatch.setitem(
+        manage_talk._DO,
+        "sync_source",
+        lambda _context, action: synced.append(action["source"]) or {"says": "Reading it."},
+    )
+    task = acting.make("Every day at 8, run Read again whatever failed")
+    [step] = task["steps"]
+    assert (step["do"], step["set"], step["version"]) == ("sets.run", FAILED_SET, 1)
+    assert "every source that failed" in task["does"][0]["says"] if task.get("does") else True
+    acting.due(task["id"], timedelta(seconds=60))
+    assert acting.work() == run_store.DONE
+    [quiet] = acting.runs(task["id"])
+    assert quiet["did"][0]["says"] == "There was nothing to do." and synced == []
+    _failed(acting, "failed")
+    acting.due(task["id"], timedelta(seconds=5))
+    assert acting.work() == run_store.DONE
+    assert synced == [SOURCE]
+    counted = acting.call("GET", "/schedules")["schedules"]
+    assert len(counted) == 1
+
+
+def _keep(region: Region, name: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    return region.call("POST", "/agent/sets", name=name, steps=steps)
+
+
+def test_set_3_a_set_on_a_schedule_holds_five_steps_at_most(acting):
+    held = _keep(acting, "Long one", [PAUSE, RESUME] * 3)
+    ask = {"task": "Long one", "rule": {"every": "day"}}
+    given = [{"do": "sets.run", "set": held["id"]}]
+    found = acting.call("POST", "/schedules", 409, **ask, steps=given)
+    assert found["code"] == "SCHEDULE_STEP_LIMIT"
+    both = [*given, PAUSE]
+    assert "not both" in acting.call("POST", "/schedules", 422, **ask, steps=both)["detail"]
+
+
+def test_set_3_a_set_that_changed_since_does_not_run_by_itself(acting):
+    held = _keep(acting, "Calm it", [{"do": "pause_source", "source": "{source}"}])
+    given = [{"do": "sets.run", "set": held["id"], "with": {"source": SOURCE}}]
+    ask = {"task": "Calm it", "rule": {"every": "day"}}
+    card = acting.call("POST", "/schedules", **ask, steps=given)["card"]
+    assert SOURCE in card["does"][0]["says"]
+    task = acting.make("", **ask, steps=given)
+    acting.call("PUT", f"/agent/sets/{held['id']}", version=1, about="Now with a word")
+    acting.due(task["id"])
+    acting.work()
+    [run] = acting.runs(task["id"])
+    assert run["outcome"] == schedule_steps.NOT_DONE and "changed since" in run["did"][0]["says"]
+    assert not _paused(acting)

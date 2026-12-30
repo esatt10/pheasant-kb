@@ -96,9 +96,36 @@ def serves(context: ServiceContext, endpoint: str) -> dict[str, Any] | None:
         "knowledge_base": context.config.knowledge_base_id,
         "name": "Your pheasant agent",
         "description": "Your own agent, with your rights. Nobody else finds this address.",
-        "skills": SKILLS,
+        "skills": [*SKILLS, *_set_skills(context)],
         "version": "1.0.0",
     }
+
+
+def _set_skills(context: ServiceContext) -> list[dict[str, Any]]:
+    from pheasant.services import action_sets
+
+    return [
+        {
+            "id": f"set:{one['slug']}",
+            "name": one["name"],
+            "description": " ".join(
+                filter(
+                    None,
+                    (
+                        one["about"],
+                        'Send {"set": "' + one["slug"] + '"} with page or values for its item, '
+                        "or say Run " + one["name"] + ". It comes back as input-required with a "
+                        "link that only you can press.",
+                    ),
+                )
+            ),
+            "tags": ["set"],
+            "examples": [f"Run {one['name']}"],
+            "inputModes": ["text/plain", "application/json"],
+            "outputModes": ["text/markdown", "application/json"],
+        }
+        for one in action_sets.on_card(context)
+    ]
 
 
 class MyAgent:
@@ -138,6 +165,9 @@ class MyAgent:
                 by_agent=True,
                 scope=asked.get("scope") or "workspace",
                 knowledge_base=asked.get("knowledge_base"),
+                page=asked.get("page"),
+                set=str(asked["set"]).removeprefix("set:") if asked.get("set") else None,
+                values=asked.get("values") or {},
             ),
         )
         return reply
@@ -147,7 +177,10 @@ class MyAgent:
         if not waiting:
             return None
         lines = [found["text"]]
-        lines += [f"Open {one['link']} to approve “{one['title']}”." for one in waiting]
+        lines += [
+            f"Open {one['link']} to approve “{one.get('list_title') or one['title']}”."
+            for one in waiting
+        ]
         return "\n\n".join(lines)
 
 

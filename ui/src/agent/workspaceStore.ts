@@ -3,7 +3,7 @@ import { api, collectAnswer, inBase } from "../api/client";
 import { PERSON_CHANGED_EVENT } from "../api/person";
 import type { WorkflowStep } from "../api/types";
 import { newAnswerId } from "../chat/pendingAnswer";
-import { historyFor, type ChatTurn } from "../state/session";
+import { historyFor, type ChatTurn, type Told } from "../state/session";
 import { hearReply } from "./hear";
 import { onlyAQuestion, settled, type Part } from "./talkModel";
 import type { RequestFields } from "../session/settingsModel";
@@ -17,6 +17,7 @@ let keyed: string | null = null;
 export interface AgentState extends Conversation {
   busy: string | null;
   steps: WorkflowStep[];
+  planned: string[];
   preview: string;
 }
 
@@ -32,7 +33,7 @@ function stored(): Conversation {
   }
 }
 
-let state: AgentState = { ...stored(), busy: null, steps: [], preview: "" };
+let state: AgentState = { ...stored(), busy: null, steps: [], planned: [], preview: "" };
 let running: AbortController | null = null;
 const watching = new Set<() => void>();
 
@@ -50,7 +51,7 @@ function set(change: Partial<AgentState>): void {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener(PERSON_CHANGED_EVENT, () => set({ ...fresh(), busy: null, steps: [], preview: "" }));
+  window.addEventListener(PERSON_CHANGED_EVENT, () => set({ ...fresh(), busy: null, steps: [], planned: [], preview: "" }));
 }
 
 export function useAgent(): AgentState {
@@ -70,7 +71,7 @@ function change(id: string, turn: Partial<ChatTurn>): void {
 async function run(id: string, work: (signal: AbortSignal) => Promise<Partial<ChatTurn>>): Promise<void> {
   const mine = new AbortController();
   running = mine;
-  set({ busy: id, steps: [], preview: "" });
+  set({ busy: id, steps: [], planned: [], preview: "" });
   let done: Partial<ChatTurn>;
   try {
     done = await work(mine.signal);
@@ -79,7 +80,7 @@ async function run(id: string, work: (signal: AbortSignal) => Promise<Partial<Ch
   }
   if (running !== mine) return;
   running = null;
-  set({ busy: null, steps: [], preview: "" });
+  set({ busy: null, steps: [], planned: [], preview: "" });
   change(id, done);
 }
 
@@ -99,7 +100,7 @@ export const agent = {
     const id = state.busy;
     running?.abort();
     running = null;
-    set({ busy: null, steps: [], preview: "" });
+    set({ busy: null, steps: [], planned: [], preview: "" });
     change(id, { error: "Stopped." });
   },
   clear: () => {
@@ -115,34 +116,40 @@ export const agent = {
       answer: await inBase("", () => collectAnswer(answerId, { signal, onStep: (step) => set({ steps: [...state.steps, step] }) })),
     }));
   },
-  say: (text: string, straight = false, only?: string) => {
+  say: (text: string, told: Told = {}, about?: string) => {
     const said = text.trim();
     if (!said || state.busy) return;
     const before = state.turns;
     const id = `${Date.now()}-${before.length}`;
     const answerId = newAnswerId();
-    set({ draft: "", turns: [...before, { id, question: said, answerId }] });
+    set({ draft: "", turns: [...before, { id, question: said, answerId, about, told }] });
     void run(id, async (signal) => {
       let question = said;
-      let knowledgeBase = only;
-      if (!straight && !onlyAQuestion(said)) {
-        const reply = await inBase("", () => hearReply(said, before, [], state.id, "workspace", signal));
-        const asked = reply?.parts.find((part) => part.type === "question");
+      let knowledgeBase = told.only;
+      let asked: Partial<RequestFields> = {};
+      let narrowed: ChatTurn["narrowed"];
+      if (told.steps || told.set || (!told.straight && !onlyAQuestion(said))) {
+        const reply = await inBase("", () => hearReply(said, before, [], state.id, "workspace", signal, told, (says, n) => set({ planned: [...state.planned.slice(0, n - 1), says] })));
+        const part = reply?.parts.find((one) => one.type === "question");
         if (reply && reply.intent !== "question") return { talk: reply };
-        if (asked?.type === "question") {
-          question = asked.question;
-          knowledgeBase = asked.knowledge_base;
+        if (part?.type === "question") {
+          question = part.question;
+          knowledgeBase = part.knowledge_base;
+          asked = (part.with ?? {}) as Partial<RequestFields>;
+          if (part.looked_in?.length && part.wider) narrowed = { names: part.looked_in, wider: part.wider };
         }
       }
+      knowledgeBase ??= told.page?.knowledge_base;
       if (signal.aborted) throw new Error("Stopped.");
       const answer = await inBase(knowledgeBase ?? "", () =>
         api.chatStream(
           {
             ...given,
+            ...asked,
             question,
             session_id: keyed,
             model_routing: state.routing ?? null,
-            knowledge_bases: knowledgeBase ? null : (given.knowledge_bases ?? EVERY),
+            knowledge_bases: knowledgeBase ? null : (asked.knowledge_bases ?? given.knowledge_bases ?? EVERY),
             composition_v1: true,
             conversation_id: state.id,
             history: historyFor({ turns: before, contextFrom: 0 }),
@@ -154,7 +161,7 @@ export const agent = {
           (delta) => set({ preview: state.preview + delta }),
         ),
       );
-      return { answer };
+      return { answer, narrowed };
     });
   },
 };

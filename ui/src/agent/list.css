@@ -1,0 +1,15 @@
+.steplist__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.steplist__steps { list-style: none; margin: 0; padding: 0; display: grid; }
+.steplist__step { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.steplist__step:first-child { border-top: 0; padding-top: 0; }
+.steplist__mark { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--border-strong, var(--border)); border-radius: 50%; color: var(--text-soft); font-size: max(12px, calc(12px * var(--fs))); font-weight: 600; font-variant-numeric: tabular-nums; }
+.steplist__step--done .steplist__mark { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+.steplist__step--bad .steplist__mark { border-color: var(--danger); color: var(--danger); }
+.steplist__step--unclear .steplist__mark { border-color: var(--warn); color: var(--warn); }
+.steplist__step--running .steplist__mark, .steplist__step--following .steplist__mark { border-color: transparent; }
+.steplist__body { display: grid; gap: 6px; min-width: 0; }
+.steplist__title { line-height: 24px; }
+.steplist__items { max-height: 40vh; overflow-y: auto; }
+.saveset { display: grid; gap: 8px; width: 100%; padding-top: 4px; }
+.saveset__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.saveset__row .form-field { flex: 1 1 200px; }

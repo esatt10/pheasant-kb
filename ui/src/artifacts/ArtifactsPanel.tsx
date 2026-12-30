@@ -7,6 +7,7 @@ import { trackWrite } from "../state/receipts";
 import { useSession } from "../state/session";
 import { EXPORTS } from "../drafts/model";
 import { artifactFolder } from "./folders";
+import { itemMark, useOpenItem, useSelectedItems } from "../agent/OpenItem";
 import { Button, Checkbox, Field, NumberInput, TextInput, serviceErrorMessage } from "../components/form";
 
 export const ARTIFACTS_SOURCE = "artifacts";
@@ -20,6 +21,7 @@ export function ArtifactsPanel({
   selectedId: string | null;
   onSelect: (id: string | null) => void;
 }) {
+  useOpenItem("report", selectedId);
   if (selectedId) return <ArtifactViewer id={selectedId} onBack={() => onSelect(null)} />;
   return <ArtifactList onSelect={onSelect} />;
 }
@@ -112,6 +114,8 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [names, setNames] = useState<Record<string, string>>({});
+  useSelectedItems("report", [...chosen].map((id) => ({ id, name: names[id] ?? id })));
   useEffect(() => {
     const handle = window.setTimeout(() => setQuery(search.trim()), SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);
@@ -235,13 +239,13 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
             </Button>
             <ul className="artifacts__list">
               {members.map((item) => (
-                <li key={item.id} className="artifacts__row">
+                <li key={item.id} className="artifacts__row" {...itemMark("report", item.id)}>
                   <Checkbox
                     aria-label={`Select ${item.title}`}
                     checked={chosen.has(item.id)}
                     disabled={item.bulk_supported === false}
                     title={item.bulk_supported === false ? "Manage this artifact individually" : undefined}
-                    onChange={() => toggle(item.id)}
+                    onChange={() => { setNames((held) => ({ ...held, [item.id]: item.title })); toggle(item.id); }}
                   />
                   <Button className="artifacts__item" variant="plain" data-telemetry-action="artifact.select" onClick={() => onSelect(item.id)}>
                     <span className="artifacts__item-title">{item.title}</span>

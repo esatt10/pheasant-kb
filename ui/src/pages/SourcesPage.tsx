@@ -1,4 +1,5 @@
 import "../sources/sources-page.css";
+import { OpenItem, PickItem, itemMark } from "../agent/OpenItem";
 import { Button, SegmentedControl, TextInput, serviceErrorMessage } from "../components/form";
 import { Fragment, Suspense, lazy, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -154,6 +155,7 @@ export function SourcesPage() {
 
   return (
     <div className="page page--wide sources-page">
+      <OpenItem kind="source" id={outlineFor ?? exportFor} />
       <div className="page__header sources-page__header">
         <div><p className="sources-page__eyebrow">Knowledge base</p><h1>Sources</h1><p className="muted">Bring your knowledge together and keep it up to date.</p></div>
         <div className="button-row">
@@ -228,8 +230,9 @@ export function SourcesPage() {
             const detection = monitor.data?.sources.find((row) => row.source === source.name)?.freshness.detection;
             return (
             <Fragment key={source.id}>
-            <tr className={source.enabled ? "" : "row--disabled"}>
+            <tr className={source.enabled ? "" : "row--disabled"} {...itemMark("source", source.name)}>
               <td className="source-name-cell">
+                <PickItem kind="source" id={source.name} name={source.name} />
                 {source.name}
                 {source.uploaded_archives?.length ? (
                   <div className="muted small">ZIP: {source.uploaded_archives.join(", ")}</div>

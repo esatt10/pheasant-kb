@@ -1,3 +1,4 @@
+import { useOpenItem } from "../agent/OpenItem";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, TextInput } from "../components/form";
 import { useQuery } from "@tanstack/react-query";
@@ -21,6 +22,7 @@ const RETIRED_PARAMS = ["mode", "union", "q"];
 
 export function GraphPage() {
   const { state, dispatch } = useSession();
+  useOpenItem("node", state.selectedId);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const fromAsk = searchParams.get("from") === "ask";

@@ -15,6 +15,7 @@ NOTHING = (None, "", [], {}, False)
 VERBS: dict[str, frozenset[str]] = {
     name: frozenset(verbs.split())
     for name, verbs in {
+        "action_sets": "list read run save edit put_away bring_back",
         "admin_settings": "find needs",
         "agent_session": "list costs read settings step actions defaults set_settings approvals "
         "approval workspace_agent held bring_back export",
@@ -215,7 +216,10 @@ def _held(context: ServiceContext, name: str, given: dict[str, Any]) -> dict[str
 
 
 def _is_waiting(told: Any) -> bool:
-    return isinstance(told, dict) and told.get("status") == "waiting_for_approval"
+    if not isinstance(told, dict):
+        return False
+    run = told.get("state") == "waiting" and told.get("approval") and told.get("link")
+    return bool(run) or told.get("status") == "waiting_for_approval"
 
 
 def run(context: ServiceContext, asked: dict[str, Any]) -> dict[str, Any]:
@@ -227,7 +231,8 @@ def run(context: ServiceContext, asked: dict[str, Any]) -> dict[str, Any]:
         result = _runner(context).run(name, given)
     asks = next((one for one in (result, *result.values()) if _is_waiting(one)), None)
     if asks is not None:
-        part = {key: asks[key] for key in ("approval", "link", "title")}
+        part = {key: asks.get(key) for key in ("approval", "link")}
+        part["title"] = asks.get("title") or name.replace("_", " ").capitalize()
         return {"text": f"{part['title']} waits for you.", "command": name, "parts": [part]}
     if len(json.dumps(result, default=str).encode()) > MOST_BYTES:
         raise CommandRefused(

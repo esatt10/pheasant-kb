@@ -119,6 +119,7 @@ def _change(context, knowledge_base, target, value):
 
 def extension() -> Extension:
     from pheasant_gtm.chat_actions import ACTIONS
+    from pheasant_gtm.page import SETS, TAB
 
     return Extension(
         id="gtm",
@@ -162,6 +163,8 @@ def extension() -> Extension:
         ready_tasks=READY_TASKS,
         corrector=Corrector(_about, _find, _check, _change),
         chat_actions=ACTIONS,
+        page_tabs=(TAB,),
+        sets=SETS,
         person_only={
             "POST /gtm/catalogs/{source_name}/query": "It is a look, asked for like any question."
         },

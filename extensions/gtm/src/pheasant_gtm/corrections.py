@@ -71,7 +71,28 @@ def about(context: ServiceContext, knowledge_base: str, source: str, path: str) 
     }
 
 
+def exact(context: ServiceContext, knowledge_base: str, named: str) -> list[tuple[str, str, str]]:
+    catalog, _, company = named.strip().rpartition("/")
+    if not company:
+        return []
+    rows = [
+        (source, row)
+        for source in _catalogs(context, knowledge_base)
+        if not catalog or catalog in (source, local_name(source))
+        for row in context.state.rows(
+            "SELECT c.company_id, CAST(p.profile_json AS jsonb)->>'company' AS company "
+            "FROM gtm_catalog_companies c LEFT JOIN gtm_catalog_publications p "
+            "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
+            "WHERE c.source_id=? AND c.company_id=? AND c.removed_at IS NULL",
+            (source, company),
+        )
+    ]
+    return [(src, row["company_id"], str(row["company"] or row["company_id"])) for src, row in rows]
+
+
 def find(context: ServiceContext, knowledge_base: str, text: str) -> list[tuple[str, str]]:
+    if held := exact(context, knowledge_base, text):
+        return [(source, f"{company}/company-context.md") for source, company, _ in held]
     said = f" {re.sub(r'[^a-z0-9]+', ' ', text.lower())} "
     found = []
     for source in _catalogs(context, knowledge_base):

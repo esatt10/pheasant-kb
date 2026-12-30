@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from pheasant.api import agent_stream
 from pheasant.security.identity import effective_principal
 from pheasant.services import (
     acting,
@@ -54,6 +55,10 @@ class TalkBody(BaseModel):
     principal: str | None = None
     scope: str | None = None
     settings: dict[str, Any] | None = None
+    page: dict[str, Any] | str | None = None
+    steps: list[dict[str, Any]] = []
+    set: str | None = None
+    values: dict[str, Any] = {}
 
 
 class ActionBody(BaseModel):
@@ -66,6 +71,27 @@ class ActionBody(BaseModel):
     knowledge_base: str | None = None
 
 
+def _said(body: TalkBody, **more: Any) -> agent_talk.Say:
+    return agent_talk.Say(
+        text=body.text,
+        tz=body.tz,
+        history=tuple(body.history),
+        recent=tuple(body.recent),
+        previous=body.previous,
+        sources=tuple(body.sources),
+        conversation=body.conversation_id,
+        answer=body.answer,
+        principal=body.principal,
+        scope=body.scope,
+        settings=body.settings,
+        page=body.page,
+        steps=tuple(body.steps),
+        set=body.set,
+        values=body.values,
+        **more,
+    )
+
+
 def register_agent_work_routes(app: FastAPI, services: Any) -> None:
     @app.post(
         "/agent/talk",
@@ -73,24 +99,24 @@ def register_agent_work_routes(app: FastAPI, services: Any) -> None:
         "no text is the opening. answer=false hands a question back instead of answering it. "
         "scope=knowledge_base works only in the request's knowledge base, scope=workspace in "
         "every one you can open. Unset, it is the one the request names, or all. The reply names "
-        "its session: send it back as conversation_id. settings changes that session.",
+        "its session: send it back as conversation_id. settings changes that session. page says "
+        "what is open as kinds and ids, such as sources/source/handbook, in 2 KB at most. steps "
+        "are done as given, with no AI model: each is do and its fields. set runs one of your sets "
+        "by its id or name, with values for its blanks.",
     )
     def talk_to_agent(body: TalkBody) -> dict:
-        return agent_talk.reply(
-            services,
-            agent_talk.Say(
-                text=body.text,
-                tz=body.tz,
-                history=tuple(body.history),
-                recent=tuple(body.recent),
-                previous=body.previous,
-                sources=tuple(body.sources),
-                conversation=body.conversation_id,
-                answer=body.answer,
-                principal=body.principal,
-                scope=body.scope,
-                settings=body.settings,
-            ),
+        return agent_talk.reply(services, _said(body))
+
+    @app.post(
+        "/agent/talk/stream",
+        description="The same as /agent/talk, as server-sent events. When an Admin switched on "
+        "showing the first step early, a step event names each step while the rest is still "
+        "being planned: they are only words, and nothing can be pressed yet. The last event is "
+        "reply with the whole reply, or error with its code.",
+    )
+    async def stream_agent_talk(body: TalkBody) -> Any:
+        return agent_stream.stream(
+            lambda tell: agent_talk.reply(services, _said(body, on_step=tell))
         )
 
     @app.post(

@@ -4696,6 +4696,48 @@
     },
     "name": "acknowledge_ingest"
    },
+   "action_sets": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Steps kept by name. action: list, read, run, save, edit, share, put_away, bring_back. run fills blanks from page (gtm/company/acme) or values ({\"company\": \"acme\"}). While waiting, a person presses at link; run again with run=its id. save, edit: fields name, about, steps, from_list, version (as read). share without knowledge_base makes it private.",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "list",
+       "type": "string"
+      },
+      "fields": {
+       "additionalProperties": true,
+       "default": {},
+       "type": "object"
+      },
+      "knowledge_base": {
+       "default": "",
+       "type": "string"
+      },
+      "page": {
+       "default": "",
+       "type": "string"
+      },
+      "run": {
+       "default": "",
+       "type": "string"
+      },
+      "set": {
+       "default": "",
+       "type": "string"
+      },
+      "values": {
+       "additionalProperties": true,
+       "default": {},
+       "type": "object"
+      }
+     },
+     "type": "object"
+    },
+    "name": "action_sets"
+   },
    "add_page": {
     "annotations": {
      "readOnlyHint": false
@@ -19808,7 +19850,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Say something to the person's agent in plain words: a question, what is ready, their tasks or results, or a new task with its timing. Returns typed parts and the same as text. Only the person can use an item, resume the agent or save a task. With knowledge_base (or scope=knowledge_base) it works only there; otherwise in every one you can open, or start the text with In <name>: to pick one. The reply names its session; send it back to go on. settings changes that session, such as {\"web\": \"on\"}.",
+    "description": "Say something to the person's agent in plain words: a question, what is ready, their tasks or results, or a new task with its timing. Only the person can use an item, resume the agent or save a task. Works in every knowledge base you can open, or only in knowledge_base. Send the reply's session back to go on. settings changes it, such as {\"web\": \"on\"}. page is what \"this\" means, such as sources/source/handbook.",
     "inputSchema": {
      "properties": {
       "history": {
@@ -19836,6 +19878,10 @@
         }
        ],
        "default": null
+      },
+      "page": {
+       "default": "",
+       "type": "string"
       },
       "scope": {
        "anyOf": [
@@ -23753,13 +23799,66 @@
  },
  "me": {
   "tools": {
+   "action_sets": {
+    "annotations": {
+     "readOnlyHint": false
+    },
+    "description": "Steps kept by name. action: list, read, run, save, edit, share, put_away, bring_back. run fills blanks from page (gtm/company/acme) or values ({\"company\": \"acme\"}). While waiting, a person presses at link; run again with run=its id. save, edit: fields name, about, steps, from_list, version (as read). share without knowledge_base makes it private.",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "list",
+       "type": "string"
+      },
+      "fields": {
+       "additionalProperties": true,
+       "default": {},
+       "type": "object"
+      },
+      "knowledge_base": {
+       "default": "",
+       "type": "string"
+      },
+      "page": {
+       "default": "",
+       "type": "string"
+      },
+      "run": {
+       "default": "",
+       "type": "string"
+      },
+      "set": {
+       "default": "",
+       "type": "string"
+      },
+      "values": {
+       "additionalProperties": true,
+       "default": {},
+       "type": "object"
+      }
+     },
+     "type": "object"
+    },
+    "name": "action_sets"
+   },
    "ask_my_agent": {
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Ask your pheasant agent a question, or tell it what to do, in plain words. It works with your rights in every knowledge base you can open. Waits up to wait seconds (55 at most) and returns the run: its state, text, receipt and session. Send session back to go on. State waiting means a person must press the approval at link; give them that link. settings changes this session, such as {\"web\": \"on\"}.",
+    "description": "Ask your pheasant agent a question, or tell it what to do, in plain words. It works with your rights in every knowledge base you can open. Waits up to wait seconds (55 at most) and returns the run: its state, text, receipt and session. Send session back to go on. State waiting means a person must press the approval at link; give them that link. settings changes this session, such as {\"web\": \"on\"}. page says what \"this\" is, such as sources/source/handbook.",
     "inputSchema": {
      "properties": {
+      "page": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "session": {
        "anyOf": [
         {

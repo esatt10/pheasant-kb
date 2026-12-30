@@ -10,6 +10,7 @@ from pheasant.services import (
     agent_look,
     agent_scope,
     agent_sessions,
+    agent_timing,
     agent_web,
     request_plan,
     session_settings,
@@ -71,17 +72,18 @@ def _see(
     talk: Any, looks: tuple[look_reader.Look, ...], text: str, web: agent_web.Web
 ) -> agent_look.Seen:
     say = talk.say
-    return agent_look.see(
-        talk.thinks,
-        text,
-        say.recent,
-        talk.scope,
-        looks,
-        principal=say.principal,
-        web=web,
-        track=talk.looking,
-        effort=talk.effort,
-    )
+    with agent_timing.part(agent_timing.LOOK):
+        return agent_look.see(
+            talk.thinks,
+            text,
+            say.recent,
+            talk.scope,
+            looks,
+            principal=say.principal,
+            web=web,
+            track=talk.looking,
+            effort=talk.effort,
+        )
 
 
 def _told(talk: Any, seen: agent_look.Seen) -> None:
@@ -93,9 +95,10 @@ def search(talk: Any, text: str) -> request_reader.Plan | None:
     if problem := web.why_not():
         talk.text(problem, "problem")
         return None
-    plan = request_plan.read(
-        talk.thinks, text, talk.say.recent, talk.scope, True, effort=talk.effort, web=True
+    asked = request_plan.Asked(
+        text, talk.say.recent, talk.scope, True, talk.effort, True, talk.page
     )
+    plan = request_plan.read(talk.thinks, asked)
     looks = plan.looks if plan is not None and plan.kind == request_reader.LOOK else ()
     if not any(look.get == agent_web.LOOKUP for look in looks):
         looks = (look_reader.Look(agent_web.LOOKUP, {"query": agent_web.subject(text)}), *looks)

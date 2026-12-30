@@ -56,9 +56,13 @@ If the agent looks when you wanted your documents searched, press **Ask it as a 
 
 ## Changes
 
-**Several things at once** become steps. You get the first card with the rest listed below it.
-Confirm them one by one, or press **Do all**, which stops and asks before any step that removes
-something or can cost money.
+**Several things at once** become one card with every step on it. One press does the steps you can
+undo; a step that costs money or reaches other people waits for a second press, and a delete always
+has its own. Keep the steps under a name to run them again:
+[Several steps and sets](action-sets.md).
+
+**What is open** counts when you use the **Agent** button at the top of a page: *pause this* means the
+source you have open.
 
 **When something is missing** the chat asks, and you can answer in a word.
 
@@ -129,7 +133,9 @@ outside the scope is `409 OUTSIDE_KNOWLEDGE_BASE`.
 has something to correct. An `action` part carries an `action`, a `code` and, for several steps,
 `then`; send them back to `POST /agent/actions` to do it. `parts` in the reply is the next card.
 The reply names its `session`: send it as `conversation_id`
-with the action (`422 SESSION_NEEDED` without it). `everything: true` is **Do all**. `409 ACTION_CHANGED` means it changed since: ask again.
+with the action (`422 SESSION_NEEDED` without it). `everything: true` does every step that needs no
+second press. A card with several steps also has a `list`: follow, press, stop and undo it at
+`/agent/lists/{list}`. `409 ACTION_CHANGED` means it changed since: ask again.
 
 `done` parts report a change that was made at once. One call covers questions and requests, so an integration does not need to tell them apart: a
 person's app uses `POST /agent/talk`, an agent uses MCP `talk_to_agent` (it gets cards without a

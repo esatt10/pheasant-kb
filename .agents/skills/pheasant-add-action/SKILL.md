@@ -32,6 +32,11 @@ action, so write the action with the feature.
    needs something outside. The example sentence is what the test says, so start it with a verb.
 7. **A setting** is one `Item` in `services/setting_catalog.py`. `settings.change` covers it then.
 
+8. **A page with rows or something open** tells the agent about them: `PickItem` in a row,
+   `useOpenItem` for what is open, `itemMark` on the element, and a `PageKind` in
+   `services/page_tabs.py` (an extension: `page_tabs`) that finds the item with the caller's rights
+   and names what can be done with it.
+
 Some things stay with the person, such as passwords, keys and approvals. For those, add the route
 with its reason to `STAYS` in `services/agent_parity.py`, or to `person_only` in an extension.
 

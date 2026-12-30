@@ -74,6 +74,7 @@ def ask(
 
     scope, kb_id = where
     kept = ("title", "rows", "warnings", "items", "danger", "confirm", "then_says", "total")
+    kept += ("of_list", "step")
     values = {
         "session_id": session,
         "step_id": step,
@@ -134,7 +135,11 @@ def listing(context: ServiceContext, everything: bool = False) -> dict[str, Any]
     states = WAITING if not everything else (*WAITING, store.DONE, store.DECLINED, store.LAPSED)
     held = [_lapsed(one) for one in store.listed(context.state, _names(context), states, PAGE)]
     return {
-        "approvals": [_shown(context, one) for one in held if everything or one["state"] in WAITING]
+        "approvals": [
+            _shown(context, one)
+            for one in held
+            if (everything or one["state"] in WAITING) and not one["shown"].get("of_list")
+        ]
     }
 
 
@@ -169,6 +174,8 @@ def decide(
         raise PersonNeeded(link(context, approval))
     if held["state"] not in WAITING:
         raise ApprovalSettled(held["state"])
+    if told := _of_list(context, held, yes, channel):
+        return told
     if not yes:
         if not store.end(context.state, approval, store.DECLINED, {}, acting.person(None)):
             raise ApprovalSettled(store.DONE)
@@ -187,6 +194,24 @@ def decide(
             channel=channel,
             how="approved",
         )
+
+
+def _of_list(
+    context: ServiceContext, held: dict[str, Any], yes: bool, channel: str
+) -> dict[str, Any] | None:
+    from pheasant.services import step_runner
+
+    list_id = held["shown"].get("list") or held["shown"].get("of_list")
+    if not list_id:
+        return None
+    if not yes:
+        step_runner.decline(context, list_id)
+        return {"done": False, "state": store.DECLINED, "says": "Nothing was changed."}
+    if step := held["shown"].get("step"):
+        step_runner.press(context, list_id, [int(step)], channel=channel, how="approved")
+    else:
+        step_runner.press(context, list_id, approval=held["id"], channel=channel, how="approved")
+    return step_runner.outcome(context, list_id, held["action"])
 
 
 def require_person(context: ServiceContext, held: dict[str, Any] | None) -> None:

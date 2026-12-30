@@ -67,6 +67,7 @@ class Ask:
     principal: str | None = None
     steps: tuple[dict[str, Any], ...] | None = None
     workspace: bool = False
+    page: Any = None
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,8 @@ def _who(context: ServiceContext, principal: str | None, workspace: bool) -> str
 def _read(context: ServiceContext, ask: Ask, who: str) -> tuple[Understood, dict[str, Any]]:
     with workspace_agent.as_agent(context, who):
         found = understand(context, ask, who)
-        workspace_agent.require_within(context, who, context.knowledge_base(), found.steps)
+        reached = schedule_steps.acts(context, list(found.steps))
+        workspace_agent.require_within(context, who, context.knowledge_base(), reached)
         return found, card(context, found, who)
 
 
@@ -146,7 +148,9 @@ def understand(context: ServiceContext, ask: Ask, who: str) -> Understood:
     problem = ""
     if wanted and place is None:
         problem = f"I cannot reach {wanted}, so the result comes to you instead."
-    steps = ask.steps if ask.steps is not None else schedule_steps.understood(context, task)
+    steps = (
+        ask.steps if ask.steps is not None else schedule_steps.understood(context, task, ask.page)
+    )
     kept = tuple(schedule_steps.allowed(context, list(steps)))
     return Understood(
         task, rule, picked, place or {}, _sources(context, ask.sources), problem, kept
@@ -482,7 +486,8 @@ def update(
         if held["state"] == store.FINISHED:
             values["state"] = store.ACTIVE
     if action in ("resume", "approve", "renew", "keep"):
-        workspace_agent.require_within(context, who, held["kb_id"], held["steps"])
+        reached = schedule_steps.acts(context, held["steps"])
+        workspace_agent.require_within(context, who, held["kb_id"], reached)
     if action == "pause":
         values.update(state=store.PAUSED, pause_reason="by_you")
     elif action in ("resume", "approve"):

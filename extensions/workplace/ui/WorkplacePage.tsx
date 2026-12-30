@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { KIND_LABEL, PLATFORM_LABEL, workplaceApi } from "./api";
 import type { Destination, Link } from "./api";
+import { PickItem, itemMark } from "@pheasant/ui/agent/OpenItem";
 import { Button, Checkbox, TextInput } from "@pheasant/ui/components/form";
 
 function ConfirmLink({ code, onDone }: { code: string; onDone: () => void }) {
@@ -134,7 +135,8 @@ export function WorkplacePage() {
       {bindings.data?.bindings.length ? (
         <ul className="wp-recent">
           {bindings.data.bindings.map((b) => (
-            <li key={`${b.platform}:${b.channel_id}`}>
+            <li key={`${b.platform}:${b.channel_id}`} {...itemMark("channel", b.channel_id)}>
+              <PickItem kind="channel" id={b.channel_id} name={b.label || b.channel_id} />
               <strong>{b.label || b.channel_id}</strong>{" "}
               <span className="muted small">
                 {PLATFORM_LABEL[b.platform]} · {b.sources.length ? b.sources.join(", ") : "every source"}

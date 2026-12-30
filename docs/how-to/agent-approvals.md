@@ -14,6 +14,10 @@ level. An access key, another agent, an MCP client and an A2A caller get the
 card's link instead and `403 PERSON_NEEDED` if they try. On an install with no
 sign-in, the region's own key counts as the person.
 
+A card with several steps can hold up to three presses: one for what you can undo, a second for
+steps that cost money or reach other people (`agents.second_press`), and one for each delete. See
+[Several steps and sets](action-sets.md).
+
 ## Deleting several things at once
 
 > delete every PDF in Q3 launch nobody opened in 90 days

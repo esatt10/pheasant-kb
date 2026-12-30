@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAim } from "../agent/aim";
+import { PickItem, itemMark } from "../agent/OpenItem";
 import { Button, Field, SegmentedControl, TextArea, serviceErrorMessage } from "../components/form";
 import { SkeletonRows } from "../components/Skeleton";
 import { findingsApi, type Finding, type FindingState } from "./api";
@@ -70,8 +71,8 @@ export function FindingRow({ finding, canReview, onSettled }: { finding: Finding
     setWords(next === "edit" ? finding.text : "");
   };
   return (
-    <li className="findings__item" data-finding={finding.id}>
-      <p className="findings__text">{finding.text}</p>
+    <li className="findings__item" data-finding={finding.id} {...itemMark("finding", finding.id)}>
+      <p className="findings__text"><PickItem kind="finding" id={finding.id} name={finding.text} />{finding.text}</p>
       <p className="muted small">
         <span className="findings__kind">{kindLabel(finding.kind)}</span> {whoLeft(finding)}
       </p>

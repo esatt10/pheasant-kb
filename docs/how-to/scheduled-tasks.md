@@ -37,6 +37,9 @@ first. A run repeats exactly those steps and uses no AI model.
 - If a step fails, the rest are not done, and the result says which.
 - If a run is cut off inside a step, that step is not repeated. The result asks you to check it.
 
+A [set of steps](action-sets.md) can be one of the steps: *Run Monday check every Monday at 8*. The
+card lists what is in it. If the set changes later, the schedule stops and asks you to save it again.
+
 "Sync the handbook every day" sets the source's own sync time. It is not a schedule and does not
 count.
 

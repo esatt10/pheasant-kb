@@ -8,12 +8,14 @@ interface BottomSheetProps {
   label: string;
   onClose: () => void;
   onHeight?: (pixels: number) => void;
+  full?: boolean;
   children: ReactNode;
 }
 
+const SHORT = 640;
 const SHARE: Record<Exclude<SheetStop, "closed">, number> = { half: 0.5, full: 0.94 };
 
-export function BottomSheet({ label, onClose, onHeight, children }: BottomSheetProps) {
+export function BottomSheet({ label, onClose, onHeight, full = false, children }: BottomSheetProps) {
   const sheet = useRef<HTMLElement>(null);
   const [stop, setStop] = useState<"half" | "full">("half");
   const [dragged, setDragged] = useState<number | null>(null);
@@ -21,7 +23,7 @@ export function BottomSheet({ label, onClose, onHeight, children }: BottomSheetP
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -31,6 +33,10 @@ export function BottomSheet({ label, onClose, onHeight, children }: BottomSheetP
     onHeight?.(host * SHARE.half);
     return () => onHeight?.(0);
   }, [onHeight]);
+
+  useEffect(() => {
+    if (full && (sheet.current?.parentElement?.clientHeight ?? 0) < SHORT) setStop("full");
+  }, [full]);
 
   const down = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || (event.target as Element).closest(".sheet__close")) return;

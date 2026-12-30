@@ -1335,6 +1335,9 @@ starting value; all but the two switches can be changed while the region runs.
 | `approval_hours` | number | `24` | How long a card waits to be pressed before it lapses. |
 | `hold_days` | number | `14` | How long something deleted is kept, and can be brought back. |
 | `delete_batch` | integer | `500` | The most items one press deletes. A longer list asks once for each part. |
+| `tab_actions_first` | boolean | `false` | Whether the agent reads a request against only the open tab's actions first, and against all of them when none fits. |
+| `first_step_early` | boolean | `false` | Whether the app shows each step in words while the agent is still planning the rest. Planning starts before the agent knows that a change was asked for, so some plans are paid for and not used. |
+| `second_press` | boolean | `true` | Whether steps in a list that cost money or reach other people wait for a press of their own. Off, one press runs every step the card shows. Deletes always have their own. |
 | `keys_delete_at_once` | boolean | `true` | Whether a delete sent to the HTTP API with a key happens at once. `false` makes it wait for a signed-in person. |
 | `tools_delete_at_once` | boolean | `false` | The same for MCP delete tools. |
 | `runs_per_person` | integer | `4` | How many followed requests (`POST /agent/runs`) one person has at work at once. |
