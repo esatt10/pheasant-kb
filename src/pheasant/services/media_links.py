@@ -558,7 +558,7 @@ def _offer(settings: Any, row: dict[str, Any]) -> dict[str, Any]:
         "site": link.site,
         "outcome": FULL if full else CARD,
         "says": SAYS[FULL if full else CARD],
-        "estimate": _estimate(settings, kind, row["duration_ms"], None)
+        "estimate": _estimate(settings, kind, row["duration_ms"], row["size_bytes"])
         if full
         else {"minutes": 0, "dollars": 0.0, "exact": True},
     }
@@ -619,6 +619,20 @@ def search(context: ServiceContext, query: str, most: int = 8) -> dict[str, Any]
         "videos": [{**hit.as_dict(), "may_add": allowed(MANAGES)} for hit in hits],
         "says": "These results are not kept. Add one to keep its link.",
     }
+
+
+def size_found(state: Any) -> None:
+    for row in links.unsized(state):
+        link = video_sites.identify(row["url"])
+        size = 0
+        if link is not None and link.kind == video_sites.FILE:
+            near = urlsplit(row["url"]).hostname == urlsplit(row["page_url"]).hostname
+            try:
+                seen = Fetcher(allow_private=near, timeout=8.0).look(row["url"])
+                size = int(seen["size_bytes"] or 0)
+            except Trouble as exc:
+                logger.info("the size of %s is not known: %s", row["url"], exc.reason)
+        links.sized(state, row["url"], size)
 
 
 def refresh_due(config: Any, state: Any, resync: Any) -> int:

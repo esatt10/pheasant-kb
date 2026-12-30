@@ -62,7 +62,7 @@ class MediaPictureSettings(ModelMixin):
     dollars_per_billion_pixels: float = 0.60
     dollars_per_million_tokens: float = 0.12
     timeout_seconds: float = 60.0
-    query_timeout_seconds: float = 2.5
+    query_timeout_seconds: float = 1.0
     least_score: float = 0.0
 
     def __post_init__(self) -> None:

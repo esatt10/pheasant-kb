@@ -30,6 +30,7 @@ SWEEP_SECONDS = 3600.0
 LIMIT_WAIT_SECONDS = 3600.0
 FLUSH_SECONDS = 5.0
 READERS = 3
+SIZE_SECONDS = 20.0
 
 
 class Reading:
@@ -53,6 +54,7 @@ class Reading:
         self._lock = threading.Lock()
         self._claiming = threading.Lock()
         self._swept = 0.0
+        self._sized = 0.0
 
     def start(self) -> None:
         steps = [("measure", self.measure_once)]
@@ -247,6 +249,9 @@ class Reading:
 
     def _sweep(self) -> None:
         now = time.monotonic()
+        if now - self._sized >= SIZE_SECONDS:
+            self._sized = now
+            media_links.size_found(self.state)
         if self._swept and now - self._swept < SWEEP_SECONDS:
             return
         self._swept = now

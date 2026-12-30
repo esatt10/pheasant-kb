@@ -169,6 +169,10 @@ def test_videos_in_a_page_are_listed_and_wait_for_a_yes(region, site):
         TUBE: "link_card",
     }
     assert not [one for one in asked if "check." in one or "advert" in one]
+    media_links.size_found(region.state)
+    offers = {one["url"]: one["estimate"] for one in media_links.found(region.services)["videos"]}
+    assert offers[f"{base}/check.mp4"] is not None and not offers[f"{base}/check.mp4"]["exact"]
+    assert [one for one in asked if "check.mp4" in one] == ["HEAD /check.mp4"]
     media_links.take_found(region.services, [TUBE], dismiss=True)
     assert [one["url"] for one in media_links.found(region.services)["videos"]] == [
         f"{base}/check.mp4"

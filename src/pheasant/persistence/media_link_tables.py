@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS page_videos (
   how TEXT NOT NULL,
   state TEXT NOT NULL,
   found_at TEXT NOT NULL,
+  size_bytes BIGINT,
   PRIMARY KEY (artifact_id, url)
 );
 CREATE INDEX IF NOT EXISTS idx_page_videos_source ON page_videos(source_id, state);
@@ -68,7 +69,7 @@ CREATE TABLE IF NOT EXISTS page_videos_looked (
 REQUIRED_COLUMNS = {
     "media_links": "private_ok",
     "media_link_notes": "noted_at",
-    "page_videos": "found_at",
+    "page_videos": "size_bytes",
     "page_videos_looked": "looked_at",
 }
 MEDIA_SCHEMA = media_tables.SCHEMA + SCHEMA
@@ -216,6 +217,24 @@ def on_pages(state: Any, *, sources: Sequence[str], states: Sequence[str]) -> li
             (list(sources), list(states)),
         )
     ]
+
+
+def unsized(state: Any, limit: int = 5) -> list[dict[str, Any]]:
+    return [
+        dict(row)
+        for row in state.rows(
+            "SELECT url, MIN(page_url) AS page_url FROM page_videos WHERE state=? "
+            "AND how <> 'player' AND duration_ms IS NULL AND size_bytes IS NULL "
+            "GROUP BY url ORDER BY url LIMIT ?",
+            (FOUND, limit),
+        )
+    ]
+
+
+def sized(state: Any, url: str, size: int) -> None:
+    state.execute(
+        "UPDATE page_videos SET size_bytes=? WHERE url=? AND size_bytes IS NULL", (size, url)
+    )
 
 
 def of_page(state: Any, artifact_id: str) -> list[dict[str, Any]]:

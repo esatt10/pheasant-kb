@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.media.trouble import Later, NotConnected, Trouble
+from pheasant.search.embedding_client import send
 from pheasant.telemetry import spend_hold
 from pheasant.telemetry import usage as metering
 
@@ -63,8 +64,7 @@ def post(
             url, data=body, headers={"User-Agent": AGENT, **headers}, method="POST"
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as answer:  # noqa: S310
-                return json.loads(answer.read().decode("utf-8"))
+            return json.loads(send(request, timeout).decode("utf-8"))
         except urllib.error.HTTPError as exc:
             if exc.code not in BUSY:
                 raise Refused(service, exc.code, _said(exc)) from exc
