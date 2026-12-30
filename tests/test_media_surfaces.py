@@ -68,7 +68,7 @@ def region(tmp_path):
                 "state_path": str(tmp_path / "state"),
                 "exports_path": str(tmp_path / "exports"),
             },
-            "ingestion": {"media": {"recordings": "words_only"}},
+            "ingestion": {"media": {"recordings": "words"}},
             "sources": [{"name": "files", "type": "document_folder", "path": str(docs)}],
         }
     )
@@ -91,7 +91,7 @@ def region(tmp_path):
 
 
 def texts(payload) -> str:
-    return " ".join(str(hit.get("snippet") or hit.get("text")) for hit in payload["results"])
+    return str([(hit.get("summary"), hit.get("chunks")) for hit in payload["results"]])
 
 
 def marked(tools):
@@ -111,7 +111,7 @@ def marked(tools):
 def test_moments_cover_the_recording_and_both_surfaces_place_a_hit(region):
     tools, http = region
     record = http.get("/media/record", params={"document": "show.mp3"}).json()
-    moments = record["units"]
+    moments = [unit for unit in record["units"] if unit["kind"] == "moment"]
     assert moments[0]["start_ms"] == 0 and moments[-1]["end_ms"] == DURATION
     assert all(a["end_ms"] == b["start_ms"] for a, b in zip(moments, moments[1:], strict=False))
     assert all(m["end_ms"] - m["start_ms"] <= 120_000 for m in moments)
@@ -143,6 +143,10 @@ def test_a_sponsor_part_is_left_out_until_someone_asks(region):
         ("quokka",), retrieval.SearchRequest("", max_results=20, include_sponsors=True)
     )
     assert "Brightloaf" in str(retrieval.search_batch(tools.services, batch))
+    from_graph = [{"node_id": ad["chunk_id"], "type": "chunk"}]
+    assert media_hits.placed(tools.services.config, tools.services.state, "quokka", from_graph) == [
+        []
+    ]
     put_back = {"document": "show.mp3", "start_ms": ad["start_ms"], "end_ms": ad["end_ms"]}
     http.post("/media/sponsors", json={**put_back, "verdict": "not_an_ad"}).raise_for_status()
     tools.services.engine.sync_source("files", "full")
@@ -169,7 +173,7 @@ def test_a_whole_document_read_for_an_answer_leaves_the_sponsor_out(region):
 def test_a_player_link_plays_the_middle_and_needs_no_header(region):
     _, http = region
     made = http.post("/media/play-links", json={"document": "show.mp3"}).json()
-    middle = http.get(made["address"], headers={"Range": "bytes=100-199"})
+    middle = http.get(made["url"], headers={"Range": "bytes=100-199"})
     assert middle.status_code == 206 and middle.content == SOUND[100:200]
     assert middle.headers["content-range"] == f"bytes 100-199/{len(SOUND)}"
     assert http.get("/media/play-links/not-a-ticket").status_code in {401, 403, 404}
@@ -182,7 +186,7 @@ def test_a_time_range_is_read_on_both_surfaces(region):
     asked = {"path": "show.mp3", "start": 130, "end": 175}
     found = http.get("/documents/content", params=asked).json()
     assert "blue cabinet" in str(found["media"]) and "Brightloaf" not in str(found["media"])
-    assert found["media"] == tools.read_document(**asked)["media"]
+    assert found["media"] == tools.read_document("media", **asked)["media"]
 
 
 def test_a_reader_looks_and_only_an_editor_or_admin_changes(region):

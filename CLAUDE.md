@@ -615,6 +615,23 @@ prose. `tests/test_document_math.py`, `tests/test_math_reading.py`.
 through the normal path. Both default to a deterministic offline stub, and an
 authored `<file>.caption.txt` / `.transcript.txt` sidecar always wins.
 
+**Pages, pictures and recordings are read outside the sync** (`media/`,
+`sync/media_pass.py`, `services/media_*.py`, `ingestion.media`, off by default;
+`/media/*`, MCP `manage_media` / `check_media_link` / `search_videos`). A sync
+only opens a `media_jobs` row; a background reader measures the file, prices it
+(over `ask_above_dollars` an Admin says yes) and reads it, keeping each paid
+step in `media_parts` keyed by content, so a stop or a rebuild never pays
+twice; the next sync applies the record as ordinary chunks plus `chunk_places`
+(page and boxes, or start and end). FFmpeg and libheif live only in
+`media-worker/` (its own image, no network, one job at a time; bump
+`media-worker/TAG` when `media/opener.py` or its Dockerfile changes), reached
+over a socket. Picture vectors are their own search arm (`picture`). A `place`
+rides every hit and citation. A `sure` sponsor part is left out by
+`search/media_hits.py` in search *and* in whole-document reads
+(`document_assembly.document_descriptors`) unless `include_sponsors` or the
+question asks. YouTube is never downloaded.
+`docs/how-to/pages-pictures-video.md`.
+
 **Structural taxonomy** (`ingestion/taxonomy.py`) is opt-in per source. Six
 rules detect headings across mixed conventions, ordinals are parsed and
 reconciled so a document's two spellings of "four" are one number, and chunks

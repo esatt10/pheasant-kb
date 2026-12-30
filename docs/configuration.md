@@ -726,6 +726,27 @@ other text; an authored sidecar (`<image>.caption.txt` /
 
 See [Multi-modal ingest](how-to/multimodal-ingest.md).
 
+### `ingestion.media` (pages, pictures and video)
+
+The first seven are defaults a knowledge base can change while it runs
+(`PUT /media/settings`). See [Pages, pictures and video](how-to/pages-pictures-video.md).
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `media.pages` | string | `off` | `off`, `auto` (the vision model reads pages with little text) or `every`. |
+| `media.recordings` | string | `off` | `off`, `words` or `words_and_picture`. |
+| `media.online_video` | string | `allowed_files` | `allowed_files`, or `google` to let Google be asked about public YouTube videos. |
+| `media.page_videos` | string | `list` | `list` videos found in web pages and ask, or `read_allowed`. |
+| `media.sponsors` | string | `skip` | `keep`, `mark` or `skip` paid promotion in online recordings. |
+| `media.speech_service` | string | `mai` | `mai` or `scribe`; `scribe` needs `speech.fallback_key_env`. |
+| `media.ask_above_dollars` | float | `5.0` | A read estimated above this waits for an Admin. |
+| `media.vision` | string | `captioner` | What looks at pages and stills: `captioner` (the model above), `off` or `stub`. |
+| `media.speech.provider` | string | `off` | `off`, `mai` (needs `speech.base_url`), `openai-spec` (the transcriber above) or `stub`. |
+| `media.pictures.provider` | string | `off` | `off`, `voyage` or `stub`: vectors of pages and stills. |
+| `media.opener` | string | `auto` | `auto` (the media worker's socket when it is there), `socket` or `local`. |
+| `media.most_file_gigabytes`, `most_minutes`, `most_pages` | number | `8`, `900`, `5000` | Larger files are named as not read. |
+| `media.link_refresh_days` | int | `28` | How long YouTube details are kept before a refresh; at most 30. |
+
 ---
 
 ## `sync` (orchestration + change detection)

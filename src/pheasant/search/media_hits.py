@@ -104,12 +104,17 @@ def skipped(config: Any, state: Any, place: dict[str, Any]) -> bool:
     return mark in SKIPPED and _skips(config, state, str(place.get("source_id") or ""))
 
 
+def _chunk(hit: dict[str, Any]) -> str:
+    node = str(hit.get("node_id") or "")
+    return str(hit.get("chunk_id") or (node if node.startswith("chunk:") else ""))
+
+
 def placed(
     config: Any, state: Any, query: str, *groups: list[dict[str, Any]]
 ) -> list[list[dict[str, Any]]]:
     if state is None or not any_places(state):
         return [list(group) for group in groups]
-    ids = {str(hit["chunk_id"]) for group in groups for hit in group if hit.get("chunk_id")}
+    ids = {chunk for group in groups for hit in group if (chunk := _chunk(hit))}
     found = tables.places(state, sorted(ids))
     if not found:
         return [list(group) for group in groups]
@@ -118,7 +123,7 @@ def placed(
     for group in groups:
         kept = []
         for hit in group:
-            place = found.get(str(hit.get("chunk_id") or ""))
+            place = found.get(_chunk(hit))
             if place is not None:
                 if not include and skipped(config, state, place):
                     continue

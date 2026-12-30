@@ -78,6 +78,7 @@ SEARXNG_SECRET=<a long random string>
 | `compose.yaml` | The stack itself. |
 | `compose.override.yaml` | Your machine's own settings (gitignored). Compose stops loading it on its own once `COMPOSE_FILE` is set, so it is named here. |
 | `deploy/compose/foundry/compose.foundry.yaml` | Models from Azure AI Foundry ([Foundry](foundry.md)); leave it out to use OpenAI. |
+| `deploy/compose/docker-compose.media.yml` | The media worker, for [pages, pictures and video](../how-to/pages-pictures-video.md). |
 | `deploy/compose/docker-compose.web-search.yml` | A SearXNG instance for web research and GTM's searches. |
 | `deploy/compose/docker-compose.gtm.yml` | Builds the image with `PHEASANT_BUILD_EXTENSIONS=gtm` and runs the network-less `gtm-parser` sidecar ([GTM research](../how-to/gtm-research.md)). |
 | `deploy/compose/docker-compose.public.yml` | An HTTPS address for the stack, behind a gateway that needs the API key ([Give a local stack a web address](../how-to/public-address.md)). |
