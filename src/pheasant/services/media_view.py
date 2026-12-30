@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from pheasant.media import kinds
+from pheasant.media import kinds, records
 from pheasant.media.library import library
 from pheasant.persistence import media_tables as tables
 from pheasant.search import media_hits
@@ -181,9 +181,10 @@ def record(
         "play": _playable(context, row, job) if job else None,
         **{
             name: read[name]
-            for name in ("duration_ms", "service", "language", "speakers", "notes")
+            for name in ("duration_ms", "service", "language", "speakers")
             if read and read.get(name) is not None
         },
+        "notes": [records.NOTES.get(note, note) for note in (read or {}).get("notes") or ()],
         **media_links.beside(context, row, request),
     }
 

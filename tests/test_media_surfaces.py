@@ -163,6 +163,7 @@ def marked(tools):
 def test_moments_cover_the_recording_and_both_surfaces_place_a_hit(region):
     tools, http = region
     record = http.get("/media/record", params={"document": "show.mp3"}).json()
+    assert record["notes"] == ["The words come from its own captions."]
     moments = [unit for unit in record["units"] if unit["kind"] == "moment"]
     assert moments[0]["start_ms"] == 0 and moments[-1]["end_ms"] == DURATION
     assert all(a["end_ms"] == b["start_ms"] for a, b in zip(moments, moments[1:], strict=False))
