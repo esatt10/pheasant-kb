@@ -12,6 +12,13 @@ export interface SponsorMark {
   by?: string;
 }
 
+export interface SaidRow {
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  speaker?: string | null;
+}
+
 export interface MediaPlace {
   kind: "page" | "slide" | "picture" | "moment" | "recording" | string;
   n?: number;
@@ -25,7 +32,7 @@ export interface MediaPlace {
   play?: string;
   link?: string;
   label?: string;
-  said?: string;
+  said?: SaidRow[];
   shown?: string;
   seen?: string;
   service?: string;

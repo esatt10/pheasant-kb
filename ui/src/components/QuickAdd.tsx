@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { AddressCheck, addressesIn, canAdd } from "./AddressCheck";
+import { isPattern } from "../browser/moments";
 import { CopyLine } from "./CopyLine";
 import { UploadDrop } from "./UploadDrop";
 import { SourceSignIn } from "../sources/Connections";
@@ -37,7 +38,7 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
   const check = useQuery({
     queryKey: ["address-check", asked, connection],
     queryFn: () => api.checkAddresses(asked, connection ?? undefined),
-    enabled: asked.length > 0 && !split && !asked.some((one) => /[*?]/.test(one)),
+    enabled: asked.length > 0 && !split && !asked.some(isPattern),
     retry: false,
     staleTime: 60_000,
   });

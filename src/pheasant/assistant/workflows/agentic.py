@@ -49,6 +49,7 @@ from pheasant.assistant.workflows.compose import (
 )
 from pheasant.assistant.workflows.evidence import gather as gather_evidence
 from pheasant.config import model_abilities
+from pheasant.search import media_hits
 
 logger = logging.getLogger(__name__)
 
@@ -1338,8 +1339,13 @@ def _merge_passages(existing: list, incoming: list) -> list:
     merged = {p.key(): p for p in existing}
     for passage in incoming:
         current = merged.get(passage.key())
-        if current is None or passage.score > current.score:
+        if current is None:
             merged[passage.key()] = passage
+        elif passage.score > current.score:
+            media_hits.keep_matched(passage.raw, current.raw)
+            merged[passage.key()] = passage
+        else:
+            media_hits.keep_matched(current.raw, passage.raw)
     return sorted(merged.values(), key=lambda p: -p.score)
 
 

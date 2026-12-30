@@ -71,3 +71,7 @@ export function offerSays(offer: Pick<VideoOffer, "says" | "duration_ms" | "esti
     : "";
   return [offer.says, offer.duration_ms ? `${clock(offer.duration_ms)} long.` : "", cost].filter(Boolean).join(" ");
 }
+
+export function isPattern(address: string): boolean {
+  return !/^https?:\/\//i.test(address) && /[*?]/.test(address);
+}

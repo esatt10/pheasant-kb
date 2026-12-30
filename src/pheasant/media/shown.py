@@ -7,6 +7,7 @@ from typing import Any
 from pheasant.media.library import library
 
 MOST_BYTES = 6 << 20
+PAGE_STILL = re.compile(r"page-(\d+)")
 
 
 class Illustrated(str):
@@ -25,23 +26,30 @@ class Illustrated(str):
 
 
 def illustrate(text: str, citations: list[dict[str, Any]]) -> str:
-    stills = []
-    seen = set()
+    wanted: list[tuple[int, str, str]] = []
     for citation in citations:
         place = citation.get("place") or {}
-        key = (place.get("content_id"), place.get("still"))
-        if not all(key) or key in seen:
+        content, still = place.get("content_id"), place.get("still")
+        if not content or not still:
             continue
-        seen.add(key)
-        stills.append((int(citation["index"]), str(key[0]), str(key[1])))
+        index = int(citation["index"])
+        wanted.append((index, str(content), str(still)))
+        if PAGE_STILL.fullmatch(str(still)):
+            pages = place.get("pages") or []
+            wanted += [(index, str(content), f"page-{int(page):05d}") for page in pages]
+    stills, seen = [], set()
+    for index, content, still in wanted:
+        if (content, still) not in seen:
+            seen.add((content, still))
+            stills.append((index, content, still))
     return Illustrated(text, stills) if stills else text
 
 
-def pictures(config: Any, prompt: Any) -> list[tuple[int, str]]:
+def pictures(config: Any, prompt: Any) -> list[tuple[str, str]]:
     stills = getattr(prompt, "stills", ())
     if config is None or not stills:
         return []
-    found: list[tuple[int, str]] = []
+    found: list[tuple[str, str]] = []
     room = MOST_BYTES
     for index, content, still in stills:
         if len(found) >= config.ingestion.media.answer_stills:
@@ -53,20 +61,30 @@ def pictures(config: Any, prompt: Any) -> list[tuple[int, str]]:
         if path is None or path.stat().st_size > room:
             continue
         room -= path.stat().st_size
-        found.append((index, base64.b64encode(path.read_bytes()).decode("ascii")))
+        page = PAGE_STILL.fullmatch(still)
+        where = f"[{index}], page {int(page[1])}," if page else f"[{index}]"
+        found.append((where, base64.b64encode(path.read_bytes()).decode("ascii")))
     return found
 
 
-def label(index: int) -> str:
-    return f"The picture passage [{index}] was read from:"
+def read_by_eye(citations: list[dict[str, Any]]) -> bool:
+    return any(
+        place.get("still") and not place.get("seen") and not place.get("shown")
+        for citation in citations
+        if citation.get("used") and (place := citation.get("place") or {})
+    )
 
 
-def openai_content(prompt: str, held: list[tuple[int, str]]) -> Any:
+def label(where: str) -> str:
+    return f"The picture passage {where} was read from:"
+
+
+def openai_content(prompt: str, held: list[tuple[str, str]]) -> Any:
     if not held:
         return str(prompt)
     parts: list[dict[str, Any]] = [{"type": "text", "text": str(prompt)}]
-    for index, data in held:
-        parts.append({"type": "text", "text": label(index)})
+    for where, data in held:
+        parts.append({"type": "text", "text": label(where)})
         parts.append(
             {
                 "type": "image_url",
@@ -76,12 +94,12 @@ def openai_content(prompt: str, held: list[tuple[int, str]]) -> Any:
     return parts
 
 
-def anthropic_content(prompt: str, held: list[tuple[int, str]]) -> Any:
+def anthropic_content(prompt: str, held: list[tuple[str, str]]) -> Any:
     if not held:
         return str(prompt)
     parts: list[dict[str, Any]] = []
-    for index, data in held:
-        parts.append({"type": "text", "text": label(index)})
+    for where, data in held:
+        parts.append({"type": "text", "text": label(where)})
         source = {"type": "base64", "media_type": "image/jpeg", "data": data}
         parts.append({"type": "image", "source": source})
     return [*parts, {"type": "text", "text": str(prompt)}]

@@ -273,3 +273,39 @@ def test_an_agent_to_agent_citation_carries_the_time_range():
         "start_ms": 60_000,
         "end_ms": 90_000,
     }
+
+
+def test_an_answer_sees_every_page_its_passage_spans():
+    from pheasant.media import shown
+
+    spans = {"content_id": "c", "still": "page-00001", "page": 1, "pages": [1, 2]}
+    moment = {"content_id": "m", "still": "at-1000"}
+    held = shown.illustrate("Q", [{"index": 1, "place": spans}, {"index": 2, "place": moment}])
+    assert held.stills == ((1, "c", "page-00001"), (1, "c", "page-00002"), (2, "m", "at-1000"))
+    assert "page 2" in shown.label("[1], page 2,")
+
+
+def test_the_page_a_picture_matched_wins_over_the_page_words_matched():
+    by_words = {"place": {"page": 1}}
+    media_hits.keep_matched(by_words, {"place": {"page": 2, "matched": True}})
+    assert by_words["place"]["page"] == 2
+    media_hits.keep_matched(by_words, {"place": {"page": 3, "matched": True}})
+    assert by_words["place"]["page"] == 2
+
+
+def test_an_answer_read_off_a_picture_is_not_judged_by_words_alone():
+    from pheasant.media import shown
+
+    chart = {"used": True, "place": {"still": "page-00002", "page": 2}}
+    described = {"used": True, "place": {"still": "at-1000", "seen": "a pump"}}
+    assert shown.read_by_eye([chart, described])
+    assert not shown.read_by_eye([described, {**chart, "used": False}])
+
+
+def test_a_words_only_search_still_asks_the_picture_search():
+    class Engine:
+        pictures = object()
+
+    assert media_hits.with_pictures(Engine(), ["text"]) == ["text", "vector"]
+    assert media_hits.with_pictures(Engine(), ["hybrid"]) == ["hybrid"]
+    assert media_hits.with_pictures(object(), ["text"]) == ["text"]

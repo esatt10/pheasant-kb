@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";
 
-const { clock, readClock, placeLabel, timed, momentAt, skipTo, sponsorSays, offerSays } = await load("browser/moments.ts");
+const { clock, readClock, placeLabel, timed, momentAt, skipTo, sponsorSays, offerSays, isPattern } = await load("browser/moments.ts");
 
 const ad = { start_ms: 40_000, end_ms: 70_000, sponsor: "Brightloaf", certainty: 0.95, mark: "sure", by: "pheasant" };
 
@@ -44,4 +44,9 @@ test("an offer says what is kept, its length and its cost", () => {
   const said = offerSays({ says: "A link card.", duration_ms: 95_000, estimate: { minutes: 1.6, dollars: 0.004, exact: false } });
   assert.equal(said, "A link card. 1:35 long. Reading it costs under $0.01, guessed from its size.");
   assert.equal(offerSays({ says: "No.", estimate: null }), "No.");
+});
+
+test("a video address with a question mark is an address, not a pattern", () => {
+  assert.equal(isPattern("https://www.youtube.com/watch?v=abc"), false);
+  assert.equal(isPattern("/workspace/clients/*"), true);
 });

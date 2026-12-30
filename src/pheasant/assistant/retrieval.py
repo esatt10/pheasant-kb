@@ -563,6 +563,7 @@ class PheasantRetriever:
         modes = [m for m in (modes or ["hybrid"]) if m in VALID_MODES] or ["hybrid"]
         if "hybrid" in modes:
             modes = ["hybrid"]
+        modes = media_hits.with_pictures(self.search_engine, modes)
         reranker = self.reranker if query_label == "query" else None
         if reranker is not None and not reranker.covers(queries):
             reranker = None
@@ -702,6 +703,9 @@ class PheasantRetriever:
                     continue
                 modes_seen = _merge_modes(existing.mode, passage.mode)
                 winner = passage if passage.score > existing.score else existing
+                media_hits.keep_matched(
+                    winner.raw, (existing if winner is passage else passage).raw
+                )
                 winner.mode = modes_seen
                 merged[passage.key()] = winner
         return sorted(merged.values(), key=lambda p: (-p.score, p.key()))

@@ -138,7 +138,8 @@ function Player({ record, video, src, problem, startMs, transcript }: {
                   document={record.document.id}
                   unit={unit}
                   active={index === active}
-                  onPlay={() => jump(unit.start_ms ?? 0, true)}
+                  now={index === active ? now : null}
+                  onPlay={(ms) => jump(ms, true)}
                 />
               ))}
             </ol>
@@ -152,23 +153,38 @@ function Player({ record, video, src, problem, startMs, transcript }: {
   );
 }
 
-function Moment({ document, unit, active, onPlay }: {
+function Moment({ document, unit, active, now, onPlay }: {
   document: string;
   unit: MediaUnit;
   active: boolean;
-  onPlay: () => void;
+  now: number | null;
+  onPlay: (ms: number) => void;
 }) {
   const sponsor = unit.sponsor;
+  const said = unit.said ?? [];
   return (
     <li className="moment" data-active={active || undefined} data-sponsor={sponsor?.mark} aria-current={active || undefined}>
-      <Button variant="plain" className="moment__time" onClick={onPlay} aria-label={`Play from ${clock(unit.start_ms ?? 0)}`}>
+      <Button variant="plain" className="moment__time" onClick={() => onPlay(unit.start_ms ?? 0)} aria-label={`Play from ${clock(unit.start_ms ?? 0)}`}>
         {clock(unit.start_ms ?? 0)}
       </Button>
       <div className="moment__body">
-        {unit.said ? <p>{unit.said}</p> : null}
+        {said.map((row, index) => (
+          <p key={row.start_ms}>
+            {row.speaker && row.speaker !== said[index - 1]?.speaker ? <strong className="small">{row.speaker}: </strong> : null}
+            <Button
+              variant="plain"
+              className="moment__line"
+              aria-label={`Play from ${clock(row.start_ms)}: ${row.text}`}
+              aria-current={(now !== null && now >= row.start_ms && now < row.end_ms) || undefined}
+              onClick={() => onPlay(row.start_ms)}
+            >
+              {row.text}
+            </Button>
+          </p>
+        ))}
         {unit.shown ? <p className="muted small"><strong>On screen:</strong> {unit.shown}</p> : null}
         {unit.seen ? <p className="muted small"><strong>Picture:</strong> {unit.seen}</p> : null}
-        {unit.said || unit.shown || unit.seen ? null : <p>{unit.text}</p>}
+        {said.length || unit.shown || unit.seen ? null : <p>{unit.text}</p>}
         <SponsorChoice document={document} unit={unit} />
       </div>
       {unit.still ? <Still document={document} name={unit.still} alt={unit.seen ?? `Picture at ${clock(unit.start_ms ?? 0)}`} /> : null}

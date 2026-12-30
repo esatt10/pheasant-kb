@@ -91,7 +91,7 @@ def test_published_images_are_described_attested_and_built_by_pinned_actions() -
     )
     steps = workflow["jobs"]["publish"]["steps"]
     pushes = [step for step in steps if "build-push-action" in str(step.get("uses"))]
-    assert len(pushes) == 2
+    assert len(pushes) == 3
     for step in pushes:
         assert step["with"]["provenance"] == "mode=max" and step["with"]["sbom"] is True
     names = [str(step.get("name")) for step in steps]

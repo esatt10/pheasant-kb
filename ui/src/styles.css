@@ -2817,6 +2817,8 @@ select.text-input {
   background: #6b3f3f;
 }
 .source-chip__memory {
+  white-space: nowrap;
+  flex: none;
   background: #8a6f9e;
   color: #fff;
   border-radius: 4px;
@@ -4731,6 +4733,9 @@ select.text-input {
 .moment[data-active] { border-left-color: var(--accent); background: var(--bg-hover); }
 .moment[data-sponsor="sure"] .moment__body > p { opacity: 0.6; }
 .moment__time { min-width: 3.5rem; min-height: 24px; align-self: start; color: var(--accent); font-variant-numeric: tabular-nums; }
+.moment__time, .moment__line { background: none; border: 0; padding: 0; }
+.moment__line { display: inline; text-align: left; font: inherit; color: inherit; white-space: normal; }
+.moment__line:hover, .moment__line[aria-current] { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .moment__body p { margin: 0 0 calc(4px * var(--sp)); overflow-wrap: anywhere; }
 .moment__sponsor { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); align-items: center; }
 @media (min-width: 1100px) {

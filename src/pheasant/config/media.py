@@ -91,7 +91,7 @@ class MediaSettings(ModelMixin):
     most_file_gigabytes: float = 8.0
     most_minutes: int = 900
     most_pages: int = 5000
-    answer_stills: int = 4
+    answer_stills: int = 6
     link_refresh_days: int = 28
     largest_download_mb: int = 2048
 

@@ -225,6 +225,8 @@ def public(place: dict[str, Any], query: str = "", state: Any = None) -> dict[st
             out[name] = place[name]
     if place.get("sponsor"):
         out["sponsor"] = place["sponsor"]
+    if place.get("matched"):
+        out["matched"] = True
     lines = place.get("regions") or []
     if not lines and place.get("page") and state is not None:
         lines = _lines(state, place, int(place["page"]))
@@ -244,6 +246,18 @@ def finish(
             place = matched.get(_chunk(hit)) or _best_page(state, hit["place"], query)
             hit["place"] = public(place, query, state)
             hit.pop("still", None)
+
+
+def with_pictures(engine: Any, modes: list[str]) -> list[str]:
+    if getattr(engine, "pictures", None) is None or not {"hybrid", "vector"}.isdisjoint(modes):
+        return modes
+    return [*modes, "vector"]
+
+
+def keep_matched(kept: dict[str, Any], other: dict[str, Any]) -> None:
+    place = other.get("place") or {}
+    if place.get("matched") and not (kept.get("place") or {}).get("matched"):
+        kept["place"] = place
 
 
 def is_recording(place: dict[str, Any] | None) -> bool:
