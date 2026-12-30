@@ -9,7 +9,7 @@ import pytest
 
 from pheasant import request_budget
 from pheasant.artifacts.policy import MemoryPolicy
-from pheasant.persistence import prewarm, workspace_rls, workspace_scope
+from pheasant.persistence import label_index, prewarm, workspace_rls, workspace_scope
 from pheasant.persistence.backends import PostgresBackend
 from pheasant.persistence.graph_candidates import edge_types
 from pheasant.persistence.graph_rows import GraphRowStore
@@ -296,3 +296,103 @@ def test_an_older_policy_is_rewritten_and_admits_the_same_rows(store: StateStore
         with workspace_scope.bind(scope), workspace_scope.as_principal(EVE):
             counts[scope] = store.rows("SELECT count(*) AS n FROM chunks")[0]["n"]
     assert counts == {"region": ROWS - PRIVATE, "other": 0, "": 0, "*": ROWS - PRIVATE}
+
+
+LABELS = (
+    "Bilge-Pump manual",
+    "bilge_pump()",
+    "Pumpkin AI notes",
+    "a.i",
+    "ÉCLAIR pump",
+    "o'brien \\ 'pump'",
+    "x",
+    "",
+    "Seal " + "kit " * 700,
+)
+ASKED = (
+    ["pump"],
+    ["ump"],
+    ["ai"],
+    ["bilge_pump"],
+    ["bilge", "seal"],
+    ["kit"],
+    ["a_i"],
+    ["clair"],
+    ["é"],
+    ["xx"],
+    ["quince"],
+    ["calls"],
+    ["page 1"],
+)
+
+
+def _labelled(store: StateStore) -> None:
+    with workspace_scope.system():
+        store.conn.execute("UPDATE graph_nodes SET label = 'page ' || node_id")
+        for at, label in enumerate(LABELS):
+            store.conn.execute(
+                "UPDATE graph_nodes SET label=?, private_owner=? WHERE node_id=?",
+                (label, DANA if at % 2 else None, f"a{at + 1}"),
+            )
+        store.conn.execute(
+            "INSERT INTO graph_edges(kb_id, source, target, type, seq, source_id, attrs, digest, "
+            "private_owner) SELECT 'region', 'a' || g, 'a' || (g + 1), "
+            "(ARRAY['calls', 'imports', 'refers_to'])[1 + g % 3], 0, "
+            "CASE g % 10 WHEN 0 THEN 'docs' ELSE 'web' END, '{}', 'x', "
+            "CASE WHEN g = 4 THEN ? END FROM generate_series(1, 2400) g",
+            (DANA,),
+        )
+        store.conn.commit()
+
+
+def test_relationships_are_found_through_the_label_index_and_are_the_same_ones(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _labelled(store)
+
+    def everything() -> list[Any]:
+        rows = GraphRowStore(store)
+        found = []
+        for who in (DANA, EVE):
+            with workspace_scope.as_principal(who):
+                for tokens in ASKED:
+                    for source in (None, "docs", ["web", "docs"], []):
+                        found.append(list(rows.candidate_edges("region", tokens, source)))
+                for tokens in (["page"], ["calls", "page"], ["pump", "a1"]):
+                    found.append(list(rows.candidate_edges("region", tokens, None, 40)))
+        return found
+
+    assert not label_index.usable(GraphRowStore(store))
+    before = everything()
+    assert sum(1 for one in before if one) > 30
+    assert index_builder.IndexBuilder(store).pass_once() == index_builder.DONE
+    assert label_index.usable(GraphRowStore(store))
+    assert everything() == before
+    monkeypatch.setattr(label_index, "SMALL_SCOPE_EDGES", 0)
+    assert everything() == before
+    monkeypatch.undo()
+
+    plans = _plans(store, monkeypatch, label_index.FUNCTION + "(n.label)")
+    with workspace_scope.as_principal(EVE):
+        assert list(GraphRowStore(store).candidate_edges("region", ["bilge_pump", "ai"]))
+    assert len(plans) == 1
+    assert label_index.LABEL_INDEX in plans[0] and "Seq Scan" not in plans[0], plans[0]
+    plans = _plans(store, monkeypatch, "SELECT DISTINCT e.*")
+    with workspace_scope.as_principal(EVE):
+        list(GraphRowStore(store).candidate_edges("region", ["pump"], ["docs"]))
+    assert len(plans) == 1 and "Seq Scan" not in plans[0], plans
+
+
+def test_labels_are_read_as_before_until_the_index_can_be_used(store: StateStore) -> None:
+    _labelled(store)
+    assert index_builder.IndexBuilder(store).pass_once() == index_builder.DONE
+    with workspace_scope.system():
+        store.conn.execute(f"ALTER FUNCTION {label_index.FUNCTION}(text) NOT LEAKPROOF")
+        store.conn.commit()
+    rows = GraphRowStore(store)
+    assert not label_index.usable(rows)
+    with workspace_scope.as_principal(EVE):
+        assert list(rows.candidate_edges("region", ["pump"]))
+    with workspace_scope.system():
+        label_index.install(store)
+    assert label_index.usable(GraphRowStore(store))

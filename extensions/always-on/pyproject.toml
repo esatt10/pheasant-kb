@@ -7,7 +7,7 @@ name = "pheasant-always-on"
 version = "1.0.0"
 description = "Always-on agent for Pheasant: looks at what changed and prepares work for one person at a time"
 requires-python = ">=3.11"
-dependencies = ["pheasant-kb>=2.0,<3"]
+dependencies = ["pheasant-kb>=2.0,<4"]
 
 [project.entry-points."pheasant.extensions"]
 always-on = "pheasant_always_on.plugin:extension"

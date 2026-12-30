@@ -3,13 +3,19 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence.label_index import EDGE_SOURCE_INDEX, FUNCTION, LABEL_INDEX
+
 HIERARCHY_EDGE_TYPE = "contains"
 EDGE_TYPE_INDEX = "idx_graph_edges_type"
-BACKGROUND_INDEXES = {EDGE_TYPE_INDEX: "graph_edges(kb_id, type)"}
+BACKGROUND_INDEXES = {
+    EDGE_TYPE_INDEX: "graph_edges(kb_id, type)",
+    EDGE_SOURCE_INDEX: "graph_edges(kb_id, source_id)",
+    LABEL_INDEX: f"graph_nodes USING gin (public.{FUNCTION}(label))",
+}
 
 
 def migrate_derived_indexes(store: Any) -> None:
-    from pheasant.persistence import corrections, team_schema, usage_ledger
+    from pheasant.persistence import corrections, label_index, team_schema, usage_ledger
 
     usage_ledger.protect(store)
     team_schema.protect(store)
@@ -21,6 +27,7 @@ def migrate_derived_indexes(store: Any) -> None:
     _source_mutation_lookup(store)
     _chunks_text_hash_lookup(store)
     _large_text_compression(store)
+    label_index.install(store)
     from pheasant.persistence import connection_columns, finding_columns, workspace_rls
     from pheasant.persistence.node_index_schema import NODE_INDEXES, POSTGRES_SCHEMA
 

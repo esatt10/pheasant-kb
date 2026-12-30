@@ -4843,6 +4843,21 @@ they stay for the lesson, not as a description of the code.
   Whatever compares or stores a search passes `complete=True`, which has no
   limit, and treats `arms_skipped` as unknown, never as a changed corpus
   (`tests/test_skipped_graph_arm.py`).
+- **A substring match under a row policy reads every row, whatever index
+  exists.** The relationship half of the graph arm asked `LOWER(label) LIKE
+  '%word%'` of every node: 0.6-2 s a search at 227k nodes, and reading only
+  the labels was no faster, because the time is the comparison. `LIKE` and
+  `lower` are not leakproof, so a trigram index is never used under forced
+  policies. `persistence/label_index.py` indexes the two and three letter
+  pieces of each label through pheasant's own `pheasant_label_parts(text)`, marked
+  leakproof because it cannot raise or say anything about a row, and matched
+  with `@@`, which already is. The `LIKE` stays as the exact check, so the
+  relationships are the same ones: 8 ms. A knowledge base with few edges is
+  read from its own (`idx_graph_edges_source_id`) instead, because a common
+  word matches thousands of labels that belong to others. Measure as the serving role, never as
+  the superuser: the first plan looked right and would have changed nothing.
+  Until the index is built (beside the writers) or without a superuser, a
+  search reads as before (`tests/test_search_plans_under_row_security.py`).
 - **`CREATE INDEX CONCURRENTLY` waits for every open snapshot, and a process
   waiting for a lock has one.** Built inside the boot migration, it waited for
   the other starting processes, which waited (`SELECT pg_advisory_lock`) for
