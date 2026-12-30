@@ -151,6 +151,59 @@ def test_removing_the_file_removes_what_was_read(tmp_path):
     assert not list((tmp_path / "state" / "media-read").rglob("*.jpg"))
 
 
+def test_looks_run_together_and_one_failure_keeps_what_was_paid_for(tmp_path):
+    import threading
+    import time
+
+    from pheasant.media import vision
+    from pheasant.media.trouble import Trouble
+
+    asked, lock, together, most = [], threading.Lock(), [0], [0]
+
+    class Eyes(vision.Stub):
+        broken = True
+
+        def look(self, picture, *, words="", about=""):
+            with lock:
+                asked.append(picture.name)
+                together[0] += 1
+                most[0] = max(most[0], together[0])
+            time.sleep(0.2)
+            with lock:
+                together[0] -= 1
+            if self.broken and picture.name.startswith("page-00002"):
+                raise Trouble("the picture model is away", "down")
+            return super().look(picture, words=words, about=about)
+
+    engine = region(tmp_path, pages="auto")
+    held = io.BytesIO()
+    first = Image.open(io.BytesIO(picture("One"))).convert("RGB")
+    first.save(held, "PDF", save_all=True, append_images=[first.rotate(90 * n) for n in (1, 2, 3)])
+    (tmp_path / "docs" / "scan.pdf").write_bytes(held.getvalue())
+    engine.sync_source("files")
+    kept = vision.from_config
+    vision.from_config = lambda _config: Eyes()
+    try:
+        read(engine, tmp_path)
+        paid = len(engine.state.rows("SELECT 1 FROM media_parts WHERE step='seen'"))
+        assert most[0] > 1 and paid == 3
+        Eyes.broken = False
+        engine.state.execute("UPDATE media_jobs SET next_try_at=NULL, state='waiting'")
+        asked.clear()
+        read(engine, tmp_path)
+    finally:
+        vision.from_config = kept
+    assert [name[:10] for name in asked] == ["page-00002"]
+
+
+def test_a_page_with_nothing_to_say_still_has_a_place():
+    from pheasant.media import records
+
+    chunks, places = records.pages([], [{"page": 4, "still": "page-00004"}])
+    assert [chunk.text for chunk in chunks] == ["Page 4"]
+    assert places == [{"kind": "page", "page": 4, "still": "page-00004"}]
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_a_recording_covers_every_second(tmp_path):
     pytest.skip("run in the media worker image")

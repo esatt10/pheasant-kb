@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import zipfile
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +21,7 @@ from pheasant.media.opening import Opener
 from pheasant.media.trouble import NotConnected, Trouble, Unreadable
 from pheasant.media.vision import Seen, seen_from
 from pheasant.persistence import media_tables as tables
+from pheasant.telemetry import usage as metering
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +29,7 @@ FEW_WORDS = 4
 STILL_PIXELS = 768 * 432
 PAGE_PIXELS = 1600 * 1240
 LOOK_TOKENS = (1100, 260)
+LOOKS_AT_ONCE = 4
 MOMENTS_AN_HOUR = 90
 STILLS_A_MOMENT = 1.6
 PLAIN = re.compile(r"[^\W\d_][\w'’-]{3,}")
@@ -119,7 +124,10 @@ def estimate(job: Job, measured: dict[str, Any]) -> int:
         return round(spoken + stills * (look + _vector_micros(tools, STILL_PIXELS, 1)))
     many = int(measured.get("pages") or 1)
     looked = int(measured.get("to_read", many))
-    return round(looked * look + _vector_micros(tools, PAGE_PIXELS, many))
+    if measured.get("slides"):
+        return round(looked * look + _vector_micros(tools, STILL_PIXELS * 2, many))
+    pixels = int(measured.get("pixels") or many * PAGE_PIXELS)
+    return round(looked * look + _vector_micros(tools, pixels, 1))
 
 
 def measure(job: Job, path: Path, work: Path) -> dict[str, Any]:
@@ -136,11 +144,12 @@ def measure(job: Job, path: Path, work: Path) -> dict[str, Any]:
             found = slide_pictures(path)
             held = {"pages": len(found), "slides": True}
         else:
-            made = opener.ask("picture", path, work, side=64)
+            made = opener.ask("picture", path, work)
             held = {
                 "pages": min(made["total"], len(made["pages"]) or 1),
                 "format": made["format"],
                 "moving": made["moving"],
+                "pixels": sum(_pixels(page, PAGE_PIXELS) for page in made["pages"]),
             }
         job.keep("measure", held)
     settings = job.tools.config.ingestion.media
@@ -162,10 +171,53 @@ def _look(job: Job, step: str, n: int, still: Path, words: str, about: str) -> S
     held = job.part(step, n)
     if held is not None:
         return seen_from(held)
-    seen = job.tools.eyes.look(still, words=words, about=about)
+    seen, micros = _seen(job.tools, still, words, about)
     job.keep(step, seen.as_dict(), n)
-    job.spent(look_micros(job.tools))
+    job.spent(micros)
     return seen
+
+
+def _seen(tools: Tools, still: Path, words: str, about: str) -> tuple[Seen, int]:
+    with metering.tally() as cost:
+        seen = tools.eyes.look(still, words=words, about=about)
+    return seen, cost.micros or look_micros(tools)
+
+
+def _look_ahead(job: Job, step: str, rows: Sequence[tuple[int, str, str, str]]) -> None:
+    if job.tools.eyes is None:
+        return
+    held = job.parts(step)
+    left = {}
+    for n, name, words, about in rows:
+        still = job.tools.library.find(job.content, name) if n not in held else None
+        if still is not None:
+            left[n] = (still, words, about)
+    if len(left) < 2:
+        return
+    stop = threading.Event()
+
+    def one(row: tuple[Path, str, str]) -> tuple[Seen, int] | None:
+        return None if stop.is_set() else _seen(job.tools, *row)
+
+    trouble: Exception | None = None
+    with ThreadPoolExecutor(LOOKS_AT_ONCE, "media-look") as pool:
+        asked = {pool.submit(copy_context().run, one, row): n for n, row in left.items()}
+        try:
+            for done in as_completed(asked):
+                try:
+                    found = done.result()
+                except Exception as exc:
+                    trouble = trouble or exc
+                    stop.set()
+                    continue
+                if found is not None:
+                    job.keep(step, found[0].as_dict(), asked[done])
+                    job.spent(found[1])
+                    job.tools.alive()
+        finally:
+            stop.set()
+    if trouble is not None:
+        raise trouble
 
 
 def _pixels(size: dict[str, Any] | None, usual: int) -> int:
@@ -219,6 +271,8 @@ def read_picture(job: Job, path: Path, work: Path) -> dict[str, Any]:
             )
         job.keep("drawn", made)
     units, total = [], len(made["pages"])
+    if not job.row.get("sidecar"):
+        _look_ahead(job, "seen", [(p["page"], p["still"], "", job.name) for p in made["pages"]])
     for page in made["pages"]:
         still = job.tools.library.find(job.content, page["still"])
         unit = {"page": page["page"], "still": page["still"]}
@@ -267,6 +321,9 @@ def read_pages(job: Job, path: Path, work: Path) -> dict[str, Any]:
     drawn = _draw_pages(job, path, work, measured["pages"], "page", "page")
     every = job.row["mode"] == "every"
     units = []
+    if not job.row.get("sidecar"):
+        few = [p for p in drawn if every or measured["words"][p["page"] - 1] < FEW_WORDS]
+        _look_ahead(job, "seen", [(p["page"], p["still"], "", job.name) for p in few])
     for page in drawn:
         words = measured["words"][page["page"] - 1]
         unit = {"page": page["page"], "still": page["still"]}
@@ -556,7 +613,16 @@ def read_recording(job: Job, path: Path, work: Path) -> dict[str, Any]:
             times = sorted({t for m in cuts for t in moments.still_times(m, changes)})
             stills = _stills(job, path, work, times)
     units, asked = [], []
-    for number, (moment, said) in enumerate(zip(cuts, records.divide(rows, cuts), strict=True)):
+    divided = list(zip(cuts, records.divide(rows, cuts), strict=True))
+    if picture:
+        ahead = [
+            (at, name, " ".join(row.text for row in said), about)
+            for moment, said in divided
+            for at in moments.still_times(moment, changes)
+            if (name := (stills.get(at) or {}).get("still"))
+        ]
+        _look_ahead(job, "seen", ahead)
+    for number, (moment, said) in enumerate(divided):
         unit: dict[str, Any] = {
             "n": number,
             "start_ms": moment.start_ms,

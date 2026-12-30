@@ -201,11 +201,15 @@ def pages(
             if inside
             else None
         )
+    covered = {page for place in places if place for page in place["pages"]}
     for unit in units:
         seen = Seen(unit.get("shown") or "", unit.get("seen") or "")
-        if not seen.text and not seen.description:
-            continue
         page = int(unit["page"])
+        if not seen.text and not seen.description:
+            if unit.get("still") and page not in covered:
+                chunks.append(TextChunk(len(chunks), f"{word} {page}", 1, 1, None, page, page))
+                places.append({"kind": "page", "page": page, "still": unit["still"]})
+            continue
         slot = unit.get("slot")
         heading = f"{word} {page}" + (f", picture {slot}" if slot else "")
         for piece in chunk_text(picture_text(seen, heading), LONGEST_CHUNK, 0):
