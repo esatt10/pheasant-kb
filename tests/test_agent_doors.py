@@ -57,7 +57,7 @@ def test_mcp_1_my_agent_has_few_small_tools_and_is_off_until_an_admin_turns_it_o
     tools = _result(_rpc(doors, "dana", "tools/list"))["tools"]
     assert {tool["name"] for tool in tools} == {*MY_TOOLS, "action_sets"} and len(tools) <= 6
     assert len(json.dumps(tools).encode()) <= 8_192
-    everything = _result(_rpc(doors, "dana", "tools/list", "/mcp/"))["tools"]
+    everything = _result(_rpc(doors, "dana", "tools/list", "/mcp/all"))["tools"]
     assert not {tool["name"] for tool in everything} & set(MY_TOOLS)
     assert _call(doors, "GET", "/agent/address", "dana")["mcp"] == "/mcp/me"
     assert _rpc(doors, "nobody", "tools/list").status_code == 401

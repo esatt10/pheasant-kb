@@ -1,5 +1,6 @@
 import yaml
 
+from pheasant.mcp_server.front_door import DOORS
 from tests.conftest import REPO_ROOT
 
 SKILL = REPO_ROOT / ".agents" / "skills" / "pheasant-deploy" / "SKILL.md"
@@ -54,7 +55,7 @@ def test_retrieval_skill_names_only_tools_the_server_publishes(tmp_path) -> None
             }
         )
     )
-    published = {tool.name for tool in asyncio.run(server.list_tools())}
+    published = {*DOORS} | {tool.name for tool in asyncio.run(server.list_tools())}
     published |= {prompt.name for prompt in asyncio.run(server.list_prompts())}
     named = set(re.findall(r"`([a-z]+(?:_[a-z]+)+)(?:\(|`)", text))
     tools = {
@@ -115,7 +116,9 @@ def test_ingest_skill_names_only_tools_the_server_publishes(tmp_path) -> None:
     pytest.importorskip("mcp")
     text = INGEST_SKILL.read_text(encoding="utf-8")
     assert yaml.safe_load(text.split("---", 2)[1])["name"] == "pheasant-ingest"
-    published = {tool.name for tool in asyncio.run(_standalone_server(tmp_path).list_tools())}
+    published = {*DOORS} | {
+        tool.name for tool in asyncio.run(_standalone_server(tmp_path).list_tools())
+    }
     named = {
         name
         for name in re.findall(r"`([a-z]+(?:_[a-z]+)+)(?:\(|`)", text)

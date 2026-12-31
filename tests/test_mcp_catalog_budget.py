@@ -13,12 +13,12 @@ from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.mcp_server import profiles, server, skills  # noqa: E402
 from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: E402
 
-OWNER_CEILINGS = {"core": 193_000, "gtm": 21_000}
+OWNER_CEILINGS = {"core": 167_000, "gtm": 18_500}
 NEW_EXTENSION_CEILING = 25_000
-WORK_CEILING = 16_000
-TOOL_CEILING = 7_500
-AGENT_CEILING = 71_200
-AGENT_CORE_CEILING = 56_300
+WORK_CEILING = 12_500
+TOOL_CEILING = 4_600
+AGENT_CEILING = 58_800
+AGENT_CORE_CEILING = 46_800
 
 
 class _Facade:

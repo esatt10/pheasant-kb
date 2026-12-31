@@ -405,6 +405,15 @@ only have a shell use `.agents/skills/pheasant-terminal/SKILL.md`.
    string (`mcp_server/descriptions.py` and its extension twins, `description=`
    on a route, `json_schema_extra`), never a docstring.
    `tests/test_mcp_surface_snapshot.py` holds the MCP surface.
+   **Agents are never sent the whole tool list** (`mcp_server/front_door.py`,
+   `tool_finder.py`): `/mcp` and `/mcp/agent` list `EVERYDAY` in short form plus
+   `find_tools`, `use_read_tool` and `use_tool`, about 5 KB against 200+;
+   `<address>/all` lists every one (the terminal reads it). The doors go through
+   the outermost `call_tool`, so permission, knowledge base, telemetry and the
+   direct call by name are the tool's own. A new tool needs nothing here unless
+   people ask for it in words its text lacks (`ALSO_SAID`,
+   `tests/fixtures/tool_requests.json`). In process, `list_tools()` with no
+   address is still the full list. `tests/test_mcp_front_door.py`.
    The comments and docstrings were removed in one commit (the strip; its
    parent, `95cfd69c`, is the last tree that has them). To recover why a line
    is the way it is: `git show 95cfd69c:<path>`, or `git log -S<text>`.

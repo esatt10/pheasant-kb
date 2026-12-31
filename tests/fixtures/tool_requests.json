@@ -1,0 +1,237 @@
+{
+ "add a web page to the knowledge base": [
+  "add_source",
+  "edit_source_urls",
+  "register_source"
+ ],
+ "sync a source": [
+  "sync_source"
+ ],
+ "stop a running sync": [
+  "cancel_sync"
+ ],
+ "wait until the sync is done": [
+  "wait_for_sync"
+ ],
+ "upload files": [
+  "submit_documents"
+ ],
+ "remove a document": [
+  "archive_documents"
+ ],
+ "bring back an archived document": [
+  "reinstate_documents"
+ ],
+ "what documents are in this source": [
+  "list_documents",
+  "browse_source"
+ ],
+ "which files could not be read": [
+  "list_quality_issues"
+ ],
+ "walk the graph from a node": [
+  "get_graph_neighbors"
+ ],
+ "build a terraform config from the docs": [
+  "compose_artifact"
+ ],
+ "write a set of files from many documents": [
+  "compose_artifact"
+ ],
+ "deep research on a topic": [
+  "research_knowledge_base"
+ ],
+ "fix a wrong answer": [
+  "correct_answer"
+ ],
+ "watch a question for changes": [
+  "watch_question"
+ ],
+ "stop watching": [
+  "unwatch"
+ ],
+ "give someone access": [
+  "grant_access"
+ ],
+ "remove someone's access": [
+  "revoke_access"
+ ],
+ "who can open what": [
+  "list_access",
+  "list_knowledge_bases",
+  "manage_knowledge_base"
+ ],
+ "how much did we spend on models": [
+  "get_usage",
+  "get_region_controls"
+ ],
+ "set a monthly spend limit": [
+  "set_region_controls"
+ ],
+ "make a new knowledge base": [
+  "create_knowledge_base"
+ ],
+ "delete a knowledge base": [
+  "manage_knowledge_base"
+ ],
+ "change the default model": [
+  "set_default_models"
+ ],
+ "run something every morning": [
+  "create_schedule"
+ ],
+ "share what I learned with other agents": [
+  "leave_findings"
+ ],
+ "record a decision": [
+  "record_artifact"
+ ],
+ "questions nobody could answer": [
+  "list_gaps",
+  "list_unanswered"
+ ],
+ "export a whole source": [
+  "export_source",
+  "start_source_export"
+ ],
+ "connect google drive": [
+  "connect_service",
+  "add_source"
+ ],
+ "turn on web search": [
+  "configure_web_research",
+  "configure_web_search"
+ ],
+ "audit log": [
+  "list_audit_events"
+ ],
+ "find secrets in documents": [
+  "scan_for_sensitive_content",
+  "list_sensitive_findings"
+ ],
+ "read a wiki page": [
+  "read_wiki_page"
+ ],
+ "is the region up": [
+  "get_region_status"
+ ],
+ "see how a document changed": [
+  "list_document_versions"
+ ],
+ "tune search ranking": [
+  "start_retrieval_tuning"
+ ],
+ "several searches at once": [
+  "search_context_batch"
+ ],
+ "look up a company": [
+  "get_gtm_company",
+  "query_gtm_catalog",
+  "get_entity"
+ ],
+ "links between documents": [
+  "list_document_links"
+ ],
+ "refresh the pages of a website": [
+  "recheck_documents",
+  "sync_source"
+ ],
+ "read this answer aloud": [
+  "read_aloud"
+ ],
+ "rename a knowledge base": [
+  "manage_knowledge_base"
+ ],
+ "pause syncing for a source": [
+  "configure_sync_pipeline"
+ ],
+ "what is waiting to be indexed": [
+  "get_index_queue"
+ ],
+ "take a source out completely": [
+  "remove_source"
+ ],
+ "see the history of what changed and who did it": [
+  "list_audit_events"
+ ],
+ "answer from a spreadsheet table": [
+  "ask_table",
+  "query_table"
+ ],
+ "list my scheduled tasks": [
+  "list_schedules"
+ ],
+ "notifications about watched questions": [
+  "list_watch_notices"
+ ],
+ "download an artifact as html": [
+  "export_artifact"
+ ],
+ "delete a saved report": [
+  "delete_artifact",
+  "archive_artifacts"
+ ],
+ "find a file by name": [
+  "list_documents",
+  "get_relevant_files",
+  "describe_document"
+ ],
+ "which sources are used the most": [
+  "get_source_usage"
+ ],
+ "how fast is indexing": [
+  "get_indexing_timings",
+  "get_ingest_monitor"
+ ],
+ "mark an answer as unanswered": [
+  "mark_unanswered"
+ ],
+ "what is this entity": [
+  "get_entity"
+ ],
+ "compare models and prices": [
+  "list_models",
+  "get_model_prices"
+ ],
+ "check if the evidence is enough": [
+  "assess_evidence"
+ ],
+ "undo a correction": [
+  "correct_answer",
+  "list_corrections"
+ ],
+ "draft a document with citations": [
+  "create_draft"
+ ],
+ "verify an answer for 90 days": [
+  "verify_answer"
+ ],
+ "copy a knowledge base to another region": [
+  "export_knowledge_base_pack"
+ ],
+ "what are the search defaults": [
+  "describe_retrieval"
+ ],
+ "measure retrieval quality": [
+  "start_evaluation"
+ ],
+ "log of my agent calls": [
+  "list_usage_sessions"
+ ],
+ "add a video": [
+  "add_source",
+  "manage_media"
+ ],
+ "which pages mention a function": [
+  "get_graph_neighbors",
+  "search_context",
+  "get_entity"
+ ],
+ "change retention of artifacts": [
+  "configure_artifacts"
+ ],
+ "ask another agent to do a task": [
+  "open_job",
+  "agents"
+ ]
+}
