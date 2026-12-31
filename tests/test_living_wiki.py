@@ -596,3 +596,15 @@ def test_one_topic_written_two_ways_gets_one_page(desk, monkeypatch):
         with kb_scope.bound_owner(desk["context"].state, KB):
             found = wiki_plan.subjects(desk["context"], 3, {})
     assert [(one.slug, one.documents) for one in found] == [("stream", 9)]
+
+
+def test_a_page_stays_its_topics_when_the_other_way_to_write_it_leads(desk, monkeypatch):
+    _built(desk)
+    rows = [{"label": "HARBOR LEDGER", "type": "entity", "documents": 9}]
+    monkeypatch.setattr(wiki_plan, "_mentions", lambda *_a: rows)
+    monkeypatch.setattr(wiki_plan, "_headings", lambda *_a: [])
+    monkeypatch.setattr(wiki_plan, "name_key", lambda label: f"another {label}".lower())
+    with workspace_scope.system(), workspace_scope.pool(), workers.act_as(workers.SYNCS):
+        with kb_scope.bound_owner(desk["context"].state, KB):
+            [place] = wiki_plan.ranked(desk["context"], 3, {})
+    assert place.standing and place.page["slug"] == "harbor-ledger"

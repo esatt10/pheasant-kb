@@ -262,7 +262,10 @@ def ranked(context: ServiceContext, least: int, plan: dict[str, Any]) -> list[Pl
     pinned = {name_key(title) or title.lower() for title in plan.get("pinned") or []}
     by_hand, line = _by_hand(context), []
     for one in subjects(context, least, plan):
-        page = about.pop(one.subject, None)
+        same = one.subject if one.subject in about else slugs.get(one.slug, "")
+        if same in about and same != one.subject:
+            same = same if _phrase(about[same]["title"]) == _phrase(one.title) else ""
+        page = about.pop(same, None)
         if page is None and slugs.get(one.slug, one.subject) != one.subject:
             continue
         if page and page["state"] in (tables.SKIPPED, tables.DROPPED, tables.REMOVED):
