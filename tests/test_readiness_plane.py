@@ -304,6 +304,7 @@ def test_the_only_non_deterministic_part_of_a_search_response_is_its_timing_bloc
         assert set(timing) == {"retrieval_ms", "arms_ms", "truncated", "returned"}
         assert "text" in timing["arms_ms"]
         assert all(0 <= ms <= timing["retrieval_ms"] for ms in timing["arms_ms"].values())
+        assert payload.pop("timings")["stages"]
     assert first == second
 
 

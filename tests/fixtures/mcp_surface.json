@@ -4088,7 +4088,7 @@
     "annotations": {
      "readOnlyHint": false
     },
-    "description": "Pairs of documents answers found disagreeing (claim, both quotes and\ndates, stance), and deciding one. action: list (status open, resolved\nor all), or for conflict_id: prefer (side a or b ranks first for the\nclaim), archive (remove side a or b) or dismiss (not a disagreement).",
+    "description": "Pairs of documents answers found disagreeing (claim, both quotes and\ndates, stance), and deciding one. action: list (status open, resolved\nor all), answer (what an answer's late checks found, by its ``late``\nblock's run_id; wait_seconds up to 20), or for conflict_id: prefer (side\na or b ranks first), archive (remove side a or b) or dismiss.",
     "inputSchema": {
      "properties": {
       "action": {
@@ -4115,6 +4115,9 @@
       "principal": {
        "type": "string"
       },
+      "run_id": {
+       "type": "string"
+      },
       "side": {
        "type": "string"
       },
@@ -4124,6 +4127,10 @@
       "status": {
        "default": "open",
        "type": "string"
+      },
+      "wait_seconds": {
+       "default": 0.0,
+       "type": "number"
       }
      },
      "required": [
@@ -6812,6 +6819,28 @@
      "type": "object"
     },
     "name": "get_source_usage"
+   },
+   "get_speed": {
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "description": "Median and 95th percentile time of each stage of answers, searches and agent steps over ``days`` days, by surface (ui, api, mcp, a2a, cli).",
+    "inputSchema": {
+     "properties": {
+      "days": {
+       "default": 7,
+       "type": "integer"
+      },
+      "knowledge_base": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "get_speed"
    },
    "get_sync_history": {
     "annotations": {

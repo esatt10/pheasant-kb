@@ -2271,6 +2271,18 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   An unnamed fenced block takes its language's extension (`block-1.html`),
   because whether a file is drawn is read off its name.
   `tests/test_artifacts.py`.
+- **Every answer, search and agent step says where its time went, and checks
+  run after the answer** (`stage_clock.py`, `services/speed.py`,
+  `services/answer_late.py`, `services/evidence_state.py`; tables
+  `stage_latency_daily`, `answer_checks`; `GET /speed`, MCP `get_speed`, Admin →
+  Speed). `stage(name)` is a no-op with no clock bound; `timings` carries
+  each stage and the unnamed remainder. A transport that can deliver a result
+  later binds `after_answer.After`: `passages` come before the first words, and
+  the disagreement check and the judgement of a last rewrite run beside the
+  answer. A caller that binds none (A2A, Slack, watches) waits as before. A kept
+  answer is served without a search only while `evidence_state.token` is
+  unchanged. An extension hook works on a copy of the hits and is cut off at
+  `Extension.budget_seconds`. `tests/test_stage_clock.py`.
 - **When the sources fall short, an answer can read the web, and keeps only
   what it cited** (`services/web_research.py`, `web/search.py`,
   `web/reader.py`, `config/assistant_web.py`; `GET`/`PUT /research/settings`,

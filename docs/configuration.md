@@ -692,6 +692,7 @@ because BM25 normalizes each column by *that column's* length while
 | `vector_store.ann_refine_factor` | int \| null | `10` | `ivf_pq` only: re-rank k × factor candidates on full vectors. |
 | `vector_store.side_by_side` | bool | `true` | Build a newly chosen embedding model's index beside the one in service and switch when it is whole. `false` replaces it in place. [Switch the embedding model](how-to/switch-embedding-models.md). |
 | `vector_store.keep_previous_hours` | float | `72.0` | How long the earlier model's index is kept after a switch, so switching back needs only what changed. |
+| `graph_budget_ms` | number \| null | `null` | How long the graph arm of a hybrid search may take (20 to 30000). When it runs out the arm returns the pages it has, without relationships; the search never waits longer for it. `null` waits for the whole arm. A watch re-check and a kept answer's check always read everything. |
 | `ranking.max_results_default` | integer | `10` | Default result count cap. |
 | `ranking.filter_overfetch` | float | `3.0` | How far past `max_results` the arms fetch when a post-filter will remove candidates afterwards — ACL, memory policy, section, **and** the retrieval criteria a caller passes (`exclude_sources`, `node_types`, `min_score`, `source_types`). One parameter for every over-fetch: the surfaces each carried a hardcoded `× 4` until 35.9, so raising this moved some filters and not others while the tuning glossary said it governed the `filters` stage. Clamped to `(1.0, 10.0)`; below 1.0 would turn an over-fetch into a truncation. Under access control a page left short is fetched again further, up to 4,000 candidates. |
 | `wasm_relationship_search` | bool | `false` | Run `graph_search._scan_edges` through the vendored WASM accelerator instead of pure Python. Needs the `[wasm]` extra; falls back to pure Python on any failure or if the extra is missing — never a correctness dependency. A consistent, growing win (2-8x at 34.4's benchmark scale) on the relationship-search query path. **The Docker image turns this on** in a config it generates itself, since it always installs the `[wasm]` extra. |
@@ -2756,6 +2757,7 @@ is skipped and the answer's step says so; the indexer never judges.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `mode` | `off` \| `on` | `off` | pheasant-kb: `on`. |
+| `when` | `after` \| `before` | `after` | `after`: the answer is given first and the check runs beside it, for the web app, the API, MCP and the command line; the answer's `late` block says it is running. `before`, and every other caller (A2A, Slack, Teams, watches, schedules): the answer waits for it. |
 | `max_pairs` | int | `6` | Pairs of cited documents judged per answer (1-15). |
 | `threshold` | float | `0.6` | Probability at or above which a disagreement is shown. |
 | `passage_chars` | int | `1200` | Characters of each passage the judge reads (200-8000). |
@@ -2765,7 +2767,10 @@ is skipped and the answer's step says so; the indexer never judges.
 
 Off in the standalone table, `auto` in pheasant-kb's. Under `auto` each answer
 is kept with the fingerprint of the evidence its question finds (the watched
-questions' fingerprint), and the same question by the same person in the same
+questions' fingerprint) and a token of everything an answer may read (documents,
+sharing, archives, settings, records, the graph). While the token is unchanged a
+repeat is served without a search; when it moved, the evidence is searched again
+and compared. The same question by the same person in the same
 scope is served that answer with no model call while its search finds the same
 documents at the same versions. A sync that changes those documents removes it.
 Follow-ups, live sources, web research, attachments, `explain` and

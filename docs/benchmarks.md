@@ -64,6 +64,21 @@ changed, and it calls your model about 260 times:
 pheasant eval bench requests --config pheasant.yaml --out result.json
 ```
 
+## How long it takes
+
+`pheasant eval bench latency` asks a running knowledge base the questions of
+`benchmarks/assistant-latency-pheasant-kb.jsonl` and says how long each stage
+took (p50, p90, p95). It only searches, which costs a question's embedding.
+With `--answers` it asks for answers instead: that calls your models once or
+more per question, and it says how many facts the answers kept:
+
+```bash
+pheasant eval bench latency --kb <knowledge base> --url http://127.0.0.1:8765 --out result.json
+```
+
+Any single question says the same with `pheasant ask --timings` or
+`pheasant search --timings`, and Admin → Speed holds 7 days of every surface.
+
 ## Reading a result
 
 - **The range.** `± 4` is the 95% range from the choice of questions.
