@@ -1549,10 +1549,10 @@ model, probabilities when supplied, and outcome. Routing shares the end-to-end
 answer deadline. A pasted session key cannot override a routed provider, model
 or endpoint.
 
----
-
 The same question with the same history, rubric and models is judged once per
 process in ten minutes; the routing trace then says `remembered`.
+
+---
 
 ## Knowledge Builder (`PHEASANT_FLUID_PILOT`)
 
