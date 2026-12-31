@@ -5,7 +5,9 @@ region's shared service token. It is disabled unless
 `PHEASANT_LOCAL_ACCOUNTS=1` is set on the API process. A local account is a
 proof of control of that local account; it does not verify a real-world
 identity or grant access to other tenants. Its role is Reader, limited to the
-configured knowledge base and its existing document ACLs. At bootstrap an
+configured knowledge base and its existing document ACLs. Unlike any other Reader, it can build its
+own knowledge bases in [Knowledge Builder](knowledge-builder.md) while signed in
+(not with a key it made). At bootstrap an
 operator may also specify existing locally registered knowledge bases with
 repeated `--allow-kb ID` arguments. This does not grant membership: native
 knowledge-base visibility and document ACL checks still apply. Nothing else

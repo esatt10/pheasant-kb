@@ -2659,6 +2659,15 @@ operator provisions, the users decide.
   they must start with and check the preceding one by lookbehind, which is
   2-9x faster than a leading lookbehind and matches the same text (~7 MB/s).
   `tests/test_content_guard.py`.
+- **Building a virtual knowledge base needs Contributor**
+  (`security.authorization.require_builder`, called by
+  `services.fluid.building_context`, `builder_models.remove` and task
+  promotion, so HTTP, MCP and the agent agree). The local account's own
+  sign-in (`local_session`) is the one exception; a key it makes is not. A
+  route must let `PermissionDenied` through: it is a `ValueError`, and
+  catching it as one reported a 403 as a 400. The UI's `knowledge.build` is
+  derived in `state/permissions.tsx`, never a server permission.
+  `tests/test_builder_models.py`.
 - **Access is granted inside the region** (`security.entra.delegated_access`;
   `services/access.py`, `persistence/access_grants.py`, table `access_grants`;
   `/access*`, MCP `list_access` / `grant_access` / `revoke_access` /

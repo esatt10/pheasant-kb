@@ -125,7 +125,7 @@ def combine(context: ServiceContext, name: str, bases: list[str]) -> dict[str, A
     ]
     changes, expected = {name: {"type": "union", "items": items}}, {name: 0}
     try:
-        service, actor = fluid.builder_context(context)
+        service, actor = fluid.building_context(context)
         builder_models.check_names(context, changes, expected)
         plan = service.plan(actor, changes, expected, uuid.uuid4().hex)
         service.apply(actor, plan, service.preview(actor, plan)["token"])

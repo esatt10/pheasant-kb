@@ -7,6 +7,7 @@ import uuid
 from copy import deepcopy
 
 from pheasant.persistence import fluid as storage
+from pheasant.security.authorization import require_builder
 
 MAX_DEPTH = 8
 MAX_ORIGINS = 50
@@ -586,6 +587,11 @@ def builder_context(context):
     if shared_builder_identity():
         return _bind_context(context, None, shared=True)
     return from_context(context)
+
+
+def building_context(context):
+    require_builder()
+    return builder_context(context)
 
 
 def from_context(context, workspace=None):

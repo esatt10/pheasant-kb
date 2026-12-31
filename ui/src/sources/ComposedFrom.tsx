@@ -36,7 +36,7 @@ export function ComposedFrom({ id }: { id: string }) {
       ) : composition.isError ? null : (
         <p className="muted small"><span className="spinner" /> Loading the composition…</p>
       )}
-      <Link className="btn btn--small" to={builderHref(id)}>Open in Builder</Link>
+      <Link className="btn btn--small" data-permission="knowledge.build" to={builderHref(id)}>Open in Builder</Link>
     </section>
   );
 }

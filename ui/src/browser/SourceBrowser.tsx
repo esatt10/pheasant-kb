@@ -176,7 +176,7 @@ export function SourceBrowser({
             <FolderMark key={`mark:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
           ) : null}
           {browser.source && first?.source === browser.source && first.path && getActiveKnowledgeBase() ? (
-            <Link className="small" to={builderFolderLink(getActiveKnowledgeBase(), browser.source, first.path)}>
+            <Link className="small" data-permission="knowledge.build" to={builderFolderLink(getActiveKnowledgeBase(), browser.source, first.path)}>
               Open in Builder
             </Link>
           ) : null}

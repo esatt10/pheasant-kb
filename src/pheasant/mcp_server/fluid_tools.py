@@ -18,9 +18,9 @@ def _workspace_scope(enabled):
 
 
 @contextmanager
-def _workspace(tools, enabled):
+def _workspace(tools, enabled, *, building=False):
     with _workspace_scope(enabled):
-        yield fluid.builder_context(tools.services)
+        yield (fluid.building_context if building else fluid.builder_context)(tools.services)
 
 
 def register_fluid_tools(mcp, tools, anticipated):
@@ -55,7 +55,7 @@ def register_fluid_tools(mcp, tools, anticipated):
         idempotency_key: str,
         bounds: list[tuple[str, str]] | None = None,
     ) -> dict:
-        with _workspace(tools, composition_v1) as (service, actor):
+        with _workspace(tools, composition_v1, building=True) as (service, actor):
             builder_models.check_names(tools.services, changes, expected)
             operation = service.plan(actor, changes, expected, idempotency_key, bounds)
             return {"plan_id": operation, **service.preview(actor, operation)}
@@ -63,7 +63,7 @@ def register_fluid_tools(mcp, tools, anticipated):
     @mcp.tool(description=TOOLS["apply_composition"])
     @anticipated
     def apply_composition(composition_v1: bool, plan_id: str, preview_token: str) -> dict:
-        with _workspace(tools, composition_v1) as (service, actor):
+        with _workspace(tools, composition_v1, building=True) as (service, actor):
             return service.apply(actor, plan_id, preview_token)
 
     @mcp.tool(description=TOOLS["explain_composition"])
@@ -75,5 +75,5 @@ def register_fluid_tools(mcp, tools, anticipated):
     @mcp.tool(description=TOOLS["undo_composition"])
     @anticipated
     def undo_composition(composition_v1: bool, operation_id: str, idempotency_key: str) -> dict:
-        with _workspace(tools, composition_v1) as (service, actor):
+        with _workspace(tools, composition_v1, building=True) as (service, actor):
             return service.undo(actor, operation_id, idempotency_key)

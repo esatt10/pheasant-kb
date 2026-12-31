@@ -917,14 +917,14 @@ See [Knowledge Builder](../how-to/knowledge-builder.md).
 | POST | `/builder/summary` | Summarize one file. |
 | POST | `/builder/concepts` | Find topics across the knowledge bases on the canvas. |
 | GET | `/builder/models` | The knowledge bases you have built. |
-| DELETE | `/builder/models/{model_id}` | Remove one. |
+| DELETE | `/builder/models/{model_id}` | Remove one. Contributor. |
 | GET | `/scopes` | The selections built knowledge bases read through. |
 | GET | `/scopes/{scope_id}/explain` | Why each document is in or out. |
-| POST | `/scope-plans` | Preview a change to a selection. |
-| POST | `/scope-plans/union` | Preview joining several. |
-| POST | `/scope-plans/split` | Preview splitting one. |
-| POST | `/scope-plans/{plan_id}/apply` | Apply a preview. |
-| POST | `/scope-operations/{operation_id}/undo` | Undo it. |
+| POST | `/scope-plans` | Preview a change to a selection. Contributor. |
+| POST | `/scope-plans/union` | Preview joining several. Contributor. |
+| POST | `/scope-plans/split` | Preview splitting one. Contributor. |
+| POST | `/scope-plans/{plan_id}/apply` | Apply a preview. Contributor. |
+| POST | `/scope-operations/{operation_id}/undo` | Undo it. Contributor. |
 | POST | `/compositions/search` | Search a built knowledge base. |
 | POST | `/compositions/ask` | Ask one. |
 
@@ -983,8 +983,8 @@ Off unless the operator turns it on. See [Tables](../how-to/table-pilot.md).
 | POST | `/pilot/tasks/{task_id}/end` | End it. |
 | POST | `/pilot/tasks/{task_id}/search` | Search inside it. |
 | POST | `/pilot/tasks/{task_id}/ask` | Ask inside it. |
-| POST | `/pilot/tasks/{task_id}/promotion-preview` | Preview keeping its selection. |
-| POST | `/pilot/tasks/{task_id}/promotion-apply` | Keep it. |
+| POST | `/pilot/tasks/{task_id}/promotion-preview` | Preview keeping its selection. Contributor. |
+| POST | `/pilot/tasks/{task_id}/promotion-apply` | Keep it. Contributor. |
 | GET | `/pilot/tasks/{task_id}/history` | Its kept runs. |
 | GET | `/pilot/tasks/{task_id}/history/{run_id}` | One run. |
 | GET | `/pilot/tasks/{task_id}/history/{run_id}/replay` | Replay it. |

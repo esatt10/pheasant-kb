@@ -143,3 +143,44 @@ def test_a_virtual_one_is_listed_and_deleted_in_admin_and_by_the_agent(browser, 
     context.close()
     left = held.state.rows("SELECT id FROM fluid_heads WHERE id = ANY(?::text[])", ([*names, own],))
     assert [row["id"] for row in left] == [names[1]]
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1440, 900)])
+@pytest.mark.parametrize(
+    ("method", "held", "builds"),
+    [
+        ("entra_sso", ["knowledge.use"], False),
+        ("entra_sso", ["knowledge.use", "sources.manage"], True),
+        ("local_session", ["knowledge.use", "keys.self"], True),
+    ],
+)
+def test_the_builder_is_offered_only_to_people_who_may_build(
+    browser,  # noqa: F811
+    running,
+    size,
+    method,
+    held,
+    builds,
+):
+    from playwright.sync_api import expect
+
+    context, page = _page(browser, running, size)
+
+    def me(route: Any) -> None:
+        answer = route.fetch()
+        route.fulfill(
+            response=answer, json={**answer.json(), "auth_method": method, "permissions": held}
+        )
+
+    page.route("**/auth/me", me)
+    page.goto(f"{running[1]}/builder")
+    refused = page.get_by_role("heading", name="Building needs the Contributor role")
+    if builds:
+        expect(page.locator(".kb-builder")).to_be_visible()
+        expect(refused).to_have_count(0)
+    else:
+        expect(refused).to_be_visible()
+        expect(page.locator(".kb-builder")).to_have_count(0)
+        _shot(page, f"builder-reader-{size[0]}")
+    expect(page.locator('nav a[href="/builder"]')).to_have_count(1 if builds else 0)
+    context.close()

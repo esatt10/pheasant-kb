@@ -3,6 +3,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from pheasant.security.authorization import PermissionDenied
 from pheasant.services import fluid
 from pheasant.services.fluid_canvas import Canvas, Tasks
 
@@ -76,6 +77,8 @@ def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
     def call(fn):
         try:
             return fn()
+        except PermissionDenied:
+            raise
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

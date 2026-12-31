@@ -24,6 +24,8 @@ A whole knowledge base, a source or a folder stays live: files indexed there lat
 
 ## Build, change, delete
 
+Building, changing and deleting need the Contributor role. A Reader can still open and search one they already have, but not change or delete it. The optional [local account](local-account.md) is the one exception: it is a Reader that can build its own.
+
 Select the new card, name it and choose **Build knowledge base**. It then appears wherever you choose a knowledge base. To change a built one, edit it in the same way and choose **Save changes**; **Undo changes** goes back to what is saved. **Delete** removes only what you built.
 
 A name becomes 3 to 48 lowercase letters, numbers and dashes, and must not be in use. A built knowledge base belongs to the person who made it, and shows each reader's access as it is now. One built through the API from topics, or from another built knowledge base, still works; the Builder offers to turn it into a file list before you edit it.

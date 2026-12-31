@@ -11,6 +11,7 @@ off retains its existing operator access.
 | Export a whole source (UI **Export source**, HTTP `GET /sources/{name}/export`, MCP `export_source`) | Yes | Yes | Yes |
 | Inspect existing evaluation/tuning status and metrics | Yes | Yes | Yes |
 | Register/edit/remove sources, upload, sync, archive documents | No | Yes | Yes |
+| Build, change, undo or delete a virtual knowledge base (Knowledge Builder, HTTP, MCP, the agent) | No, except the [local account](local-account.md) in Knowledge Builder | Yes | Yes |
 | Save/publish/remove artifacts or write knowledge records | No | Yes | Yes |
 | Run evaluation or retrieval tuning; apply/rollback bundles | No | Yes | Yes |
 | Change retrieval and application learning settings | No | Yes | Yes |

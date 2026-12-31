@@ -4,13 +4,16 @@ import { api } from "../api/client";
 import { PageSkeleton } from "../components/Skeleton";
 
 const Capabilities = createContext<{ permissions: string[]; ready: boolean }>({ permissions: [], ready: false });
-const MANAGED = ["sources.manage", "artifacts.manage", "tuning.manage", "evaluation.manage",
+export const BUILD = "knowledge.build";
+const MANAGED = [BUILD, "sources.manage", "artifacts.manage", "tuning.manage", "evaluation.manage",
   "settings.manage", "security.manage", "jobs.manage"];
 
 export function PermissionProvider({ children }: { children: ReactNode }) {
   const identity = useQuery({ queryKey: ["capabilities"], queryFn: api.me,
     retry: false, staleTime: 10_000, refetchOnWindowFocus: true });
-  const permissions = identity.data?.permissions ?? [];
+  const held = identity.data?.permissions ?? [];
+  const builds = held.includes("sources.manage") || identity.data?.auth_method === "local_session";
+  const permissions = builds ? [...held, BUILD] : held;
   const ready = identity.data !== undefined || identity.isError;
   const value = useMemo(() => ({ permissions, ready }), [identity.data, ready]);
   const hidden = MANAGED.filter(permission => !permissions.includes(permission))

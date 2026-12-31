@@ -51,6 +51,7 @@ export const CORE_PLACES: readonly Place[] = [
     to: "/builder",
     label: "Knowledge Builder",
     icon: "builder",
+    permission: "knowledge.build",
     group: "more",
     section: "Workspace",
     order: 10,

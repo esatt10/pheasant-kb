@@ -5,11 +5,13 @@ import { Button } from "../components/form";
 import { SHELL_EVENTS, askShell } from "../shell/events";
 import { PageSkeleton } from "../components/Skeleton";
 import { useBuilderAvailable } from "../extensions";
+import { BUILD, usePermissions } from "../state/permissions";
 
 const Builder = lazy(() => import("../builder/Builder").then((m) => ({ default: m.Builder })));
 
 export function BuilderPage() {
   const available = useBuilderAvailable();
+  const { can, ready } = usePermissions();
   const me = useQuery({ queryKey: ["capabilities"], queryFn: api.me, retry: false, staleTime: 10_000 });
   if (available === false) {
     return (
@@ -33,6 +35,18 @@ export function BuilderPage() {
           <h2>Sign in to use Knowledge Builder</h2>
           <p>What you build is saved to you, so this region needs to know who you are.</p>
           <Button variant="primary" onClick={() => askShell(SHELL_EVENTS.openApiAuth)}>Sign in</Button>
+        </div>
+      </div>
+    );
+  }
+  if (!ready) return <PageSkeleton />;
+  if (!can(BUILD)) {
+    return (
+      <div className="page">
+        <h1>Knowledge Builder</h1>
+        <div className="empty-state">
+          <h2>Building needs the Contributor role</h2>
+          <p>An Admin can give it to you. You can still open, search and ask the knowledge bases you have.</p>
         </div>
       </div>
     );

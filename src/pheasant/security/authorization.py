@@ -9,6 +9,7 @@ from typing import Any
 
 from pheasant.security import workers
 from pheasant.security.identity import (
+    LOCAL_SESSION,
     Identity,
     bind_identity,
     current_identity,
@@ -114,6 +115,12 @@ def require_permission(permission: str) -> None:
             permission,
         )
         raise (NobodyActing if identity is None else PermissionDenied)(permission)
+
+
+def require_builder() -> None:
+    identity = current_identity()
+    if identity is None or identity.method != LOCAL_SESSION:
+        require_permission("sources.manage")
 
 
 @contextmanager
