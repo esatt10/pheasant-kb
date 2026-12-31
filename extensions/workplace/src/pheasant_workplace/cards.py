@@ -48,7 +48,8 @@ def buttons(part: Part, base: str) -> list[dict[str, str]]:
     elif kind == "action" and part.get("approval"):
         found.append({"label": "Check it in pheasant", "to": f"/agent?approval={part['approval']}"})
     elif kind in {"action", "correction"}:
-        said = urllib.parse.quote(str(part.get("said") or part.get("title") or "")[:1500])
+        text = str(part.get("said") or part.get("title") or "")[:1500]
+        said = urllib.parse.quote(text if text.startswith("@agent") else f"@agent {text}")
         found.append({"label": "Check it in pheasant", "to": f"/?say={said}"})
     elif kind == "link":
         found.append({"label": part["label"], "to": part["to"]})

@@ -102,7 +102,7 @@ Legend: — means "not offered on this surface"; use one of the others.
 | Capability | CLI | HTTP | Web UI | MCP | A2A |
 |---|---|---|---|---|---|
 | Ask or manage every knowledge base in plain words | `pheasant agent` | `POST /agent/talk` (`scope: workspace`), `POST /agent/actions` | **Agent** | `talk_to_agent` | at once |
-| The same, kept to one knowledge base | `pheasant agent` | `POST /agent/talk` (`scope: knowledge_base`) | **Ask** | `talk_to_agent` on `/k/<kb>/mcp` | at once |
+| The same, kept to one knowledge base | `pheasant agent` | `POST /agent/talk` (`scope: knowledge_base`) | **Ask**, with `@agent` | `talk_to_agent` on `/k/<kb>/mcp` | at once |
 | Sets of steps, and running them | `pheasant sets` | `/agent/sets`, `/agent/lists/{list_id}` | **Agent > Sets**, and **Agent** on every page | `action_sets` | some with your approval |
 | What the agent did, its settings and undo | `pheasant agent-session` | `GET /agent/sessions`, `/agent/steps/{step_id}`, `/agent/session-settings` | **Agent** | `agent_session` | some with your approval |
 | Correct an answer, and undo it | `pheasant correct-answer`, `pheasant list-corrections` | `POST /corrections`, `POST /corrections/{id}/undo` | Under an answer; Knowledge gaps → Corrections | `correct_answer`, `list_corrections` | at once |

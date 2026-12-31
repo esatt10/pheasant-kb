@@ -108,6 +108,13 @@ def test_without_a_public_address_no_button_points_nowhere():
     assert "/watches" not in told and "Not useful" in told
 
 
+def test_a_change_opened_from_chat_reaches_the_agent_in_ask():
+    for said in ("Pause handbook", "@agent Pause handbook"):
+        part = {"type": "action", "title": "Pause", "said": said}
+        [button] = cards.buttons(part, "https://kb.example.com")
+        assert button["url"] == "https://kb.example.com/?say=%40agent%20Pause%20handbook"
+
+
 def test_a_plain_message_stays_plain_and_a_table_gets_the_layout():
     assert teams._message("Paused.")["text"] == "Paused."
     assert teams._message(TABLE)["attachments"][0]["contentType"] == cards.CARD_TYPE

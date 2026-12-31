@@ -7,8 +7,8 @@ const { tabOf, sentPage, chipsOf, aboutSays, showsBase, touchedCss, BASE, MOST_B
 const now = (more = {}) => ({ tab: "sources", knowledgeBase: "q3", open: [], picked: [], left: new Set(), ...more });
 const source = (id) => ({ kind: "source", id, name: `the ${id}` });
 
-test("every tab but Ask and Agent gets the popup, extension tabs too", () => {
-  assert.equal(tabOf("/"), null);
+test("every tab but Agent gets the popup, Ask too, extension tabs too", () => {
+  assert.equal(tabOf("/"), "ask");
   assert.equal(tabOf("/agent"), null);
   assert.equal(tabOf("/sources"), "sources");
   assert.equal(tabOf("/evaluation"), "quality");
@@ -18,13 +18,13 @@ test("every tab but Ask and Agent gets the popup, extension tabs too", () => {
   const places = readFileSync(new URL("../src/shell/places.ts", import.meta.url), "utf8");
   const routes = [...places.matchAll(/ to: "(\/[^"]*)"/g)].map((found) => found[1]);
   assert.ok(routes.length > 12);
-  for (const route of routes) assert.equal(tabOf(route) === null, ["/", "/agent"].includes(route), route);
+  for (const route of routes) assert.equal(tabOf(route) === null, route === "/agent", route);
 });
 
 test("the server describes each core tab the app can name", () => {
   const python = readFileSync(new URL("../../src/pheasant/services/page_tabs.py", import.meta.url), "utf8");
   const places = readFileSync(new URL("../src/shell/places.ts", import.meta.url), "utf8");
-  for (const [, route] of places.matchAll(/ to: "(\/[^"]+)"/g)) {
+  for (const [, route] of places.matchAll(/ to: "(\/[^"]*)"/g)) {
     const tab = tabOf(route);
     if (tab) assert.match(python, new RegExp(`PageTab\\(\\s*"${tab}"`), tab);
   }

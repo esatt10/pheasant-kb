@@ -269,6 +269,16 @@ SOURCES = PageTab(
 )
 
 TABS = (
+    PageTab(
+        "ask",
+        "Ask",
+        ("Sources", "Knowledge bases", "Saved work", "Schedules"),
+        offers=(
+            PageOffer("What is ready?", "What's ready?"),
+            PageOffer("Most used sources", "Most used sources"),
+            PageOffer("Add a source", begin="Add https://"),
+        ),
+    ),
     SOURCES,
     PageTab(
         "graph",

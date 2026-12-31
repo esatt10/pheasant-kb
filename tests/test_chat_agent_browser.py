@@ -96,29 +96,29 @@ def test_a_person_talks_to_the_agent(browser, region, monkeypatch, size):  # noq
         box.press("Enter")
         return page.locator(f'[data-turn="{text}"]').last
 
-    say("turn on").get_by_text("watching what changes").wait_for()
+    say("@agent turn on").get_by_text("watching what changes").wait_for()
     said = say("When does it restart?")
     said.get_by_role("cell", name="05:30").wait_for()
     assert said.locator("pre code").count() == 1
-    card = say(ASK)
+    card = say(f"@agent {ASK}")
     card.get_by_text("Every weekday at 8:00 AM").first.wait_for()
     _fits(page, "agent-talk", size)
     card.get_by_role("button", name="Save", exact=True).click()
     card.get_by_text("Saved. It starts by itself").wait_for()
     assert card.get_by_role("button", name="Save", exact=True).count() == 0
-    tasks = say("Show my tasks")
+    tasks = say("@agent Show my tasks")
     tasks.get_by_text("what changed in the restart notes", exact=False).first.wait_for()
 
     wanted = prepared.Prepared(
         "anonymous", "finding_look", "f-1", "1", "A page changed", "Look at it", "You use it"
     )
     prepared.put(services, wanted, store.READY)
-    ready = say("What's ready?")
+    ready = say("@agent What's ready?")
     ready.get_by_text("A page changed").first.wait_for()
     _fits(page, "agent-ready", size)
     ready.get_by_role("button", name="Not useful").click()
     ready.get_by_text("Closed as not useful: A page changed").wait_for()
-    spent = say("status").get_by_text("Spent this week")
+    spent = say("@agent status").get_by_text("Spent this week")
     spent.wait_for()
     page.wait_for_timeout(300)
     shown = page.locator(".chat__scroll").bounding_box()
@@ -152,9 +152,9 @@ def test_chat_stays_in_its_knowledge_base_and_hands_the_rest_over(browser, regio
     _seen(page, "chat-open", size)
     box = page.get_by_label("Ask a question")
     said = "Archive Q3 launch"
-    box.fill(said)
+    box.fill(f"@agent {said}")
     box.press("Enter")
-    turn = page.locator(f'[data-turn="{said}"]')
+    turn = page.locator(f'[data-turn="@agent {said}"]')
     turn.get_by_text("This chat works only in").wait_for()
     assert turn.locator(".fixcard").count() == 0
     _seen(page, "chat-hands-over", size)

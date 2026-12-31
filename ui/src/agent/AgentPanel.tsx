@@ -13,7 +13,7 @@ import { AgentComposer } from "./AgentComposer";
 import { AgentSession } from "./AgentSession";
 import { Turns } from "./Turns";
 import { Aim } from "./aim";
-import { aboutSays, chipsOf, sentPage, showsBase, type Offer, type PageLooks } from "./pageModel";
+import { ASK, aboutSays, chipsOf, sentPage, showsBase, type Offer, type PageLooks } from "./pageModel";
 import { early } from "./earlyModel";
 import { popup, popupIsOpen, usePageState } from "./pageStore";
 import type { Reply } from "./talkModel";
@@ -77,7 +77,7 @@ export function AgentPanel({ tab }: { tab: string }) {
       <AgentSession id={session} turns={turns} />
     </Aim.Provider>
   );
-  return createPortal(<Frame compact={compact} fresh={turns.length > 0}>{body}</Frame>, document.body);
+  return createPortal(<Frame compact={compact} fresh={turns.length > 0} raised={tab === ASK}>{body}</Frame>, document.body);
 }
 
 async function look(page: ReturnType<typeof sentPage>): Promise<{ page: PageLooks | undefined }> {
@@ -87,7 +87,7 @@ async function look(page: ReturnType<typeof sentPage>): Promise<{ page: PageLook
   return { page: early.seen(reply).page };
 }
 
-function Frame({ compact, fresh, children }: { compact: boolean; fresh: boolean; children: ReactNode }) {
+function Frame({ compact, fresh, raised, children }: { compact: boolean; fresh: boolean; raised: boolean; children: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   const [back] = useState(() => document.activeElement as HTMLElement | null);
   useKeyboardInset(host, compact);
@@ -113,7 +113,7 @@ function Frame({ compact, fresh, children }: { compact: boolean; fresh: boolean;
     </div>
   );
   return (
-    <div ref={host} className={`agentpop agentpage${compact ? " agentpop--sheet" : ""}`}>
+    <div ref={host} className={`agentpop agentpage${compact ? " agentpop--sheet" : raised ? " agentpop--raised" : ""}`}>
       {compact ? (
         <BottomSheet label="Agent" onClose={popup.hide} full={fresh}>{head}{children}</BottomSheet>
       ) : (
