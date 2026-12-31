@@ -101,7 +101,8 @@ claim that no model is connected.
 
 Under the composer:
 
-- The settings chip opens the answer settings: length, model, reasoning, web, live
+- The settings chip (on a phone, the round button at the top right of Ask and
+  Agent) opens the answer settings: length, model, reasoning, web, live
   sources and saved reports. A change lasts for this session. See
   [Agent sessions](agent-sessions.md#settings-for-one-session).
 - **Saved reports** (on) lets what people have saved -- composed files,

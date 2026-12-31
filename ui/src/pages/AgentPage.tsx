@@ -31,6 +31,7 @@ const REACHES = [
 export function AgentPage() {
   const [params, setParams] = useSearchParams();
   const { id: session, turns, busy } = useAgent();
+  const [corner, setCorner] = useState<HTMLElement | null>(null);
   const list = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, staleTime: 30_000, retry: false });
   const count = list.data?.knowledge_bases.filter((entry) => entry.lifecycle === "active").length ?? 0;
   const aimed = useMemo(() => ({ scope: "workspace" as const, knowledgeBase: "", session }), [session]);
@@ -59,7 +60,10 @@ export function AgentPage() {
             <h1>Agent</h1>
             <p className="muted small">Works in all {count > 1 ? `${count} ` : ""}knowledge bases you can open</p>
           </div>
-          {turns.length ? <Button size="small" onClick={agent.clear}>New conversation</Button> : null}
+          <div className="agentpage__corner">
+            {turns.length ? <Button size="small" onClick={agent.clear}>New conversation</Button> : null}
+            <span ref={setCorner} />
+          </div>
         </header>
         <nav className="agentpage__links" aria-label="Your agent">
           {REACHES.map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
@@ -70,7 +74,7 @@ export function AgentPage() {
           <Turns />
         </div>
         <AgentComposer busy={Boolean(busy)} />
-        <AgentSession id={session} turns={turns} />
+        <AgentSession id={session} turns={turns} corner={corner} />
       </div>
     </Aim.Provider>
   );

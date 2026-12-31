@@ -43,6 +43,10 @@
 .agentpage__head :is(h1, p) { margin: 0; }
 .agentpage__head h1 { font-size: 20px; }
 .agentpage__head .btn { flex-shrink: 0; white-space: nowrap; }
+.agentpage__corner { display: flex; flex: none; align-items: center; gap: 8px; }
+.agentpage__corner > span:empty { display: none; }
+.agentpage__corner .floating__button { box-shadow: none; }
+.agentpage__settings--corner { margin: 0; }
 .agentpage__links { display: flex; gap: 4px 14px; width: calc(100% - 48px); max-width: var(--chat-column); margin-inline: auto; overflow-x: auto; font-size: 13px; }
 .agentpage__links a { display: inline-flex; align-items: center; min-height: 28px; white-space: nowrap; }
 .chat.agentpage > .chat__scroll { padding-top: 12px; scroll-padding-top: 12px; }
