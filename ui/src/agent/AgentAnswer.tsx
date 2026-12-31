@@ -1,11 +1,13 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { knowledgeBases } from "../api/knowledgeBases";
-import type { ChatAnswer, Citation } from "../api/types";
+import type { ChatAnswer, Citation, LateChecks } from "../api/types";
 import { AnswerBody } from "../chat/AnswerBody";
 import { HowAnswered, TrustLine } from "../chat/AnswerChrome";
-import { TraceCard } from "../chat/AnswerExtras";
+import { ConflictCard, TraceCard } from "../chat/AnswerExtras";
+import { SpeedLedger, StillChecking, useLateChecks } from "../chat/SpeedLedger";
+import { withLate } from "../chat/speedModel";
 import { McpAppFrame } from "../chat/McpAppFrame";
 import { citedFile, openable, webLink } from "../chat/SourceStrip";
 import { Button } from "../components/form";
@@ -15,8 +17,11 @@ import { useAim } from "./aim";
 import { placeLabel } from "../browser/moments";
 import { citedBases } from "./workspaceModel";
 
-export function AgentAnswer({ answer, onSay }: { answer: ChatAnswer; onSay: (text: string) => void }) {
+export function AgentAnswer({ answer: given, onSay }: { answer: ChatAnswer; onSay: (text: string) => void }) {
   const said = useRef<HTMLDivElement>(null);
+  const [told, setTold] = useState<LateChecks | null>(null);
+  const checking = useLateChecks(told ? { ...given, late: told } : given, setTold);
+  const answer = useMemo(() => (told ? withLate(given, told) : given), [given, told]);
   const navigate = useNavigate();
   const { dispatch } = useSession();
   const { open } = useAim();
@@ -67,12 +72,15 @@ export function AgentAnswer({ answer, onSay }: { answer: ChatAnswer; onSay: (tex
           ))}
         </section>
       ) : null}
+      {answer.conflicts?.pairs?.length ? <ConflictCard pairs={answer.conflicts.pairs} onCite={cite} /> : null}
+      <StillChecking on={checking} />
       {answer.withheld ? <p className="msg__hint">{answer.withheld} {answer.withheld === 1 ? "document is" : "documents are"} not shared with you, so this answer leaves {answer.withheld === 1 ? "it" : "them"} out.</p> : null}
       {answer.error ? <p className="error small">{answer.error}</p> : null}
       <div className="msg__actions" role="group" aria-label="This answer">
         <Listen item={{ kind: "text", text: answer.answer }} target={said} answers />
         <Button size="small" onClick={() => onSay("That's wrong")} title="Give the right answer. It is used from now on">Correct this</Button>
       </div>
+      <SpeedLedger timings={answer.timings} />
       {answer.steps?.length ? <HowAnswered answer={answer}><TraceCard answer={answer} /></HowAnswered> : null}
     </div>
   );

@@ -8,6 +8,7 @@ from typing import Any
 
 DSN = "PHEASANT_TEST_POSTGRES_DSN"
 SETS = Path("benchmarks/public")
+LATENCY = Path("benchmarks/assistant-latency-pheasant-kb.jsonl")
 REQUESTS = Path("benchmarks/agent-requests.jsonl")
 
 
@@ -18,10 +19,18 @@ def add_parser(commands: Any) -> None:
     )
     parser.add_argument(
         "set",
-        choices=("pr", "places", "requests"),
+        choices=("pr", "places", "requests", "latency"),
         help="pr: the free set, with no paid model. places: whether a running knowledge base "
         "finds the right page, picture or moment for your questions. requests: whether the agent "
-        "plans 120 requests right, with the model of --config. It changes nothing.",
+        "plans 120 requests right, with the model of --config. latency: how long a running "
+        "knowledge base takes for each stage of a search, or with --answers of an answer.",
+    )
+    parser.add_argument("--kb", default="", help="latency: the knowledge base to ask.")
+    parser.add_argument("--repeats", type=int, default=3, help="latency: times each case is run.")
+    parser.add_argument(
+        "--answers",
+        action="store_true",
+        help="latency: ask for answers, which costs model calls. Off: searches only.",
     )
     parser.add_argument("--questions", type=Path, help="places, requests: the questions file.")
     parser.add_argument("--at-once", type=int, default=4, help="requests: how many at a time.")
@@ -72,6 +81,8 @@ def handle(args: argparse.Namespace) -> int:
 
     if args.set == "places":
         return _places(args)
+    if args.set == "latency":
+        return _latency(args)
     if args.set == "requests":
         return _requests(args)
     if not args.dsn:
@@ -127,6 +138,33 @@ def _places(args: argparse.Namespace) -> int:
         with args.summary.open("a", encoding="utf-8") as handle_:
             handle_.write(summary)
     return 0
+
+
+def _latency(args: argparse.Namespace) -> int:
+    from pheasant.evaluation import latency
+
+    try:
+        rows = latency.load(args.questions or LATENCY)
+    except (OSError, ValueError) as error:
+        print(error)
+        return 2
+    if not args.kb:
+        print("Pass --kb: the knowledge base to ask.")
+        return 2
+    repeats = max(1, args.repeats)
+    kind = latency.ANSWER if args.answers else latency.SEARCH
+    if args.answers:
+        print(f"Asking {len(rows) * repeats} questions. Each one costs model calls.")
+    token = os.environ.get(args.token_env, "")
+    result = latency.run(args.url, token, args.kb, rows, kind, repeats)
+    summary = latency.markdown(result)
+    print("\n" + summary)
+    if args.out:
+        _write(args.out, result)
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as handle_:
+            handle_.write(summary)
+    return 1 if result["failed"] else 0
 
 
 def _requests(args: argparse.Namespace) -> int:

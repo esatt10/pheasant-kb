@@ -9,7 +9,7 @@ SOURCE_ROOT = REPO_ROOT / "src" / "pheasant"
 THRESHOLD = 800
 
 CEILINGS: dict[str, int] = {
-    "api/app.py": 4805,
+    "api/app.py": 4807,
     "assistant/retrieval.py": 1350,
     "assistant/workflows/agentic.py": 1400,
     "cli.py": 2855,

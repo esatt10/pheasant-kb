@@ -14,6 +14,8 @@ import { AgentSession } from "./AgentSession";
 import { Turns } from "./Turns";
 import { Aim } from "./aim";
 import { ASK, aboutSays, chipsOf, sentPage, showsBase, type Offer, type PageLooks } from "./pageModel";
+import { PassagesFound } from "../chat/SpeedLedger";
+import { useAhead } from "./ahead";
 import { early } from "./earlyModel";
 import { popup, popupIsOpen, usePageState } from "./pageStore";
 import type { Reply } from "./talkModel";
@@ -25,7 +27,7 @@ const HOLDS = ".modal, .cmdbar, .answer-settings--open, .menu";
 
 export function AgentPanel({ tab }: { tab: string }) {
   const compact = useMediaQuery("(max-width: 860px)");
-  const { id: session, turns, busy } = useAgent();
+  const { id: session, turns, busy, draft } = useAgent();
   const { open, picked: ticked, selected, left } = usePageState();
   const picked = useMemo(() => [...selected, ...ticked], [selected, ticked]);
   const base = useActiveKnowledgeBase();
@@ -34,6 +36,7 @@ export function AgentPanel({ tab }: { tab: string }) {
     [tab, base.id, open, picked, left],
   );
   const whole = useMemo(() => sentPage(now), [now]);
+  const ahead = useAhead(draft, base.id, Boolean(busy));
   const looks = useQuery({
     queryKey: ["agent-page", whole],
     queryFn: async () => (await look(whole)).page,
@@ -73,6 +76,7 @@ export function AgentPanel({ tab }: { tab: string }) {
           {looks.data.offers.map((offer) => <Button key={offer.label} size="small" onClick={() => take(offer)}>{offer.label}</Button>)}
         </div>
       ) : null}
+      <PassagesFound found={ahead} />
       <AgentComposer busy={Boolean(busy)} placeholder={chips.some((one) => one.key !== "knowledge_base") ? "Ask about this, or say what to do" : "Ask, or say what to do"} onSay={say} />
       <AgentSession id={session} turns={turns} />
     </Aim.Provider>

@@ -14,6 +14,7 @@ import { MediaPanel } from "../admin/MediaPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
 import { KnowledgeBaseAccessPanel } from "../admin/KnowledgeBaseAccessPanel";
 import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
+import { SpeedPanel } from "../admin/SpeedPanel";
 import { SettingsList } from "../admin/SettingsList";
 import { lookable, pageLabel, settle, type AdminArea } from "../admin/settingsModel";
 import { useAdminSettings, useNeeds } from "../admin/useAdminSettings";
@@ -112,6 +113,7 @@ export function AdminPage() {
             {current.id === "access" ? <AccessPanel /> : null}
             {current.id === "models" ? <ModelsPanel /> : null}
             {current.id === "usage" ? <UsagePanel /> : null}
+            {current.id === "speed" ? <SpeedPanel /> : null}
             {current.id === "health" ? <HealthPanel /> : null}
             {current.id === "telemetry" ? <TelemetryPanel onOpenTab={open} /> : null}
             {current.id === "controls" ? <KillSwitchPanel /> : null}

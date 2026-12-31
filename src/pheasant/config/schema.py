@@ -333,7 +333,12 @@ class SearchSettings(ModelMixin):
     vector_store: VectorStoreSettings = field(default_factory=VectorStoreSettings)
     ranking: SearchRankingSettings = field(default_factory=SearchRankingSettings)
     wasm_relationship_search: bool = False
+    graph_budget_ms: float | None = None
     live: LiveSearchSettings = field(default_factory=LiveSearchSettings)
+
+    def __post_init__(self) -> None:
+        if self.graph_budget_ms is not None and not 20 <= float(self.graph_budget_ms) <= 30000:
+            raise ValueError("search.graph_budget_ms must be from 20 to 30000, or null")
 
 
 @dataclass

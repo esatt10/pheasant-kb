@@ -18,6 +18,7 @@ from pheasant.assistant.chat import (
 from pheasant.assistant.providers import ProviderError, collect_token_usage
 from pheasant.assistant.retrieval import skip_note
 from pheasant.assistant.workflows import WorkflowRequest, WorkflowResult, WorkflowStep, evidence
+from pheasant.stage_clock import stage
 
 
 class SimpleWorkflow:
@@ -77,18 +78,21 @@ class SimpleWorkflow:
             )
             return found
 
-        passages = timed_search(request.search_question or request.question, 0, "question")
-        carried_from = conversation.carried_question(request.history)
-        if request.search_question and carried_from:
-            passages = conversation.carry(
-                passages,
-                timed_search(carried_from, 1, "prior question"),
-            )
+        with stage("retrieve"):
+            passages = timed_search(request.search_question or request.question, 0, "question")
+            carried_from = conversation.carried_question(request.history)
+            if request.search_question and carried_from:
+                passages = conversation.carry(
+                    passages,
+                    timed_search(carried_from, 1, "prior question"),
+                )
+        request.show(passages)
         citations = passages_to_citations(passages, limit)
         node_ids = [c["node_id"] for c in citations if c.get("node_id")]
-        facts, figures, evidence_timings = evidence.gather(
-            retriever, citations, int(options.get("max_facts", 12))
-        )
+        with stage("links"):
+            facts, figures, evidence_timings = evidence.gather(
+                retriever, citations, int(options.get("max_facts", 12))
+            )
         fanout_timings.extend(evidence_timings)
         steps.append(
             WorkflowStep(
@@ -112,12 +116,13 @@ class SimpleWorkflow:
         answering_depth = "medium" if depth == "long" else depth
         if llm is not None and citations:
             read_started = time.perf_counter()
-            documents = hydrate_citations(
-                retriever,
-                citations,
-                options,
-                question=request.search_question or request.question,
-            )
+            with stage("read"):
+                documents = hydrate_citations(
+                    retriever,
+                    citations,
+                    options,
+                    question=request.search_question or request.question,
+                )
             if documents:
                 steps.append(
                     WorkflowStep(
@@ -130,7 +135,7 @@ class SimpleWorkflow:
                 request.report(steps[-1])
             try:
                 answer_started = time.perf_counter()
-                with collect_token_usage() as usage:
+                with collect_token_usage() as usage, stage("write"):
                     answer = llm.complete(
                         system_prompt_for(
                             intent,

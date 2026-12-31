@@ -50,6 +50,7 @@ from pheasant.assistant.workflows.compose import (
 from pheasant.assistant.workflows.evidence import gather as gather_evidence
 from pheasant.config import model_abilities
 from pheasant.search import media_hits
+from pheasant.stage_clock import stage
 
 logger = logging.getLogger(__name__)
 
@@ -857,7 +858,10 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
     draft = decision_gates.prepare_synthesis(state, ctx, options, passages)
     passages, llm = draft.passages, draft.llm
     citations = passages_to_citations(passages, int(options["max_context_passages"]))
-    facts, figures, evidence_timings = gather_evidence(retriever, citations, options["max_facts"])
+    with stage("links"):
+        facts, figures, evidence_timings = gather_evidence(
+            retriever, citations, options["max_facts"]
+        )
 
     if llm is None or not citations:
         return {
@@ -868,7 +872,10 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
             "answer_mode": "extractive",
         }
     read_started = time.perf_counter()
-    documents = hydrate_citations(retriever, citations, options, question=reading_question(state))
+    with stage("read"):
+        documents = hydrate_citations(
+            retriever, citations, options, question=reading_question(state)
+        )
     read_seconds = time.perf_counter() - read_started
     steps = [*state.get("steps", []), *draft.steps]
     if documents:
@@ -890,14 +897,11 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
             )
             steps.extend(long_steps)
         else:
-            system = (
-                system_prompt_for(
-                    intent,
-                    "short" if whole else depth,
-                    figures=bool(figures),
-                    form=options.get("form"),
-                )
-                + draft.system_suffix
+            system = system_prompt_for(
+                intent,
+                "short" if whole else depth,
+                figures=bool(figures),
+                form=options.get("form"),
             )
             prompt = build_prompt(
                 state["question"],
@@ -910,7 +914,9 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
             earlier = revision_draft(options) if whole else ""
             answer = llm.complete(
                 system + (REVISE_RULE if earlier else ""),
-                prompt + (f"\n\nDRAFT TO CORRECT:\n{earlier}" if earlier else ""),
+                prompt
+                + draft.prompt_suffix
+                + (f"\n\nDRAFT TO CORRECT:\n{earlier}" if earlier else ""),
                 max_output_tokens=options.get("max_output_tokens"),
                 **({"on_delta": draft.on_delta} if draft.on_delta else {}),
             )
@@ -1092,7 +1098,7 @@ def build_graph(options: dict[str, Any], nodes: dict[str, Any] | None = None):
     ):
         builder.add_node(
             name,
-            _bind(nodes.get(name, NODES[name])),
+            _bind(nodes.get(name, NODES[name]), name),
         )
     builder.add_edge(START, "classify")
     builder.add_conditional_edges(
@@ -1122,15 +1128,28 @@ def build_graph(options: dict[str, Any], nodes: dict[str, Any] | None = None):
     return compiled
 
 
-def _bind(fn):
+SHOWS = ("retrieve", "broaden")
+
+
+def _stage_of(name: str, state: dict) -> str:
+    if name == "synthesize":
+        return "rewrite" if state.get("repair_reason") else "write"
+    if name == "accept":
+        return "recheck" if int(state.get("repairs") or 0) else "check"
+    return name
+
+
+def _bind(fn, name: str = ""):
     def node(state, config):
         ctx = config["configurable"]["ctx"]
         before = len(state.get("steps") or [])
         started = time.perf_counter()
-        with collect_token_usage() as usage:
+        with collect_token_usage() as usage, stage(_stage_of(name or fn.__name__, state)):
             result = fn(state, ctx)
         elapsed = time.perf_counter() - started
         request = ctx.get("request")
+        if name in SHOWS and request is not None and isinstance(result, dict):
+            request.show(result.get("passages") or [])
         if isinstance(result, dict):
             new_steps = (result.get("steps") or [])[before:]
             if new_steps:

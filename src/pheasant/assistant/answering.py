@@ -18,6 +18,7 @@ from pheasant.assistant.redraw import redraw_handle as redraw_handle
 from pheasant.config import model_abilities
 from pheasant.connections import environment as connection_environment
 from pheasant.search.criteria import scoped_sources
+from pheasant.stage_clock import stage
 
 logger = logging.getLogger(__name__)
 SCOPED = frozenset({"@current", "@dir", "@exclude", "@wiki"})
@@ -350,7 +351,7 @@ def answer_question(
     rewrite_started = time.perf_counter()
     from pheasant.assistant.providers import collect_token_usage
 
-    with collect_token_usage() as rewrite_usage:
+    with collect_token_usage() as rewrite_usage, stage("read_question"):
         if not deterministic:
             search_question, how = conversation.standalone_question(question, turns, llm)
         else:

@@ -6,8 +6,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from pheasant import stage_clock
+from pheasant.assistant import after_answer, correction_words, request_reader, set_words
 from pheasant.assistant import agent_words as words
-from pheasant.assistant import correction_words, request_reader, set_words
 from pheasant.persistence import action_sets as set_store
 from pheasant.persistence import step_lists
 from pheasant.security.authorization import PermissionDenied, require_permission
@@ -37,12 +38,14 @@ from pheasant.services import (
     request_plan,
     schedules,
     session_settings,
+    speed,
     step_blanks,
     step_cards,
     step_runner,
     virtual_kbs,
 )
 from pheasant.services.errors import InvalidRequest, ReadOnlyComposition, ServiceError
+from pheasant.telemetry import stage_ledger
 
 MOST_TEXT = 8_000
 Part = dict[str, Any]
@@ -380,7 +383,7 @@ def _question(talk: Talk, text: str) -> None:
         talk.text(f"I looked only in {agent_page.listed(narrow.names)}.", "note")
     given.pop("knowledge_bases", None)
     sources = given.pop("source_names", None)
-    with agent_timing.part(agent_timing.ANSWER):
+    with agent_timing.part(agent_timing.ANSWER), after_answer.bound(after_answer.After()):
         found = answer(
             talk.context,
             AnswerRequest(
@@ -439,7 +442,14 @@ def reply(context: ServiceContext, say: Say, strict: bool = False) -> dict[str, 
         scope = talk.scope
     talk.page = agent_page.read(context, page, scope)
     here, session = kb_scope.bound(scope.here), agent_session.bound(talk.session)
-    with here, session, agent_timing.clock() as took, agent_searching.recorded(talk, text) as step:
+    timing = stage_clock.clocked()
+    with (
+        here,
+        session,
+        agent_timing.clock() as took,
+        timing as clock,
+        agent_searching.recorded(talk, text) as step,
+    ):
         if outside:
             talk.parts += agent_scope.hand_over(scope, text)
             intent = "manage"
@@ -452,6 +462,14 @@ def reply(context: ServiceContext, say: Say, strict: bool = False) -> dict[str, 
                 "shown": [part["type"] for part in talk.parts],
                 "took": took.told(),
             }
+    timed: dict[str, Any] = {}
+    speed.attach(
+        context,
+        scope.here or context.config.knowledge_base_id,
+        stage_ledger.AGENT,
+        timed,
+        clock,
+    )
 
     return {
         "scope": scope.kind,
@@ -463,6 +481,7 @@ def reply(context: ServiceContext, say: Say, strict: bool = False) -> dict[str, 
         "suggestions": [{"label": label, "say": said} for label, said in SUGGESTED],
         **({"page": _looks(talk)} if talk.page is not None and intent == "opening" else {}),
         **({"early": True} if _early_on(context) else {}),
+        **timed,
     }
 
 

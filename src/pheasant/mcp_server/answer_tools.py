@@ -4,6 +4,11 @@ from typing import Any
 
 from pheasant.mcp_server.descriptions import TOOLS
 
+GET_SPEED = (
+    "Median and 95th percentile time of each stage of answers, searches and agent steps over "
+    "``days`` days, by surface (ui, api, mcp, a2a, cli)."
+)
+
 
 class AnswerTools:
     services: Any
@@ -34,6 +39,18 @@ class AnswerTools:
             offset=offset,
             principal=principal,
         )
+
+    def answer_checks(self, knowledge_base: str, run_id: str, wait_seconds: float = 0.0) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import answer_late
+
+        return answer_late.read(self.services, run_id, wait_seconds)
+
+    def speed_report(self, knowledge_base: str, days: int = 7) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import speed
+
+        return speed.describe(self.services, knowledge_base, days)
 
     def resolve_conflict(
         self,
@@ -88,7 +105,11 @@ def register_answer_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         limit: int = 50,
         offset: int = 0,
         principal: str | None = None,
+        run_id: str | None = None,
+        wait_seconds: float = 0.0,
     ) -> dict:
+        if action == "answer":
+            return tools.answer_checks(knowledge_base, run_id or "", wait_seconds)
         if action == "list":
             return tools.list_conflicts(
                 knowledge_base, status, source_name, None, limit, offset, principal
@@ -96,6 +117,11 @@ def register_answer_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         return tools.resolve_conflict(
             knowledge_base, conflict_id or "", action, side, note, principal
         )
+
+    @mcp.tool(description=GET_SPEED)
+    @anticipated
+    def get_speed(knowledge_base: str, days: int = 7) -> dict:
+        return tools.speed_report(knowledge_base, days)
 
     @mcp.tool(description=TOOLS["configure_answer_reuse"])
     @anticipated

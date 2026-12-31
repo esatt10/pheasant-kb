@@ -10,7 +10,7 @@ from contextvars import Context, copy_context
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant import cancel_scope
+from pheasant import cancel_scope, stage_clock
 from pheasant.assistant import manage_words as words
 from pheasant.assistant.request_reader import Step
 from pheasant.persistence import approvals as approval_store
@@ -41,9 +41,11 @@ from pheasant.services.errors import (
     RunLimit,
     ServiceError,
 )
+from pheasant.telemetry import stage_ledger
 
 logger = logging.getLogger(__name__)
 SIDE_BY_SIDE = 3
+READS_AT_ONCE = 6
 WORKERS = 4
 MOST_MISSED = 30
 BEAT_SECONDS = 5.0
@@ -316,7 +318,43 @@ def _walk(context: ServiceContext, held: dict[str, Any], claim: str) -> str:
                     return store.WAITING
                 fine = all(one["state"] in (store.DONE, store.UNDONE) for one in rows)
                 return store.DONE if fine else store.ENDED
+            reads = _leading_reads(ready)
+            if len(reads) > 1:
+                _side_by_side(context, held, claim, reads, scope)
+                continue
             _one(context, held, claim, ready[0], rows, scope)
+
+
+def _leading_reads(ready: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    kept = []
+    for one in ready:
+        if one["said"]["do"] not in words.READS:
+            break
+        kept.append(one)
+    return kept[:READS_AT_ONCE]
+
+
+def _side_by_side(
+    context: ServiceContext,
+    held: dict[str, Any],
+    claim: str,
+    reads: list[dict[str, Any]],
+    scope: agent_scope.Scope,
+) -> None:
+    with ThreadPoolExecutor(len(reads), thread_name_prefix="pheasant-agent-read") as pool:
+        going = [
+            pool.submit(copy_context().run, _read_step, context, held, claim, one, scope)
+            for one in reads
+        ]
+    for one, work in zip(reads, going, strict=True):
+        failed = work.exception()
+        if isinstance(failed, cancel_scope.Stopped):
+            raise failed
+        if failed is not None:
+            logger.error("step %s of agent list %s failed", one["n"], held["id"], exc_info=failed)
+            store.end_step(
+                context.state, held["id"], one["n"], store.FAILED, {"error": "It did not work."}
+            )
 
 
 def _met(one: Mapping[str, Any], by_n: Mapping[int, Mapping[str, Any]]) -> bool:
@@ -415,6 +453,7 @@ def _one(
     kin = _kin(context, one, rows, scope)
     if not store.begin_step(context.state, list_id, claim, n):
         return
+    clock = stage_clock.StageClock()
     try:
         done = _do(context, held, one)
     except fail as exc:
@@ -431,6 +470,7 @@ def _one(
         _next_part(context, held, one, done, scope)
         return
     result = {name: done[name] for name in ("says", "open", "can_undo", "deleted") if name in done}
+    result["ms"] = _spent(context, clock)
     job = _job(one, done)
     if job:
         result["job"] = job
@@ -553,6 +593,7 @@ def _read_step(
 
     if not store.begin_step(context.state, held["id"], claim, one["n"]):
         return
+    clock = stage_clock.StageClock()
     try:
         said = _said(one)
         heard = manage_hear.settle(context, words.Managed(said.do, True, dict(said.values)), scope)
@@ -562,8 +603,15 @@ def _read_step(
     except (ServiceError, PermissionDenied) as exc:
         store.end_step(context.state, held["id"], one["n"], store.FAILED, {"error": in_words(exc)})
         return
-    result = {"says": agent_talk_text.as_text(parts), "parts": parts}
+    result = {"says": agent_talk_text.as_text(parts), "parts": parts, "ms": _spent(context, clock)}
     store.end_step(context.state, held["id"], one["n"], store.DONE, result)
+
+
+def _spent(context: ServiceContext, clock: stage_clock.StageClock) -> int:
+    report = clock.report()
+    kb_id = kb_scope.requested() or context.config.knowledge_base_id
+    stage_ledger.LEDGER.record(context.state, kb_id, stage_ledger.AGENT, report)
+    return round(report["total_ms"])
 
 
 def _close(context: ServiceContext, held: dict[str, Any], to: str) -> None:

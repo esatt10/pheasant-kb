@@ -181,6 +181,7 @@ def check(
     kb_id: str,
     settings: Any,
     llm: Any,
+    defer: bool = False,
 ) -> dict[str, Any]:
     started = time.monotonic()
     citations = [c for c in payload.get("citations") or [] if isinstance(c, dict)]
@@ -203,7 +204,9 @@ def check(
     known = _ledger(state, kb_id, [p[0] for p in pairs])
     fresh = [p for p in pairs if p[0] not in known]
     block["reused"] = len(pairs) - len(fresh)
-    if fresh and llm is None:
+    if fresh and defer:
+        block["pending"] = len(fresh)
+    elif fresh and llm is None:
         block["skipped"] = "no model connected"
     elif fresh:
         try:
@@ -257,7 +260,8 @@ def check(
             continue
         block["pairs"].append(_shown(key, verdict, a_cite, a_row, b_cite, b_row))
     block["seconds"] = round(time.monotonic() - started, 3)
-    _note(payload, block["pairs"])
+    if not defer or not fresh:
+        _note(payload, block["pairs"])
     return block
 
 

@@ -16,6 +16,7 @@ from pheasant.terminal import catalog, flags, sets, show, wire
 from pheasant.terminal.wire import Failed, Region
 
 ENDED = frozenset({"failed", "superseded", "removed"})
+TIMED = frozenset({"ask_knowledge_base", "search_context"})
 SKIPPED_FOLDERS = frozenset({"node_modules", "__pycache__"})
 
 
@@ -70,6 +71,10 @@ def run_tool(said: str, argv: list[str]) -> int:
     if places:
         places = [one for one in places if one in tool.fields]
     parser = flags.parser_for(tool, f"pheasant {said}", places)
+    if tool.name in TIMED:
+        parser.add_argument(
+            "--timings", action="store_true", default=False, help="say where the time went"
+        )
     given = parser.parse_args(argv)
     values = flags.values(tool, given, place.knowledge_base)
     try:
@@ -79,8 +84,29 @@ def run_tool(said: str, argv: list[str]) -> int:
         if full is None:
             raise
         held, others = catalog.call(place, tool, full, given.timeout)
+    if tool.name == "ask_knowledge_base" and "run_id" not in values:
+        held = _checked(place, held, values, given.timeout)
     show.show(tool.name, held, others, given)
+    if getattr(given, "timings", False) and not given.__dict__.get("json"):
+        show.note(show.timings(held))
     return wire.OK
+
+
+def _checked(place: Region, held: Any, values: dict[str, Any], timeout: float) -> Any:
+    late = held.get("late") if isinstance(held, dict) else None
+    if not late or late.get("status") != "running":
+        return held
+    base = held.get("knowledge_base") or values.get("knowledge_base")
+    asked = {"action": "answer", "run_id": late["answer"], "wait_seconds": 20}
+    try:
+        tool = catalog.find(place, "conflicts", (*SHORT, *OWN))
+        found, _ = catalog.call(place, tool, {**asked, "knowledge_base": base}, timeout)
+    except Failed:
+        return held
+    if not isinstance(found, dict):
+        return held
+    more = {"conflicts": found["conflicts"]} if found.get("conflicts") else {}
+    return {**held, **more, "late": found}
 
 
 def list_tools(argv: list[str]) -> int:

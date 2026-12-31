@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
+import type { FoundPassages } from "../api/types";
 import { STEP_LABELS } from "../chat/ChatPanel";
+import { PassagesFound } from "../chat/SpeedLedger";
 import { Button } from "../components/form";
 import type { ChatTurn, Told } from "../state/session";
 import { AgentAnswer } from "./AgentAnswer";
@@ -11,7 +13,7 @@ function inOne(names: string[]): string {
 }
 
 export function Turns() {
-  const { turns, busy, steps, planned, preview } = useAgent();
+  const { turns, busy, steps, planned, preview, found } = useAgent();
   const newest = turns[turns.length - 1];
   const ends = useRef(new Map<string, HTMLDivElement>());
   const show = (id: string) => ends.current.get(id)?.scrollIntoView({ block: "start" });
@@ -40,6 +42,7 @@ export function Turns() {
             doing={last ? (STEP_LABELS[last.name] ?? last.name) : "Reading what you want…"}
             planned={turn.id === busy ? planned : []}
             preview={turn.id === busy ? preview : ""}
+            found={turn.id === busy ? found : null}
             onShown={turn.id === newest?.id ? () => show(turn.id) : undefined}
           />
         </div>
@@ -48,13 +51,14 @@ export function Turns() {
   );
 }
 
-function Said({ turn, newest, busy, doing, planned, preview, onShown }: {
+function Said({ turn, newest, busy, doing, planned, preview, found, onShown }: {
   turn: ChatTurn;
   newest: boolean;
   busy: boolean;
   doing: string;
   planned: string[];
   preview: string;
+  found: FoundPassages | null;
   onShown?: () => void;
 }) {
   const { told, about } = turn;
@@ -103,6 +107,7 @@ function Said({ turn, newest, busy, doing, planned, preview, onShown }: {
       <span className="thinking"><span className="spinner" /> {planned.length ? "Planning the rest…" : doing}</span>
       {planned.length ? <ol className="talk__planned" aria-label="Steps so far">{planned.map((says, at) => <li key={at}>{says}</li>)}</ol> : null}
       {preview ? <div className="msg__bubble agentpage__preview"><small>Draft answer · checking citations</small><div>{preview}</div></div> : null}
+      <PassagesFound found={found} />
     </div>
   );
 }

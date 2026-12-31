@@ -63,6 +63,7 @@ PAGES = tuple(
         ("media", BASES, "Pages, pictures and video", SECURITY),
         ("guard", BASES, "Content guard", SETTINGS_MANAGE),
         ("usage", SPENDING, "Usage", SECURITY),
+        ("speed", SPENDING, "Speed", SETTINGS_MANAGE),
         ("limits", SPENDING, "Limits", SECURITY),
         ("audit", SPENDING, "Audit", SECURITY),
         ("telemetry", SPENDING, "Telemetry", SECURITY),

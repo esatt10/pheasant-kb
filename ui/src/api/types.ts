@@ -973,7 +973,75 @@ export interface AnswerOrigin {
   resets_at?: string;
 }
 
+export interface TimedStage {
+  stage: string;
+  start_ms: number;
+  ms: number;
+  within?: string;
+  outcome?: string;
+  model?: string | null;
+  model_calls?: number;
+  input_tokens?: number;
+  cached_input_tokens?: number;
+  uncached_input_tokens?: number;
+  output_tokens?: number;
+}
+
+export interface AnswerTimings {
+  total_ms: number;
+  named_ms: number;
+  unnamed_ms: number;
+  unnamed_share: number;
+  stages: TimedStage[];
+  first_passages_ms?: number;
+  first_words_ms?: number;
+}
+
+export interface FoundPassages {
+  found: number;
+  passages: {
+    title: string;
+    relative_path?: string | null;
+    source_id?: string | null;
+    node_id?: string | null;
+    chunk_id?: string | null;
+    heading_path?: string | null;
+    preview: string;
+  }[];
+}
+
+export interface LateChecks {
+  answer: string;
+  status: "running" | "done" | "failed" | "interrupted";
+  checks: string[];
+  conflicts?: ChatAnswer["conflicts"];
+  steps?: WorkflowStep[];
+  note?: string;
+  acceptance?: Record<string, unknown> | null;
+  seconds?: number;
+}
+
+export interface SpeedStage {
+  kind: string;
+  surface: string;
+  stage: string;
+  count: number;
+  p50_ms: number | null;
+  p95_ms: number | null;
+}
+
+export interface SpeedReport {
+  knowledge_base: string;
+  days: number;
+  since: string;
+  precision: string;
+  stages: SpeedStage[];
+}
+
 export interface ChatAnswer {
+  timings?: AnswerTimings;
+  late?: LateChecks;
+  cut_off?: string[];
   loading?: LoadingSource[];
   origins?: AnswerOrigin[];
   coverage?: SearchCoverage;

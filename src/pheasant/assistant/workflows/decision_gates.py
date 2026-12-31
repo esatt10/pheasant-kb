@@ -6,7 +6,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any, TypedDict
 
-from pheasant.assistant import decisions
+from pheasant.assistant import after_answer, decisions
 from pheasant.assistant.catalog import OPENAI_WIRE
 from pheasant.assistant.decisions import Decider, DecisionUnavailable
 from pheasant.assistant.workflows import WorkflowStep, drafting
@@ -368,7 +368,7 @@ def route_after_grade(state: dict, ctx: dict, options: dict) -> str | None:
 class Draft:
     passages: list
     llm: Any
-    system_suffix: str = ""
+    prompt_suffix: str = ""
     on_delta: Any = None
     effort: str | None = None
     steps: list[WorkflowStep] = field(default_factory=list)
@@ -404,7 +404,7 @@ def prepare_synthesis(state: dict, ctx: dict, options: dict, passages: list) -> 
                 )
             )
     if repairing:
-        draft.system_suffix = (
+        draft.prompt_suffix = (
             "\n\nREVISION: a reviewer judged an earlier draft of this answer "
             f"{state['repair_reason']}. Write it again so that every claim is stated by the "
             "passage it cites, and answer the question that was asked."
@@ -470,7 +470,32 @@ def with_gap(answer: str, gap: str) -> str:
     return f"{answer}\n\nEvidence gap: {gap}" if answer else f"Evidence gap: {gap}"
 
 
+def _judged_later(state: dict, ctx: dict) -> dict | None:
+    decider: Decider | None = ctx.get("decider")
+    after = after_answer.waiting()
+    repairs = int(state.get("repairs") or 0)
+    if after is None or decider is None or decider.mode != "beta" or not repairs:
+        return None
+    if repairs < decider.max_repairs or state.get("pending_gap") or decider.unavailable_reason:
+        return None
+    if state.get("answer_mode") != "llm" or not state.get("answer"):
+        return None
+
+    def check() -> dict[str, Any]:
+        found = _judge_answer({**state, "steps": [], "decision_log": []}, ctx)
+        return {
+            "acceptance": found.get("acceptance"),
+            "acceptance_detail": " ".join(one.detail for one in found.get("steps") or []),
+        }
+
+    after.add("acceptance", check)
+    entry = {"gate": "accept", "outcome": "after", "seconds": 0.0, "repairs": repairs}
+    return _accept_step(state, "rewritten once; the rewrite is judged after the answer", entry)
+
+
 def accept_node(state: dict, ctx: dict) -> dict:
+    if (later := _judged_later(state, ctx)) is not None:
+        return {"repair_pending": False, "acceptance": {}, **later}
     update = {"repair_pending": False, **_judge_answer(state, ctx)}
     settled = update.pop("_settled", None)
     gap = str(state.get("pending_gap") or "")

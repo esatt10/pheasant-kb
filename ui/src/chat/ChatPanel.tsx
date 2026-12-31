@@ -16,6 +16,7 @@ import type {
   Citation,
   ModelRoutingPolicy,
   VisualResponse,
+  FoundPassages,
   WorkflowStep,
 } from "../api/types";
 import { useArchiveRefresh } from "../browser/archive";
@@ -64,6 +65,8 @@ import type { OpenFile } from "../state/browserNavigation";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { LoadBar } from "../activity/LoadCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
+import { PassagesFound, SpeedLedger, StillChecking, useLateChecks } from "./SpeedLedger";
+import { withLate } from "./speedModel";
 import { Listen } from "../speech/Listen";
 import { settingsLabel } from "./trustModel";
 import { useCaptureAttach } from "./captureAttach";
@@ -195,6 +198,7 @@ export function ChatPanel({
   const turnRefs = useRef(new Map<string, HTMLDivElement>());
   const [progress, setProgress] = useState<WorkflowStep[]>([]);
   const [answerPreview, setAnswerPreview] = useState("");
+  const [found, setFound] = useState<FoundPassages | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   useKeyboardInset(chatRef, compact);
   const catalog = useQuery({ queryKey: ["models"], queryFn: api.models, staleTime: 60_000 });
@@ -292,6 +296,7 @@ export function ChatPanel({
       const epoch = ++askEpochRef.current;
       setProgress([]);
       setAnswerPreview("");
+      setFound(null);
       const onAnswer = (answer: ChatAnswer) => {
         if (askEpochRef.current !== epoch) return;
         setProgress([]);
@@ -332,6 +337,9 @@ export function ChatPanel({
         onAnswer,
         (delta) => {
           if (askEpochRef.current === epoch) setAnswerPreview((previous) => previous + delta);
+        },
+        (seen) => {
+          if (askEpochRef.current === epoch) setFound(seen);
         },
       );
     },
@@ -728,6 +736,7 @@ export function ChatPanel({
                     <div>{answerPreview}</div>
                   </div>
                 ) : null}
+                <PassagesFound found={found} />
                 {progress.length > 0 ? (
                   <ol className="progress">
                     {progress.map((step, index) => (
@@ -934,6 +943,7 @@ export function AnswerTurn({
       forgetMarks();
     },
   });
+  const checking = useLateChecks(answer, (told) => onUpdated(withLate(answer, told)));
   const [fix, setFix] = useState<{ draft: CorrectionDraft } | { made: Correction } | null>(null);
   const correct = useMutation({
     mutationFn: () => learningApi.draft({ question, answer: answer.answer, answer_id: answerId, documents: pagesOf(answer) }),
@@ -1078,6 +1088,7 @@ export function AnswerTurn({
       {answer.live?.questions?.length ? (
         <AgentQuestions questions={answer.live.questions} onAskAgain={() => onAsk(answer.question)} />
       ) : null}
+      <StillChecking on={checking} />
       <ReuseNote answer={answer} onAsk={onAsk} />
       {browsed ? (
         <p className="msg__hint">
@@ -1199,6 +1210,7 @@ export function AnswerTurn({
           <CorrectionSaved made={fix.made} onAskAgain={() => onAsk(question)} />
         )}</Suspense>
       ) : null}
+      <SpeedLedger timings={answer.timings} />
       <HowAnswered answer={answer}>
         <div className="msg__meta">
           {answer.model_routing && answer.model_routing.outcome !== "not_needed" ? <span className="pill"

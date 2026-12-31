@@ -155,6 +155,23 @@ def _elicit(ctx: Any, question: dict[str, Any]) -> str | None:
     return str(outcome.data.answer).strip() or None
 
 
+def telling(ctx: Any) -> Callable[[dict[str, Any]], None] | None:
+    if ctx is None:
+        return None
+
+    def tell(found: dict[str, Any]) -> None:
+        import anyio.from_thread
+
+        names = [str(one.get("title") or one.get("relative_path")) for one in found["passages"]]
+        said = f"{found['found']} passages found: {', '.join(names)}"
+        try:
+            anyio.from_thread.run(ctx.report_progress, 1, 2, said)
+        except Exception as exc:  # noqa: BLE001 - progress never costs the answer
+            logger.debug("could not report progress: %s", exc)
+
+    return tell
+
+
 def _returned(ctx: Any) -> tuple[str | None, str | None, bool]:
     try:
         responses, state = ctx.input_responses, ctx.request_state

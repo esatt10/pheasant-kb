@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_ATTRIBUTES, UNRANKED_EDGE_TYPES
 from pheasant.graph.simple import UNSEARCHED_NODE_TYPES, SimpleMultiDiGraph
+from pheasant.request_budget import remaining_seconds, tightened
 from pheasant.search.criteria import arm_scope, source_admits
 from pheasant.search.text_store import _STOPWORDS
+from pheasant.stage_clock import cut_off
 
 logger = logging.getLogger(__name__)
 
@@ -36,11 +38,14 @@ def search_graph(
     node_index: Any = None,
     wasm_relationship_search: bool = False,
     source_names: list[str] | None = None,
+    partial: bool = False,
 ) -> list[dict[str, Any]]:
     scoped = None if source_name else source_names
     remote = getattr(graph, "remote_search", None)
     if callable(remote):
         extra: dict[str, Any] = {"source_names": list(scoped)} if scoped is not None else {}
+        if partial:
+            extra["partial"] = True
         return remote(
             query=query,
             max_results=max_results,
@@ -95,7 +100,9 @@ def search_graph(
     ]
 
     if include_relationships and len(results) < max_results:
-        rel_hits = _relationship_hits(graph, tokens, q, scope, wasm_relationship_search)
+        rel_hits = _in_time(
+            lambda: _relationship_hits(graph, tokens, q, scope, wasm_relationship_search), partial
+        )
         rel_hits.sort(key=lambda item: -item[0])
         for _, hit in rel_hits[: max_results - len(results)]:
             results.append(hit)
@@ -106,6 +113,24 @@ def search_graph(
 
 
 CANDIDATE_BLOCK = 500
+RETURN_SECONDS = 0.02
+
+
+def _in_time(run: Callable[[], list[Any]], partial: bool) -> list[Any]:
+    left = remaining_seconds() if partial else None
+    if left is None:
+        return run()
+    if left <= RETURN_SECONDS:
+        cut_off()
+        return []
+    with tightened(left - RETURN_SECONDS):
+        try:
+            return run()
+        except Exception:
+            if (remaining_seconds() or 0.0) > RETURN_SECONDS:
+                raise
+            cut_off()
+            return []
 
 
 def _candidate_nodes(graph: SimpleMultiDiGraph, candidates: Iterable[str]):

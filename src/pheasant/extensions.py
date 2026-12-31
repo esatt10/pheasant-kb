@@ -3,12 +3,17 @@ from __future__ import annotations
 import inspect
 import logging
 import re
+import threading
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Iterable, Mapping
+from contextvars import copy_context
+from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import cache, wraps
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any
+
+from pheasant.stage_clock import cut_off, stage
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -240,6 +245,7 @@ class Extension:
     upkeep: ExtensionUpkeep | None = None
     search_filters: tuple[SearchFilter, ...] = ()
     search_within: Callable[[Any, Mapping[str, Any]], Any] | None = None
+    budget_seconds: float = 2.0
     passage_labels: Callable[[Any, list[dict[str, Any]]], None] | None = None
     owner_agent: Any = None
     places: Places | None = None
@@ -389,28 +395,54 @@ def search_within(context: Any, given: Mapping[str, Any] | None) -> Any:
     return None
 
 
-def label_passages(state: Any, hits: list[dict[str, Any]]) -> None:
-    if not hits or state is None:
-        return
-    for extension in installed_extensions():
-        if extension.passage_labels is None:
-            continue
+def _in_budget(extension: Extension, hook: Callable[..., Any], *given: Any) -> Any:
+    done = threading.Event()
+    kept: dict[str, Any] = {}
+
+    def run() -> None:
         try:
-            extension.passage_labels(state, hits)
+            kept["found"] = hook(*given)
+        except Exception as exc:
+            kept["failed"] = exc
+        finally:
+            done.set()
+
+    with stage(f"ext:{extension.id}"):
+        threading.Thread(
+            target=copy_context().run, args=(run,), name=f"ext-{extension.id}", daemon=True
+        ).start()
+        if not done.wait(extension.budget_seconds):
+            cut_off()
+            raise TimeoutError(f"{extension.id} took over {extension.budget_seconds:g} s")
+    if "failed" in kept:
+        raise kept["failed"]
+    return kept.get("found")
+
+
+def _change_hits(field_name: str, given: Any, hits: list[dict[str, Any]]) -> None:
+    for extension in installed_extensions():
+        hook = getattr(extension, field_name)
+        if hook is None:
+            continue
+        changed = deepcopy(hits)
+        try:
+            _in_budget(extension, hook, given, changed)
         except Exception:
-            _LOG.warning("passage labels of %s failed", extension.id, exc_info=True)
+            _LOG.warning("%s of %s failed", field_name, extension.id, exc_info=True)
+            continue
+        for hit, new in zip(hits, changed, strict=True):
+            hit.clear()
+            hit.update(new)
+
+
+def label_passages(state: Any, hits: list[dict[str, Any]]) -> None:
+    if hits and state is not None:
+        _change_hits("passage_labels", state, hits)
 
 
 def annotate_hits(context: Any, hits: list[dict[str, Any]]) -> None:
-    if not hits:
-        return
-    for extension in installed_extensions():
-        if extension.hit_annotations is None:
-            continue
-        try:
-            extension.hit_annotations(context, hits)
-        except Exception:
-            _LOG.warning("hit annotations of %s failed", extension.id, exc_info=True)
+    if hits:
+        _change_hits("hit_annotations", context, hits)
 
 
 def search_arm_hits(context: Any, arm: str, query: str, limit: int) -> list[dict[str, Any]]:
@@ -420,7 +452,7 @@ def search_arm_hits(context: Any, arm: str, query: str, limit: int) -> list[dict
         if hook is None:
             continue
         try:
-            found.extend(hook(context, query, limit) or ())
+            found.extend(_in_budget(extension, hook, context, query, limit) or ())
         except Exception:
             _LOG.warning("search arm %s of %s failed", arm, extension.id, exc_info=True)
     return found

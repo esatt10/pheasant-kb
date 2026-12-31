@@ -277,8 +277,9 @@ TOOLS: dict[str, str] = {
     "conflicts": (
         "Pairs of documents answers found disagreeing (claim, both quotes and\n"
         "dates, stance), and deciding one. action: list (status open, resolved\n"
-        "or all), or for conflict_id: prefer (side a or b ranks first for the\n"
-        "claim), archive (remove side a or b) or dismiss (not a disagreement)."
+        "or all), answer (what an answer's late checks found, by its ``late``\n"
+        "block's run_id; wait_seconds up to 20), or for conflict_id: prefer (side\n"
+        "a or b ranks first), archive (remove side a or b) or dismiss."
     ),
     "connect_organization": (
         "Let a customer's Microsoft Entra tenant sign in (Admin only).\n"

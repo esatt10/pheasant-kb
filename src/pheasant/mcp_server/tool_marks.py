@@ -23,6 +23,7 @@ READS = frozenset(
     list_activity list_archived_documents
     list_artifact_candidates list_artifact_records list_artifacts list_audit_events
     list_changes list_findings who_relies_on
+    get_speed
     get_source_usage list_corrections list_unanswered
     list_prepared list_schedules get_schedule_results
     list_composition_history list_compositions list_connections list_document_links

@@ -181,6 +181,7 @@ TOOL_PERMISSIONS = {
     "correct_answer": "artifacts.manage",
     "list_corrections": "knowledge.use",
     "get_source_usage": "knowledge.use",
+    "get_speed": "knowledge.use",
     "update_gap": "artifacts.manage",
     "recheck_gap": "artifacts.manage",
     "list_fleet": "security.manage",

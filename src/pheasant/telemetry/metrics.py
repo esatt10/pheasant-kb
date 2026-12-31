@@ -373,6 +373,17 @@ def register_default_metrics(version: str) -> None:
         "Embedding provider requests, by outcome.",
         ("outcome",),
     )
+    REGISTRY.histogram(
+        "pheasant_answer_stage_seconds",
+        "Seconds each stage of an answer, search or agent step took, by surface.",
+        ("stage", "surface"),
+    )
+    REGISTRY.counter(
+        "pheasant_answer_cache_total",
+        "Questions by what the kept-answer lookup did: hit, checked_hit, miss, changed, "
+        "expired, unchecked or skipped.",
+        ("outcome",),
+    )
     REGISTRY.counter(
         "pheasant_assistant_route_total",
         "Questions answered, by intent, depth, visual and what decided the depth.",

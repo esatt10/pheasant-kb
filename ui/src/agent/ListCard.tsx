@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
+import { timeSays } from "../chat/speedModel";
 import { Button, serviceErrorMessage } from "../components/form";
 import { SaveAsSet } from "../sets/SaveAsSet";
 import "../learning/learning.css";
@@ -129,6 +130,7 @@ function StepRow({ step, own, busy, pressing, onPress, onFix }: {
         <p className="steplist__title">
           <span className="visually-hidden">{step.state === "ready" ? `Step ${step.n}: ` : `Step ${step.n}, ${STATE_SAYS[step.state].toLowerCase()}: `}</span>
           <strong>{step.title}</strong>
+          {step.ms != null ? <span className="muted small"> {timeSays(step.ms)}</span> : null}
           {step.knowledge_base_name ? <span className="muted small"> in {step.knowledge_base_name}</span> : null}
         </p>
         {notes.length ? <p className="muted small">{notes.join(" · ")}</p> : null}

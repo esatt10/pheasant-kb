@@ -9,11 +9,13 @@ from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from pheasant import stage_clock
 from pheasant.api.artifact_routes import channel as artifact_channel
+from pheasant.assistant import after_answer
 from pheasant.assistant.workflows import step_payload
 from pheasant.connections import environment as connection_environment
 from pheasant.extensions import take_search_filters
-from pheasant.services import answer_resume
+from pheasant.services import answer_late, answer_resume
 from pheasant.services import assistant as assistant_service
 
 logger = logging.getLogger(__name__)
@@ -215,14 +217,15 @@ def register_assistant_routes(
 
         def run_answer() -> dict[str, Any]:
             worker_started = time.perf_counter()
-            result = assistant_service.answer(
-                services,
-                answer_request,
-                credential=credential,
-                env=environ,
-                permit=permit,
-                request_budget=budget,
-            )
+            with after_answer.bound(after_answer.After()):
+                result = assistant_service.answer(
+                    services,
+                    answer_request,
+                    credential=credential,
+                    env=environ,
+                    permit=permit,
+                    request_budget=budget,
+                )
             result["executor_wait_ms"] = (worker_started - handler_started) * 1000
             return result
 
@@ -335,6 +338,8 @@ def register_assistant_routes(
                 _record(recorder, event)
             if event is not None and event.get("type") == "visual":
                 event = {key: value for key, value in event.items() if key != "answer"}
+            if event is not None and event.get("type") == "conflicts":
+                event = {key: value for key, value in event.items() if key != "whole"}
             try:
                 loop.call_soon_threadsafe(events.put_nowait, event)
             except RuntimeError:
@@ -357,6 +362,13 @@ def register_assistant_routes(
             nonlocal recorder
             answer_row = stream_rows.open(parent_event, "/assistant/chat/stream")
             steps: list[dict[str, Any]] = []
+            after = after_answer.After(
+                on_passages=lambda found: emit({"type": "passages", **found})
+            )
+
+            def on_draft(delta: str) -> None:
+                stage_clock.mark(stage_clock.FIRST_WORDS)
+                emit({"type": "draft", "delta": delta})
 
             def on_step(step: Any) -> None:
                 payload = step_payload(step)
@@ -370,17 +382,18 @@ def register_assistant_routes(
                     try:
                         recorder = answer_resume.start(services, req.answer_id, _principal(request))
                         worker_started = time.perf_counter()
-                        answer = assistant_service.answer(
-                            services,
-                            answer_request,
-                            credential=credential,
-                            env=environ,
-                            defer_visual=True,
-                            permit=permit,
-                            request_budget=budget,
-                            on_step=on_step,
-                            on_draft=lambda delta: emit({"type": "draft", "delta": delta}),
-                        )
+                        with after_answer.bound(after):
+                            answer = assistant_service.answer(
+                                services,
+                                answer_request,
+                                credential=credential,
+                                env=environ,
+                                defer_visual=True,
+                                permit=permit,
+                                request_budget=budget,
+                                on_step=on_step,
+                                on_draft=on_draft,
+                            )
                         answer["executor_wait_ms"] = (worker_started - answer_started) * 1000
                         answer["server_queue_wait_ms"] = server_queue_wait_ms
                         answer["server_observed_ms"] = (
@@ -414,6 +427,10 @@ def register_assistant_routes(
                             "answer": {**answer, "visual": visual},
                         }
                     )
+                    answer = {**answer, "visual": visual}
+                permit.release()
+                if (told := answer_late.result(after.running)) is not None:
+                    emit({"type": "conflicts", **told, "whole": answer_late.merged(answer, told)})
             except Exception as exc:
                 logger.exception("streaming chat failed")
                 emit({"type": "error", "error": str(exc)})
@@ -473,6 +490,17 @@ def register_assistant_routes(
             ):
                 event.session_id = str(conversation)[:200]
         return collected
+
+    @app.get(
+        "/assistant/answers/{run_id}/checks",
+        description=(
+            "What an answer's late checks found, by its receipt's `run_id`: which cited "
+            "passages disagree and, after a rewrite, the second judgement. Only the person "
+            "who asked can read it, for an hour. `wait` holds the call up to 20 seconds."
+        ),
+    )
+    def assistant_answer_checks(run_id: str, wait: float = 0.0) -> dict:
+        return answer_late.read(services, run_id, wait)
 
     @app.post(
         "/assistant/visual",
@@ -682,5 +710,7 @@ def _record(recorder: answer_resume.AnswerRecorder, event: dict[str, Any] | None
         recorder.answered(event["answer"])
     elif event["type"] == "visual":
         recorder.visual(event["answer"])
+    elif event["type"] == "conflicts":
+        recorder.visual(event["whole"])
     elif event["type"] == "error":
         recorder.failed(str(event.get("error")))

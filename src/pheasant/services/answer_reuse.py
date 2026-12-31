@@ -19,7 +19,16 @@ logger = logging.getLogger(__name__)
 SECTION = "answer_reuse"
 CHANGEABLE = ("mode", "ttl_seconds")
 CONSUMER = "answer_reuse"
+STATE, DOCUMENTS = "_state", "_documents"
 FRESH = re.compile(r"^\s*@fresh\b\s*", re.IGNORECASE)
+_OUTCOMES = {
+    "not asked before": "miss",
+    "the kept answer is too old": "expired",
+    "the evidence has changed": "changed",
+    "a cited passage has changed": "changed",
+    "the evidence could not be checked": "unchecked",
+    "the kept answer is unreadable": "unchecked",
+}
 _VOLATILE = (
     "artifact",
     "watch",
@@ -30,6 +39,9 @@ _VOLATILE = (
     "server_processing_ms",
     "query_embedding",
     "model_routing",
+    "late",
+    "timings",
+    "history_note",
 )
 
 
@@ -135,10 +147,10 @@ class Probe:
     asked: str
     hit: dict[str, Any] | None = None
     key: str | None = None
-    fingerprint: str | None = None
-    sources: tuple[str, ...] = ()
     why: str | None = None
     fresh: bool = False
+    state: str | None = None
+    search: Any = None
 
 
 def _skip(context: ServiceContext, request: Any, live: Any, asked: str) -> str | None:
@@ -216,7 +228,29 @@ def _still_indexed(context: ServiceContext, payload: dict[str, Any]) -> bool:
     return bool(rows) and int(dict(rows[0]).get("n") or 0) == len(chunks)
 
 
+def _outcome(probe: Probe) -> str:
+    if probe.hit is not None:
+        return "hit" if probe.hit["reuse"].get("checked") == "state" else "checked_hit"
+    return _OUTCOMES.get(str(probe.why), "skipped")
+
+
 def lookup(
+    context: ServiceContext,
+    request: Any,
+    kb_id: str,
+    asked: str,
+    scope: tuple,
+    live: Any,
+    model: Any,
+) -> Probe:
+    from pheasant.telemetry.metrics import REGISTRY
+
+    probe = _lookup(context, request, kb_id, asked, scope, live, model)
+    REGISTRY.inc("pheasant_answer_cache_total", outcome=_outcome(probe))
+    return probe
+
+
+def _lookup(
     context: ServiceContext,
     request: Any,
     kb_id: str,
@@ -232,25 +266,23 @@ def lookup(
     if why is not None or not asked.strip():
         return Probe(asked=asked, why=why)
     from pheasant.persistence import corrections
-    from pheasant.services import watch_recheck
+    from pheasant.services import evidence_state, watch_recheck
 
     key = _key(request, kb_id, asked, scope, model)
     if (corrected := corrections.generation(context.state, kb_id)) is not None:
         key = hashlib.sha256(f"{key}|{corrected}".encode()).hexdigest()
-    try:
-        entries = watch_recheck.evidence(
+
+    def search() -> list[dict[str, Any]]:
+        return watch_recheck.evidence(
             context,
             asked,
             request.principal,
             list(scope[1] or []),
             scope=_scope(request, scope),
         )
-    except Exception:
-        logger.debug("reuse fingerprint search failed", exc_info=True)
-        return Probe(asked=asked, why="the evidence could not be checked")
-    found = watch_recheck.fingerprint(entries)
-    sources = tuple(sorted({str(e["source"]) for e in entries if e.get("source")}))
-    probe = Probe(asked=asked, key=key, fingerprint=found, sources=sources)
+
+    state = evidence_state.token(context, request.principal)
+    probe = Probe(asked=asked, key=key, state=state, search=search)
     rows = context.state.rows(
         "SELECT fingerprint, answer_id, payload_json, created_at FROM answer_reuse "
         "WHERE kb_id = ? AND reuse_key = ?",
@@ -264,14 +296,23 @@ def lookup(
     if age is None or age > current(context).ttl_seconds:
         probe.why = "the kept answer is too old"
         return probe
-    if row.get("fingerprint") != found:
-        probe.why = "the evidence has changed"
-        return probe
     try:
         payload = json.loads(row.get("payload_json") or "{}")
     except ValueError:
         probe.why = "the kept answer is unreadable"
         return probe
+    found, documents = row.get("fingerprint"), int(payload.pop(DOCUMENTS, 0) or 0)
+    unchanged = state is not None and payload.pop(STATE, None) == state
+    if not unchanged:
+        try:
+            entries = search()
+        except Exception:
+            logger.debug("reuse fingerprint search failed", exc_info=True)
+            return Probe(asked=asked, why="the evidence could not be checked")
+        if watch_recheck.fingerprint(entries) != found:
+            probe.why = "the evidence has changed"
+            return probe
+        documents = len(entries)
     if not _still_indexed(context, payload):
         probe.why = "a cited passage has changed"
         return probe
@@ -282,10 +323,11 @@ def lookup(
         "hit": True,
         "age_seconds": int(age),
         "reused_answer_id": row.get("answer_id"),
-        "sources": len(entries),
+        "sources": documents,
         "fingerprint": found,
+        "checked": "state" if unchanged else "evidence",
     }
-    payload["steps"] = [_hit_step(len(entries), age)]
+    payload["steps"] = [_hit_step(documents, age)]
     payload["provider_call_count"] = 0
     probe.hit = payload
     return probe
@@ -316,8 +358,16 @@ def _age(created_at: Any) -> float | None:
     return max(0.0, (datetime.now(UTC) - when).total_seconds())
 
 
-def keep(context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, Any]) -> None:
-    if probe.hit is not None or probe.key is None or probe.fingerprint is None:
+def aside(run: Any) -> None:
+    from pheasant.services.answer_late import background
+
+    background(run)
+
+
+def keep(
+    context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, Any], request: Any
+) -> None:
+    if probe.hit is not None or probe.key is None or probe.state is None or probe.search is None:
         return
     route = payload.get("route") or {}
     if (
@@ -333,8 +383,24 @@ def keep(context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, A
         return
     kept = {k: v for k, v in payload.items() if k not in _VOLATILE}
     answer_id = "ans_" + secrets.token_hex(8)
-    sources = "|" + "|".join(probe.sources) + "|" if probe.sources else ""
+    text = json.dumps(kept, default=str)
+    aside(lambda: _store(context, kb_id, probe, request, answer_id, text))
+    payload["reuse"] = {"hit": False, "kept_as": answer_id}
+
+
+def _store(
+    context: ServiceContext, kb_id: str, probe: Probe, request: Any, answer_id: str, text: str
+) -> None:
+    from pheasant.services import evidence_state, watch_recheck
+
     try:
+        entries = probe.search()
+        if evidence_state.token(context, request.principal) != probe.state:
+            logger.debug("the evidence moved while the answer was written; it is not kept")
+            return
+        named = sorted({str(e["source"]) for e in entries if e.get("source")})
+        sources = "|" + "|".join(named) + "|" if named else ""
+        kept = {**json.loads(text), STATE: probe.state, DOCUMENTS: len(entries)}
         context.state.execute(
             "INSERT INTO answer_reuse(kb_id, reuse_key, fingerprint, sources, answer_id, "
             "payload_json, hits, created_at) VALUES(?,?,?,?,?,?,0,?) "
@@ -344,7 +410,7 @@ def keep(context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, A
             (
                 kb_id,
                 probe.key,
-                probe.fingerprint,
+                watch_recheck.fingerprint(entries),
                 sources,
                 answer_id,
                 json.dumps(kept, default=str),
@@ -353,8 +419,6 @@ def keep(context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, A
         )
     except Exception:
         logger.warning("could not keep the answer for reuse", exc_info=True)
-        return
-    payload["reuse"] = {"hit": False, "kept_as": answer_id}
 
 
 def consume(context: ServiceContext, changes: list[Any]) -> None:

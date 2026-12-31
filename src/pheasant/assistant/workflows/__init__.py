@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from typing import Any, Protocol, runtime_checkable
 
+from pheasant import stage_clock
+
 logger = logging.getLogger(__name__)
 
 ENTRY_POINT_GROUP = "pheasant.agent_workflows"
@@ -25,6 +27,21 @@ class WorkflowRequest:
     history: list[Any] = field(default_factory=list)
     search_question: str | None = None
     decider: Any = None
+
+    def show(self, passages: list[Any]) -> None:
+        if not passages:
+            return
+        stage_clock.mark(stage_clock.FIRST_PASSAGES)
+        from pheasant.assistant import after_answer
+        from pheasant.assistant.shown_passages import shown
+
+        after = after_answer.current()
+        if after is None or after.on_passages is None:
+            return
+        try:
+            after.on_passages(shown(passages))
+        except Exception:  # pragma: no cover - progress is never load-bearing
+            logger.debug("passages callback failed", exc_info=True)
 
     def report(self, step: WorkflowStep) -> None:
         if self.on_step is None:
