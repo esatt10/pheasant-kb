@@ -246,22 +246,22 @@ def names(client, path, token="admin-test-token") -> set[str]:
 
 
 def test_each_url_lists_its_profile_over_http(region):
-    full = names(region, "/mcp/")
-    for path in ("/mcp/agent", "/mcp/agent/"):
+    full = names(region, "/mcp/all")
+    for path in ("/mcp/agent/all", "/mcp/agent/all/"):
         assert names(region, path) == set(profiles.AGENT_CORE_TOOLS) | nominated(), path
     for extension in extensions.installed_extensions():
         if extension.register_mcp is None:
             continue
         expected = set(extension.mcp_permissions) | set(profiles.EXTENSION_CORE_TOOLS)
         assert names(region, f"/mcp/{extension.id}") == expected
-    assert names(region, "/mcp/") == full, "a profile request leaves /mcp as it was"
-    assert len(full) > len(names(region, "/mcp/agent"))
+    assert names(region, "/mcp/all") == full, "a profile request leaves the full list as it was"
+    assert len(full) > len(names(region, "/mcp/agent/all"))
 
 
 def test_role_filtering_still_applies_on_a_profile(region):
-    reader_agent = names(region, "/mcp/agent", token="reader-test-token")
-    reader_full = names(region, "/mcp/", token="reader-test-token")
-    assert reader_agent == names(region, "/mcp/agent") & reader_full
+    reader_agent = names(region, "/mcp/agent/all", token="reader-test-token")
+    reader_full = names(region, "/mcp/all", token="reader-test-token")
+    assert reader_agent == names(region, "/mcp/agent/all") & reader_full
     assert "add_source" not in reader_agent and "search_context" in reader_agent
 
 
@@ -338,7 +338,8 @@ def test_mcp_info_lists_the_profile_urls(region):
     assert set(by_name) == {profiles.AGENT, profiles.WORK} | {
         e.id for e in extensions.installed_extensions() if e.register_mcp
     }
-    assert info["streamable_http_url"].endswith("/mcp"), "the full URL is still the one advertised"
+    assert info["streamable_http_url"].endswith("/mcp"), "the short address is the one advertised"
+    assert info["every_tool"]["url"].endswith("/mcp/all")
 
 
 class _Recorder:
@@ -440,11 +441,11 @@ def test_a_selection_is_read_from_the_query():
 
 
 def test_a_knowledge_base_url_serves_the_configured_knowledge_base_over_http(region):
-    status, body = rpc(region, "/k/kb/mcp/", "tools/list")
+    status, body = rpc(region, "/k/kb/mcp/all", "tools/list")
     assert status == 200, body
     tools = {tool["name"]: tool for tool in body["result"]["tools"]}
     assert "knowledge_base" not in tools["register_source"]["inputSchema"].get("required", [])
-    assert set(tools) == names(region, "/mcp/"), "the same tools, one knowledge base"
+    assert set(tools) == names(region, "/mcp/all"), "the same tools, one knowledge base"
 
 
 def test_the_workspace_url_refuses_a_call_that_names_no_knowledge_base(region):
@@ -453,7 +454,7 @@ def test_the_workspace_url_refuses_a_call_that_names_no_knowledge_base(region):
         assert status == 200, body
         assert body["result"]["isError"] is True
         assert "acts on one knowledge base" in json.dumps(body)
-    assert names(region, "/mcp/workspace/agent") == names(region, "/mcp/agent")
+    assert names(region, "/mcp/workspace/agent/all") == names(region, "/mcp/agent/all")
 
 
 def test_mcp_info_lists_the_knowledge_base_urls(region):

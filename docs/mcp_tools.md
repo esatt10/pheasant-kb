@@ -22,16 +22,37 @@ different person sees a different list.
 
 ## Smaller tool lists: profiles
 
-Every tool definition a caller may call is sent before it asks anything, and
-with both extensions installed that is about 160 KB. The same server also
-answers on smaller, fixed URLs, with the same token, the same sign-in and the
-same role filtering:
+A client puts every listed tool in its model's context before it asks
+anything. All of pheasant's definitions together are over 200 KB, so `/mcp` and
+`/mcp/agent` do not list them. They list about ten everyday tools in short form
+and three that reach the rest, about 5 KB in all:
 
-| URL | Tools listed |
+| Tool | What it does |
 |---|---|
-| `/mcp` | every tool the caller may call (unchanged) |
+| `find_tools` | `query` finds tools by what you want to do: the six best, each with its arguments and which tool to call it with, and the names of weaker matches. `names` gives up to five tools in full. With neither, it lists every name |
+| `use_read_tool` | Calls a found tool that only reads. A client can allow this one without asking |
+| `use_tool` | Calls a found tool that changes something, spends or removes |
+
+Nothing is out of reach. `find_tools` shows a caller the tools its role may
+call at that address, and a call through either door is checked, recorded and
+limited as that tool, not as the door. A call with a missing or unknown
+argument is refused with the tool's arguments. A tool can also be called
+directly by its name, listed or not, so an agent that already knows a name
+keeps working.
+
+**Every definition at once:** add `/all`: `/mcp/all`, `/mcp/agent/all`,
+`/k/<kb>/mcp/all`, `/mcp/workspace/all`. Use it with a client that searches tools itself and
+loads only what it needs, or that asks for approval tool by tool. Over stdio it
+is `--profile all` or `--profile agent/all`.
+
+The addresses, all with the same token, the same sign-in and the same role
+filtering:
+
+| URL | Tools it serves |
+|---|---|
+| `/mcp` | every tool the caller may call: the everyday ones listed, the rest found |
 | `/mcp/work` | nine tools for an agent on a task: the brief, search, answers, reading, findings, shared jobs and changes ([guide](how-to/agents-share-knowledge.md)) |
-| `/mcp/agent` | 36 core tools an agent needs to search, read, answer, add content, follow jobs, watch questions, find saved artifacts and check quality (`AGENT_CORE_TOOLS` in `mcp_server/profiles.py`), plus the few each installed extension nominates (`Extension.mcp_profiles`) |
+| `/mcp/agent` | the same way, only the 39 core tools an agent needs to search, read, answer, add content, follow jobs, watch questions, find saved artifacts and check quality (`AGENT_CORE_TOOLS` in `mcp_server/profiles.py`), plus the few each installed extension nominates (`Extension.mcp_profiles`) |
 | `/mcp/<extension>` | one extension's tools (for example, `/mcp/gtm` or `/mcp/workplace`) plus `list_knowledge_bases`, `get_job`, `wait_for_job` and `get_region_status` |
 
 A call to a tool outside the profile is refused with where it is served
@@ -49,7 +70,7 @@ a ceiling, so a list that grows back fails CI.
 
 `tools/list` is also sent without the `title` Pydantic generates for every
 property and model (arguments are still checked against the schema as
-registered), and on the 2026-07-28 revision it carries `cacheScope: private`
+registered) and without the empty `null` choice of an optional argument, and on the 2026-07-28 revision it carries `cacheScope: private`
 with a `ttlMs`, because what it lists depends on who asks.
 
 ## Server transports

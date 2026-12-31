@@ -6,6 +6,7 @@ import pytest
 
 from pheasant.jobs import JobRegistry
 from pheasant.mcp_server.compose_tools import ComposeTools, artifact_payload
+from pheasant.mcp_server.front_door import DOORS
 
 ANSWER = (
     "This builds a resource group and a vault.\n\n"
@@ -192,7 +193,7 @@ def test_the_compose_skill_names_only_published_tools(tmp_path) -> None:
             }
         )
     )
-    published = {tool.name for tool in asyncio.run(server.list_tools())}
+    published = {*DOORS} | {tool.name for tool in asyncio.run(server.list_tools())}
     named = {
         name
         for name in re.findall(r"`([a-z]+(?:_[a-z]+)+)(?:\(|`)", text)

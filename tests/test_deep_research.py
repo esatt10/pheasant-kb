@@ -398,7 +398,7 @@ def test_the_research_tool_is_listed_for_everyone_who_can_ask(served):
     assert MCP_PERMISSIONS["research_knowledge_base"] == MCP_PERMISSIONS["ask_knowledge_base"]
     app, client = served
     listed = client.post(
-        "/mcp/",
+        "/mcp/all",
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
         headers={**READER, "accept": "application/json, text/event-stream"},
     )

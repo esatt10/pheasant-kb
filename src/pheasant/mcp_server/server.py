@@ -89,8 +89,9 @@ def create_mcp_server(
             "attachments: they are read before indexing, with no wait. An error "
             "saying to retry the call is temporary; retry it. How-to guides are "
             "skill:// resources (pheasant-ingest, pheasant-retrieval, pheasant-compose). "
-            "/mcp/agent and /mcp/<extension> serve a subset of the tools; /mcp serves "
-            "them all. /k/<knowledge base>/mcp serves one knowledge base and "
+            "Most tools are not listed: find_tools finds one by what you want to do, and "
+            "use_read_tool or use_tool calls it. Any tool named here can be called that way. "
+            "/mcp/all lists them all. /k/<knowledge base>/mcp serves one knowledge base and "
             "/mcp/workspace every one you can see (?kb=a,b for a selection)."
         ),
         version=__version__,
@@ -700,6 +701,7 @@ def create_mcp_server(
             extension.register_mcp(mcp, tools, anticipated)
 
     from pheasant.mcp_server.authorization import list_only_callable_tools
+    from pheasant.mcp_server.front_door import serve_front_door
     from pheasant.mcp_server.kb_endpoints import serve_endpoints
     from pheasant.mcp_server.profiles import serve_profiles
     from pheasant.mcp_server.schema_titles import list_without_generated_titles
@@ -712,6 +714,7 @@ def create_mcp_server(
     list_with_marks(mcp)
     mcp.pheasant_profiles = serve_profiles(mcp, default=profile)
     serve_endpoints(mcp, config)
+    serve_front_door(mcp)
     return mcp
 
 
@@ -918,12 +921,14 @@ def streamable_http_app(config: PheasantConfig, vector: Any = None) -> Any:
             streamable_http_path="/",
             **_streamable_http_options(config),
         )
+        from pheasant.mcp_server.front_door import mount_front_door
         from pheasant.mcp_server.in_process import Commands
         from pheasant.mcp_server.kb_endpoints import mount_workspace
         from pheasant.mcp_server.profiles import mount_profiles
 
         mount_profiles(app, mcp.pheasant_profiles, mcp.pheasant_own_tools)
         mount_workspace(app, mcp.pheasant_profiles, config)
+        mount_front_door(app)
         app.state.commands = Commands(mcp)
         return app
     except Exception:  # pragma: no cover - depends on the installed mcp version
@@ -937,15 +942,20 @@ def run_mcp_server(
     profile: str | None = None,
     knowledge_bases: tuple[str, ...] | None = None,
 ) -> None:
+    from pheasant.mcp_server import front_door
+    from pheasant.mcp_server.kb_endpoints import pinned
     from pheasant.telemetry.interactions import configure_tracing
 
     configure_tracing(config.observability)
+    profile, lean = front_door.split(profile)
     mcp = create_mcp_server(config, profile=profile) if profile else create_mcp_server(config)
-    if transport == "stdio":
-        from pheasant.mcp_server.kb_endpoints import pinned
+    with front_door.short(lean), pinned(knowledge_bases if transport == "stdio" else None):
+        _run(mcp, config, transport)
 
-        with pinned(knowledge_bases):
-            mcp.run(transport="stdio")
+
+def _run(mcp: Any, config: PheasantConfig, transport: str) -> None:
+    if transport == "stdio":
+        mcp.run(transport="stdio")
         return
     if transport == "sse":
         mcp.run(

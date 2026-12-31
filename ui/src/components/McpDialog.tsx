@@ -15,8 +15,9 @@ function Profiles({ info }: { info: McpInfo }) {
     <div className="section" data-testid="mcp-profiles">
       <h3 className="section__title">Fewer tools for agents</h3>
       <p className="muted small" style={{ margin: "0 0 8px" }}>
-        The same server, the same sign-in, a smaller tool list: an agent loads fewer
-        definitions before it asks anything. Tools outside a list stay on the full URL.
+        The usual address already lists only a few tools and finds the rest when they are
+        needed. These serve a smaller set. For a client that searches tools itself, add{" "}
+        <code>/all</code> to list every one.
       </p>
       {profiles.map((profile) => (
         <div key={profile.name} data-testid={`mcp-profile-${profile.name}`} style={{ marginTop: 10 }}>

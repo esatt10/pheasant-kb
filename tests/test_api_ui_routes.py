@@ -613,7 +613,7 @@ sources: []
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=app), base_url=base
             ) as http_client:
-                transport = streamable_http_client(f"{base}/mcp/", http_client=http_client)
+                transport = streamable_http_client(f"{base}/mcp/all", http_client=http_client)
                 async with Client(transport) as client:
                     assert client.protocol_version == LATEST_PROTOCOL_VERSION
                     assert client.server_info is not None
