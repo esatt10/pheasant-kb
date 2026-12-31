@@ -96,29 +96,29 @@ def test_a_person_talks_to_the_agent(browser, region, monkeypatch, size):  # noq
         box.press("Enter")
         return page.locator(f'[data-turn="{text}"]').last
 
-    say("turn on").get_by_text("watching what changes").wait_for()
+    say("@agent turn on").get_by_text("watching what changes").wait_for()
     said = say("When does it restart?")
     said.get_by_role("cell", name="05:30").wait_for()
     assert said.locator("pre code").count() == 1
-    card = say(ASK)
+    card = say(f"@agent {ASK}")
     card.get_by_text("Every weekday at 8:00 AM").first.wait_for()
     _fits(page, "agent-talk", size)
     card.get_by_role("button", name="Save", exact=True).click()
     card.get_by_text("Saved. It starts by itself").wait_for()
     assert card.get_by_role("button", name="Save", exact=True).count() == 0
-    tasks = say("Show my tasks")
+    tasks = say("@agent Show my tasks")
     tasks.get_by_text("what changed in the restart notes", exact=False).first.wait_for()
 
     wanted = prepared.Prepared(
         "anonymous", "finding_look", "f-1", "1", "A page changed", "Look at it", "You use it"
     )
     prepared.put(services, wanted, store.READY)
-    ready = say("What's ready?")
+    ready = say("@agent What's ready?")
     ready.get_by_text("A page changed").first.wait_for()
     _fits(page, "agent-ready", size)
     ready.get_by_role("button", name="Not useful").click()
     ready.get_by_text("Closed as not useful: A page changed").wait_for()
-    spent = say("status").get_by_text("Spent this week")
+    spent = say("@agent status").get_by_text("Spent this week")
     spent.wait_for()
     page.wait_for_timeout(300)
     shown = page.locator(".chat__scroll").bounding_box()
@@ -152,9 +152,9 @@ def test_chat_stays_in_its_knowledge_base_and_hands_the_rest_over(browser, regio
     _seen(page, "chat-open", size)
     box = page.get_by_label("Ask a question")
     said = "Archive Q3 launch"
-    box.fill(said)
+    box.fill(f"@agent {said}")
     box.press("Enter")
-    turn = page.locator(f'[data-turn="{said}"]')
+    turn = page.locator(f'[data-turn="@agent {said}"]')
     turn.get_by_text("This chat works only in").wait_for()
     assert turn.locator(".fixcard").count() == 0
     _seen(page, "chat-hands-over", size)
@@ -315,8 +315,21 @@ def test_ui_3_levels_schedules_approvals_and_spend_are_one_press_away(browser, r
 def test_set_4_the_settings_fold_and_show_what_was_changed(browser, region, size):  # noqa: F811
     page = browser.new_page(viewport={"width": size[0], "height": size[1]})
     page.goto(f"{region['url']}/agent")
-    chip = page.locator(".settings-chip").first
+    phone = size[0] <= 860
+    corner = page.locator(".agentpage__head").get_by_role("button", name="Answer settings")
+    chip = corner if phone else page.locator(".agentpage__settings .settings-chip").first
     chip.wait_for()
+    if phone:
+        playwright_expect(page.locator(".agentpage__settings .settings-chip")).to_have_count(0)
+        playwright_expect(corner).to_be_in_viewport(ratio=1)
+        place = corner.bounding_box()
+        assert place and min(place["width"], place["height"]) >= 44
+        assert place["y"] + place["height"] <= page.locator(".agentpage__links").bounding_box()["y"]
+        _seen(page, "agent-settings-corner", size)
+        if folder := os.environ.get("PHEASANT_SCREENSHOT_DIR"):
+            page.screenshot(path=f"{folder}/agent-corner.png")
+    else:
+        playwright_expect(corner).to_have_count(0)
     assert not page.locator(".answer-settings--open").count()
     chip.focus()
     page.keyboard.press("Enter")
@@ -327,7 +340,10 @@ def test_set_4_the_settings_fold_and_show_what_was_changed(browser, region, size
     panel.get_by_text("Changed for this session").first.wait_for()
     page.keyboard.press("Escape")
     panel.wait_for(state="hidden")
-    playwright_expect(chip).to_contain_text("changed")
+    if phone:
+        playwright_expect(chip).to_have_accessible_name("Answer settings, changed")
+    else:
+        playwright_expect(chip).to_contain_text("changed")
     page.close()
 
 

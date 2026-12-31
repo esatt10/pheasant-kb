@@ -71,7 +71,7 @@ def test_a_plain_ask_in_the_chat_is_checked_before_it_is_saved(browser, region, 
     state = region["services"].state
     page = _open(browser, region, "/", size)
     box = page.locator(".composer textarea")
-    box.fill(ASK)
+    box.fill(f"@agent {ASK}")
     box.press("Enter")
     card = page.locator(".taskcard")
     card.get_by_text("Tell me when the filewatch daemon restarts").wait_for()

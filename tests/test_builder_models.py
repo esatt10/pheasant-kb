@@ -4,6 +4,8 @@ from typing import Any
 
 import pytest
 
+from pheasant.security.authorization import PermissionDenied, require_builder
+from pheasant.security.identity import Identity, bind_identity, reset_identity
 from tests.test_composed_kb_reads import Region as Region
 from tests.test_composed_kb_reads import region  # noqa: F401
 
@@ -114,3 +116,61 @@ def test_a_model_belongs_to_the_person_who_made_it(region: Region) -> None:  # n
     headers = region.headers("entra", "engineering")
     assert other.get("/builder/models", headers=headers).json()["models"] == []
     assert other.delete("/builder/models/launch?expected=1", headers=headers).status_code == 400
+
+
+SPLIT = {"id": "mine", "target_id": "part", "source": "engineering~docs", "folder": "notes"}
+
+
+def test_a_reader_opens_what_it_has_and_builds_changes_and_deletes_nothing(
+    region: Region,  # noqa: F811
+) -> None:
+    claims = region.issuer.claims
+    assert region.compose("entra", "mine").status_code == 200
+    client = region.as_("entra")
+    reader = {
+        **region.headers("shared", "engineering"),
+        "Authorization": "Bearer " + region.issuer.sign(claims(roles=["Reader"])),
+    }
+    key = {"idempotency_key": "r"}
+    change = {"changes": {"new": _leaf("engineering")}, "expected": {"new": 0}, **key}
+    union = {"id": "new", "origins": ["engineering", "delivery"], **key}
+    promote = {"expected_generation": 1, "promotion_id": "p"}
+    for method, path, body in (
+        ("POST", "/scope-plans", change),
+        ("POST", "/scope-plans/union", union),
+        ("POST", "/scope-plans/split", {**SPLIT, "expected": 1, **key}),
+        ("POST", "/scope-plans/x/apply", {**change, "preview_token": "t"}),
+        ("POST", "/scope-operations/x/undo", key),
+        ("DELETE", "/builder/models/mine?expected=1", None),
+        ("POST", "/pilot/tasks/t/promotion-preview", {**promote, "target_id": "new"}),
+        ("POST", "/pilot/tasks/t/promotion-apply", {**promote, "preview_token": "t"}),
+    ):
+        refused = client.request(method, path, headers=reader, json=body)
+        assert refused.status_code == 403, (path, refused.text)
+        assert refused.json()["permission"] == "sources.manage", path
+    held = client.get("/builder/models", headers=reader).json()["models"]
+    assert [one["id"] for one in held] == ["mine"]
+    found = client.post(
+        "/search",
+        headers={**reader, "x-pheasant-knowledge-base": "mine"},
+        json={"query": "engineeringnote1", "mode": "text"},
+    )
+    assert found.status_code == 200 and found.json()["results"]
+
+
+def test_only_the_local_sign_in_builds_without_the_contributor_role() -> None:
+    for method, roles, allowed in (
+        ("local_session", ("Reader",), True),
+        ("personal_key", ("Reader",), False),
+        ("entra_token", ("Reader",), False),
+        ("entra_token", ("Contributor",), True),
+    ):
+        bound = bind_identity(Identity("ana", method, roles=roles))
+        try:
+            if allowed:
+                require_builder()
+            else:
+                with pytest.raises(PermissionDenied):
+                    require_builder()
+        finally:
+            reset_identity(bound)

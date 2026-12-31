@@ -27,7 +27,7 @@ export function CorrectionsLog() {
   const rows = list.data?.corrections ?? [];
   return (
     <>
-      <p className="muted">Every right answer someone gave, kept for good. Say one in the chat, such as “That&apos;s wrong, it is 500”.</p>
+      <p className="muted">Every right answer someone gave, kept for good. Say one in the chat, such as “@agent That&apos;s wrong, it is 500”.</p>
       <div className="learnlog__filters">
         <Field label="Show">
           <Select value={state} onChange={(event) => { setState(event.target.value); setOffset(0); }}>

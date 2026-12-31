@@ -48,7 +48,7 @@ def _refers(expression: Any, name: str) -> bool:
 
 
 def remove(context: ServiceContext, name: str, expected: int) -> dict[str, Any]:
-    service, actor = fluid.builder_context(context)
+    service, actor = fluid.building_context(context)
     with service.state.backend.conn as conn:
         storage.lock(conn, actor)
         heads = service._heads(conn, actor)

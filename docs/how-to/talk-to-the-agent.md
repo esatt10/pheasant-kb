@@ -1,8 +1,20 @@
 # Talk to the agent
 
-Write in plain words. The same agent is in two places, and they differ in what they can reach.
+Write in plain words. There are three ways to reach the agent:
 
-| | **Agent** (`/agent`, at the top of the sidebar) | **Ask** (the chat) |
+- **The Agent window.** Press **Agent** at the top of any page, Ask included. It knows what you have
+  open. See [the agent on every page](action-sets.md#the-agent-on-every-page).
+- **`@agent` in Ask.** Start a message with `@agent` and that message goes to the agent instead of
+  being answered: *@agent archive Q3 launch*.
+- **The Agent page**, first in the sidebar.
+
+**Ask answers right away.** A message there without `@agent` is a question for your sources and never
+goes through the agent first, so nothing delays the answer. The one exception is your reply when the
+agent has just asked you something (*Which one?*).
+
+The Agent page and Ask differ in what they can reach.
+
+| | **Agent** (`/agent`, and the Agent window) | **`@agent` in Ask** |
 |---|---|---|
 | Works in | Every knowledge base you can open | Only the knowledge base that is open |
 | Questions | Answered from all of them; sources are grouped by knowledge base | Answered from the open one |
@@ -68,7 +80,8 @@ source you have open.
 
 **Questions stay questions.** "How do I pause a deployment?" is answered from your sources. If the
 chat takes a question for a request, press **Ask it as a question instead**. If it takes a request
-for a question, start with `@agent`. You normally don't need it.
+for a question, start with `@agent`. In Ask only `@agent` reaches the agent, so say *@agent pause
+handbook* there.
 
 You can also take documents out and bring them back (*nobody needs the 2019 price list, take it
 out*), and in a GTM catalog add a company, research one again or remove one (*look at Acme again*).

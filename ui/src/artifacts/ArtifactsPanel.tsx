@@ -7,6 +7,7 @@ import { trackWrite } from "../state/receipts";
 import { useSession } from "../state/session";
 import { EXPORTS } from "../drafts/model";
 import { artifactFolder } from "./folders";
+import { WikiGroup } from "./WikiGroup";
 import { itemMark, useOpenItem, useSelectedItems } from "../agent/OpenItem";
 import { Button, Checkbox, Field, NumberInput, TextInput, serviceErrorMessage } from "../components/form";
 
@@ -143,6 +144,7 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
       return next;
     });
   const items = list.data?.artifacts ?? [];
+  const wiki = archived ? undefined : list.data?.wiki;
   const groups = new Map<string, { details: ReturnType<typeof artifactFolder>; members: ArtifactSummary[] }>();
   for (const item of items) {
     const details = artifactFolder(item);
@@ -175,7 +177,7 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
           type="search"
           value={search}
           maxLength={200}
-          placeholder="Search title, files, kind, channel, owner, summary"
+          placeholder="Search title, files, kind, channel, owner, summary, wiki"
           onChange={(event) => setSearch(event.target.value)}
         />
       </Field>
@@ -208,10 +210,11 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
       ) : null}
       {list.isLoading ? <div className="artifacts__empty"><span className="spinner" /></div> : null}
       {list.isError ? <p className="error small artifacts__empty">{serviceErrorMessage(list.error)}</p> : null}
+      {wiki ? <WikiGroup key={query} wiki={wiki} searching={Boolean(query)} /> : null}
       {!list.isLoading && !list.isError && items.length === 0 ? (
         <div className="artifacts__empty muted small">
           {query ? (
-            <p>No {archived ? "archived " : ""}artifacts match “{query}”.</p>
+            <p>No {archived ? "archived " : wiki ? "saved " : ""}artifacts match “{query}”.</p>
           ) : archived ? (
             <p>Nothing archived.</p>
           ) : (

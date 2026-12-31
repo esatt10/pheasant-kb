@@ -300,7 +300,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 494 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 495 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -405,6 +405,15 @@ only have a shell use `.agents/skills/pheasant-terminal/SKILL.md`.
    string (`mcp_server/descriptions.py` and its extension twins, `description=`
    on a route, `json_schema_extra`), never a docstring.
    `tests/test_mcp_surface_snapshot.py` holds the MCP surface.
+   **Agents are never sent the whole tool list** (`mcp_server/front_door.py`,
+   `tool_finder.py`): `/mcp` and `/mcp/agent` list `EVERYDAY` in short form plus
+   `find_tools`, `use_read_tool` and `use_tool`, about 5 KB against 200+;
+   `<address>/all` lists every one (the terminal reads it). The doors go through
+   the outermost `call_tool`, so permission, knowledge base, telemetry and the
+   direct call by name are the tool's own. A new tool needs nothing here unless
+   people ask for it in words its text lacks (`ALSO_SAID`,
+   `tests/fixtures/tool_requests.json`). In process, `list_tools()` with no
+   address is still the full list. `tests/test_mcp_front_door.py`.
    The comments and docstrings were removed in one commit (the strip; its
    parent, `95cfd69c`, is the last tree that has them). To recover why a line
    is the way it is: `git show 95cfd69c:<path>`, or `git log -S<text>`.
@@ -2351,7 +2360,10 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `manage_talk.settle` resolves them and refuses what is not there, so the model cannot act
   or invent. Several steps ride one card as `then`, bound by its code; `everything` stops at
   any step with a warning. An unusable reply falls back to the phrases, then to a question.
-  `@agent` skips the judge. A new operation needs an `OPERATIONS` row, `_FIELDS`, a card and
+  `@agent` skips the judge. **Ask calls the agent only when told to** (`talkModel.toldToAgent`:
+  `@agent`, or the reply to what the agent just asked; its other doors are the Agent window and a
+  press): it used to send every message to `/agent/talk` first and wait for it, up to 75 s, before
+  the answer began. A new operation needs an `OPERATIONS` row, `_FIELDS`, a card and
   a doer. `tests/test_plain_requests.py`.
 - **Talking to the agent is one operation drawn per channel** (`services/agent_talk.py`,
   words in `assistant/agent_words.py`, text form `services/agent_talk_text.py`; `POST
@@ -2647,6 +2659,15 @@ operator provisions, the users decide.
   they must start with and check the preceding one by lookbehind, which is
   2-9x faster than a leading lookbehind and matches the same text (~7 MB/s).
   `tests/test_content_guard.py`.
+- **Building a virtual knowledge base needs Contributor**
+  (`security.authorization.require_builder`, called by
+  `services.fluid.building_context`, `builder_models.remove` and task
+  promotion, so HTTP, MCP and the agent agree). The local account's own
+  sign-in (`local_session`) is the one exception; a key it makes is not. A
+  route must let `PermissionDenied` through: it is a `ValueError`, and
+  catching it as one reported a 403 as a 400. The UI's `knowledge.build` is
+  derived in `state/permissions.tsx`, never a server permission.
+  `tests/test_builder_models.py`.
 - **Access is granted inside the region** (`security.entra.delegated_access`;
   `services/access.py`, `persistence/access_grants.py`, table `access_grants`;
   `/access*`, MCP `list_access` / `grant_access` / `revoke_access` /

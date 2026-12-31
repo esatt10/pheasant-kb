@@ -18,6 +18,9 @@ Offload when assembling it yourself would mean dozens of searches and reading
 each component's reference page: the region does that retrieval and the
 checking in one call, inside its own context budget rather than yours.
 
+A tool named in this guide may not be in your list. `find_tools(names=[...])`
+shows its arguments, and `use_read_tool` or `use_tool` calls it.
+
 ## Workflow
 
 1. **Find the sources.** `list_sources(knowledge_base)` (or

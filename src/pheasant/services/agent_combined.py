@@ -72,7 +72,7 @@ def _plan(context: Any, make: Callable[[Any, Any], str]) -> dict[str, Any]:
     from pheasant.services import fluid
 
     try:
-        service, actor = fluid.builder_context(context)
+        service, actor = fluid.building_context(context)
         plan = make(service, actor)
         return service.apply(actor, plan, service.preview(actor, plan)["token"])
     except ValueError as exc:

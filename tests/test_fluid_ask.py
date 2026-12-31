@@ -33,7 +33,7 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config,
             "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
             (name, "demo", name, f"quartzsignal {name} passage"),
         )
-    identity = Identity(principal="alice@example.com", method="entra_token", roles=("Reader",))
+    identity = Identity(principal="alice@example.com", method="entra_token", roles=("Contributor",))
     app = FastAPI()
 
     @app.middleware("http")
@@ -60,6 +60,7 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config,
             ).status_code
             == 200
         )
+        identity = Identity(principal="alice@example.com", method="entra_token", roles=("Reader",))
         request = {
             "composition_v1": True,
             "composition_id": "main",

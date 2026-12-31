@@ -40,6 +40,28 @@ def mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> None
         )
 
 
+def _wiki(
+    context: ServiceContext, principal: str | None, compiled: Any, limit: int
+) -> dict[str, Any]:
+    from pheasant.services import artifact_search, wiki
+    from pheasant.services.errors import UnknownKnowledgeBase
+
+    try:
+        pages = wiki.index(context, principal=principal)["pages"]
+    except UnknownKnowledgeBase:
+        return {}
+    if compiled:
+        pages = [
+            page
+            for page in pages
+            if artifact_search.matches(
+                compiled,
+                {"title": page["title"], "kind": "wiki", "payload": {"summary": page["summary"]}},
+            )
+        ]
+    return {"wiki": {"pages": pages[:limit], "total": len(pages)}} if pages else {}
+
+
 def list_artifacts(
     context: ServiceContext,
     principal: str | None = None,
@@ -108,8 +130,10 @@ def list_artifacts(
     records = sorted(records, key=lambda r: str(r["created_at"]), reverse=True)
     records = sorted(records, key=lambda r: str(r.get("owner") or ""))
     records = sorted(records, key=lambda r: str(r["created_at"])[:10], reverse=True)[:limit]
+    narrowed = archived or owner_name or conversation_id or kind not in (None, "wiki")
     return {
         "artifacts": [summary_of(record) for record in records],
+        **({} if narrowed else _wiki(context, principal, compiled, limit)),
         "limit": limit,
         "source": source_of(context),
         "knowledge_base": kb_id,

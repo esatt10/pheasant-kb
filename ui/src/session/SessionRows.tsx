@@ -94,7 +94,7 @@ export function KnowledgeBaseRow({ held, set, everything }: HeldSettings & { eve
         {bases.map((one) => <div key={one.id} className="session-tick"><Checkbox label={one.name} checked={picked.includes(one.id)} onChange={() => pick(one.id)} /></div>)}
       </div>
       {picked.length && !everything ? (
-        <div className="answer-settings__row"><Link to={`/builder?union=${encodeURIComponent(picked.join(","))}`}>Build one from these</Link></div>
+        <div className="answer-settings__row"><Link data-permission="knowledge.build" to={`/builder?union=${encodeURIComponent(picked.join(","))}`}>Build one from these</Link></div>
       ) : null}
     </details>
   );

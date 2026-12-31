@@ -16,6 +16,9 @@ without the content you just added.
 So do not move on after the write call returns. Wait for the index, then
 check that it holds what you meant to add.
 
+A tool named in this guide may not be in your list. `find_tools(names=[...])`
+shows its arguments, and `use_read_tool` or `use_tool` calls it.
+
 ## Where a write lands
 
 A write lands in the knowledge base it names. On `/k/<kb>/mcp` that is the

@@ -47,6 +47,9 @@ again, by its own rules.
 
 ## Which knowledge bases you search
 
+A tool named in this guide may not be in your list. `find_tools(names=[...])`
+shows its arguments, and `use_read_tool` or `use_tool` calls it.
+
 The URL you connected to decides it, and `initialize`'s instructions say which:
 
 - **`/k/<kb>/mcp`** (or `/k/<kb>/mcp/agent`): one knowledge base. Leave

@@ -5,7 +5,7 @@ written from its documents, with a source behind every sentence. When a
 document changes, the sentences that rest on it are marked at once and
 rewritten soon after.
 
-Open **More → Wiki** in a knowledge base.
+Open **More → Wiki** in a knowledge base. **Artifacts** lists its pages too, and its search finds them.
 
 ## What gets a page
 

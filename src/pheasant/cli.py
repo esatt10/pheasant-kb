@@ -1614,8 +1614,8 @@ def main(argv: list[str] | None = None) -> int:
     mcp_p.add_argument("--config", "-c", default=server_config_default)
     mcp_p.add_argument("--transport", choices=("stdio", "streamable-http", "sse"), default="stdio")
     profile_help = (
-        "serve a subset of the tools: `agent`, or an installed extension's id "
-        "(default: every tool, as /mcp)"
+        "which tools to serve: `agent`, or an installed extension's id (default: every tool). "
+        "The default and `agent` list a few and find the rest; `all` and `agent/all` list each one"
     )
     mcp_p.add_argument("--profile", default=None, help=profile_help)
     kb_help = "serve one knowledge base, as /k/<kb>/mcp (stdio)"

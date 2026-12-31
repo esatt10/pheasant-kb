@@ -83,6 +83,12 @@ export function onlyAQuestion(text: string): boolean {
   return (text.startsWith("@") && !FOR_AGENT.test(text)) || text.length > LONGEST;
 }
 
+export function toldToAgent(text: string, turns: readonly ChatTurn[]): boolean {
+  if (text.length > LONGEST) return false;
+  if (FOR_AGENT.test(text)) return true;
+  return !text.startsWith("@") && turns[turns.length - 1]?.talk?.intent === "ask";
+}
+
 export function previousOf(turns: readonly ChatTurn[]) {
   const last = [...turns].reverse().find((turn) => turn.answer);
   if (!last?.answer) return null;

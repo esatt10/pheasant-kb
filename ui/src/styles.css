@@ -5856,6 +5856,7 @@ select.text-input {
 }
 .artifacts__group-head:hover { color: var(--accent-text); }
 .artifacts__group .artifacts__list { padding: 0; }
+a.artifacts__group-head, a.artifacts__item { text-decoration: none; }
 
 .artifacts__settings {
   display: flex;

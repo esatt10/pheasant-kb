@@ -44,9 +44,10 @@ export interface Chip {
 export const MOST_ITEMS = 25;
 export const MOST_BYTES = 2_048;
 export const BASE = "knowledge_base";
+export const ASK = "ask";
 
-const TABS: Record<string, string> = { evaluation: "quality", syncs: "activity", config: "admin", boards: "builder" };
-const OWN_BOX = new Set(["", "agent"]);
+const TABS: Record<string, string> = { "": ASK, evaluation: "quality", syncs: "activity", config: "admin", boards: "builder" };
+const OWN_BOX = new Set(["agent"]);
 const EVERYWHERE = new Set(["builder", "workspace"]);
 
 export const keyOf = (item: Pick<Item, "kind" | "id">) => `${item.kind}/${item.id}`;

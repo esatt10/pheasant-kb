@@ -606,7 +606,7 @@ See [Stress-test readiness](../stress-test-readiness.md).
 | POST | `/assistant/chat/stream` | Stream completed workflow `step` events and, for Luna's combined short/medium workflow, provisional answer-text `draft` events (`{"type":"draft","delta":"..."}`). The verified `answer` event replaces the draft and includes citations. When the route asked for a visual, the `answer` event carries `visual.status: "pending"` and a final `visual` event follows. A draft is not a completed answer. |
 | POST | `/assistant/attachments` | Add files to ask about: `{documents: [{relative_path, text}], content_encoding}` (base64 by default). They land in the `uploads` source and start its sync; the answer is the submission receipts plus `attachments`, the receipt ids to send with the next question. Same operation as MCP `submit_documents` followed by `ask_knowledge_base(attachments)`. See [ask as you add](../how-to/ask-as-you-add.md). |
 | POST | `/assistant/attachments/confirm` | The question asked with attachments again, plus `cited` (the receipt ids its answer cited). `pending` (no search) until every attachment is indexed; then `confirmed` when a search of the question in the attachments' sources finds every cited file (no model call), or `updated` with a fresh `answer`. |
-| GET | `/artifacts` | Kept artifacts, newest day first, then person, then time, without contents. `?limit=` (default 50, at most 200), `?owner=`, `?conversation_id=`, `?kind=`, `?archived=true`. Each is knowledge in the `artifacts` source at `folder` (`<yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/`), indexed on the scheduler beat (`index_status`: `pending` until then), and carries `channel`, `conversation_id` and a `trace` summary. Same operation as MCP `list_artifacts`. |
+| GET | `/artifacts` | Kept artifacts, newest day first, then person, then time, without contents. `?limit=` (default 50, at most 200), `?owner=`, `?conversation_id=`, `?kind=`, `?archived=true`. Each is knowledge in the `artifacts` source at `folder` (`<yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/`), indexed on the scheduler beat (`index_status`: `pending` until then), and carries `channel`, `conversation_id` and a `trace` summary. `wiki` (`{pages, total}`) holds the wiki pages you may read that match `?q=`, when there are any and no other filter is set; `?kind=wiki` lists only them. Same operation as MCP `list_artifacts`. |
 | POST | `/artifacts` | Keep an artifact: `answer_id` saves the answer the stream kept (a composed one as its files, any other as a report); otherwise `title`, `markdown` and/or `files`; `kind: thread` with `turns` keeps a whole conversation; `visual` + `citations` keep a diagram drawn after the answer in its place; `conversation_id` files it. The channel is `ui` when `X-Pheasant-Modality: ui` comes from a browser (see Attribution headers), `api` otherwise. At most 2 MB. Same operation as MCP `save_artifact`. |
 | GET / PUT | `/research/settings` | The region's [web research](../how-to/web-research.md): `settings` (`mode` `off` / `fallback` / `always`, `keep`, `max_pages`, `results_per_search`), `connected` (a search key reaches this process), `source` (where cited pages are kept). PUT changes them for every replica (`settings.manage`). One question overrides `mode` with `web` on `POST /assistant/chat`. MCP `configure_web_research`. |
 | GET / PUT | `/research/workspace` | The workspace's [Exa](../how-to/exa.md) settings: `exa_connection`, `exa_workspace_monthly_cap_dollars`, `exa_features`. PUT needs `security.manage`. MCP `configure_web_search`. |
@@ -917,14 +917,14 @@ See [Knowledge Builder](../how-to/knowledge-builder.md).
 | POST | `/builder/summary` | Summarize one file. |
 | POST | `/builder/concepts` | Find topics across the knowledge bases on the canvas. |
 | GET | `/builder/models` | The knowledge bases you have built. |
-| DELETE | `/builder/models/{model_id}` | Remove one. |
+| DELETE | `/builder/models/{model_id}` | Remove one. Contributor. |
 | GET | `/scopes` | The selections built knowledge bases read through. |
 | GET | `/scopes/{scope_id}/explain` | Why each document is in or out. |
-| POST | `/scope-plans` | Preview a change to a selection. |
-| POST | `/scope-plans/union` | Preview joining several. |
-| POST | `/scope-plans/split` | Preview splitting one. |
-| POST | `/scope-plans/{plan_id}/apply` | Apply a preview. |
-| POST | `/scope-operations/{operation_id}/undo` | Undo it. |
+| POST | `/scope-plans` | Preview a change to a selection. Contributor. |
+| POST | `/scope-plans/union` | Preview joining several. Contributor. |
+| POST | `/scope-plans/split` | Preview splitting one. Contributor. |
+| POST | `/scope-plans/{plan_id}/apply` | Apply a preview. Contributor. |
+| POST | `/scope-operations/{operation_id}/undo` | Undo it. Contributor. |
 | POST | `/compositions/search` | Search a built knowledge base. |
 | POST | `/compositions/ask` | Ask one. |
 
@@ -983,8 +983,8 @@ Off unless the operator turns it on. See [Tables](../how-to/table-pilot.md).
 | POST | `/pilot/tasks/{task_id}/end` | End it. |
 | POST | `/pilot/tasks/{task_id}/search` | Search inside it. |
 | POST | `/pilot/tasks/{task_id}/ask` | Ask inside it. |
-| POST | `/pilot/tasks/{task_id}/promotion-preview` | Preview keeping its selection. |
-| POST | `/pilot/tasks/{task_id}/promotion-apply` | Keep it. |
+| POST | `/pilot/tasks/{task_id}/promotion-preview` | Preview keeping its selection. Contributor. |
+| POST | `/pilot/tasks/{task_id}/promotion-apply` | Keep it. Contributor. |
 | GET | `/pilot/tasks/{task_id}/history` | Its kept runs. |
 | GET | `/pilot/tasks/{task_id}/history/{run_id}` | One run. |
 | GET | `/pilot/tasks/{task_id}/history/{run_id}/replay` | Replay it. |

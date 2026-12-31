@@ -53,12 +53,17 @@ Any client that speaks streamable HTTP takes the same URL and an
 `Authorization: Bearer <token>` header. The tools are listed in
 [MCP tools and resources](mcp_tools.md).
 
-## Fewer tools: `/mcp/agent`
+## What an agent loads
+
+`/mcp` lists about ten everyday tools and three that find and call the rest
+(`find_tools`, `use_read_tool`, `use_tool`), about 5 KB instead of over 200 KB.
+You change nothing for that. If your client searches tools itself, or you want
+to approve each tool by name, connect `/mcp/all`, which lists every one.
 
 An agent that searches, reads, answers and adds content does not need the
 operator's tools. Point it at `/mcp/agent` instead of `/mcp`
-(`http://127.0.0.1:8765/mcp/agent`, same header): about a third of the tool
-definitions, the same sign-in. An extension's own tools are at
+(`http://127.0.0.1:8765/mcp/agent`, same header): it can find and call only the
+39 core tools, with the same sign-in. An extension's own tools are at
 `/mcp/<extension>` (for example, `/mcp/gtm`). Over stdio, add
 `--profile agent` to `pheasant client-config`. The full list is
 [Smaller tool lists: profiles](mcp_tools.md#smaller-tool-lists-profiles).

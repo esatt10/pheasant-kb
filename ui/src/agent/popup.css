@@ -15,6 +15,7 @@
   box-shadow: var(--shadow-lg);
   color: var(--text);
 }
+.agentpop--raised .agentpop__panel { bottom: calc(116px * var(--sp)); max-height: min(78vh - 100px, 720px); }
 .agentpop--sheet { inset: 44px 0 var(--keyboard-inset, 0px); pointer-events: none; }
 .agentpop--sheet .sheet { pointer-events: auto; }
 .agentpop--sheet .sheet__body { overflow-y: auto; gap: 8px; padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px)); }

@@ -39,7 +39,7 @@ def _all_of(run: dict[str, Any]) -> list[str]:
 
 
 def test_mcp_1_one_tool_does_everything_with_sets_within_the_size_limit(doors):
-    for path in ("/mcp/me", "/mcp/"):
+    for path in ("/mcp/me", "/mcp/all"):
         tools = _result(_rpc(doors, "dana", "tools/list", path))["tools"]
         assert [one["name"] for one in tools].count("action_sets") == 1
     mine = _result(_rpc(doors, "dana", "tools/list"))["tools"]

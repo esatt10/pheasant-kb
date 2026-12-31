@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { changesState, onlyAQuestion, previousOf, recentOf, settled, settledSays } = await load("agent/talkModel.ts");
+const { changesState, onlyAQuestion, toldToAgent, previousOf, recentOf, settled, settledSays } = await load("agent/talkModel.ts");
 const { everyDay, markedSays, pagesOf, valueSays } = await load("learning/model.ts");
 
 const cited = (path, more = {}) => ({ used: true, source_id: "docs", relative_path: path, ...more });
@@ -18,6 +18,18 @@ test("the last answer goes along, with only the pages it used", () => {
 test("a keyword or a long text is always a question", () => {
   assert.ok(onlyAQuestion("@table refunds") && onlyAQuestion("x".repeat(5000)));
   assert.ok(!onlyAQuestion("Archive Q3 launch") && !onlyAQuestion("@agent tidy up"));
+});
+
+test("in Ask a message starts the agent only with @agent, or as the reply to what it asked", () => {
+  const answered = [{ id: "1", question: "How big?", answer: { answer: "1,200" } }];
+  for (const text of ["Archive Q3 launch", "What's ready?", "@table refunds", "That's wrong, it is 500", "mail @agent now"]) {
+    assert.ok(!toldToAgent(text, []) && !toldToAgent(text, answered), text);
+  }
+  assert.ok(toldToAgent("@agent archive Q3 launch", []) && toldToAgent("@Agent tidy up", answered));
+  assert.ok(!toldToAgent(`@agent ${"x".repeat(5000)}`, []));
+  const asked = [{ id: "1", question: "@agent archive it", talk: { intent: "ask", parts: [] } }];
+  assert.ok(toldToAgent("Q3 launch", asked) && !toldToAgent("@table refunds", asked));
+  assert.ok(!toldToAgent("Q3 launch", [...asked, ...answered]));
 });
 
 test("only words that change something refresh the other pages", () => {

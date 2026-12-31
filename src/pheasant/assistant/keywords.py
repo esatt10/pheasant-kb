@@ -27,8 +27,8 @@ KEYWORDS: tuple[Keyword, ...] = (
         "agent",
         "",
         "Have pheasant do something, in your own words: make, change, fill or remove knowledge "
-        "bases and sources, correct a fact. You check it first. Usually not needed; plain "
-        "requests are understood too.",
+        "bases and sources, correct a fact. You check it first. The Agent window "
+        "at the top of the page does the same.",
         "@agent make a knowledge base for Q3 and move notes into it",
         group="Do something",
     ),

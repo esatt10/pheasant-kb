@@ -86,6 +86,7 @@ def connection_info(
     else:
         local = render_agent_mcp_json(agent_mcp_config("local", config_path=config_path))
         clients = {"claude-code": local, "cursor": local}
+    from pheasant.mcp_server.front_door import ALL
     from pheasant.mcp_server.profiles import ME
     from pheasant.mcp_server.profiles import profiles as mcp_profiles
 
@@ -103,6 +104,10 @@ def connection_info(
             }
             for profile in served.values()
         ],
+        "every_tool": {
+            "url": f"{http_url}/{ALL}" if http_url else None,
+            "stdio_args": ["--profile", ALL],
+        },
         "knowledge_base_urls": (
             {
                 "knowledge_base": knowledge_base,

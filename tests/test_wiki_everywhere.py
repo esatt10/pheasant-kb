@@ -356,3 +356,40 @@ def test_safe_1_undoing_a_rewrite_brings_back_what_it_cited(desk):
     assert [one["index"] for one in after["sources"]] == [1] and "cited" not in after
     [(_section, back)] = list(wiki_store.doc.sentences(after))
     assert back["text"] == "Old." and back["stale"] is True
+
+
+def test_artifacts_lists_the_wikis_pages_and_finds_them(desk):
+    before = _call(desk, "GET", f"/k/{KB}/artifacts", "dana")
+    assert "wiki" not in before
+    _built(desk)
+    told = _call(desk, "GET", f"/k/{KB}/artifacts", "dana")
+    assert told["wiki"]["total"] == 1
+    [page] = told["wiki"]["pages"]
+    assert page["slug"] == "harbor-ledger" and page["title"] == NAME
+    assert not any(item["kind"] == "wiki" for item in told["artifacts"])
+    for q, found in (("harbor", 1), ("har*ger", 1), ("wiki", 1), ("nothing like it", 0)):
+        asked = _call(desk, "GET", f"/k/{KB}/artifacts?q={q}", "dana")
+        assert asked.get("wiki", {}).get("total", 0) == found, q
+    assert _call(desk, "GET", f"/k/{KB}/artifacts?kind=wiki", "dana")["wiki"] == told["wiki"]
+    for narrowed in ("archived=true", "owner=dana", "conversation_id=c", "kind=report"):
+        assert "wiki" not in _call(desk, "GET", f"/k/{KB}/artifacts?{narrowed}", "dana"), narrowed
+    assert _mcp(desk, "dana", "list_artifacts", {"knowledge_base": KB})["wiki"] == told["wiki"]
+    _switch(desk, False)
+    assert "wiki" not in _call(desk, "GET", f"/k/{KB}/artifacts", "dana")
+
+
+def test_artifacts_hides_what_a_reader_may_not_open_from_the_wiki(desk, monkeypatch):
+    monkeypatch.setattr(desk["context"].config.security, "acl_enforced", True)
+    _built(desk)
+    acl = json.dumps({"public": False, "principals": ["someone-else"]})
+    with workspace_scope.system():
+        desk["state"].execute(
+            "UPDATE artifacts SET acl=? WHERE relative_path='ledger-3.md'", (acl,)
+        )
+    [page] = _call(desk, "GET", f"/k/{KB}/artifacts", "dana")["wiki"]["pages"]
+    assert page["summary"] == ""
+    with workspace_scope.system():
+        desk["state"].execute(
+            "UPDATE artifacts SET acl=? WHERE relative_path LIKE 'ledger-%'", (acl,)
+        )
+    assert "wiki" not in _call(desk, "GET", f"/k/{KB}/artifacts", "dana")

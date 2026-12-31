@@ -446,7 +446,7 @@ def test_the_mcp_server_is_stateless(tmp_path: Path) -> None:
 
     app = streamable_http_app(config)
     assert app is not None, "the streamable-http transport is on by default"
-    session_manager = app.routes[0].endpoint.session_manager
+    session_manager = app.routes[0].endpoint.app.session_manager
     assert session_manager.stateless is True
     assert session_manager.json_response is True
 

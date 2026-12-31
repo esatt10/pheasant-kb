@@ -401,7 +401,7 @@ def test_a_reader_may_export_a_source_on_both_surfaces(region):
 def _mcp_post(client, role, method, params):
     pytest.importorskip("mcp")
     response = client.post(
-        "/mcp/",
+        "/mcp/all",
         json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
         headers={
             **headers(role),

@@ -3,8 +3,9 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from pheasant.security.authorization import PermissionDenied
 from pheasant.services import builder_canvas, builder_models, builder_summary
-from pheasant.services.fluid import builder_context, shared_builder_identity
+from pheasant.services.fluid import builder_context, building_context, shared_builder_identity
 from pheasant.services.kb_errors import CompositionPlanRefused
 
 
@@ -58,6 +59,10 @@ class UndoBody(BaseModel):
     bounds: list[tuple[str, str]] | None = None
 
 
+def _refused(exc: ValueError) -> ValueError:
+    return exc if isinstance(exc, PermissionDenied) else CompositionPlanRefused(str(exc))
+
+
 def _stable_preview(fluid: Any, actor: str, plan_id: str) -> dict:
     first = fluid.preview(actor, plan_id)
     second = fluid.preview(actor, plan_id)
@@ -99,7 +104,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/scope-plans/union")
     def union(body: UnionBody) -> dict:
         try:
-            fluid, actor = builder_context(services)
+            fluid, actor = building_context(services)
             builder_models.check_names(services, {body.id: None}, {body.id: body.expected})
             plan_id = fluid.plan_union(
                 actor, body.id, body.origins, body.expected, body.idempotency_key, body.bounds
@@ -110,12 +115,12 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
                 **_stable_preview(fluid, actor, plan_id),
             }
         except ValueError as exc:
-            raise CompositionPlanRefused(str(exc)) from exc
+            raise _refused(exc) from exc
 
     @app.post("/scope-plans/split")
     def split(body: SplitBody) -> dict:
         try:
-            fluid, actor = builder_context(services)
+            fluid, actor = building_context(services)
             plan_id = fluid.plan_split(
                 actor,
                 body.id,
@@ -134,15 +139,15 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
                 **_stable_preview(fluid, actor, plan_id),
             }
         except ValueError as exc:
-            raise CompositionPlanRefused(str(exc)) from exc
+            raise _refused(exc) from exc
 
     @app.post("/scope-operations/{operation_id}/undo")
     def undo(operation_id: str, body: UndoBody) -> dict:
         try:
-            fluid, actor = builder_context(services)
+            fluid, actor = building_context(services)
             return fluid.undo(actor, operation_id, body.idempotency_key, body.bounds)
         except ValueError as exc:
-            raise CompositionPlanRefused(str(exc)) from exc
+            raise _refused(exc) from exc
 
     @app.get("/builder/models")
     def models() -> dict:
@@ -156,24 +161,24 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
         try:
             return builder_models.remove(services, model_id, expected)
         except ValueError as exc:
-            raise CompositionPlanRefused(str(exc)) from exc
+            raise _refused(exc) from exc
 
     @app.post("/scope-plans")
     def plan(body: PlanBody) -> dict:
         try:
-            fluid, actor = builder_context(services)
+            fluid, actor = building_context(services)
             builder_models.check_names(services, body.changes, body.expected)
             plan_id = fluid.plan(
                 actor, body.changes, body.expected, body.idempotency_key, body.bounds
             )
             return {"plan_id": plan_id, **_stable_preview(fluid, actor, plan_id)}
         except ValueError as exc:
-            raise CompositionPlanRefused(str(exc)) from exc
+            raise _refused(exc) from exc
 
     @app.post("/scope-plans/{plan_id}/apply")
     def apply(plan_id: str, body: ApplyBody) -> dict:
         try:
-            fluid, actor = builder_context(services)
+            fluid, actor = building_context(services)
             bound_id = fluid.plan(
                 actor, body.changes, body.expected, body.idempotency_key, body.bounds
             )
@@ -181,7 +186,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
                 raise ValueError("plan does not match request")
             return fluid.apply(actor, plan_id, body.preview_token)
         except ValueError as exc:
-            raise CompositionPlanRefused(str(exc)) from exc
+            raise _refused(exc) from exc
 
     @app.get("/scopes/{scope_id}/explain")
     def explain(scope_id: str) -> dict:

@@ -8,7 +8,7 @@ pheasant shows how it understood you before it saves anything: the task, when, t
 times, what it reads, what it may do and the most it can cost. **Try it now** runs it once as your
 own question. **Change something** opens the same fields.
 
-Ask in the chat or on the **Scheduled** page.
+Ask on the **Scheduled** page, in the **Agent** window, or in Ask by starting with `@agent`.
 
 ## Switch it on
 

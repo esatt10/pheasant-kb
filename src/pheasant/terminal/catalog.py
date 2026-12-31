@@ -13,6 +13,7 @@ from pheasant.terminal.wire import Failed, Region
 
 HELD_SECONDS = 600
 MINE = "me"
+ALL = "all"
 WORKSPACE = "/mcp/workspace"
 HIDDEN = frozenset({"principal", "principal_groups"})
 
@@ -81,12 +82,21 @@ def _listed(place: Region, path: str) -> list[dict[str, Any]]:
             return found
 
 
+def _whole(place: Region, path: str) -> list[dict[str, Any]]:
+    if path.rstrip("/").endswith(f"/{MINE}"):
+        return _listed(place, path)
+    try:
+        return _listed(place, f"{path.rstrip('/')}/{ALL}")
+    except Failed:
+        return _listed(place, path)
+
+
 def _fetched(place: Region) -> list[Tool]:
     paths = list(dict.fromkeys((endpoint(place), WORKSPACE, f"/mcp/{MINE}/")))
     tools: dict[str, Tool] = {}
     for path in paths:
         try:
-            listed = _listed(place, path)
+            listed = _whole(place, path)
         except Failed:
             if path == paths[0]:
                 raise

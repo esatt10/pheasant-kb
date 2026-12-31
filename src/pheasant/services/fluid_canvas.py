@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pheasant.persistence import fluid as metadata
 from pheasant.persistence import fluid_canvas as storage
 from pheasant.persistence import fluid_evidence as evidence_storage
+from pheasant.security.authorization import require_builder
 from pheasant.services import fluid_ask, fluid_canvas_extras, fluid_evidence, fluid_search
 
 MAX_CARDS = 200
@@ -593,6 +594,7 @@ class Tasks:
         return {**result, "task_id": task_id, "generation": generation}
 
     def preview_promotion(self, task_id, generation, promotion_id, target_id):
+        require_builder()
         _required_generation(generation)
         _name(promotion_id)
         _name(target_id)
@@ -663,6 +665,7 @@ class Tasks:
             }
 
     def apply_promotion(self, task_id, generation, promotion_id, preview_token):
+        require_builder()
         _required_generation(generation)
         with self.state.backend.conn as conn:
             metadata.lock(conn)
