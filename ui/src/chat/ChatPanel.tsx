@@ -37,7 +37,9 @@ import { ArtifactCard } from "../artifacts/ArtifactsPanel";
 import { DraftCard, OpenAsDraft } from "../drafts/open";
 import { Aim } from "../agent/aim";
 import { hear } from "../agent/hear";
-import { changesState, onlyAQuestion } from "../agent/talkModel";
+import { ASK } from "../agent/pageModel";
+import { popup } from "../agent/pageStore";
+import { changesState, toldToAgent } from "../agent/talkModel";
 import { TalkOpening } from "../agent/TalkOpening";
 import { learningApi, type Correction, type CorrectionDraft } from "../learning/api";
 import { markedSays, pagesOf } from "../learning/model";
@@ -372,7 +374,13 @@ export function ChatPanel({
     turnRefs.current.get(latest.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [newest?.id, Boolean(newest?.answer || newest?.talk), busy]);
 
-  const submit = async (text: string, straight = false) => {
+  const tellAgent = async (text: string) => {
+    popup.show();
+    const { agent } = await import("../agent/workspaceStore");
+    agent.say(text, { page: { tab: ASK, knowledge_base: getActiveKnowledgeBase() || undefined } }, "Ask");
+  };
+
+  const submit = async (text: string, to?: "agent" | "answer") => {
     const question = text.trim();
     if (!question || busy || !routingReady) return;
     recordUI("ask", window.location.pathname);
@@ -384,7 +392,7 @@ export function ChatPanel({
     const answerId = newAnswerId();
     dispatch({ type: "ask", id, question, answerId });
     if (textareaRef.current) textareaRef.current.style.height = "auto";
-    if (!straight && attached.length === 0 && !onlyAQuestion(question)) {
+    if (to === "agent" || (to !== "answer" && attached.length === 0 && toldToAgent(question, turns))) {
       listenFor(id);
       const talk = await hear(question, turns, scopedSources ?? (sourceFilter ? [sourceFilter] : []), state.conversationId);
       if (hearingRef.current !== id) return;
@@ -644,7 +652,7 @@ export function ChatPanel({
                   ? "Answers are grounded in your indexed sources and cite the passages they came from."
                   : "Nothing is indexed yet. Add a source and it becomes answerable here."}
             </p>
-            {contentKnown ? <TalkOpening onSay={(text) => void submit(text)} /> : null}
+            {contentKnown ? <TalkOpening onSay={(text) => void tellAgent(text)} /> : null}
           </div>
         ) : null}
 
@@ -675,13 +683,13 @@ export function ChatPanel({
                 <Suspense fallback={null}><Aim.Provider value={agentAim}><ReplyParts
                   parts={turn.talk.parts}
                   onShown={turn.id === newest?.id ? () => turnRefs.current.get(turn.id)?.scrollIntoView({ block: "start" }) : undefined}
-                  onSay={(text) => void submit(text)}
-                  onAsk={(text) => void submit(text, true)}
+                  onSay={(text) => void submit(text, "agent")}
+                  onAsk={(text) => void submit(text, "answer")}
                   onSettled={(at, parts) => dispatch({ type: "talk-settled", id: turn.id, at, parts })}
                 /></Aim.Provider></Suspense>
                 {turn.id === newest?.id ? (
                   <p className="talk__instead">
-                    <Button variant="ghost" size="small" disabled={busy} onClick={() => void submit(turn.question, true)}>Ask it as a question instead</Button>
+                    <Button variant="ghost" size="small" disabled={busy} onClick={() => void submit(turn.question, "answer")}>Ask it as a question instead</Button>
                   </p>
                 ) : null}
               </div>
@@ -693,7 +701,7 @@ export function ChatPanel({
                 drawn={turn.drawn ?? null}
                 onDrawn={(drawn) => dispatch({ type: "visual-drawn", id: turn.id, drawn })}
                 onCitationClick={onCitationClick}
-                onAsk={(text) => void submit(text, true)}
+                onAsk={(text) => void submit(text, "answer")}
                 onUpdated={(answer) => dispatch({ type: "answered", id: turn.id, answer })}
                 sessionId={sessionId}
                 sourceName={sourceFilter}
@@ -782,8 +790,8 @@ export function ChatPanel({
                 : sourceTypeFilter
                   ? `Ask about your ${sourceTypeFilter} sources…`
                   : compact
-                  ? "Ask, or say what to change"
-                  : "Ask, or say what to change. Start with @ for @table, @doc, @search…"
+                  ? "Ask, or @agent to change something"
+                  : "Ask a question. Start with @agent to change something, or @table, @doc, @search…"
             }
             onChange={(event) => {
               dispatch({ type: "set-draft", text: event.target.value });

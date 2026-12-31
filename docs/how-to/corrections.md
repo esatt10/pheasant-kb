@@ -1,6 +1,6 @@
 # Correct an answer
 
-When an answer is wrong, say so in the chat: *That's wrong, it is 500*. Or press **Correct this**
+When an answer is wrong, say so in the chat: *@agent That's wrong, it is 500*. Or press **Correct this**
 below the answer. You get a card with the question, what was wrong and what is right. Change what
 you need and press **Save correction**.
 

@@ -23,6 +23,7 @@ PHONES = [(390, 844), (320, 568)]
 SIZES = [WIDE, *PHONES]
 SOURCE = "pheasant-repo"
 ROUTES = {
+    "/": "Ask",
     "/sources": "Sources",
     "/graph": "Graph",
     "/builder": "Builder",
@@ -86,10 +87,9 @@ def _chips(page: Any) -> list[str]:
     return page.locator(".agentpop__name").all_inner_texts()
 
 
-def test_page_1_the_popup_opens_on_every_tab_but_ask_and_agent(browser, region):
-    page = _open(browser, region, "/", WIDE)
-    page.get_by_label("Ask a question").wait_for()
-    assert _button(page).count() == 0
+def test_page_1_the_popup_opens_on_every_tab_but_agent(browser, region):
+    page = browser.new_page(viewport={"width": WIDE[0], "height": WIDE[1]})
+    page.set_default_timeout(15_000)
     failures: list[str] = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     known = {one.label for one in page_tabs.tabs().values()}
@@ -107,6 +107,45 @@ def test_page_1_the_popup_opens_on_every_tab_but_ask_and_agent(browser, region):
     page.get_by_role("heading", name="What should I do?").wait_for()
     assert _button(page).count() == 0
     assert failures == []
+    page.close()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_ask_answers_at_once_and_only_a_request_for_the_agent_starts_it(browser, region, size):
+    page = _open(browser, region, "/", size)
+    calls: list[str] = []
+    page.on(
+        "request",
+        lambda one: calls.append(one.url) if "/agent/talk" in one.url else None,
+    )
+    box = page.get_by_label("Ask a question")
+    for text in ("What is the architecture?", "Pause architecture-notes"):
+        box.fill(text)
+        with page.expect_request(lambda one: "/assistant/chat" in one.url):
+            box.press("Enter")
+        page.get_by_role("button", name="Send", exact=True).wait_for()
+    assert calls == [], "a question went through the agent first"
+    box.fill("@agent My tasks")
+    with page.expect_request(lambda one: "/agent/talk" in one.url):
+        box.press("Enter")
+    page.get_by_role("button", name="Send", exact=True).wait_for()
+    popup = _popup(page)
+    popup.get_by_role("group", name="You can press").get_by_role("button").first.wait_for()
+    panel = _inside(page, popup, size)
+    if size[0] > 860:
+        send = page.locator(".chat .composer__send").last.bounding_box()
+        assert panel["y"] + panel["height"] <= send["y"], "the window leaves Ask's box usable"
+    _seen(page, "ask-agent-window", size)
+    page.close()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_opening_buttons_in_ask_use_the_agent_window(browser, region, size):
+    page = _open(browser, region, "/", size)
+    page.get_by_role("button", name="Most used sources").click()
+    popup = page.locator(".agentpop")
+    popup.locator('[data-turn="Most used sources"]').wait_for()
+    assert page.locator('.chat [data-turn="Most used sources"]').count() == 0
     page.close()
 
 

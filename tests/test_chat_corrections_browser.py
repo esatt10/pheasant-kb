@@ -56,7 +56,7 @@ def test_a_wrong_answer_is_corrected_in_the_chat_and_undone(browser, region, siz
     said.get_by_text("Marked unanswered.").wait_for()
     _seen(page, "chat-marked", size)
 
-    card = say("That's wrong, it uses port 9911")
+    card = say("@agent That's wrong, it uses port 9911")
     card.get_by_role("heading", name="Check this correction").wait_for()
     _seen(page, "chat-correction", size)
     playwright_expect(card.get_by_role("button", name="Save correction")).to_be_in_viewport()

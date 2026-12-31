@@ -2,7 +2,7 @@
 
 **Sources**, *Usage* shows how often each source was found by a search, used in an answer, or
 opened, for the last 7 to 365 days, with a chart by day. Open a source to see its documents, and a
-document to see its log. An open document says how many answers used it. In the chat, say *Most used
+document to see its log. An open document says how many answers used it. Ask the agent for *Most used
 sources* or *How often is handbook used?*
 
 - **Found:** in the results of a search.

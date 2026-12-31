@@ -2351,7 +2351,10 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   `manage_talk.settle` resolves them and refuses what is not there, so the model cannot act
   or invent. Several steps ride one card as `then`, bound by its code; `everything` stops at
   any step with a warning. An unusable reply falls back to the phrases, then to a question.
-  `@agent` skips the judge. A new operation needs an `OPERATIONS` row, `_FIELDS`, a card and
+  `@agent` skips the judge. **Ask calls the agent only when told to** (`talkModel.toldToAgent`:
+  `@agent`, or the reply to what the agent just asked; its other doors are the Agent window and a
+  press): it used to send every message to `/agent/talk` first and wait for it, up to 75 s, before
+  the answer began. A new operation needs an `OPERATIONS` row, `_FIELDS`, a card and
   a doer. `tests/test_plain_requests.py`.
 - **Talking to the agent is one operation drawn per channel** (`services/agent_talk.py`,
   words in `assistant/agent_words.py`, text form `services/agent_talk_text.py`; `POST
