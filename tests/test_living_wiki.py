@@ -457,6 +457,17 @@ def test_a_name_the_documents_are_about_goes_before_one_every_page_has_in_passin
         assert wiki_plan._worth(label), label
 
 
+def test_everyday_words_and_site_menus_get_no_page_and_real_topics_keep_theirs():
+    weak = "WITHOUT|NEVER|Who we are|What we do|How to|BUSINESS|CONTACT|Our services|Services"
+    menus = "Press release|Careers|Welcome|_Store|Between January and March"
+    for label in f"{weak}|{menus}".split("|"):
+        assert not wiki_plan._worth(label), label
+    real = "SEARCH|Source|Model|PLAN|Admin|server|EVAL|REST|SDKs|WHO|JetStream|Case study"
+    longer = "Business continuity|Contact lenses|Press brake|Home Depot|Search without an index"
+    for label in f"{real}|{longer}|Customer support|.NET|The Contact Group".split("|"):
+        assert wiki_plan._worth(label), label
+
+
 def test_a_page_stays_until_another_topic_matters_clearly_more():
     near = [_place("old", 10, "published"), _place("new", 11)]
     assert wiki_plan.missing(wiki_plan.in_order(near), 1) == []
@@ -589,6 +600,8 @@ def test_one_topic_written_two_ways_gets_one_page(desk, monkeypatch):
         {"label": "STREAM", "type": "entity", "documents": 9},
         {"label": "Stream", "type": "entity", "documents": 6},
         {"label": "December", "type": "entity", "documents": 9},
+        {"label": "WITHOUT", "type": "entity", "documents": 9},
+        {"label": "Who we are", "type": "entity", "documents": 9},
     ]
     monkeypatch.setattr(wiki_plan, "_mentions", lambda *_a: rows)
     monkeypatch.setattr(wiki_plan, "_headings", lambda *_a: [])

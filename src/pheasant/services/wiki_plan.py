@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pheasant.assistant.document_assembly import FUNCTION_WORDS
 from pheasant.drafts import document as doc
 from pheasant.graph.boilerplate import is_furniture_entity
 from pheasant.graph.entity_registry import best_label, name_key
@@ -167,13 +168,48 @@ _COMMON = frozenset(
     "thursday friday saturday sunday".split()
 )
 
+_LINKING = FUNCTION_WORDS | frozenset(
+    "after again against all already also always although another any because before between both "
+    "during each either else even ever every few just least less many more most much neither never "
+    "no often only other others otherwise own same since some still through too until very while "
+    "within yes yet".split()
+)
+
+_SITE_MENU = frozenset(
+    {
+        "business",
+        "career",
+        "careers",
+        "company",
+        "contact",
+        "contacts",
+        "contact form",
+        "home",
+        "insights",
+        "locations",
+        "media",
+        "menu",
+        "press",
+        "press release",
+        "press releases",
+        "service",
+        "services",
+        "solutions",
+        "welcome",
+    }
+)
+_NAMES = frozenset({"WHO"})
+
 
 def _worth(label: str) -> bool:
-    words = re.findall(r"[\w'-]+", label.lower())
+    if label in _NAMES:
+        return True
+    words = [word for word in re.findall(r"[\w'-]+", label.lower()) if word not in _LINKING]
     return (
         2 < len(label) <= 60
-        and bool(words)
+        and not label.startswith("_")
         and not all(word.isdigit() or word in _COMMON for word in words)
+        and " ".join(words) not in _SITE_MENU
         and not is_furniture_entity(label)
     )
 
