@@ -162,7 +162,9 @@ _COMMON = frozenset(
     "abstract test tests http https json html xml yaml css url urls api apis get put patch delete "
     "create update insert select name names type types info error errors property properties app "
     "handler value values string boolean null true false none runtimeerror valueerror "
-    "typeerror".split()
+    "typeerror request requests response responses index result results state january february "
+    "march april may june july august september october november december monday tuesday wednesday "
+    "thursday friday saturday sunday".split()
 )
 
 
@@ -206,6 +208,7 @@ def subjects(context: ServiceContext, least: int, plan: dict[str, Any]) -> list[
     questions, paths = _questions(context), _named(context, names)
     found: list[Subject] = []
     taken: Counter[str] = Counter()
+    said_already: set[str] = set()
     for (_group, key), held in merged.items():
         if key in dropped or key in theirs:
             continue
@@ -214,6 +217,10 @@ def subjects(context: ServiceContext, least: int, plan: dict[str, Any]) -> list[
         asked = sum(1 for question in questions if words in question) if len(words) > 4 else 0
         if held["documents"] < least and title not in (plan.get("pinned") or []):
             continue
+        phrase = _phrase(title)
+        if phrase and phrase in said_already and title not in (plan.get("pinned") or []):
+            continue
+        said_already.add(phrase)
         slug = slug_for(context, title)
         taken[slug] += 1
         if taken[slug] > 1:
