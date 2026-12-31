@@ -144,6 +144,13 @@ def test_a_repeat_with_unchanged_evidence_is_served_without_a_model_call(
     assert answering["calls"] == 1, "something else changed; this question's evidence did not"
     assert moved["reuse"]["checked"] == "evidence" and evidence["calls"] > searches
 
+    assert not [key for key in moved if key.startswith("_")]
+
+    evidence["state"] = None
+    unreadable = _ask(client)
+    assert unreadable["reuse"]["checked"] == "evidence"
+    assert not [key for key in unreadable if key.startswith("_")]
+
     evidence["state"] = "s3"
     evidence["entries"][0]["sha256"] = "b"
     changed = _ask(client)

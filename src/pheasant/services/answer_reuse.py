@@ -302,7 +302,8 @@ def _lookup(
         probe.why = "the kept answer is unreadable"
         return probe
     found, documents = row.get("fingerprint"), int(payload.pop(DOCUMENTS, 0) or 0)
-    unchanged = state is not None and payload.pop(STATE, None) == state
+    held = payload.pop(STATE, None)
+    unchanged = state is not None and held == state
     if not unchanged:
         try:
             entries = search()
