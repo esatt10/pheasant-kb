@@ -98,7 +98,9 @@ def finish(
     payload["freshness"] = freshness(context, payload.get("citations") or [])
     from pheasant.services.answer_entities import named
 
-    payload["entities"] = named(context, payload) if retain else []
+    held = (payload.get("reuse") or {}).get("checked") == "state" and "entities" in payload
+    if not (retain and held):
+        payload["entities"] = named(context, payload) if retain else []
     payload["receipt"] = receipt(context.config, payload, cost)
     if retain:
         try:

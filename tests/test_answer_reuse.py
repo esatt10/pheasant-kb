@@ -224,6 +224,42 @@ def test_the_real_state_token_moves_with_what_an_answer_may_read(loaded_config) 
     assert evidence_state.token(context, "dana") != before
 
 
+def test_a_receipt_reads_back_as_it_was_written_in_a_few_statements(loaded_config) -> None:
+    from pheasant.services import evidence_index
+
+    _client, _tools, context = _surfaces(loaded_config)
+    cites = [
+        {
+            "origin": "kb",
+            "document_id": f"file:docs:{n}.md",
+            "chunk_id": f"c{n}",
+            "source": "docs",
+            "path": f"{n}.md",
+            "stages": ["returned", "cited"],
+        }
+        for n in range(10)
+    ]
+    for run in ("one", "two"):
+        told = evidence_index.record_compact(
+            context.state, "dana", run, kind="ask", query="q", occurrences=cites, strict=True
+        )
+        assert told["postings"] == 10
+        held = evidence_index.decode_receipt(context.state, "dana", run)
+        kept = [
+            {key: one[key] for key in ("document_id", "chunk_id", "source", "path", "stages")}
+            for one in held["occurrences"]
+        ]
+        assert kept == [{key: one[key] for key in kept[0]} for one in cites]
+    rows = evidence_index.reverse_by_document(context.state, "dana", "kb", "file:docs:3.md")
+    assert {(one["run_id"], one["stage"]) for one in rows} == {
+        (run, stage) for run in ("one", "two") for stage in ("returned", "cited")
+    }
+    empty = evidence_index.record_compact(
+        context.state, "dana", "none", kind="ask", query="q", occurrences=[], strict=True
+    )
+    assert empty["postings"] == 0
+
+
 def test_a_sync_that_changes_a_source_forgets_what_read_it(
     loaded_config, answering, evidence
 ) -> None:

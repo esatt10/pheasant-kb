@@ -106,6 +106,21 @@ def test_runtime_rubric_and_options_reach_both_decision_wires(context, monkeypat
     assert model_routing.current(context)["criteria"] == model_routing.DEFAULT_CRITERIA
 
 
+def test_the_same_question_is_judged_once_for_a_while(context, monkeypatch):
+    calls = wire(monkeypatch)
+    first, told = model_routing.select(context, AnswerRequest("Compute"), env=ENV)
+    again, repeat = model_routing.select(context, AnswerRequest("Compute"), env=ENV)
+    assert first == again == "sol" and len(calls) == 1
+    assert repeat["remembered"] and repeat["probabilities"] == told["probabilities"]
+    model_routing.select(context, AnswerRequest("Compute more"), env=ENV)
+    history = [{"question": "Before", "answer": "Then."}]
+    model_routing.select(context, AnswerRequest("Compute", history=history), env=ENV)
+    assert len(calls) == 3
+    monkeypatch.setattr(model_routing, "CHOICE_SECONDS", -1.0)
+    model_routing.select(context, AnswerRequest("Compute"), env=ENV)
+    assert len(calls) == 4
+
+
 def test_series_and_credential_availability_narrow_the_choices(context, monkeypatch):
     calls = wire(monkeypatch)
     picked, trace = model_routing.select(context, AnswerRequest("Compute"), env=ENV)

@@ -1551,6 +1551,9 @@ or endpoint.
 
 ---
 
+The same question with the same history, rubric and models is judged once per
+process in ten minutes; the routing trace then says `remembered`.
+
 ## Knowledge Builder (`PHEASANT_FLUID_PILOT`)
 
 An environment variable on the API, not a YAML key.
