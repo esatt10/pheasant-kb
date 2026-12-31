@@ -443,7 +443,15 @@ def test_a_name_the_documents_are_about_goes_before_one_every_page_has_in_passin
     about, passing = _subject("nvidia", 20, named=2), _subject("linkedin", 60)
     assert about.weight > passing.weight
     assert _subject("asked", 5, asked=4).weight > passing.weight
-    for label in ("Latest news", "Copy Link", "0:00 to 0:08", "Page 2", "HTTP", "ValueError"):
+    for label in (
+        "Latest news",
+        "Copy Link",
+        "0:00 to 0:08",
+        "Page 2",
+        "HTTP",
+        "ValueError",
+        "December",
+    ):
         assert not wiki_plan._worth(label), label
     for label in ("Search", "HTTP retries", "Slide templates", "Harbor Ledger", "GPT-6"):
         assert wiki_plan._worth(label), label
@@ -574,3 +582,29 @@ def test_a_topic_the_documents_say_too_little_about_gives_its_place_to_the_next(
     assert _slugs(_built(one)) == [HARBOR]
     told = _call(one, "POST", f"/kb/{KB}/wiki/compile", "op", {"limit": 1})
     assert told["status"] == "nothing" and "most relevant" in told["says"]
+
+
+def test_one_topic_written_two_ways_gets_one_page(desk, monkeypatch):
+    rows = [
+        {"label": "STREAM", "type": "entity", "documents": 9},
+        {"label": "Stream", "type": "entity", "documents": 6},
+        {"label": "December", "type": "entity", "documents": 9},
+    ]
+    monkeypatch.setattr(wiki_plan, "_mentions", lambda *_a: rows)
+    monkeypatch.setattr(wiki_plan, "_headings", lambda *_a: [])
+    with workspace_scope.system(), workspace_scope.pool(), workers.act_as(workers.SYNCS):
+        with kb_scope.bound_owner(desk["context"].state, KB):
+            found = wiki_plan.subjects(desk["context"], 3, {})
+    assert [(one.slug, one.documents) for one in found] == [("stream", 9)]
+
+
+def test_a_page_stays_its_topics_when_the_other_way_to_write_it_leads(desk, monkeypatch):
+    _built(desk)
+    rows = [{"label": "HARBOR LEDGER", "type": "entity", "documents": 9}]
+    monkeypatch.setattr(wiki_plan, "_mentions", lambda *_a: rows)
+    monkeypatch.setattr(wiki_plan, "_headings", lambda *_a: [])
+    monkeypatch.setattr(wiki_plan, "name_key", lambda label: f"another {label}".lower())
+    with workspace_scope.system(), workspace_scope.pool(), workers.act_as(workers.SYNCS):
+        with kb_scope.bound_owner(desk["context"].state, KB):
+            [place] = wiki_plan.ranked(desk["context"], 3, {})
+    assert place.standing and place.page["slug"] == "harbor-ledger"

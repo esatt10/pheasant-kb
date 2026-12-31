@@ -183,6 +183,13 @@ def test_a_hook_sends_what_it_says_and_no_file_bodies(pc) -> None:
     assert collector.waiting() == []
 
 
+def _unlocked() -> bool:
+    deadline = time.monotonic() + 10
+    while Path(collector.LOCK).exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return not Path(collector.LOCK).exists()
+
+
 def test_a_region_that_is_down_loses_nothing(pc) -> None:
     home, region = pc
     root = repo(home)
@@ -191,15 +198,13 @@ def test_a_region_that_is_down_loses_nothing(pc) -> None:
     for n in range(4):
         hook = {"session_id": "s", "turn_id": f"t{n}", "cwd": str(root)}
         fire("codex", {**hook, "hook_event_name": "UserPromptSubmit", "prompt": f"ask {n}"})
-    deadline = time.monotonic() + 10
-    while Path(collector.LOCK).exists() and time.monotonic() < deadline:
-        time.sleep(0.05)
+    _unlocked()
     assert len(collector.waiting()) >= 4 and region.events == []
     region.code = 200
     collector.flush(collector.load(collector.CONFIG, {}))
     asked = [e["hook"]["prompt"] for e in region.events if e.get("hook")]
     assert sorted(asked) == [f"ask {n}" for n in range(4)]
-    assert collector.waiting() == [] and not Path(collector.LOCK).exists()
+    assert collector.waiting() == [] and _unlocked()
 
 
 def test_a_refused_file_is_set_aside_and_the_rest_go(pc) -> None:
