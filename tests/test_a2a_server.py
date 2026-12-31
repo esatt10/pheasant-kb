@@ -129,6 +129,7 @@ def test_a_completed_task_cites_what_the_ask_pane_cites(region) -> None:
         .json()
     )
     assert text["text"] == pane["answer"]
+    assert task["artifacts"][0]["metadata"]["timings"]["stages"]
     shown = [c for c in pane["citations"] if c.get("used")] or pane["citations"]
     assert [part["data"]["index"] for part in cited] == [c["index"] for c in shown]
     assert [part["data"]["title"] for part in cited] == [c["title"] for c in shown]

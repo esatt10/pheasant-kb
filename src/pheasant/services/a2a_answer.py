@@ -69,13 +69,13 @@ def evidence(context: ServiceContext, answer: dict[str, Any]) -> list[dict[str, 
 def artifact(context: ServiceContext, task_id: str, answer: dict[str, Any]) -> dict[str, Any]:
     parts = [p.text_part(str(answer.get("answer") or ""))]
     parts += [p.data_part(item, kind="citation") for item in evidence(context, answer)]
-    if answer.get("timings"):
-        parts.append(p.data_part(answer["timings"], kind="timings"))
+    timed = {"metadata": {"timings": answer["timings"]}} if answer.get("timings") else {}
     return {
         "artifactId": f"answer-{task_id}",
         "name": "answer",
         "description": "The answer, then one part for each passage it cites",
         "parts": parts,
+        **timed,
     }
 
 

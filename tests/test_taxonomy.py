@@ -1061,6 +1061,7 @@ def test_a_section_that_matches_nothing_returns_no_results_not_an_error(tmp_path
 def _deterministic(payload: dict) -> dict:
     stripped = json.loads(json.dumps(payload))
     (stripped.get("lineage") or {}).pop("timing", None)
+    stripped.pop("timings", None)
     return stripped
 
 
