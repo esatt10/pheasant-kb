@@ -72,6 +72,11 @@ def test_passages_are_shown_short_and_capped() -> None:
     assert len(told["passages"][0]["preview"]) <= 241
 
 
+def test_a_shown_passage_reads_as_words_and_keeps_its_code_names() -> None:
+    text = "### Decide ![The panel](a/b.png) **Nothing** is [kept](x.md) by `verify_node` # 4"
+    assert shown_passages._preview(text) == "Decide Nothing is kept by verify_node # 4"
+
+
 def test_checks_wait_only_for_a_caller_that_can_read_them_later() -> None:
     assert after_answer.waiting() is None
     with after_answer.bound(after_answer.After(late=False)):
