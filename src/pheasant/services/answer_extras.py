@@ -148,3 +148,5 @@ def finish(
         answer_reuse.keep(context, kb_id, probe, payload, request)
     elif probe.hit is not None and probe.why is None:
         payload["reuse"]["reason"] = "same question, same evidence"
+        if retain:
+            answer_reuse.renew(context, kb_id, probe, payload, request.principal)

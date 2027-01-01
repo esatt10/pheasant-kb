@@ -151,6 +151,7 @@ class Probe:
     fresh: bool = False
     state: str | None = None
     search: Any = None
+    kept: dict[str, Any] | None = None
 
 
 def _skip(context: ServiceContext, request: Any, live: Any, asked: str) -> str | None:
@@ -320,6 +321,7 @@ def _lookup(
     context.state.execute(
         "UPDATE answer_reuse SET hits = hits + 1 WHERE kb_id = ? AND reuse_key = ?", (kb_id, key)
     )
+    probe.kept = dict(payload)
     payload["reuse"] = {
         "hit": True,
         "age_seconds": int(age),
@@ -387,6 +389,34 @@ def keep(
     text = json.dumps(kept, default=str)
     aside(lambda: _store(context, kb_id, probe, request, answer_id, text))
     payload["reuse"] = {"hit": False, "kept_as": answer_id}
+
+
+def renew(
+    context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, Any], principal: Any
+) -> None:
+    told = payload.get("reuse") or {}
+    if told.get("checked") != "evidence" or probe.state is None or probe.kept is None:
+        return
+    kept = {**probe.kept, STATE: probe.state, DOCUMENTS: told["sources"]}
+    if "entities" in payload:
+        kept["entities"] = payload["entities"]
+    text = json.dumps(kept, default=str)
+
+    def write() -> None:
+        from pheasant.services import evidence_state
+
+        try:
+            if evidence_state.token(context, principal) != probe.state:
+                return
+            context.state.execute(
+                "UPDATE answer_reuse SET payload_json = ? "
+                "WHERE kb_id = ? AND reuse_key = ? AND answer_id = ? AND fingerprint = ?",
+                (text, kb_id, probe.key, told["reused_answer_id"], told["fingerprint"]),
+            )
+        except Exception:
+            logger.debug("could not renew the kept answer", exc_info=True)
+
+    aside(write)
 
 
 def _store(

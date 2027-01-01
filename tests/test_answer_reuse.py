@@ -145,6 +145,11 @@ def test_a_repeat_with_unchanged_evidence_is_served_without_a_model_call(
     assert moved["reuse"]["checked"] == "evidence" and evidence["calls"] > searches
 
     assert not [key for key in moved if key.startswith("_")]
+    searches = evidence["calls"]
+    again = _ask(client)
+    assert again["reuse"]["checked"] == "state" and evidence["calls"] == searches
+    assert again["answer"] == first["answer"] and again["entities"] == moved["entities"]
+    assert again["reuse"]["reused_answer_id"] == first["reuse"]["kept_as"]
 
     evidence["state"] = None
     unreadable = _ask(client)
@@ -211,6 +216,19 @@ def test_evidence_that_moves_while_the_answer_is_written_keeps_nothing(
     monkeypatch.setattr(evidence_state, "token", lambda *_a: next(states))
     _ask(client)
     assert client.get("/assistant/reuse/settings").json()["stored"]["answers"] == 0
+
+
+def test_a_repeat_is_not_renewed_when_something_changed_during_the_check(
+    loaded_config, answering, evidence, monkeypatch
+) -> None:
+    client, _tools, _context = _surfaces(loaded_config)
+    client.put("/assistant/reuse/settings", json={"mode": "auto"})
+    _ask(client)
+    states = iter(["s2", "s3", "s2", "s2"])
+    monkeypatch.setattr(evidence_state, "token", lambda *_a: next(states))
+    assert _ask(client)["reuse"]["checked"] == "evidence"
+    searches = evidence["calls"]
+    assert _ask(client)["reuse"]["checked"] == "evidence" and evidence["calls"] > searches
 
 
 def test_the_real_state_token_moves_with_what_an_answer_may_read(loaded_config) -> None:
