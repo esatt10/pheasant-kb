@@ -1,5 +1,3 @@
-"""Ordered, byte-aware lookahead shared by the lanes of a writer."""
-
 from __future__ import annotations
 
 import os
@@ -19,8 +17,6 @@ Batch = list[tuple[int, ConnectorItem]]
 
 
 def estimate(item: ConnectorItem) -> int:
-    # A missing length is common for web sources. Charge a conservative
-    # estimate without splitting every small, unknown-length item.
     return max(1, int(item.size_bytes)) if item.size_bytes is not None else 256 * 1024
 
 
@@ -43,8 +39,6 @@ def batches(items: Iterable[ConnectorItem], count: int) -> Iterator[tuple[int, B
 
 
 class Budget:
-    """Limit estimated input bytes until ordered consumption, including ready results."""
-
     def __init__(self, limit: int):
         self.limit = limit
         self.used = 0
@@ -53,7 +47,6 @@ class Budget:
 
     def take(self, size: int, wait: bool) -> bool:
         with self.cond:
-            # A single oversized document can always make progress alone.
             while self.used and self.used + size > self.limit:
                 if not wait:
                     return False
@@ -83,7 +76,6 @@ def ordered(
     upcoming = next(iterator, None)
     try:
         while upcoming is not None or pending:
-            # Drain our own queue before waiting for another lane to release.
             while upcoming is not None and len(pending) < count:
                 size, value = upcoming
                 if not budget.take(size, wait=not pending):

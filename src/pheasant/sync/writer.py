@@ -367,7 +367,6 @@ class Session:
             self.expiry = None
 
     def _arm_expiry(self, child: _Child) -> None:
-        # Identity checks also cover a cancelled timer already waiting on cond.
         def expire() -> None:
             with self.cond:
                 if self.expiry is not timer or self.current is not child or child.active:
@@ -484,7 +483,6 @@ def serve(path: str, slots: int = 1, owner: str | None = None) -> None:
                 if (request.get("payload") or {}).get("operation") == "recover_links"
                 else "sync"
             )
-            # The child has no logging configuration. Its parent captures stderr.
             print(
                 "writer memory",
                 json.dumps(memory_sample(role, idle, WRITER)),

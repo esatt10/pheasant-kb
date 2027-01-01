@@ -56,7 +56,6 @@ def pending(
 
 
 def manifest_digest(manifest: Any) -> str:
-    """Match commit_fence's sorted JSON without retaining two full copies."""
     digest = hashlib.sha256()
     buffer = bytearray()
     for part in json.JSONEncoder(sort_keys=True, default=str).iterencode(manifest):

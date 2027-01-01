@@ -90,7 +90,6 @@ def test_window_peak_does_not_track_inventory_length():
     large = run_window(50000)
     assert large["files"] == 50000
     assert large["peak_reserved_input_bytes"] == small["peak_reserved_input_bytes"]
-    # Rebuilding even the numbered list costs multiple MiB at this size.
     assert large["peak_python_bytes"] < small["peak_python_bytes"] + 512 * 1024
 
 

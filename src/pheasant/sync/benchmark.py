@@ -314,7 +314,6 @@ def run_capacity(
 
 
 def run_window(files: int) -> dict[str, Any]:
-    """Measure transient allocations over an already discovered inventory."""
     import tracemalloc
 
     from pheasant.sync import window
