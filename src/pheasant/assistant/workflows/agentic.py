@@ -19,7 +19,6 @@ from pheasant.assistant.chat import (
     system_prompt_for,
 )
 from pheasant.assistant.document_assembly import read_detail, reading_question
-from pheasant.assistant.markup import outside_code
 from pheasant.assistant.providers import OPENAI_WIRE, ProviderError, collect_token_usage
 from pheasant.assistant.replies import json_object
 from pheasant.assistant.retrieval import skip_note
@@ -29,6 +28,7 @@ from pheasant.assistant.workflows import (
     WorkflowStep,
     decision_gates,
     deep,
+    racing_drafts,
 )
 from pheasant.assistant.workflows.agentic_prompts import (
     GRADER_CRITERIA,
@@ -47,6 +47,7 @@ from pheasant.assistant.workflows.compose import (
     revision_draft,
     synthesis_window,
 )
+from pheasant.assistant.workflows.evidence import checked_markers
 from pheasant.assistant.workflows.evidence import gather as gather_evidence
 from pheasant.config import model_abilities
 from pheasant.search import media_hits
@@ -903,14 +904,34 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
                 figures=bool(figures),
                 form=options.get("form"),
             )
-            prompt = build_prompt(
-                state["question"],
-                citations,
-                facts,
-                documents,
-                history_text=history_text,
-                figures=figures,
-            )
+
+            def asking(shown: list[dict]) -> str:
+                return build_prompt(
+                    state["question"],
+                    shown,
+                    facts,
+                    documents,
+                    history_text=history_text,
+                    figures=figures,
+                )
+
+            if racing_drafts.wanted(state, ctx, citations):
+                finished, step = racing_drafts.write(
+                    state,
+                    ctx,
+                    citations,
+                    documents,
+                    draft,
+                    lambda shown, on_delta: llm.complete(
+                        system,
+                        asking(shown) + draft.prompt_suffix,
+                        max_output_tokens=options.get("max_output_tokens"),
+                        **({"on_delta": on_delta} if on_delta else {}),
+                    ),
+                )
+                step.fanout_timings = evidence_timings
+                return {**evidence, "answer_mode": "llm", "steps": [*steps, step], **finished}
+            prompt = asking(citations)
             earlier = revision_draft(options) if whole else ""
             answer = llm.complete(
                 system + (REVISE_RULE if earlier else ""),
@@ -976,21 +997,7 @@ def verify_node(state: AgentState, ctx: dict) -> dict:
             ]
         }
 
-    valid = {c["index"] for c in citations}
-    dangling: set[int] = set()
-
-    def replace(match: re.Match[str]) -> str:
-        index = int(match.group(1))
-        if index in valid:
-            return match.group(0)
-        dangling.add(index)
-        return ""
-
-    cleaned = outside_code(
-        answer,
-        lambda prose: re.sub(r" +([.,;:])", r"\1", re.sub(r"\[(\d{1,2})\]", replace, prose)),
-    )
-    mark_used_citations(cleaned, citations)
+    cleaned, dangling = checked_markers(answer, citations)
     return {
         "answer": cleaned,
         "steps": [

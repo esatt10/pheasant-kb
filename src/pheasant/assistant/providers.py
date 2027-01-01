@@ -101,6 +101,26 @@ def collect_token_usage() -> Iterator[TokenUsage]:
         _active_usage.reset(token)
 
 
+def absorb_token_usage(spent: TokenUsage) -> None:
+    usage = _active_usage.get()
+    if usage is None or usage is spent:
+        return
+    for name in (
+        "calls",
+        "retries",
+        "input_tokens",
+        "output_tokens",
+        "input_reports",
+        "output_reports",
+        "cached_input_tokens",
+        "cached_input_reports",
+        "reasoning_tokens",
+        "reasoning_reports",
+    ):
+        setattr(usage, name, getattr(usage, name) + getattr(spent, name))
+    usage.models.extend(model for model in spent.models if model not in usage.models)
+
+
 _called_model: ContextVar[str | None] = ContextVar("pheasant_called_model", default=None)
 
 

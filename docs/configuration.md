@@ -2497,6 +2497,9 @@ p50 for a sufficiency check that took 1.20 s through `/chat/completions`.
 | `draft_reasoning_effort` | `none` \| `low` \| null | `low` | Effort for the first draft (`gpt-6-luna` only). |
 | `max_repairs` | integer | `1` | Rewrites after a rejected draft. |
 | `repair_efforts` | list of `none` \| `low` \| `full` | `[low]` | Effort for each rewrite in turn (`gpt-6-luna` only); a rewrite past the end of the list is at `full`, the assistant's own effort. `[]` rewrites at full effort, which was the default before it was measured; `[low]` with `max_repairs: 2` escalates to full effort only if the cheap rewrite is rejected too. Measured below. |
+| `drafts` | `1` \| `2` | `1` | `2` writes two drafts of a short answer side by side, judges each as it finishes and keeps the first one accepted; with none accepted the better one is rewritten as usual. Both drafts are paid for. Needs the `accept` gate. Long answers and composed artifacts always write one. |
+| `draft_passages` | `shared` \| `split` | `shared` | With two drafts: `shared` shows both every passage; `split` shows both the top three and deals the rest between them. |
+| `brief_drafts` | bool | `false` | Ask for a short answer in at most 120 words, answer first. |
 | `context_tokens` | int ≥ 4096 | `32768` | The judge's context in tokens. A judgement's input is fitted to it rather than sent whole: passages that fit their share keep every character and the rest share what remains, and the acceptance step says how much was cut. An answer longer than the context on its own is not sent (`answer not judged`). Before this, a composed artifact's check read every document the writer read and was refused with a 422. |
 | `api` | `decisions` \| `systemone` | `decisions` | `decisions` is OpenAI's Decisions API, on api.openai.com or a `gpt-6-luna` deployment on Azure AI Foundry. `systemone` is Microsoft-Decision-1.1 (or 1) on Foundry (`{resource}/providers/microsoft/v1/systemone`), translated to and from the same questions; recalibrate the thresholds for it. See [Use Azure AI Foundry models](pheasant-kb/foundry.md). |
 | `model`, `base_url`, `api_key_env`, `timeout_seconds` | | `gpt-6-luna`, inherited, inherited, `10` | The key is `api_key_env` if named, else the answering model's own credential when that is OpenAI or Azure AI Foundry (`provider: azure`), else `OPENAI_API_KEY`. With no key, a Foundry `base_url` is called with the process's managed identity where it has one (a Foundry resource with `local_auth_enabled = false`). On Foundry `model` is the deployment name. |
@@ -2524,7 +2527,8 @@ The thresholds were set from SciFact's expert annotations with
 `scripts/calibrate_decisions.py`, which asks the exact questions the workflow
 asks. Run it on your own labelled examples (`--labels`) before trusting them on
 a different corpus. A request can override `decisions` (`beta` / `shadow` /
-`off`), `decision_gates`, `max_repairs` (0–3) and `repair_efforts` (a list, or
+`off`), `decision_gates`, `drafts`, `draft_passages`, `brief_drafts`,
+`max_repairs` (0–3) and `repair_efforts` (a list, or
 one effort as a string) in `options`; a `repair_efforts` holding anything other
 than `none`/`low`/`full` is ignored whole, and the answer's `decisions` block
 reports the `max_repairs` and `repair_efforts` that ran. Answers carry a `decisions` block

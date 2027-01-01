@@ -66,6 +66,7 @@ class DecisionState(TypedDict, total=False):
     repair_pending: bool
     repairs: int
     pending_gap: str
+    judged: dict[str, Any]
 
 
 @dataclass
@@ -409,6 +410,9 @@ def prepare_synthesis(state: dict, ctx: dict, options: dict, passages: list) -> 
             f"{state['repair_reason']}. Write it again so that every claim is stated by the "
             "passage it cites, and answer the question that was asked."
         )
+    if decider.brief_drafts and str(state.get("depth") or "short") == "short":
+        if state.get("intent") != "compose" and not options.get("form"):
+            draft.prompt_suffix += drafting.BRIEF
     long_answer = str(state.get("depth") or "short") == "long"
     artifact = state.get("intent") == "compose"
     if repairing:
@@ -572,6 +576,40 @@ def acceptance_report(
     return report
 
 
+@dataclass
+class Asked:
+    result: Any
+    questions: list[dict[str, Any]]
+    trimmed: int = 0
+
+
+def ask_acceptance(state: dict, decider: Decider) -> Asked | None:
+    answer = str(state.get("answer") or "")
+    citations = state.get("citations") or []
+    texts = state.get("evidence_texts") or {}
+    used = [c for c in citations if c.get("used")] or citations
+    lines = [f"QUESTION: {state['question']}", "", "ANSWER:", answer, "", "PASSAGES:"]
+    headers = [f"[{citation['index']}] {citation.get('title') or ''}" for citation in used]
+    passages = [
+        texts.get(int(citation["index"])) or str(citation.get("snippet") or "") for citation in used
+    ]
+    fitted = decider.fit("\n".join(lines + headers) + "\n\n" * len(headers), passages)
+    if fitted is None:
+        return None
+    for header, text in zip(headers, fitted, strict=True):
+        lines += [header, text, ""]
+    trimmed = sum(len(text) for text in passages) - sum(len(text) for text in fitted)
+    questions = acceptance_questions(
+        decider,
+        answer,
+        [int(citation["index"]) for citation in used],
+        compose=state.get("intent") == "compose",
+    )
+    if state.get("pending_gap"):
+        questions.append(decisions.predicate("settled", SETTLED))
+    return Asked(decider.decide("\n".join(lines), questions), questions, trimmed)
+
+
 def _markers(indices: list[int]) -> str:
     return ", ".join(f"[{n}]" for n in indices)
 
@@ -590,39 +628,24 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
         if shadow:
             return {"decision_log": _log(state, {**entry, "mode": "shadow"})}
         return _accept_step(state, f"decisions unavailable ({reason}); answer not judged", entry)
-    texts = state.get("evidence_texts") or {}
     used = [c for c in citations if c.get("used")] or citations
-    lines = [f"QUESTION: {state['question']}", "", "ANSWER:", answer, "", "PASSAGES:"]
-    headers = [f"[{citation['index']}] {citation.get('title') or ''}" for citation in used]
-    passages = [
-        texts.get(int(citation["index"])) or str(citation.get("snippet") or "") for citation in used
-    ]
-    fitted = decider.fit("\n".join(lines + headers) + "\n\n" * len(headers), passages)
-    if fitted is None:
-        reason = f"the answer alone is longer than the judge's {decider.context_tokens:,} tokens"
-        entry = {"gate": "accept", "outcome": "skipped", "reason": reason}
-        if shadow:
-            return {"decision_log": _log(state, {**entry, "mode": "shadow"})}
-        return _accept_step(state, f"answer not judged ({reason})", entry)
-    for header, text in zip(headers, fitted, strict=True):
-        lines += [header, text, ""]
-    trimmed = sum(len(text) for text in passages) - sum(len(text) for text in fitted)
-    questions = acceptance_questions(
-        decider,
-        answer,
-        [int(citation["index"]) for citation in used],
-        compose=state.get("intent") == "compose",
-    )
     gap = str(state.get("pending_gap") or "")
-    if gap:
-        questions.append(decisions.predicate("settled", SETTLED))
+    judged = state.get("judged") or {}
+    with_draft = judged.get("asked") is not None and judged.get("answer") == answer
     try:
-        result = decider.decide("\n".join(lines), questions)
+        asked = judged["asked"] if with_draft else ask_acceptance(state, decider)
     except DecisionUnavailable as exc:
         reason, entry = _unavailable("accept", exc)
         if shadow:
             return {"decision_log": _log(state, {**entry, "mode": "shadow"})}
         return _accept_step(state, f"decisions unavailable ({reason}); answer not judged", entry)
+    if asked is None:
+        reason = f"the answer alone is longer than the judge's {decider.context_tokens:,} tokens"
+        entry = {"gate": "accept", "outcome": "skipped", "reason": reason}
+        if shadow:
+            return {"decision_log": _log(state, {**entry, "mode": "shadow"})}
+        return _accept_step(state, f"answer not judged ({reason})", entry)
+    result, questions, trimmed = asked.result, asked.questions, asked.trimmed
     grounded, responsive = result.probability("grounded"), result.probability("responsive")
     cited = citation_support(result, questions)
     if grounded is None or responsive is None or None in cited.values():
@@ -653,6 +676,7 @@ def _judge_answer(state: dict, ctx: dict) -> dict:
         "input_tokens": result.input_tokens,
         "repairs": repairs,
         "draft_effort": state.get("draft_effort"),
+        **({"with_draft": True} if with_draft else {}),
         **({"passages_cut_chars": trimmed} if trimmed else {}),
     }
     scores = f"grounded p={grounded:.2f}, responsive p={responsive:.2f}"
@@ -739,7 +763,7 @@ def _accept_step(state: dict, detail: str, entry: dict[str, Any]) -> dict[str, A
                 name="accept",
                 detail=detail,
                 passages=len(state.get("citations") or []),
-                duration_seconds=entry.get("seconds"),
+                duration_seconds=0.0 if entry.get("with_draft") else entry.get("seconds"),
             ),
         ],
     }
