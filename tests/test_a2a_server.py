@@ -365,6 +365,7 @@ def test_a_cancel_on_another_replica_stops_this_one(region, held_answer) -> None
 
 def test_a_task_its_process_lost_is_failed_not_left_running(region) -> None:
     task = ask(region, SHARED, QUESTION)["result"]["task"]
+    wait_for(lambda: a2a_tasks.running(task["id"]) is None)
     region["state"].execute(
         "UPDATE a2a_tasks SET state=?, updated_at='2020-01-01T00:00:00.000000Z' WHERE task_id=?",
         (p.WORKING, task["id"]),
