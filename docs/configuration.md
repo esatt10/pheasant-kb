@@ -2586,6 +2586,21 @@ rewrite took 3.0–22.1 s (mean 13.9 s, 22 rewrites) and a low-effort one
 and 10 of 13, and fact coverage was unchanged. Escalating a rejected cheap
 rewrite cost 27–29 s each time it fired, which cancelled the saving.
 
+Two drafts were measured on 2026-12-31 (`gpt-6-luna`, judged by
+Microsoft-Decision-1.1), with one draft of the usual length as the baseline
+(`benchmarks/answer-racing-drafts.json`). The confirmation run had its rule
+set beforehand: 8 short cases × 3 arms × 5 new repeats.
+
+| Arm | Answer time vs baseline (mean, 95% interval) | Facts kept | Verdict |
+|---|---|---|---|
+| `drafts: 2`, `split`, `brief_drafts` | −0.90 s [−1.41, −0.43] | 46 of 55 against 48; one case kept fewer | kept off |
+| `drafts: 2`, `shared`, `brief_drafts` | −0.66 s [−1.19, −0.11] | 48 of 55 against 48; one case kept one fewer, another two more | kept off |
+
+The median short answer went from 5.6 s to 4.5 s in both. Before that, 12 cases
+× 4 arms × 3 repeats, four of them medium answers that never race, showed no
+clear change for either, or for `brief_drafts` with one draft (−0.45 s [−1.26,
++0.26]).
+
 ---
 
 ### `assistant.reranker` — reorder the passages an answer reads
