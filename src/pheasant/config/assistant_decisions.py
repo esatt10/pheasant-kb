@@ -6,6 +6,8 @@ from pheasant.config.model import ModelMixin
 
 REPAIR_EFFORTS = frozenset({"none", "low", "full"})
 DEFAULT_REPAIR_EFFORTS = ("low",)
+DRAFT_PASSAGES = frozenset({"shared", "split"})
+MAX_DRAFTS = 2
 
 
 @dataclass
@@ -25,11 +27,18 @@ class AssistantDecisionsSettings(ModelMixin):
     draft_reasoning_effort: str | None = "low"
     max_repairs: int = 1
     repair_efforts: list[str] = field(default_factory=lambda: list(DEFAULT_REPAIR_EFFORTS))
+    drafts: int = 1
+    draft_passages: str = "shared"
+    brief_drafts: bool = False
     context_tokens: int = 32_768
 
     def __post_init__(self) -> None:
         if int(self.context_tokens) < 4_096:
             raise ValueError("assistant.decisions.context_tokens must be at least 4096")
+        if not 1 <= int(self.drafts) <= MAX_DRAFTS:
+            raise ValueError(f"assistant.decisions.drafts must be between 1 and {MAX_DRAFTS}")
+        if self.draft_passages not in DRAFT_PASSAGES:
+            raise ValueError("assistant.decisions.draft_passages must be 'shared' or 'split'")
         if self.mode not in {"beta", "shadow", "off"}:
             raise ValueError("assistant.decisions.mode must be 'beta', 'shadow' or 'off'")
         if self.api not in {"decisions", "systemone"}:

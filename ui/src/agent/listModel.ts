@@ -33,6 +33,7 @@ export interface ListStep {
   can_undo: boolean;
   started_at?: string | null;
   finished_at?: string | null;
+  ms?: number;
 }
 
 export interface StepList {

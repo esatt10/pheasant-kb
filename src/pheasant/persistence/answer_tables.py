@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pheasant.persistence import answer_checks, stage_latency
+
 ANSWER_SCHEMA = """
 -- One verdict per pair of cited passages (assistant/conflicts.py). Keyed by
 -- both passages' text hashes, so a pair is judged once while both are
@@ -52,6 +54,7 @@ CREATE TABLE IF NOT EXISTS answer_reuse (
   PRIMARY KEY (kb_id, reuse_key)
 );
 """
+ANSWER_SCHEMA += answer_checks.SCHEMA + stage_latency.SCHEMA
 
 REQUIRED_COLUMNS = {
     "evidence_stances": "b_quote",

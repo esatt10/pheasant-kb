@@ -70,8 +70,30 @@ def answer(held: Any) -> str | None:
     if cited:
         out += ["", "Sources"]
         out += [f"[{one.get('index')}] {_where(one)}" for one in cited]
+    if note_ := (held.get("late") or {}).get("note"):
+        out += ["", str(note_)]
     if held.get("withheld"):
         out += ["", f"{held['withheld']} more that you cannot open."]
+    return "\n".join(out)
+
+
+def timings(held: Any) -> str:
+    timed = held.get("timings") if isinstance(held, dict) else None
+    if not timed:
+        return "This pheasant did not say where the time went."
+    out = [f"{timed['total_ms'] / 1000:.2f} s in all"]
+    for name, says in (("first_passages_ms", "first passages"), ("first_words_ms", "first words")):
+        if name in timed:
+            out.append(f"  {says} after {timed[name] / 1000:.2f} s")
+    for one in timed["stages"]:
+        line = f"  {'  ' if one.get('within') else ''}{one['stage']}: {one['ms'] / 1000:.2f} s"
+        if one.get("model"):
+            line += (
+                f", {one['model']}, {one['uncached_input_tokens']:,} new and "
+                f"{one['cached_input_tokens']:,} cached tokens in"
+            )
+        out.append(line + (" (cut off)" if one.get("outcome") else ""))
+    out.append(f"  not named: {timed['unnamed_ms'] / 1000:.2f} s")
     return "\n".join(out)
 
 

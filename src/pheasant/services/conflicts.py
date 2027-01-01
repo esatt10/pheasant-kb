@@ -6,6 +6,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.assistant import after_answer
 from pheasant.assistant import conflicts as judge
 from pheasant.security.authorization import require_permission, scoped_principal
 from pheasant.services import ServiceContext
@@ -56,33 +57,99 @@ def check(
         return
     if (payload.get("route") or {}).get("intent") == "inventory":
         return
-    from pheasant.assistant.providers import collect_token_usage
+    after = after_answer.waiting() if config.assistant.conflicts.when == "after" else None
+    given = (context, request, payload, config, env, credential, routed)
+    block = _judge(*given, on_step, defer=after is not None)
+    if after is not None and block is not None and block.get("pending"):
+        shown = {
+            "question": payload.get("question"),
+            "search_question": payload.get("search_question"),
+            "answer": "",
+            "citations": [dict(c) for c in payload.get("citations") or [] if isinstance(c, dict)],
+        }
+        after.add(
+            "conflicts",
+            lambda: _late(context, request, shown, config, env, credential, routed),
+        )
+
+
+def _late(
+    context: ServiceContext,
+    request: Any,
+    shown: dict[str, Any],
+    config: Any,
+    env: dict[str, str] | None,
+    credential: Any,
+    routed: bool,
+) -> dict[str, Any]:
+    shown["answer"] = "."
+    block = _judge(context, request, shown, config, env, credential, routed, None)
+    if block is None:
+        raise RuntimeError("the conflict check failed")
+    note = str(shown["answer"])[1:].strip()
+    return {
+        "conflicts": block,
+        "steps": shown.get("steps") or [],
+        **({"note": note} if note else {}),
+    }
+
+
+def recheck(context: ServiceContext, request: Any, payload: dict[str, Any], config: Any) -> None:
+    if not (payload.get("conflicts") or {}).get("pending"):
+        return
+    payload["conflicts"] = judge.check(
+        payload,
+        state=context.state,
+        kb_id=_owner_kb(context, request),
+        settings=config.assistant.conflicts,
+        llm=None,
+    )
+
+
+def _owner_kb(context: ServiceContext, request: Any) -> str:
     from pheasant.services import fluid_cut
 
+    return fluid_cut.owner_of_settings(context, getattr(request, "knowledge_base", None))
+
+
+def _judge(
+    context: ServiceContext,
+    request: Any,
+    payload: dict[str, Any],
+    config: Any,
+    env: dict[str, str] | None,
+    credential: Any,
+    routed: bool,
+    on_step: Any,
+    defer: bool = False,
+) -> dict[str, Any] | None:
+    from pheasant.assistant.providers import collect_token_usage
+
     started = time.monotonic()
-    llm = _model(config, None if routed else credential, env)
+    llm = None if defer else _model(config, None if routed else credential, env)
     with collect_token_usage() as usage:
         try:
             block = judge.check(
                 payload,
                 state=context.state,
-                kb_id=fluid_cut.owner_of_settings(
-                    context, getattr(request, "knowledge_base", None)
-                ),
+                kb_id=_owner_kb(context, request),
                 settings=config.assistant.conflicts,
                 llm=llm,
+                defer=defer,
             )
         except Exception:
             logger.warning("conflict check failed", exc_info=True)
-            return
+            return None
     payload["conflicts"] = block
     shown = len(block["pairs"])
     detail = (
         f"{block['checked']} pairs checked, {block['reused']} already judged; "
         + (f"{shown} disagree" if shown else "no disagreement found")
+        + (f"; {block['pending']} checked after the answer" if block.get("pending") else "")
         + (f" ({block['skipped']})" if block.get("skipped") else "")
     )
     _step(payload, on_step, detail, started, usage, llm)
+    return block
 
 
 def _step(payload: dict, on_step: Any, detail: str, started: float, usage: Any, llm: Any) -> None:

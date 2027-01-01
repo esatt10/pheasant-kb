@@ -93,6 +93,7 @@ def test_no_expansion_is_the_payload_it_always_was(region: dict[str, Any], off: 
     assert not any("graph" in item for item in plain["results"])
     plain["lineage"].pop("timing", None)
     asked["lineage"].pop("timing", None)
+    assert plain.pop("timings") and asked.pop("timings")
     assert plain == asked
 
 

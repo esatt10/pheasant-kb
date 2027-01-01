@@ -157,6 +157,8 @@ RULES: tuple[Rule, ...] = (
     _r(_POST, "/speech/script", "read"),
     _r(READS, "/changes", "poll"),
     _r(READS, "/usage*", "admin_read"),
+    _r(READS, "/speed", "admin_read"),
+    _r(READS, "/assistant/answers/*", "poll"),
     _r(READS, "/research/exa/*", "admin_read"),
     _r(READS, "/access*", "admin_read"),
     _r(READS, "/audit*", "admin_read"),

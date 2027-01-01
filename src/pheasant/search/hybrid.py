@@ -39,6 +39,7 @@ from pheasant.search.vector_scope import scope_kwargs as _scope_kwargs
 from pheasant.search.vector_store import VectorSearcher
 from pheasant.search.wiki_hits import settled
 from pheasant.security.authorization import scoped_principal
+from pheasant.stage_clock import cut_off, staged
 from pheasant.telemetry.interactions import annotate_current
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ def _within(seconds: float, search: Any) -> list[dict[str, Any]]:
             return search()
         except Exception as exc:
             if (remaining_seconds() or 0.0) <= seconds * 0.2:
+                cut_off()
                 raise ArmSkipped from exc
             raise
 
@@ -130,10 +132,14 @@ class HybridSearch:
         stage_sample_rate: float = 0.0,
         observed: bool = True,
         pictures: Any = None,
+        graph_budget_ms: float | None = None,
     ):
         self.store = store
         self.pictures = pictures
-        self.graph_arm_seconds = GRAPH_ARM_SECONDS
+        self.graph_budget_ms = graph_budget_ms
+        self.graph_arm_seconds = (
+            float(graph_budget_ms) / 1000.0 if graph_budget_ms else GRAPH_ARM_SECONDS
+        )
         self.observed = observed
         self.vector = vector
         self.node_index = node_index
@@ -290,6 +296,7 @@ class HybridSearch:
 
             jobs["text"] = search_text
         if mode in {"hybrid", "graph"} and graph is not None:
+            hurried = mode == "hybrid" and not explain and not complete
 
             def search_nodes() -> list[dict[str, Any]]:
                 return search_graph(
@@ -299,11 +306,12 @@ class HybridSearch:
                     source_name=source_name,
                     node_index=self.node_index,
                     wasm_relationship_search=self.wasm_relationship_search,
+                    **({"partial": True} if hurried and self.graph_budget_ms else {}),
                     **arm_names,
                 )
 
             jobs["graph"] = search_nodes
-            if mode == "hybrid" and not explain and not complete:
+            if hurried:
                 jobs["graph"] = lambda: _within(self.graph_arm_seconds, search_nodes)
         held = getattr(self.store, "state", None)
         if mode in {"hybrid", "vector"} and pack_index.answers(self.vector, held):
@@ -331,6 +339,7 @@ class HybridSearch:
             )
         if live is not None:
             jobs = {**(jobs if live.local else {}), "live": lambda: live.run(query, max_results)}
+        jobs = {name: staged(f"search:{name}", job) for name, job in jobs.items()}
         if arm_ms is not None:
             jobs = {name: _clocked(name, job, arm_ms) for name, job in jobs.items()}
         failed_arms: list[str] = []
@@ -350,7 +359,7 @@ class HybridSearch:
 
                         if isinstance(exc, ArmSkipped) and remaining_seconds() != 0.0:
                             logger.warning(
-                                "hybrid search: the %s arm took over %.1f s and was skipped",
+                                "hybrid search: the %s arm took over %.2f s and was skipped",
                                 name,
                                 self.graph_arm_seconds,
                             )

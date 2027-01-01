@@ -19,6 +19,7 @@ from pheasant.search.criteria import (
 from pheasant.search.vector_scope import scope_kwargs as _scope_kwargs
 from pheasant.services import ServiceContext, corrections, document_uses, workspace_search
 from pheasant.services.errors import InvalidRequest
+from pheasant.stage_clock import stage, staged
 from pheasant.telemetry import metrics
 
 MAX_EXPANSION_DEPTH = 3
@@ -184,6 +185,13 @@ class FilesRequest:
 
 @media_hits.asked_for
 def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
+    from pheasant.services import speed
+
+    with speed.searching(context, request) as timed:
+        return timed(_search_at(context, request))
+
+
+def _search_at(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     from pheasant.services import history
 
     with history.reading(context, request.as_of) as instant:
@@ -226,12 +234,12 @@ def _search_own(context: ServiceContext, request: SearchRequest) -> dict[str, An
     models.follow(context)
     from pheasant.services import agentic_web, coverage, live_sources, pack_coverage
 
-    request, live = live_sources.for_search(context, kb_id, request)
-
-    web = agentic_web.plan_search(context, request.web, request.query, kb_id, live)
-    live = web.outside if web is not None else live
-    request = replace(_scoped(request, context, kb_id), expand=parse_expansion(request.expand))
-    snapshot = _require_snapshot(context, request.snapshot_id)
+    with stage("prepare"):
+        request, live = live_sources.for_search(context, kb_id, request)
+        web = agentic_web.plan_search(context, request.web, request.query, kb_id, live)
+        live = web.outside if web is not None else live
+        request = replace(_scoped(request, context, kb_id), expand=parse_expansion(request.expand))
+        snapshot = _require_snapshot(context, request.snapshot_id)
     from pheasant.search.vector_resident import reading_at_least
     from pheasant.services import visibility
     from pheasant.telemetry import usage as metering
@@ -239,16 +247,17 @@ def _search_own(context: ServiceContext, request: SearchRequest) -> dict[str, An
     floor = visibility.search_floor(context, request.visible_after, kb_id)
     with metering.METER.timed(metering.SEARCH), reading_at_least(floor):
         payload = _search(context, request, kb_id, snapshot, live)
-    pack_coverage.attach(payload, pack_coverage.block(context.state, [kb_id]))
-    coverage.attach(
-        context,
-        payload,
-        kb_id,
-        [request.source_name] if request.source_name else request.source_names or None,
-        request.exclude_sources or (),
-        payload.get("results") or [],
-    )
-    return agentic_web.finish_search(payload, web)
+    with stage("coverage"):
+        pack_coverage.attach(payload, pack_coverage.block(context.state, [kb_id]))
+        coverage.attach(
+            context,
+            payload,
+            kb_id,
+            [request.source_name] if request.source_name else request.source_names or None,
+            request.exclude_sources or (),
+            payload.get("results") or [],
+        )
+        return agentic_web.finish_search(payload, web)
 
 
 def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> SearchRequest:
@@ -300,7 +309,7 @@ def _search(
     arm_ms: dict[str, float] = {}
     started = time.perf_counter()
     try:
-        payload = context.searcher.search_context(
+        payload = staged("retrieve", context.searcher.search_context)(
             kb_id,
             request.query,
             request.mode,
@@ -331,7 +340,23 @@ def _search(
             "pheasant_search_duration_seconds", time.perf_counter() - started, mode=request.mode
         )
     metrics.REGISTRY.inc("pheasant_search_total", mode=request.mode, outcome="ok")
+    with stage("details"):
+        return _detailed(
+            context, request, kb_id, snapshot, scope, ranking, payload, started, arm_ms
+        )
 
+
+def _detailed(
+    context: ServiceContext,
+    request: SearchRequest,
+    kb_id: str,
+    snapshot: Any,
+    scope: Any,
+    ranking: Any,
+    payload: dict[str, Any],
+    started: float,
+    arm_ms: dict[str, float],
+) -> dict[str, Any]:
     if request.filtering:
         payload = dict(payload)
         payload["results"] = apply_retrieval_criteria(

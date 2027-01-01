@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -31,6 +33,7 @@ from pheasant.telemetry.spans import instrument
 from pheasant.telemetry.usage import METER
 
 DEFAULT_TIMEOUT = 90.0
+PROMPT_KEY_CHARS = 4000
 
 
 class ProviderError(RuntimeError): ...
@@ -96,6 +99,26 @@ def collect_token_usage() -> Iterator[TokenUsage]:
         yield usage
     finally:
         _active_usage.reset(token)
+
+
+def absorb_token_usage(spent: TokenUsage) -> None:
+    usage = _active_usage.get()
+    if usage is None or usage is spent:
+        return
+    for name in (
+        "calls",
+        "retries",
+        "input_tokens",
+        "output_tokens",
+        "input_reports",
+        "output_reports",
+        "cached_input_tokens",
+        "cached_input_reports",
+        "reasoning_tokens",
+        "reasoning_reports",
+    ):
+        setattr(usage, name, getattr(usage, name) + getattr(spent, name))
+    usage.models.extend(model for model in spent.models if model not in usage.models)
 
 
 _called_model: ContextVar[str | None] = ContextVar("pheasant_called_model", default=None)
@@ -462,6 +485,16 @@ def _record_openai_usage(data: dict) -> None:
     )
 
 
+def _caches_by_key(base: str) -> bool:
+    return urllib.parse.urlsplit(base).hostname == "api.openai.com" or foundry.is_foundry_url(base)
+
+
+def _prompt_key(model: str, system: str, prompt: Any) -> str:
+    opening = prompt if isinstance(prompt, str) else json.dumps(prompt, ensure_ascii=False)
+    said = f"{model}\n{system}\n{opening[:PROMPT_KEY_CHARS]}"
+    return "pheasant-" + hashlib.sha256(said.encode("utf-8")).hexdigest()[:32]
+
+
 def _openai(
     base: str,
     key: str,
@@ -494,6 +527,8 @@ def _openai(
         payload["reasoning_effort"] = reasoning_effort
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
+    if hosted := _caches_by_key(base):
+        payload["prompt_cache_key"] = _prompt_key(model, system, prompt)
     if on_delta is not None:
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}
@@ -520,6 +555,9 @@ def _openai(
             elif "stream_options" in payload and "stream_options" in reason:
                 note_model_retry()
                 payload.pop("stream_options")
+            elif hosted and "prompt_cache_key" in payload and "prompt_cache_key" in reason:
+                note_model_retry()
+                payload.pop("prompt_cache_key")
             else:
                 raise
     choices = data.get("choices") or []

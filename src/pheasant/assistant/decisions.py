@@ -188,6 +188,9 @@ class Decider:
     draft_reasoning_effort: str | None = "low"
     max_repairs: int = 1
     repair_efforts: tuple[str, ...] = DEFAULT_REPAIR_EFFORTS
+    drafts: int = 1
+    draft_passages: str = "shared"
+    brief_drafts: bool = False
     source: str = "environment"
     context_tokens: int = 32_768
     deadline_monotonic: float | None = None
@@ -267,6 +270,12 @@ class Decider:
             "draft_reasoning_effort": self.draft_reasoning_effort,
             "max_repairs": self.max_repairs,
             "repair_efforts": list(self.repair_efforts),
+            **(
+                {"drafts": self.drafts, "draft_passages": self.draft_passages}
+                if self.drafts > 1
+                else {}
+            ),
+            **({"brief_drafts": True} if self.brief_drafts else {}),
         }
 
     def decide(self, input: Any, questions: list[dict[str, Any]]) -> DecisionResult:
@@ -388,6 +397,9 @@ def resolve_decider(
         draft_reasoning_effort=getattr(decisions, "draft_reasoning_effort", "low"),
         max_repairs=int(getattr(decisions, "max_repairs", 1)),
         repair_efforts=tuple(getattr(decisions, "repair_efforts", DEFAULT_REPAIR_EFFORTS) or ()),
+        drafts=int(getattr(decisions, "drafts", 1) or 1),
+        draft_passages=str(getattr(decisions, "draft_passages", "shared") or "shared"),
+        brief_drafts=bool(getattr(decisions, "brief_drafts", False)),
         source=source,
         context_tokens=int(getattr(decisions, "context_tokens", 32_768) or 32_768),
     )

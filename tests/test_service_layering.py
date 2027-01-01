@@ -65,6 +65,7 @@ LAYERS: dict[str, int] = {
     "job_snapshots": 1,
     "job_publication": 1,
     "request_budget": 1,
+    "stage_clock": 1,
     "cancel_scope": 1,
     "foundry": 1,
     "sharding": 1,

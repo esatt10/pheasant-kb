@@ -207,5 +207,6 @@ def test_both_surfaces_give_the_same_reply(region):  # noqa: F811
     for said in ("", "status", "limits", "my tasks"):
         here = agent_talk.reply(region.context, agent_talk.Say(said, by_agent=True))
         there = _say(region, said)
+        assert there.pop("timings").keys() == here.pop("timings").keys()
         assert bool(there.pop("session")) == bool(here.pop("session")) == bool(said)
         assert there == here

@@ -141,6 +141,7 @@ class PheasantTools(
             default_memory_policy=config.memory.default_policy,
             usage_tracking=config.memory.usage_tracking,
             stage_sample_rate=config.observability.interactions.stage_sample_rate,
+            graph_budget_ms=config.search.graph_budget_ms,
         )
         desk = desk_of(config)
         desk.jobs = desk.jobs or self.jobs

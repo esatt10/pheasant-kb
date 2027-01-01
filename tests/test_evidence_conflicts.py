@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 from pheasant.api.app import create_app
 from pheasant.assistant import conflicts as judge
 from pheasant.mcp_server.tools import PheasantTools
-from pheasant.services import ServiceContext, conflicts
+from pheasant.services import ServiceContext, answer_late, conflicts
 from pheasant.services.answer_errors import UnknownConflict
-from pheasant.services.errors import InvalidRequest
+from pheasant.services.errors import InvalidRequest, ServiceError
 from tests.conftest import seed_source
 
 OLD = "Refunds are paid within 30 days of the request, by cheque."
@@ -117,7 +117,52 @@ def _ask(client: TestClient, **options: Any) -> dict[str, Any]:
         body["options"] = options
     response = client.post("/assistant/chat", json=body)
     assert response.status_code == 200, response.text
-    return response.json()
+    answer = response.json()
+    if "late" not in answer:
+        return answer
+    assert answer["late"]["status"] == "running" and not answer["conflicts"]["pairs"]
+    told = client.get(f"/assistant/answers/{answer['late']['answer']}/checks", params={"wait": 20})
+    assert told.status_code == 200, told.text
+    assert told.json()["status"] == "done", told.text
+    return answer_late.merged(answer, told.json())
+
+
+def test_an_unknown_answer_has_no_checks_on_either_surface(loaded_config, model) -> None:
+    client, tools, _context = _surfaces(loaded_config)
+    refused = client.get("/assistant/answers/nothing/checks")
+    assert refused.status_code == 404
+    with pytest.raises(ServiceError) as over_mcp:
+        tools.answer_checks(loaded_config.knowledge_base_id, "nothing")
+    assert str(over_mcp.value) in refused.text
+
+
+def test_the_stream_sends_the_answer_then_what_the_check_found(
+    loaded_config, answering, model
+) -> None:
+    client, _tools, _context = _surfaces(loaded_config)
+    body = {"question": "How long do refunds take?", "options": {"conflicts": True}}
+    said = client.post("/assistant/chat/stream", json=body).text
+    events = [json.loads(line[5:]) for line in said.splitlines() if line.startswith("data:")]
+    kinds = [one["type"] for one in events]
+    assert kinds.index("answer") < kinds.index("conflicts")
+    late = events[kinds.index("conflicts")]
+    assert late["conflicts"]["pairs"] and "whole" not in late
+
+
+def test_every_answer_says_where_its_time_went_and_speed_adds_it_up(
+    loaded_config, answering, model
+) -> None:
+    client, tools, _context = _surfaces(loaded_config)
+    kb = loaded_config.knowledge_base_id
+    timed = _ask(client)["timings"]
+    assert timed["total_ms"] > 0 and timed["stages"]
+    assert tools.ask_knowledge_base(kb, "How long do refunds take?")["timings"]["stages"]
+    over_http = client.get("/speed").json()
+    assert {one["stage"] for one in over_http["stages"] if one["kind"] == "answer"} >= {
+        "total",
+        "unnamed",
+    }
+    assert tools.speed_report(kb)["stages"]
 
 
 def test_off_by_default_the_answer_is_unchanged(loaded_config, answering, model) -> None:

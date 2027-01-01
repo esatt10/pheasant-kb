@@ -6,9 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from pheasant import stage_clock
 from pheasant.assistant import attribution
 from pheasant.assistant.citation_targets import locate_all
-from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
 from pheasant.extensions import annotate_hits
 from pheasant.search.media_hits import asked_for
@@ -30,6 +30,11 @@ from pheasant.services.answer_admission import (  # noqa: F401 - re-exported for
     acquire_waiting,
     deep_spend,
 )
+from pheasant.services.answer_visuals import (  # noqa: F401 - re-exported for the transports
+    VisualRequest,
+    render_visual,
+    visualize,
+)
 from pheasant.services.errors import (
     AssistantDeadline,
     AssistantDisabled,
@@ -39,7 +44,7 @@ from pheasant.services.errors import (
     InvalidRequest,
 )
 from pheasant.services.region_controls import require_budget
-from pheasant.services.visual_citations import _named_citations
+from pheasant.stage_clock import stage, staged
 
 logger = logging.getLogger(__name__)
 
@@ -186,9 +191,31 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
 def answer(
     context: ServiceContext, request: AnswerRequest, *, credential: Any = None, **given: Any
 ) -> dict[str, Any]:
-    from pheasant.services import models, served, served_answer, session_settings
+    from pheasant.services import speed
+    from pheasant.telemetry import stage_ledger
 
     started = time.perf_counter()
+    with stage_clock.clocked(started) as clock:
+        payload = _timed_answer(context, request, started, credential, given)
+        speed.attach(
+            context,
+            str(payload.get("knowledge_base") or context.config.knowledge_base_id),
+            stage_ledger.ANSWER,
+            payload,
+            clock,
+        )
+    return payload
+
+
+def _timed_answer(
+    context: ServiceContext,
+    request: AnswerRequest,
+    started: float,
+    credential: Any,
+    given: dict[str, Any],
+) -> dict[str, Any]:
+    from pheasant.services import models, served, served_answer, session_settings
+
     if not _direct_search(context, request):
         request = session_settings.hold(context, request)
     if served.any_links(context):
@@ -276,7 +303,8 @@ def _answer(
     principal, groups = scoped_principal(request.principal, request.principal_groups)
     request = replace(request, principal=principal, principal_groups=groups)
     admission_started = server_started
-    admit(context, request)
+    with stage("admit"):
+        admit(context, request)
     attached = (
         None
         if direct_search
@@ -286,7 +314,7 @@ def _answer(
     from pheasant.assistant.conversation import normalize_history
 
     owns_permit = permit is None
-    owned_permit = permit or acquire(context, request)
+    owned_permit = permit or staged("wait_for_a_slot", acquire)(context, request)
     admission_ms = (time.perf_counter() - admission_started) * 1000
     from pheasant.request_budget import activate
 
@@ -299,9 +327,9 @@ def _answer(
         served,
     )
 
-    union, kb_id, source_name, source_names, exclude_sources = fluid_cut.prepare_answer(
-        context, request
-    )
+    union, kb_id, source_name, source_names, exclude_sources = staged(
+        "prepare", fluid_cut.prepare_answer
+    )(context, request)
     from pheasant.services import models
     from pheasant.telemetry import usage as metering
 
@@ -331,7 +359,7 @@ def _answer(
             selected_model, routing_trace = (
                 (None, None)
                 if direct_search
-                else model_routing.select(
+                else staged("choose_model", model_routing.select)(
                     context, request, env=answer_env, credential=credential, budget=budget
                 )
             )
@@ -346,21 +374,21 @@ def _answer(
             asked, watching = (
                 (request.question, None)
                 if direct_search
-                else watch_chat.watch_keyword(context, request)
+                else staged("prepare", watch_chat.watch_keyword)(context, request)
             )
             history.refuse_with(past.instant, a_watch=watching)
             live = None
             if not direct_search:
-                asked, source_name, source_names, live = live_sources.for_answer(
-                    context, kb_id, request, asked, source_name, source_names, exclude_sources
-                )
+                asked, source_name, source_names, live = staged(
+                    "live_sources", live_sources.for_answer
+                )(context, kb_id, request, asked, source_name, source_names, exclude_sources)
             scope = (source_name, source_names, exclude_sources)
             if direct_search or union is not None or past.instant is not None or turn is not None:
                 from pheasant.services.answer_reuse import Probe
 
                 probe = Probe(asked=asked)
             else:
-                probe = answer_extras.begin(
+                probe = staged("kept_answer", answer_extras.begin)(
                     context, request, kb_id, asked, scope, live, selected_model
                 )
             asked = probe.asked
@@ -418,34 +446,37 @@ def _answer(
                 **({"filters": request.filters} if request.filters else {}),
                 **({"complete_search": True} if request.complete_search else {}),
             )
-            from pheasant.services import coverage, pack_coverage
+            with stage("details"):
+                from pheasant.services import coverage, pack_coverage
 
-            if past.instant is None:
-                only = [source_name] if source_name else source_names or None
-                coverage.attach(context, payload, kb_id, only, exclude_sources or ())
-            pack_coverage.attach(
-                payload,
-                pack_coverage.block(context.state, [kb_id])
-                if union is None
-                else pack_coverage.for_union(context, union),
-            )
-            if union is not None:
-                fluid_cut.verify_union(context, union)
-                payload["workspace_scope"] = union.describe()
-            live_sources.report(payload, live)
-            if turn is not None:
-                served.finish_answer(payload, turn, union.names if union is not None else [kb_id])
-            attachments.outcome(attached, payload)
-            locate_all(payload)
-            attribution.apply(payload)
-            annotate_hits(context, payload.get("citations") or [])
-            history.annotate(context, payload.get("citations") or [])
+                if past.instant is None:
+                    only = [source_name] if source_name else source_names or None
+                    coverage.attach(context, payload, kb_id, only, exclude_sources or ())
+                pack_coverage.attach(
+                    payload,
+                    pack_coverage.block(context.state, [kb_id])
+                    if union is None
+                    else pack_coverage.for_union(context, union),
+                )
+                if union is not None:
+                    fluid_cut.verify_union(context, union)
+                    payload["workspace_scope"] = union.describe()
+                live_sources.report(payload, live)
+                if turn is not None:
+                    served.finish_answer(
+                        payload, turn, union.names if union is not None else [kb_id]
+                    )
+                attachments.outcome(attached, payload)
+                locate_all(payload)
+                attribution.apply(payload)
+                annotate_hits(context, payload.get("citations") or [])
+                history.annotate(context, payload.get("citations") or [])
             if not direct_search:
-                web_research.augment(
+                staged("web_research", web_research.augment)(
                     context, request, payload, config, answer_env, credential, on_step, routed, live
                 )
                 if past.instant is None:
-                    answer_extras.after(
+                    staged("conflicts", answer_extras.after)(
                         context,
                         request,
                         probe,
@@ -468,13 +499,15 @@ def _answer(
             )
             if routing_trace is not None:
                 payload["model_routing"] = routing_trace
-            if (
-                not direct_search
-                and past.instant is None
-                and (vouched := verification.for_question(context, asked)) is not None
-            ):
+            with stage("verified_answers"):
+                vouched = (
+                    verification.for_question(context, asked)
+                    if not direct_search and past.instant is None
+                    else None
+                )
+            if vouched is not None:
                 payload["verification"] = vouched
-            with composed_storage.for_answer(context, request, union) as somewhere:
+            with stage("keep"), composed_storage.for_answer(context, request, union) as somewhere:
                 kept = (
                     artifacts.keep_composed(
                         context,
@@ -491,7 +524,9 @@ def _answer(
             if kept is not None:
                 payload["artifact"] = kept
             if watching is not None:
-                payload["watch"] = watch_chat.keep_watched(context, request, watching, payload)
+                payload["watch"] = staged("keep", watch_chat.keep_watched)(
+                    context, request, watching, payload
+                )
             if research_spend is not None:
                 route = payload.get("route") or {}
                 if route.get("research") == "deep":
@@ -499,13 +534,16 @@ def _answer(
             payload["admission_ms"] = admission_ms
             payload["runtime_timings"] = budget.timings()
             payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
-            answer_extras.finish(context, kb_id, probe, payload, cost, retain=not direct_search)
-            payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
-            payload["receipt"]["seconds"] = round(payload["server_processing_ms"] / 1000, 3)
-            usage_traces.annotate_answer(request, payload)
-            document_uses.answered(
-                context, answer_kb, payload, request.answer_id or payload.get("run_id")
-            )
+            with stage("receipt"):
+                answer_extras.finish(
+                    context, kb_id, probe, payload, cost, request=request, retain=not direct_search
+                )
+                payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
+                payload["receipt"]["seconds"] = round(payload["server_processing_ms"] / 1000, 3)
+                usage_traces.annotate_answer(request, payload)
+                document_uses.answered(
+                    context, answer_kb, payload, request.answer_id or payload.get("run_id")
+                )
             answered = True
             return payload
     except Exception as exc:
@@ -519,144 +557,6 @@ def _answer(
         metering.leave_channel(surface)
         if owns_permit:
             owned_permit.release()
-
-
-MAX_VISUAL_PASSAGES = 12
-
-
-@dataclass(frozen=True)
-class VisualRequest:
-    request: str
-    node_ids: list[str] = field(default_factory=list)
-    kind: str | None = None
-    knowledge_base: str | None = None
-    principal: str | None = None
-    principal_groups: list[str] | None = None
-    source_name: str | None = None
-    max_passages: int = 8
-    conversation_id: str | None = None
-
-
-def visualize(
-    context: ServiceContext,
-    request: VisualRequest,
-    *,
-    credential: Any = None,
-    env: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    from pheasant.services import fluid_cut
-
-    cut = fluid_cut.cut_for(context, request.knowledge_base)
-    kb_id = (
-        context.config.knowledge_base_id if cut else context.knowledge_base(request.knowledge_base)
-    )
-    settings = getattr(context.config, "assistant", None)
-    if settings is not None and not getattr(settings, "enabled", True):
-        raise AssistantDisabled()
-    text = (request.request or "").strip()
-    if not text:
-        raise InvalidRequest("request must say what to draw")
-    if len(request.node_ids) > MAX_VISUAL_PASSAGES:
-        raise InvalidRequest(
-            f"a visual is drawn from at most {MAX_VISUAL_PASSAGES} passages; "
-            f"this request names {len(request.node_ids)}"
-        )
-
-    from pheasant.assistant import answering, chat
-    from pheasant.graph.figures import collect_figures, with_full_captions
-    from pheasant.graph.query_service import GraphQueryError
-
-    if request.node_ids:
-        citations = _named_citations(context, request, cut)
-    else:
-        from pheasant.services import retrieval as retrieval_service
-
-        found = retrieval_service.search(
-            context,
-            retrieval_service.SearchRequest(
-                query=text,
-                knowledge_base=cut.kb_id if cut else kb_id,
-                max_results=max(1, min(int(request.max_passages), MAX_VISUAL_PASSAGES)),
-                source_name=request.source_name,
-                principal=request.principal,
-                principal_groups=request.principal_groups,
-            ),
-        )
-        citations = chat.build_citations(found.get("results") or [], MAX_VISUAL_PASSAGES)
-    node_ids = [str(c["node_id"]) for c in citations if c.get("node_id")]
-    facts = chat.collect_facts(context.graph, node_ids, 12)
-    try:
-        found_figures = collect_figures(context.graph, node_ids)
-    except GraphQueryError as exc:
-        logger.warning("graph figures unavailable; continuing without them: %s", exc)
-        found_figures = []
-    figures = answering.number_figures(with_full_captions(context.state, found_figures), citations)
-    kind = (request.kind or "").strip().lower() or None
-    llm = answering.resolve_llm(context.config, credential, env)
-    with usage_traces.visual_trace(request) as trace:
-        visual = answering.visual_for(
-            text,
-            "image" if kind == "image" else "diagram",
-            citations=citations,
-            facts=facts,
-            figures=figures,
-            llm=llm,
-            kind=kind,
-            documents=answering.visual_documents(
-                citations,
-                state=context.state,
-                knowledge_base=kb_id,
-                graph=context.graph,
-                config=context.config,
-                question=text,
-            )
-            if llm is not None
-            else None,
-        )
-    if visual is not None and visual.get("type") == "diagram" and citations:
-        visual["redraw"] = answering.redraw_handle(text, citations, kb_id)
-    record_visual(visual)
-    return trace.finish(
-        locate_all(
-            {
-                "request": text,
-                "visual": visual,
-                "citations": citations,
-                "facts": facts,
-                "figures": figures,
-            }
-        )
-    )
-
-
-def render_visual(
-    context: ServiceContext,
-    payload: dict[str, Any],
-    *,
-    credential: Any = None,
-    env: dict[str, str] | None = None,
-) -> dict[str, Any] | None:
-    from pheasant.assistant.answering import attach_visual, resolve_llm, visual_documents
-    from pheasant.services import models
-
-    picked = payload.get("models") or {}
-    llm = resolve_llm(models.config_for(context.config, picked.get("chat")), credential, env)
-    kb_id = context.knowledge_base(payload.get("knowledge_base"))
-    return attach_visual(
-        payload,
-        llm=llm,
-        documents=visual_documents(
-            payload.get("citations") or [],
-            state=context.state,
-            knowledge_base=kb_id,
-            graph=context.graph,
-            config=context.config,
-            question=payload.get("search_question") or payload.get("question"),
-        )
-        if llm is not None
-        else None,
-        knowledge_base=kb_id,
-    )
 
 
 RETRIEVAL_FIELD_HELP: dict[str, str] = {

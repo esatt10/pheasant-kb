@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api, collectAnswer, inBase } from "../api/client";
 import { PERSON_CHANGED_EVENT } from "../api/person";
-import type { WorkflowStep } from "../api/types";
+import type { FoundPassages, WorkflowStep } from "../api/types";
 import { newAnswerId } from "../chat/pendingAnswer";
 import { historyFor, type ChatTurn, type Told } from "../state/session";
 import { hearReply } from "./hear";
@@ -19,6 +19,7 @@ export interface AgentState extends Conversation {
   steps: WorkflowStep[];
   planned: string[];
   preview: string;
+  found: FoundPassages | null;
 }
 
 function fresh(): Conversation {
@@ -33,7 +34,7 @@ function stored(): Conversation {
   }
 }
 
-let state: AgentState = { ...stored(), busy: null, steps: [], planned: [], preview: "" };
+let state: AgentState = { ...stored(), busy: null, steps: [], planned: [], preview: "", found: null };
 let running: AbortController | null = null;
 const watching = new Set<() => void>();
 
@@ -51,7 +52,7 @@ function set(change: Partial<AgentState>): void {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener(PERSON_CHANGED_EVENT, () => set({ ...fresh(), busy: null, steps: [], planned: [], preview: "" }));
+  window.addEventListener(PERSON_CHANGED_EVENT, () => set({ ...fresh(), busy: null, steps: [], planned: [], preview: "", found: null }));
 }
 
 export function useAgent(): AgentState {
@@ -71,7 +72,7 @@ function change(id: string, turn: Partial<ChatTurn>): void {
 async function run(id: string, work: (signal: AbortSignal) => Promise<Partial<ChatTurn>>): Promise<void> {
   const mine = new AbortController();
   running = mine;
-  set({ busy: id, steps: [], planned: [], preview: "" });
+  set({ busy: id, steps: [], planned: [], preview: "", found: null });
   let done: Partial<ChatTurn>;
   try {
     done = await work(mine.signal);
@@ -80,7 +81,7 @@ async function run(id: string, work: (signal: AbortSignal) => Promise<Partial<Ch
   }
   if (running !== mine) return;
   running = null;
-  set({ busy: null, steps: [], planned: [], preview: "" });
+  set({ busy: null, steps: [], planned: [], preview: "", found: null });
   change(id, done);
 }
 
@@ -100,7 +101,7 @@ export const agent = {
     const id = state.busy;
     running?.abort();
     running = null;
-    set({ busy: null, steps: [], planned: [], preview: "" });
+    set({ busy: null, steps: [], planned: [], preview: "", found: null });
     change(id, { error: "Stopped." });
   },
   clear: () => {
@@ -159,6 +160,7 @@ export const agent = {
           signal,
           undefined,
           (delta) => set({ preview: state.preview + delta }),
+          (found) => set({ found }),
         ),
       );
       return { answer, narrowed };

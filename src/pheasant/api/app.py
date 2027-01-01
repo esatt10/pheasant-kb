@@ -887,6 +887,7 @@ def create_app(
         default_memory_policy=config.memory.default_policy,
         usage_tracking=config.memory.usage_tracking,
         stage_sample_rate=config.observability.interactions.stage_sample_rate,
+        graph_budget_ms=config.search.graph_budget_ms,
     )
     if role_policy.role is Role.API and search.vector is not None:
         warm_vector_store = getattr(getattr(search.vector, "store", None), "warm", None)
@@ -3751,6 +3752,7 @@ def create_app(
                 node_index=engine.node_index,
                 wasm_relationship_search=bool(parameters.get("wasm_relationship_search", False)),
                 source_names=parameters.get("source_names"),
+                partial=bool(parameters.get("partial", False)),
             )
         elif operation == "neighbors":
             result = graph_neighbors(

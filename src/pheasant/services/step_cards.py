@@ -524,6 +524,7 @@ def told(one: dict[str, Any], second: bool) -> dict[str, Any]:
         "can_undo": bool(result.get("can_undo")) and one["state"] in (store.DONE, store.FOLLOWING),
         "started_at": one["started_at"],
         "finished_at": one["finished_at"],
+        **({"ms": result["ms"]} if result.get("ms") is not None else {}),
     }
 
 

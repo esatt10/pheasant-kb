@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from pheasant.config.model import ModelMixin
 
 CONFLICT_MODES = ("off", "on")
+CONFLICT_TIMES = ("after", "before")
 REUSE_MODES = ("off", "auto")
 
 
 @dataclass
 class AssistantConflictSettings(ModelMixin):
     mode: str = "off"
+    when: str = "after"
     max_pairs: int = 6
     threshold: float = 0.6
     passage_chars: int = 1200
@@ -19,6 +21,8 @@ class AssistantConflictSettings(ModelMixin):
     def __post_init__(self) -> None:
         if self.mode not in CONFLICT_MODES:
             raise ValueError(f"assistant.conflicts.mode must be one of {', '.join(CONFLICT_MODES)}")
+        if self.when not in CONFLICT_TIMES:
+            raise ValueError(f"assistant.conflicts.when must be one of {', '.join(CONFLICT_TIMES)}")
         if not 1 <= int(self.max_pairs) <= 15:
             raise ValueError("assistant.conflicts.max_pairs must be between 1 and 15")
         if not 0.0 <= float(self.threshold) <= 1.0:

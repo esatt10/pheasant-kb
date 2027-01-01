@@ -559,7 +559,7 @@ def test_an_empty_repair_ladder_rewrites_once_at_full_effort(monkeypatch) -> Non
 
     assert [entry["effort"] for entry in llm.log] == ["low", None]
     assert any(s.name == "accept" and "rewriting at full effort" in s.detail for s in result.steps)
-    assert "REVISION" in llm.log[1]["system"] and "do not state" in llm.log[1]["system"]
+    assert "REVISION" in llm.log[1]["prompt"] and "do not state" in llm.log[1]["prompt"]
     assert result.answer == "Set staged_retrieval: true [1]."
     assert [e["outcome"] for e in result.decisions["calls"] if e["gate"] == "accept"] == [
         "repaired",
@@ -580,7 +580,7 @@ def test_a_rewrite_runs_at_the_repair_effort_it_is_given(monkeypatch) -> None:
     result = _run(search, llm, _decider(repair_efforts=("low",)), monkeypatch, wire)
 
     assert [entry["effort"] for entry in llm.log] == ["low", "low"]
-    assert "REVISION" in llm.log[1]["system"]
+    assert "REVISION" in llm.log[1]["prompt"]
     assert any(s.name == "accept" and "rewriting at low effort" in s.detail for s in result.steps)
     accepts = [e for e in result.decisions["calls"] if e["gate"] == "accept"]
     assert [e["draft_effort"] for e in accepts] == ["low", "low"], "each judged draft's effort"

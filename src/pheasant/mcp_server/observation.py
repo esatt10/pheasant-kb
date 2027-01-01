@@ -51,6 +51,7 @@ POLL_TOOLS = frozenset(
 )
 ADMIN_READ_TOOLS = frozenset(
     {
+        "get_speed",
         "get_usage",
         "list_usage_sessions",
         "get_usage_session",

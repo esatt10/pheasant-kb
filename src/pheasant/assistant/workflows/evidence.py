@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
+
+from pheasant.assistant.chat import mark_used_citations
+from pheasant.assistant.markup import outside_code
 
 
 def gather(
@@ -24,3 +28,22 @@ def gather(
 
 def _chip(phase: str, seconds: float, items: int) -> dict[str, Any]:
     return {"mode": "graph", "phase": phase, "duration_seconds": seconds, "items": items}
+
+
+def checked_markers(answer: str, citations: list[dict]) -> tuple[str, set[int]]:
+    valid = {c["index"] for c in citations}
+    dangling: set[int] = set()
+
+    def replace(match: re.Match[str]) -> str:
+        index = int(match.group(1))
+        if index in valid:
+            return match.group(0)
+        dangling.add(index)
+        return ""
+
+    cleaned = outside_code(
+        answer,
+        lambda prose: re.sub(r" +([.,;:])", r"\1", re.sub(r"\[(\d{1,2})\]", replace, prose)),
+    )
+    mark_used_citations(cleaned, citations)
+    return cleaned, dangling

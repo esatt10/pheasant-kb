@@ -6,6 +6,7 @@ from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
+from pheasant.assistant import after_answer
 from pheasant.mcp_server import agent_tools
 from pheasant.mcp_server.compose_tools import ComposeTools
 from pheasant.mcp_server.descriptions import RESOURCES, TOOLS
@@ -59,6 +60,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         save: bool | None = None,
         conversation_id: str | None = None,
         on_step: Any = None,
+        on_passages: Any = None,
         model: str | None = None,
         decision_model: str | None = None,
         model_routing: dict | None = None,
@@ -75,48 +77,49 @@ class AssistantTools(ComposeTools, ResearchTools):
             self._require_knowledge_base(knowledge_base)
         from pheasant.services import assistant as assistant_service
 
-        return assistant_service.answer(
-            self.services,
-            assistant_service.AnswerRequest(
-                question=question,
-                knowledge_base=knowledge_base,
-                mode=mode,
-                max_results=max_results,
-                source_name=source_name,
-                source_types=source_types,
-                exclude_source_types=exclude_source_types,
-                principal=principal,
-                principal_groups=principal_groups,
-                workflow=workflow,
-                options=options,
-                memory=artifact_policy,
-                history=history if history is not None else [],
-                depth=depth,
-                visual=visual,
-                path_prefix=path_prefix,
-                exclude_documents=exclude_documents,
-                current_document=current_document,
-                current_directory=current_directory,
-                intent=intent,
-                source_names=source_names,
-                artifacts=artifacts,
-                save=save,
-                conversation_id=conversation_id,
-                channel="mcp",
-                model=model,
-                decision_model=decision_model,
-                model_routing=model_routing,
-                attachments=attachments,
-                live=live,
-                web=web,
-                reuse=reuse,
-                as_of=as_of,
-                knowledge_bases=knowledge_bases,
-                composition_v1=composition_v1,
-                include_sponsors=include_sponsors,
-            ),
-            on_step=on_step,
-        )
+        with after_answer.bound(after_answer.After(on_passages=on_passages)):
+            return assistant_service.answer(
+                self.services,
+                assistant_service.AnswerRequest(
+                    question=question,
+                    knowledge_base=knowledge_base,
+                    mode=mode,
+                    max_results=max_results,
+                    source_name=source_name,
+                    source_types=source_types,
+                    exclude_source_types=exclude_source_types,
+                    principal=principal,
+                    principal_groups=principal_groups,
+                    workflow=workflow,
+                    options=options,
+                    memory=artifact_policy,
+                    history=history if history is not None else [],
+                    depth=depth,
+                    visual=visual,
+                    path_prefix=path_prefix,
+                    exclude_documents=exclude_documents,
+                    current_document=current_document,
+                    current_directory=current_directory,
+                    intent=intent,
+                    source_names=source_names,
+                    artifacts=artifacts,
+                    save=save,
+                    conversation_id=conversation_id,
+                    channel="mcp",
+                    model=model,
+                    decision_model=decision_model,
+                    model_routing=model_routing,
+                    attachments=attachments,
+                    live=live,
+                    web=web,
+                    reuse=reuse,
+                    as_of=as_of,
+                    knowledge_bases=knowledge_bases,
+                    composition_v1=composition_v1,
+                    include_sponsors=include_sponsors,
+                ),
+                on_step=on_step,
+            )
 
     def create_visual(
         self,
@@ -313,6 +316,7 @@ def register_assistant_tools(
             composition_v1=composition_v1,
             include_sponsors=include_sponsors,
             as_of=as_of,
+            on_passages=agent_tools.telling(ctx),
         )
         return agent_tools.with_questions(
             ctx,

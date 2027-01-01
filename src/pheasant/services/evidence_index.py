@@ -15,16 +15,42 @@ def strict_mode(requested: bool | None = None) -> bool:
     return os.environ.get("PHEASANT_STRICT_RECEIPTS") == "1"
 
 
-def _intern(conn: Any, kind: str, value: str) -> int:
-    conn.execute(
-        "INSERT INTO evidence_dictionary(kind, value) VALUES(?, ?) "
-        "ON CONFLICT(kind, value) DO NOTHING",
-        (kind, value),
-    )
-    row = conn.execute(
-        "SELECT id FROM evidence_dictionary WHERE kind=? AND value=?", (kind, value)
-    ).fetchone()
-    return int(row[0])
+FIELDS = (
+    ("origin", ("origin",)),
+    ("doc", ("document_id", "artifact_id")),
+    ("chunk", ("chunk_id",)),
+    ("source", ("source", "source_id")),
+    ("path", ("path", "relative_path")),
+    ("sha", ("sha256",)),
+    ("csha", ("chunk_sha256",)),
+)
+
+
+def _known(conn: Any, words: list[tuple[str, str]]) -> dict[tuple[str, str], int]:
+    values = sorted({value for _kind, value in words})
+    wanted = set(words)
+    rows = conn.execute(
+        "SELECT id, kind, value FROM evidence_dictionary WHERE value = ANY(?::text[])", (values,)
+    ).fetchall()
+    return {
+        (str(row[1]), str(row[2])): int(row[0])
+        for row in rows
+        if (str(row[1]), str(row[2])) in wanted
+    }
+
+
+def _interned(conn: Any, words: set[tuple[str, str]]) -> dict[tuple[str, str], int]:
+    if not words:
+        return {}
+    ids = _known(conn, sorted(words))
+    if missing := sorted(words - set(ids)):
+        conn.executemany(
+            "INSERT INTO evidence_dictionary(kind, value) VALUES(?, ?) "
+            "ON CONFLICT(kind, value) DO NOTHING",
+            missing,
+        )
+        ids.update(_known(conn, missing))
+    return ids
 
 
 def record_compact(
@@ -41,35 +67,35 @@ def record_compact(
     now = datetime.now(UTC).isoformat()
     try:
         with state.backend.conn as conn:
-            encoded = []
-            for occ in occurrences:
-                origin = str(occ.get("origin") or "")
-                doc_id = str(occ.get("document_id") or occ.get("artifact_id") or "")
-                chunk_id = str(occ.get("chunk_id") or "")
-                source = str(occ.get("source") or occ.get("source_id") or "")
-                path = str(occ.get("path") or occ.get("relative_path") or "")
-                sha = str(occ.get("sha256") or "")
-                csha = str(occ.get("chunk_sha256") or "")
-                stages = list(occ.get("stages") or ["returned"])
-                encoded.append(
+            read = [
+                (
                     [
-                        _intern(conn, "origin", origin),
-                        _intern(conn, "doc", doc_id),
-                        _intern(conn, "chunk", chunk_id),
-                        _intern(conn, "source", source),
-                        _intern(conn, "path", path),
-                        _intern(conn, "sha", sha),
-                        _intern(conn, "csha", csha),
-                        [_intern(conn, "stage", s) for s in stages],
-                    ]
+                        (kind, str(next((occ[n] for n in names if occ.get(n)), "")))
+                        for kind, names in FIELDS
+                    ],
+                    [str(stage) for stage in occ.get("stages") or ["returned"]],
                 )
-                for stage in stages:
-                    conn.execute(
-                        "INSERT INTO evidence_postings("
-                        "origin, document_id, chunk_id, sha256, run_id, owner, stage, created_at"
-                        ") VALUES(?,?,?,?,?,?,?,?)",
-                        (origin, doc_id, chunk_id, sha, run_id, owner, stage, now),
-                    )
+                for occ in occurrences
+            ]
+            ids = _interned(
+                conn,
+                {word for words, _stages in read for word in words}
+                | {("stage", stage) for _words, stages in read for stage in stages},
+            )
+            encoded = [
+                [*(ids[word] for word in words), [ids["stage", stage] for stage in stages]]
+                for words, stages in read
+            ]
+            conn.executemany(
+                "INSERT INTO evidence_postings("
+                "origin, document_id, chunk_id, sha256, run_id, owner, stage, created_at"
+                ") VALUES(?,?,?,?,?,?,?,?)",
+                [
+                    (words[0][1], words[1][1], words[2][1], words[5][1], run_id, owner, stage, now)
+                    for words, stages in read
+                    for stage in stages
+                ],
+            )
             blob = zlib.compress(
                 json.dumps(encoded, separators=(",", ":")).encode("utf-8"), level=6
             )

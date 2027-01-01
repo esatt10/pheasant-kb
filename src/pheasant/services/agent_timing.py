@@ -6,6 +6,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from pheasant.stage_clock import stage
+
 JUDGE, PLAN, LOOK, NAMES, CARD, ANSWER = "judge", "plan", "look", "names", "card", "answer"
 PARTS = (JUDGE, PLAN, LOOK, NAMES, CARD, ANSWER)
 
@@ -47,6 +49,7 @@ def part(name: str) -> Iterator[None]:
         return
     started = time.perf_counter()
     try:
-        yield
+        with stage(name):
+            yield
     finally:
         took.add(name, time.perf_counter() - started)

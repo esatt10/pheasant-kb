@@ -18,7 +18,7 @@ from pheasant.graph.sql import SqlGraph
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.persistence import pg_driver
 from pheasant.search import hybrid
-from pheasant.services import attachments, retrieval, watch_recheck, watches
+from pheasant.services import answer_late, attachments, retrieval, watch_recheck, watches
 from pheasant.services.assistant import AnswerRequest
 
 QUESTION = "When do deploys freeze?"
@@ -163,6 +163,7 @@ def test_an_answer_that_lost_the_graph_arm_is_not_kept_for_reuse(region) -> None
     region["arm"].slow = False
     kept = region["client"].post("/assistant/chat", json=ask).json()
     assert kept["reuse"]["kept_as"]
+    assert answer_late.settle()
     region["arm"].slow = True
     again = region["client"].post("/assistant/chat", json=ask).json()
     assert again["reuse"]["hit"] is True

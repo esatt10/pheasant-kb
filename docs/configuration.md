@@ -692,6 +692,7 @@ because BM25 normalizes each column by *that column's* length while
 | `vector_store.ann_refine_factor` | int \| null | `10` | `ivf_pq` only: re-rank k × factor candidates on full vectors. |
 | `vector_store.side_by_side` | bool | `true` | Build a newly chosen embedding model's index beside the one in service and switch when it is whole. `false` replaces it in place. [Switch the embedding model](how-to/switch-embedding-models.md). |
 | `vector_store.keep_previous_hours` | float | `72.0` | How long the earlier model's index is kept after a switch, so switching back needs only what changed. |
+| `graph_budget_ms` | number \| null | `null` | How long the graph arm of a hybrid search may take (20 to 30000). When it runs out the arm returns the pages it has, without relationships; the search never waits longer for it. `null` waits for the whole arm. A watch re-check and a kept answer's check always read everything. |
 | `ranking.max_results_default` | integer | `10` | Default result count cap. |
 | `ranking.filter_overfetch` | float | `3.0` | How far past `max_results` the arms fetch when a post-filter will remove candidates afterwards — ACL, memory policy, section, **and** the retrieval criteria a caller passes (`exclude_sources`, `node_types`, `min_score`, `source_types`). One parameter for every over-fetch: the surfaces each carried a hardcoded `× 4` until 35.9, so raising this moved some filters and not others while the tuning glossary said it governed the `filters` stage. Clamped to `(1.0, 10.0)`; below 1.0 would turn an over-fetch into a truncation. Under access control a page left short is fetched again further, up to 4,000 candidates. |
 | `wasm_relationship_search` | bool | `false` | Run `graph_search._scan_edges` through the vendored WASM accelerator instead of pure Python. Needs the `[wasm]` extra; falls back to pure Python on any failure or if the extra is missing — never a correctness dependency. A consistent, growing win (2-8x at 34.4's benchmark scale) on the relationship-search query path. **The Docker image turns this on** in a config it generates itself, since it always installs the `[wasm]` extra. |
@@ -1547,6 +1548,9 @@ reports the selection; `model_routing` reports candidates, criteria, decision
 model, probabilities when supplied, and outcome. Routing shares the end-to-end
 answer deadline. A pasted session key cannot override a routed provider, model
 or endpoint.
+
+The same question with the same history, rubric and models is judged once per
+process in ten minutes; the routing trace then says `remembered`.
 
 ---
 
@@ -2493,6 +2497,9 @@ p50 for a sufficiency check that took 1.20 s through `/chat/completions`.
 | `draft_reasoning_effort` | `none` \| `low` \| null | `low` | Effort for the first draft (`gpt-6-luna` only). |
 | `max_repairs` | integer | `1` | Rewrites after a rejected draft. |
 | `repair_efforts` | list of `none` \| `low` \| `full` | `[low]` | Effort for each rewrite in turn (`gpt-6-luna` only); a rewrite past the end of the list is at `full`, the assistant's own effort. `[]` rewrites at full effort, which was the default before it was measured; `[low]` with `max_repairs: 2` escalates to full effort only if the cheap rewrite is rejected too. Measured below. |
+| `drafts` | `1` \| `2` | `1` | `2` writes two drafts of a short answer side by side, judges each as it finishes and keeps the first one accepted; with none accepted the better one is rewritten as usual. Both drafts are paid for. Needs the `accept` gate. Long answers and composed artifacts always write one. |
+| `draft_passages` | `shared` \| `split` | `shared` | With two drafts: `shared` shows both every passage; `split` shows both the top three and deals the rest between them. |
+| `brief_drafts` | bool | `false` | Ask for a short answer in at most 120 words, answer first. |
 | `context_tokens` | int ≥ 4096 | `32768` | The judge's context in tokens. A judgement's input is fitted to it rather than sent whole: passages that fit their share keep every character and the rest share what remains, and the acceptance step says how much was cut. An answer longer than the context on its own is not sent (`answer not judged`). Before this, a composed artifact's check read every document the writer read and was refused with a 422. |
 | `api` | `decisions` \| `systemone` | `decisions` | `decisions` is OpenAI's Decisions API, on api.openai.com or a `gpt-6-luna` deployment on Azure AI Foundry. `systemone` is Microsoft-Decision-1.1 (or 1) on Foundry (`{resource}/providers/microsoft/v1/systemone`), translated to and from the same questions; recalibrate the thresholds for it. See [Use Azure AI Foundry models](pheasant-kb/foundry.md). |
 | `model`, `base_url`, `api_key_env`, `timeout_seconds` | | `gpt-6-luna`, inherited, inherited, `10` | The key is `api_key_env` if named, else the answering model's own credential when that is OpenAI or Azure AI Foundry (`provider: azure`), else `OPENAI_API_KEY`. With no key, a Foundry `base_url` is called with the process's managed identity where it has one (a Foundry resource with `local_auth_enabled = false`). On Foundry `model` is the deployment name. |
@@ -2520,7 +2527,8 @@ The thresholds were set from SciFact's expert annotations with
 `scripts/calibrate_decisions.py`, which asks the exact questions the workflow
 asks. Run it on your own labelled examples (`--labels`) before trusting them on
 a different corpus. A request can override `decisions` (`beta` / `shadow` /
-`off`), `decision_gates`, `max_repairs` (0–3) and `repair_efforts` (a list, or
+`off`), `decision_gates`, `drafts`, `draft_passages`, `brief_drafts`,
+`max_repairs` (0–3) and `repair_efforts` (a list, or
 one effort as a string) in `options`; a `repair_efforts` holding anything other
 than `none`/`low`/`full` is ignored whole, and the answer's `decisions` block
 reports the `max_repairs` and `repair_efforts` that ran. Answers carry a `decisions` block
@@ -2577,6 +2585,21 @@ rewrite took 3.0–22.1 s (mean 13.9 s, 22 rewrites) and a low-effort one
 2.4–8.0 s (mean 5.4 s, 13 rewrites). Acceptance after the rewrite was 16 of 22
 and 10 of 13, and fact coverage was unchanged. Escalating a rejected cheap
 rewrite cost 27–29 s each time it fired, which cancelled the saving.
+
+Two drafts were measured on 2026-12-31 (`gpt-6-luna`, judged by
+Microsoft-Decision-1.1), with one draft of the usual length as the baseline
+(`benchmarks/answer-racing-drafts.json`). The confirmation run had its rule
+set beforehand: 8 short cases × 3 arms × 5 new repeats.
+
+| Arm | Answer time vs baseline (mean, 95% interval) | Facts kept | Verdict |
+|---|---|---|---|
+| `drafts: 2`, `split`, `brief_drafts` | −0.90 s [−1.41, −0.43] | 46 of 55 against 48; one case kept fewer | kept off |
+| `drafts: 2`, `shared`, `brief_drafts` | −0.66 s [−1.19, −0.11] | 48 of 55 against 48; one case kept one fewer, another two more | kept off |
+
+The median short answer went from 5.6 s to 4.5 s in both. Before that, 12 cases
+× 4 arms × 3 repeats, four of them medium answers that never race, showed no
+clear change for either, or for `brief_drafts` with one draft (−0.45 s [−1.26,
++0.26]).
 
 ---
 
@@ -2756,6 +2779,7 @@ is skipped and the answer's step says so; the indexer never judges.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `mode` | `off` \| `on` | `off` | pheasant-kb: `on`. |
+| `when` | `after` \| `before` | `after` | `after`: the answer is given first and the check runs beside it, for the web app, the API, MCP and the command line; the answer's `late` block says it is running. `before`, and every other caller (A2A, Slack, Teams, watches, schedules): the answer waits for it. |
 | `max_pairs` | int | `6` | Pairs of cited documents judged per answer (1-15). |
 | `threshold` | float | `0.6` | Probability at or above which a disagreement is shown. |
 | `passage_chars` | int | `1200` | Characters of each passage the judge reads (200-8000). |
@@ -2765,7 +2789,10 @@ is skipped and the answer's step says so; the indexer never judges.
 
 Off in the standalone table, `auto` in pheasant-kb's. Under `auto` each answer
 is kept with the fingerprint of the evidence its question finds (the watched
-questions' fingerprint), and the same question by the same person in the same
+questions' fingerprint) and a token of everything an answer may read (documents,
+sharing, archives, settings, records, the graph). While the token is unchanged a
+repeat is served without a search; when it moved, the evidence is searched again
+and compared. The same question by the same person in the same
 scope is served that answer with no model call while its search finds the same
 documents at the same versions. A sync that changes those documents removes it.
 Follow-ups, live sources, web research, attachments, `explain` and

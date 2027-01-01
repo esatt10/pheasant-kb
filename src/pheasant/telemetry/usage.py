@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant import stage_clock
 from pheasant.persistence import cache_key
 
 logger = logging.getLogger(__name__)
@@ -339,6 +340,8 @@ class Meter:
         *,
         cached_included: bool = False,
     ) -> None:
+        stage_clock.model_called(model)
+        stage_clock.model_used(input_tokens, output_tokens, cached_input_tokens, cached_included)
         cached = _int(cached_input_tokens)
         fresh = max(0, _int(input_tokens) - (cached if cached_included else 0))
         written = _int(output_tokens)

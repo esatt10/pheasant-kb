@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from pheasant.services import answer_reuse, conflicts
+from pheasant.services import answer_reuse, conflicts, speed
 from pheasant.services.artifacts import owner
 
 
@@ -19,6 +19,16 @@ class ResolveBody(BaseModel):
 
 
 def register_answer_routes(app: FastAPI, *, services: Any) -> None:
+    @app.get(
+        "/speed",
+        description=(
+            "Median and 95th percentile time of each stage of answers, searches and agent "
+            "steps, by surface. The operation is `services.speed.describe`."
+        ),
+    )
+    def speed_report(knowledge_base: str | None = None, days: int = 7) -> dict:
+        return speed.describe(services, knowledge_base, days)
+
     @app.get(
         "/conflicts",
         description="Transport adapter. The operation is `services.conflicts.list_conflicts`.",

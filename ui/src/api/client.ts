@@ -4,6 +4,9 @@ import type { VisibilityToken } from "../activity/receipt";
 import { browserTraceparent } from "../telemetry";
 import type {
   CheckedAddress,
+  FoundPassages,
+  LateChecks,
+  SpeedReport,
   EntityCard,
   LoadCoverage,
   LoadReceipt,
@@ -816,6 +819,12 @@ export const api = {
       body: JSON.stringify({ query, mode, max_results: maxResults, ...criteria }),
     }),
 
+  searchAhead: (query: string, signal?: AbortSignal) =>
+    request<SearchResponse>("/search", { method: "POST", signal, body: JSON.stringify({ query, mode: "hybrid", max_results: 8 }) }),
+  speed: (days: number) => request<SpeedReport>(`/speed${qs({ days })}`),
+  answerChecks: (id: string, wait: number, signal?: AbortSignal) =>
+    request<LateChecks>(`/assistant/answers/${encodeURIComponent(id)}/checks${qs({ wait })}`, { signal }),
+
   access: () => request<AccessList>("/access"),
   grantAccess: (body: { email: string; role: string; organization?: string | null }) =>
     request<{ status: string; grant: AccessPerson; sign_in_url: string | null }>("/access/grants", {
@@ -1045,6 +1054,7 @@ export const api = {
     signal?: AbortSignal,
     onAnswer?: (answer: ChatAnswer) => void,
     onDraft?: (delta: string) => void,
+    onPassages?: (found: FoundPassages) => void,
   ): Promise<ChatAnswer> => {
     const stream = new AbortController();
     const cancel = () => stream.abort();
@@ -1091,11 +1101,17 @@ export const api = {
           if (event.type === "step") {
             steps += 1;
             onStep(event);
+          } else if (event.type === "passages") {
+            onPassages?.({ found: event.found, passages: event.passages });
           } else if (event.type === "draft" && typeof event.delta === "string") {
             onDraft?.(event.delta);
           } else if (event.type === "answer") {
             answer = event.answer as ChatAnswer;
             onAnswer?.(answer);
+            if (answer.visual?.status !== "pending") {
+              void reader.cancel().catch(() => undefined);
+              return answer;
+            }
           } else if (event.type === "visual" && answer !== null) {
             const current = answer as ChatAnswer;
             answer = { ...current, visual: event.visual, steps: event.steps ?? current.steps };

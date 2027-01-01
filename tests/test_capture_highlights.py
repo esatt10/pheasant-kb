@@ -195,6 +195,7 @@ def test_a_payload_with_no_captured_content_is_byte_identical(
 
     def stable(payload: dict) -> str:
         payload = dict(payload)
+        payload.pop("timings", None)
         lineage = dict(payload.get("lineage") or {})
         lineage.pop("timing", None)
         payload["lineage"] = lineage

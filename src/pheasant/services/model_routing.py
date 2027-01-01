@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import threading
 import time
+import weakref
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,6 +17,11 @@ from pheasant.services import ServiceContext, models
 from pheasant.services.errors import InvalidRequest, ServiceError
 
 SECTION = "model_routing"
+CHOICE_SECONDS, CHOICES_KEPT = 600.0, 256
+_CHOICES: weakref.WeakKeyDictionary[Any, dict[str, tuple[float, dict[str, Any]]]] = (
+    weakref.WeakKeyDictionary()
+)
+_CHOICES_LOCK = threading.Lock()
 DEFAULT_CRITERIA = (
     "Choose the model sufficient for the next response, weighing two things together: the "
     "reasoning the question needs and the answer it asks for (answer_shape: intent, depth, "
@@ -193,6 +201,21 @@ def answer_shape(context: ServiceContext, request: Any) -> dict[str, Any]:
     }
 
 
+def _remembered(state: Any, key: str) -> dict[str, Any] | None:
+    with _CHOICES_LOCK:
+        at, choice = _CHOICES.get(state, {}).get(key, (float("-inf"), {}))
+    return dict(choice) if time.monotonic() - at <= CHOICE_SECONDS else None
+
+
+def _remember(state: Any, key: str, choice: dict[str, Any]) -> None:
+    with _CHOICES_LOCK:
+        kept = _CHOICES.setdefault(state, {})
+        kept.pop(key, None)
+        while len(kept) >= CHOICES_KEPT:
+            kept.pop(next(iter(kept)))
+        kept[key] = (time.monotonic(), dict(choice))
+
+
 def select(
     context: ServiceContext,
     request: Any,
@@ -284,6 +307,11 @@ def select(
             "answer_shape": {k: v for k, v in shape.items() if k != "from_index"},
         }
     )
+    asked = json.dumps([decider.model, decider.mode, policy["criteria"], options, state])
+    key = hashlib.sha256(asked.encode("utf-8")).hexdigest()
+    if (choice := _remembered(context.state, key)) is not None:
+        trace.update(choice, outcome="decided", remembered=True, seconds=0.0)
+        return trace["selected"], trace
     started = time.perf_counter()
     try:
         result = decider.decide(
@@ -322,6 +350,9 @@ def select(
                 outcome="fallback",
                 reason="decision model is in shadow mode; using an eligible default",
             )
+        else:
+            told = ("selected", "confidence", "probabilities")
+            _remember(context.state, key, {name: trace[name] for name in told})
     except decisions.DecisionUnavailable:
         trace["reason"] = "decision model unavailable or refused; using an eligible default"
     finally:

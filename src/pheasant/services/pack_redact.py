@@ -10,7 +10,7 @@ from typing import Any
 from pheasant.packs import EXTENSION, container, keys, layers, versions
 from pheasant.packs.connector import opened_folder, stored_file
 from pheasant.packs.faults import PackFault
-from pheasant.persistence import document_history
+from pheasant.persistence import answer_checks, document_history
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, audit, kb_scope, pack_follow, packs
 from pheasant.services.errors import DocumentNotFound, InvalidRequest
@@ -36,6 +36,7 @@ def forget_text(context: ServiceContext, source: str, paths: list[str]) -> None:
     for row in state.rows("SELECT answer_id, answer_json FROM answer_streams"):
         if _cites(row["answer_json"], source, paths):
             state.execute("DELETE FROM answer_streams WHERE answer_id=?", (row["answer_id"],))
+    answer_checks.forget(state)
     forget = getattr(answer_reuse, "forget_cached", None)
     if callable(forget):
         forget()

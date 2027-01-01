@@ -235,7 +235,8 @@ TABLES: dict[str, Kept] = {
         "pheasant_schema_meta",
     ),
     **_rows(WORKING, "sync", "gone once done", "index_tasks", "log_tasks", "artifact_outbox"),
-    **_rows(WORKING, "answers", "one hour", "answer_streams"),
+    **_rows(WORKING, "answers", "one hour", "answer_streams", "answer_checks"),
+    **_rows(WORKING, "answers", "30 days", "stage_latency_daily"),
     **_rows(WORKING, "answers", "a minute after the answer that held it ends", "answer_slots"),
     **_rows(WORKING, "answers", "their configured age (assistant.reuse)", "answer_reuse"),
     **_rows(

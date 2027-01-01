@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pheasant.services import ServiceContext, answer_reuse
+from pheasant.services import ServiceContext, answer_late, answer_reuse
 from pheasant.services.answer_reuse import Probe
 
 _NOT_DOCUMENTS = frozenset({"served", "correction"})
@@ -37,10 +37,11 @@ def after(
     routed: bool,
     on_step: Any = None,
 ) -> None:
-    if probe.hit is not None:
-        return
     from pheasant.services import conflicts
 
+    if probe.hit is not None:
+        conflicts.recheck(context, request, payload, config)
+        return
     conflicts.check(context, request, payload, config, env, credential, routed, on_step)
 
 
@@ -89,6 +90,7 @@ def finish(
     payload: dict[str, Any],
     cost: Any = None,
     *,
+    request: Any,
     retain: bool = True,
 ) -> None:
     from pheasant.services.indexing_timings import freshness
@@ -96,7 +98,9 @@ def finish(
     payload["freshness"] = freshness(context, payload.get("citations") or [])
     from pheasant.services.answer_entities import named
 
-    payload["entities"] = named(context, payload) if retain else []
+    held = (payload.get("reuse") or {}).get("checked") == "state" and "entities" in payload
+    if not (retain and held):
+        payload["entities"] = named(context, payload) if retain else []
     payload["receipt"] = receipt(context.config, payload, cost)
     if retain:
         try:
@@ -139,7 +143,10 @@ def finish(
 
             if evidence_index.strict_mode():
                 raise
+    answer_late.start(context, kb_id, payload)
     if probe.hit is None and retain:
-        answer_reuse.keep(context, kb_id, probe, payload)
+        answer_reuse.keep(context, kb_id, probe, payload, request)
     elif probe.hit is not None and probe.why is None:
         payload["reuse"]["reason"] = "same question, same evidence"
+        if retain:
+            answer_reuse.renew(context, kb_id, probe, payload, request.principal)

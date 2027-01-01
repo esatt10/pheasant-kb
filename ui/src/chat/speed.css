@@ -1,0 +1,60 @@
+.speed-ledger__scroll {
+  overflow-x: auto;
+}
+
+.speed-ledger__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: max(12px, calc(12px * var(--fs)));
+}
+
+.speed-ledger__table :is(th, td) {
+  padding: calc(3px * var(--sp)) calc(8px * var(--sp)) calc(3px * var(--sp)) 0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.speed-ledger__table td:is(:first-child, :last-child) {
+  min-width: 96px;
+}
+
+.speed-ledger__table .speed-ledger__time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.speed-ledger__inner td:first-child {
+  padding-left: calc(14px * var(--sp));
+}
+
+.speed-ledger__lane {
+  position: relative;
+  min-width: 48px;
+  width: 18%;
+}
+
+.speed-ledger__lane span {
+  position: absolute;
+  top: 50%;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.passages-found ul {
+  list-style: none;
+  margin: calc(6px * var(--sp)) 0;
+  padding: 0;
+  display: grid;
+  gap: calc(8px * var(--sp));
+}
+
+.passages-found li {
+  border-left: 2px solid var(--border);
+  padding-left: calc(10px * var(--sp));
+}
+
+.passages-found p {
+  margin: calc(2px * var(--sp)) 0 0;
+}
