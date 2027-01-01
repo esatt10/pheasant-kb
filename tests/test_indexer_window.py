@@ -81,3 +81,38 @@ def test_row_scan_merges_only_pending_changes():
     graph._edges.update({("a", "b"): {1: {}}, ("b", "c"): {2: {}}})
     assert list(graph.iter_nodes()) == [("a", {"edited": True}), ("b", {}), ("c", {})]
     assert list(graph.iter_edges()) == [(("a", "b"), {1: {}}), (("b", "c"), {2: {}})]
+
+
+def test_window_peak_does_not_track_inventory_length():
+    from pheasant.sync.benchmark import run_window
+
+    small = run_window(1000)
+    large = run_window(50000)
+    assert large["files"] == 50000
+    assert large["peak_reserved_input_bytes"] == small["peak_reserved_input_bytes"]
+    # Rebuilding even the numbered list costs multiple MiB at this size.
+    assert large["peak_python_bytes"] < small["peak_python_bytes"] + 512 * 1024
+
+
+def test_two_lanes_share_capacity():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    budget = window.Budget(10)
+    entered = Event()
+
+    def other():
+        entered.set()
+        return list(window.ordered([(8, 2)], lambda x: x, 1, None, budget))
+
+    first = window.ordered([(8, 1)], lambda x: x, 1, None, budget)
+    assert next(first) == 1
+    with ThreadPoolExecutor(1) as executor:
+        future = executor.submit(other)
+        try:
+            assert entered.wait(5)
+            assert not future.done()
+        finally:
+            first.close()
+        assert future.result(timeout=5) == [2]
+    assert budget.peak == 8 and budget.used == 0

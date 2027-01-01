@@ -479,15 +479,17 @@ def serve(path: str, slots: int = 1, owner: str | None = None) -> None:
         if os.environ.get("PHEASANT_WRITER_MEMORY") == "1":
             from pheasant.sync.window import WRITER, memory_sample
 
-            logger.info(
-                "writer memory %s",
-                memory_sample(
-                    "links"
-                    if (request.get("payload") or {}).get("operation") == "recover_links"
-                    else "sync",
-                    idle,
-                    WRITER,
-                ),
+            role = (
+                "links"
+                if (request.get("payload") or {}).get("operation") == "recover_links"
+                else "sync"
+            )
+            # The child has no logging configuration. Its parent captures stderr.
+            print(
+                "writer memory",
+                json.dumps(memory_sample(role, idle, WRITER)),
+                file=sys.stderr,
+                flush=True,
             )
         _flush_meter()
         emit({"marker": "pheasant.writer.result", "rid": rid, "report": report})
