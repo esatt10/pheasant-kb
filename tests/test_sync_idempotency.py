@@ -2215,3 +2215,31 @@ def test_pasted_image_data_is_never_indexed_as_prose(tmp_path: Path) -> None:
         assert not [node for node in nodes if "data-" in node or "base64" in node], nodes
     finally:
         engine.close()
+
+
+def test_unchanged_parallel_scan_has_bounded_lookahead():
+    from pheasant.sync.connectors import ConnectorItem
+
+    config = PheasantConfig()
+    config.sync.concurrency.max_parallel_files = 2
+    config.sync.concurrency.file_executor = "thread"
+    seen = []
+
+    def decide(mode, artifacts, position, item):
+        seen.append(position)
+        return position
+
+    engine = SimpleNamespace(config=config, _decide_before_read=decide)
+    items = [ConnectorItem(str(i), "a.txt", "a") for i in range(1000)]
+    stream = SyncEngine._prepared_items(
+        engine,
+        SimpleNamespace(connector_type="web"),
+        SimpleNamespace(name="bounded"),
+        "incremental",
+        {},
+        None,
+        items,
+    )
+    assert next(stream) == 1
+    assert 1 <= len(seen) <= 4
+    assert list(stream) == list(range(2, 1001))

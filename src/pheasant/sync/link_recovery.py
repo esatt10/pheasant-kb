@@ -55,6 +55,19 @@ def pending(
     return None
 
 
+def manifest_digest(manifest: Any) -> str:
+    """Match commit_fence's sorted JSON without retaining two full copies."""
+    digest = hashlib.sha256()
+    buffer = bytearray()
+    for part in json.JSONEncoder(sort_keys=True, default=str).iterencode(manifest):
+        buffer.extend(part.encode())
+        if len(buffer) >= 65536:
+            digest.update(buffer)
+            buffer.clear()
+    digest.update(buffer)
+    return digest.hexdigest()
+
+
 def recover(engine: Any, task: IndexTask) -> Any:
     from pheasant.sync import enrich_passes, reconcile
     from pheasant.sync.engine import SyncResult
@@ -80,10 +93,11 @@ def recover(engine: Any, task: IndexTask) -> Any:
         ):
             return skipped
         manifest = state.get_manifest(source)
-        encoded = json.dumps(manifest, sort_keys=True, default=str).encode()
-        digest = hashlib.sha256(encoded).hexdigest()
+        digest = manifest_digest(manifest)
+        present = bool(manifest)
+        del manifest
         if (
-            not manifest
+            not present
             or digest != task.payload["digest"]
             or rows[-1].get("manifest_sha256") != digest
         ):

@@ -6,7 +6,6 @@ import logging
 import os
 import threading
 import time
-from collections import deque
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
@@ -22,7 +21,6 @@ from pheasant.config.schema import FILESYSTEM_SOURCE_TYPES, PheasantConfig, Sour
 from pheasant.graph.builder import GraphBuilder
 from pheasant.graph.simple import writing_source as writing
 from pheasant.ingestion.captioner import captioner_from_config, source_includes_images
-from pheasant.ingestion.content_types import DOCUMENT_EXTENSIONS
 from pheasant.ingestion.extractor import extractor_from_config, source_includes_documents
 from pheasant.ingestion.media import media_store_for_config, stored_suffix
 from pheasant.ingestion.pipeline import (
@@ -71,6 +69,7 @@ from pheasant.sync import (
     reconcile,
     unchanged,
     upkeep,
+    window,
 )
 from pheasant.sync import doc_timing as timings
 from pheasant.sync import health as read_health
@@ -105,7 +104,7 @@ from pheasant.sync.graph_events import notifier_from_config as graph_notifier_fr
 from pheasant.sync.graph_history import snapshot_after_sync
 from pheasant.sync.locks import SourceLease, source_lock
 from pheasant.sync.pacing import serve_yield
-from pheasant.sync.page_batches import PAGES, Page, PageBatches, settled
+from pheasant.sync.page_batches import PAGES, Page, PageBatches
 from pheasant.sync.pdf_split import attach_fleet_pages, reads_locally
 from pheasant.sync.pipeline import beat_sources, default_interval, startup_sources
 from pheasant.sync.preparation import (  # noqa: F401 - re-exported for callers and tests
@@ -1144,11 +1143,12 @@ class SyncEngine:
             max_workers=workers,
             **({} if process_safe else {"thread_name_prefix": f"pheasant-file-{source.name}"}),
         ) as executor:
-            pending: deque[Future[_PreparedItem] | _PreparedItem] = deque()
-            in_flight = 0
-            iterator = iter(enumerate(items, start=1))
 
-            def submit(position: int, item: ConnectorItem) -> Future[_PreparedItem]:
+            def submit(pair: tuple[int, ConnectorItem]) -> Future[_PreparedItem] | _PreparedItem:
+                position, item = pair
+                decided = self._decide_before_read(mode, artifacts, position, item)
+                if decided is not None:
+                    return decided
                 if process_safe:
                     return executor.submit(
                         _prepare_filesystem_item_process,
@@ -1171,33 +1171,8 @@ class SyncEngine:
                     item,
                 )
 
-            def fill() -> None:
-                nonlocal in_flight
-                while in_flight < workers * 2:
-                    try:
-                        position, item = next(iterator)
-                    except StopIteration:
-                        return
-                    decided = self._decide_before_read(mode, artifacts, position, item)
-                    if decided is not None:
-                        pending.append(decided)
-                    else:
-                        pending.append(submit(position, item))
-                        in_flight += 1
-
-            try:
-                fill()
-                while pending:
-                    head = pending.popleft()
-                    if isinstance(head, Future):
-                        in_flight -= 1
-                        head = settled(head, idle)
-                    yield head
-                    fill()
-            finally:
-                for entry in pending:
-                    if isinstance(entry, Future):
-                        entry.cancel()
+            work = ((window.estimate(item), (pos, item)) for pos, item in enumerate(items, 1))
+            yield from window.ordered(work, submit, workers * 2, idle)
 
     def _prepared_items_remote(
         self,
@@ -1216,29 +1191,7 @@ class SyncEngine:
 
         concurrency = self.config.sync.concurrency
         batch_size = max(1, int(concurrency.remote_worker_batch_size or 1))
-        numbered = list(enumerate(items, start=1))
-        batch_byte_budget = 16 * 1024 * 1024
-        batches: list[list[tuple[int, ConnectorItem]]] = []
-        current_batch: list[tuple[int, ConnectorItem]] = []
-        current_bytes = 0
-        for numbered_item in numbered:
-            item = numbered_item[1]
-            estimated_bytes = max(1, int(item.size_bytes or 0))
-            is_document = Path(item.relative_path).suffix.lower() in DOCUMENT_EXTENSIONS
-            would_overflow = current_batch and current_bytes + estimated_bytes > batch_byte_budget
-            document_boundary = current_batch and is_document
-            if len(current_batch) >= batch_size or would_overflow or document_boundary:
-                batches.append(current_batch)
-                current_batch = []
-                current_bytes = 0
-            current_batch.append(numbered_item)
-            current_bytes += estimated_bytes
-            if is_document:
-                batches.append(current_batch)
-                current_batch = []
-                current_bytes = 0
-        if current_batch:
-            batches.append(current_batch)
+        batches = window.batches(items, batch_size)
         pool = WorkerPool(
             remote_urls,
             remote_token,
@@ -1249,7 +1202,7 @@ class SyncEngine:
             pool.publish_health()
             remote_workers = _remote_inflight_batches(
                 workers,
-                len(batches),
+                len(items),
                 len(remote_urls),
                 int(getattr(concurrency, "remote_worker_max_inflight_batches", 0) or 0),
             )
@@ -1257,8 +1210,6 @@ class SyncEngine:
                 max_workers=remote_workers,
                 thread_name_prefix=f"pheasant-remote-{source.name}",
             ) as executor:
-                pending: deque[Future[list[_PreparedItem]]] = deque()
-                iterator = iter(batches)
 
                 def submit(batch: list[tuple[int, ConnectorItem]]) -> Future[list[_PreparedItem]]:
                     return executor.submit(
@@ -1273,22 +1224,12 @@ class SyncEngine:
                         batch,
                     )
 
-                for _ in range(min(len(batches), remote_workers * 2)):
-                    try:
-                        pending.append(submit(next(iterator)))
-                    except StopIteration:
-                        break
-                try:
-                    while pending:
-                        yield from settled(pending.popleft(), idle)
-                        try:
-                            batch = next(iterator)
-                        except StopIteration:
-                            continue
-                        pending.append(submit(batch))
-                finally:
-                    for future in pending:
-                        future.cancel()
+                from contextlib import closing
+
+                with closing(window.ordered(batches, submit, remote_workers * 2, idle)) as results:
+                    for prepared in results:
+                        yield from prepared
+                        del prepared
         finally:
             pool.publish_health()
             for entry in pool.stats():
