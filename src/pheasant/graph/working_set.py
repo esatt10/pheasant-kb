@@ -244,7 +244,8 @@ class RowWorkingSet(SimpleMultiDiGraph):
     def iter_nodes(self):
         seen = set()
         for key, attrs in self.rows.iter_nodes(self.kb_id):
-            seen.add(key)
+            if key in self._pending_nodes:
+                seen.add(key)
             if key not in self._deleted:
                 yield key, self._nodes.get(key, attrs) if key in self._pending_nodes else attrs
         for key in self._pending_nodes - seen:
@@ -254,7 +255,8 @@ class RowWorkingSet(SimpleMultiDiGraph):
         seen = set()
         changed = self._pending_pairs | self._pending_removed_pairs
         for pair, parallel in self.rows.iter_edges(self.kb_id):
-            seen.add(pair)
+            if pair in self._pending_pairs:
+                seen.add(pair)
             if not self._deleted.intersection(pair):
                 value = self._edges.get(pair, {}) if pair in changed else parallel
                 if value:

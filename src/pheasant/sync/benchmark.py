@@ -313,6 +313,37 @@ def run_capacity(
         shutil.rmtree(root, ignore_errors=True)
 
 
+def run_window(files: int) -> dict[str, Any]:
+    import tracemalloc
+
+    from pheasant.sync import window
+    from pheasant.sync.connectors import ConnectorItem
+
+    item = ConnectorItem("file", "file.txt", "file", size_bytes=4096)
+    inventory = [item] * files
+    budget = window.Budget(4 * window.BATCH_BYTES)
+    started = time.monotonic()
+    tracemalloc.start()
+    try:
+        positions = 0
+        for batch in window.ordered(
+            window.batches(inventory, 16), lambda batch: batch, 8, None, budget
+        ):
+            for position, _ in batch:
+                positions += 1
+                if position != positions:
+                    raise ValueError("batch order changed")
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return {
+        "files": positions,
+        "peak_python_bytes": peak,
+        "peak_reserved_input_bytes": budget.peak,
+        "seconds": time.monotonic() - started,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
@@ -326,9 +357,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=("workers", "capacity"),
+        choices=("workers", "capacity", "window"),
         default="workers",
-        help="workers: throughput vs worker count. capacity: cost vs corpus size.",
+        help="Compare workers, estimate capacity, or measure batch allocations (window).",
     )
     parser.add_argument("--files", type=int, default=200)
     parser.add_argument("--sizes", default="250,1000,4000", help="capacity mode: corpus sizes")
@@ -339,7 +370,9 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
     worker_counts = tuple(max(1, int(value)) for value in args.workers.split(",") if value.strip())
-    if args.mode == "capacity":
+    if args.mode == "window":
+        report = run_window(max(1, args.files))
+    elif args.mode == "capacity":
         report = run_capacity(
             sizes=tuple(int(value) for value in args.sizes.split(",") if value.strip()),
             lines=max(1, args.lines),

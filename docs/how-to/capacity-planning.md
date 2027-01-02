@@ -428,3 +428,32 @@ symbols, so adopting its figure would have halved every memory projection.
   and the measured 2026-08-26 fleet decision.
 - [Knowledge effectiveness](../knowledge-effectiveness.md) — the evaluation
   plane's own sizing, restart semantics and progress surfaces.
+
+
+## Diagnosing indexer memory
+
+A writer shares a 64 MiB budget for estimated input across its parallel
+preparation lanes. Each lane also limits lookahead to twice its worker count,
+including items skipped before reading. A document larger than the budget
+runs alone within that window. Unknown lengths count as 256 KiB. Parsed
+output, the source inventory, manifests, graph caches and other processes
+can all use additional memory. Allow room for those when sizing the container.
+
+With independent linking enabled, the separate link interpreter exits
+after five uninterrupted idle minutes. The primary writer stays warm.
+Set `PHEASANT_WRITER_MEMORY=1` on the indexer to log per-request PID, role,
+idle state, estimated reservations and their process peak. On Linux these
+samples include PSS and private dirty bytes when procfs permits access.
+
+Run these commands in separate processes to compare transient Python
+allocations during batching after discovery.
+
+```sh
+python -m pheasant.sync.benchmark --mode window --files 10000
+python -m pheasant.sync.benchmark --mode window --files 250000
+```
+
+The fixture reuses a 4 KiB input descriptor and skips network calls and
+parsing. Measure whole-container peaks separately during a full sync,
+repeated unchanged syncs and link recovery on the same corpus. Check
+throughput and queue age alongside memory before changing worker counts.

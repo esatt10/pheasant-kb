@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 _sessions: dict[str, Session] = {}
 _gate = threading.Lock()
 STOP_SECONDS = 20.0
+LINK_IDLE_SECONDS = 300.0
 
 
 def run(
@@ -50,6 +51,7 @@ def run(
         session = _sessions.get(key)
         if session is None:
             session = _sessions[key] = Session(path, slots)
+            session.independent_links = key != path
         else:
             session.widen(slots)
     return session.run(
@@ -191,6 +193,8 @@ class Session:
         self.pending: dict[str, tuple[_Child, queue.Queue]] = {}
         self.current: _Child | None = None
         self.finishing: _Child | None = None
+        self.independent_links = False
+        self.expiry: threading.Timer | None = None
         self.owner: str | None = None
         self.active = 0
 
@@ -215,6 +219,7 @@ class Session:
 
     def stop(self) -> None:
         with self.cond:
+            self._cancel_expiry()
             children = [c for c in (self.current, self.finishing) if c is not None]
             self.current = self.finishing = None
         for child in children:
@@ -268,6 +273,7 @@ class Session:
             while True:
                 child = self._ready() if self.active < self.slots else None
                 if child is not None:
+                    self._cancel_expiry()
                     self.pending[rid] = (child, events)
                     self.active += 1
                     child.active += 1
@@ -355,6 +361,25 @@ class Session:
                 self._settle(child, retire or pressure.last_step() >= 4)
                 self.cond.notify_all()
 
+    def _cancel_expiry(self) -> None:
+        if self.expiry is not None:
+            self.expiry.cancel()
+            self.expiry = None
+
+    def _arm_expiry(self, child: _Child) -> None:
+        def expire() -> None:
+            with self.cond:
+                if self.expiry is not timer or self.current is not child or child.active:
+                    return
+                self.expiry = None
+                self.current = None
+            child.stop()
+
+        timer = threading.Timer(LINK_IDLE_SECONDS, expire)
+        timer.daemon = True
+        self.expiry = timer
+        timer.start()
+
     def _settle(self, child: _Child, retire: bool) -> None:
         if child is self.finishing:
             if not child.active:
@@ -363,6 +388,8 @@ class Session:
         if child is not self.current:
             return
         if not retire:
+            if self.independent_links and not child.active:
+                self._arm_expiry(child)
             return
         if child.active and self.finishing is not None:
             child.slots = 0
@@ -448,6 +475,20 @@ def serve(path: str, slots: int = 1, owner: str | None = None) -> None:
             release = getattr(engine.graph_builder.graph, "release_clean_cache", None)
             if release is not None:
                 release()
+        if os.environ.get("PHEASANT_WRITER_MEMORY") == "1":
+            from pheasant.sync.window import WRITER, memory_sample
+
+            role = (
+                "links"
+                if (request.get("payload") or {}).get("operation") == "recover_links"
+                else "sync"
+            )
+            print(
+                "writer memory",
+                json.dumps(memory_sample(role, idle, WRITER)),
+                file=sys.stderr,
+                flush=True,
+            )
         _flush_meter()
         emit({"marker": "pheasant.writer.result", "rid": rid, "report": report})
         return report

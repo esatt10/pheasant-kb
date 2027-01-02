@@ -154,3 +154,21 @@ def test_only_two_writers_ever_run_at_once(session: Any) -> None:
     _Child.hold.set()
     slow.join(10)
     assert _run(session, "good")["status"] == "ok"
+
+
+def test_only_idle_link_writer_expires(session, monkeypatch):
+    monkeypatch.setattr(threading.Timer, "start", lambda self: None)
+    assert _run(session, "normal")["status"] == "ok"
+    assert session.expiry is None
+    session.independent_links = True
+    assert _run(session, "links")["status"] == "ok"
+    stale = session.expiry
+    child = session.current
+    assert _run(session, "links")["status"] == "ok"
+    stale.function()
+    assert child.alive and session.current is child
+    session.expiry.function()
+    assert not child.alive and session.current is None
+    assert _run(session, "links")["status"] == "ok"
+    assert session.current is not child
+    session.stop()
